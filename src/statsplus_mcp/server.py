@@ -2,9 +2,10 @@
 
 SDK traps from crf04/statsplus#79:
 - `MCPServer(extensions=[apps])` reads the Apps extension at construction, so a
-  UI tool registered afterwards is silently dropped. The cards arrive in
-  crf04/statsplus-mcp#2: register their `apps.tool(...)`s first, then pass
-  `extensions=[apps]` here. No UI tool exists yet, so no extension is passed.
+  UI tool registered afterwards is silently dropped. `apps.tool(...)` is called
+  for every UI-bound tool (get_slate, get_matchup, query_game_logs) before the
+  `MCPServer(...)` call; `get_targets` stays text-only and is added afterwards
+  with `server.add_tool`, since it carries no card (crf04/statsplus-mcp#2).
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
 """
@@ -16,9 +17,10 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from datetime import date as Date
+from pathlib import Path
 from typing import Annotated, Any
 
-from mcp.server.apps import client_supports_apps
+from mcp.server.apps import Apps, client_supports_apps
 from mcp.server.mcpserver import Context, MCPServer
 from mcp_types import CallToolResult, ToolAnnotations
 from pydantic import Field
@@ -61,6 +63,16 @@ DateArg = Annotated[str | None, Field(description="Slate date, YYYY-MM-DD (US Ea
 READ_ONLY = ToolAnnotations(
     read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )
+
+CARDS_DIR = Path(__file__).parent / "cards"
+
+
+def build_card(name: str) -> str:
+    """One self-contained HTML document: the card with the shared CSS and bridge inlined."""
+
+    html = (CARDS_DIR / f"{name}.html").read_text()
+    html = html.replace("/*SHARED_CSS*/", (CARDS_DIR / "shared.css").read_text())
+    return html.replace("/*BRIDGE_JS*/", (CARDS_DIR / "bridge.js").read_text())
 
 
 def _default_api() -> StatsPlusAPI:
@@ -240,14 +252,37 @@ def build_server(
             ctx, date, tool="get_targets", arguments={"date": date}, work=lambda: targets.run(api(), date)
         )
 
-    server = MCPServer("StatsPlus", instructions=instructions(sheet_filters))
-    for fn, name, title, description in (
-        (get_slate, "get_slate", "Slate", slate.description(sheet_filters)),
-        (get_matchup, "get_matchup", "Matchup", matchup.description(sheet_filters)),
-        (query_game_logs, "query_game_logs", "Game logs", game_logs.description(sheet_filters)),
-        (get_targets, "get_targets", "Targets", targets.DESCRIPTION),
+    apps = Apps()
+    for fn, name, title, description, card in (
+        (get_slate, "get_slate", "Slate", slate.description(sheet_filters), "slate"),
+        (get_matchup, "get_matchup", "Matchup", matchup.description(sheet_filters), "matchup"),
+        (query_game_logs, "query_game_logs", "Game logs", game_logs.description(sheet_filters), "game-logs"),
     ):
-        server.add_tool(fn, name=name, title=title, description=description, annotations=READ_ONLY)
+        apps.tool(
+            resource_uri=f"ui://statsplus/{card}.html",
+            name=name,
+            title=title,
+            description=description,
+            annotations=READ_ONLY,
+        )(fn)
+    for card in ("slate", "matchup", "game-logs"):
+        apps.add_html_resource(
+            f"ui://statsplus/{card}.html",
+            build_card(card),
+            name=f"StatsPlus {card} card",
+            prefers_border=True,
+        )
+
+    # Built after every UI tool is registered on `apps`: MCPServer reads the
+    # extension's tools at construction (crf04/statsplus#79).
+    server = MCPServer("StatsPlus", instructions=instructions(sheet_filters), extensions=[apps])
+    server.add_tool(
+        get_targets,
+        name="get_targets",
+        title="Targets",
+        description=targets.DESCRIPTION,
+        annotations=READ_ONLY,
+    )
 
     @server.resource(
         "statsplus://vocabulary",

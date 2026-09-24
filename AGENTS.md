@@ -36,9 +36,11 @@ simpler; ask for one only when a number would otherwise be wrong.
 | `src/statsplus_mcp/resolve.py` | Game names and player names mapped to backend identities, or `needs_choice` |
 | `src/statsplus_mcp/results.py` | The `CallToolResult` wrapper: text always, `structuredContent` only for MCP Apps clients |
 | `src/statsplus_mcp/tools/` | One module per tool, plus `matchup_reading.py`, shared by Slate and Matchup |
+| `src/statsplus_mcp/cards/` | The Slate, Matchup and Game-log `ui://` cards (crf04/statsplus-mcp#2): `shared.css` and `bridge.js` are inlined into each card at serve time |
 | `tests/fixtures/` | `/api` responses built from the backend documentation |
 | `tests/fixture_api.py` | An httpx transport that serves those fixtures and records every request |
 | `tests/smoke_server.py` | The real server on stdio over the fixture transport, for the smoke test |
+| `harness/` | Renders the served cards through the official MCP Apps host bridge; see [Cards](#cards) |
 
 ## Rules every change keeps
 
@@ -77,9 +79,48 @@ simpler; ask for one only when a number would otherwise be wrong.
   reasons from the text, and `tests/parity.py` enforces this.
 - **Ids stay server-side.** Game ids and canonical player ids never appear in a
   result.
-- **SDK traps (crf04/statsplus#79).** When the cards arrive (crf04/statsplus-mcp#2),
-  register the `Apps` UI tools first and build `MCPServer(extensions=[apps])` last.
+- **SDK traps (crf04/statsplus#79).** `get_slate`, `get_matchup` and
+  `query_game_logs` are registered on the `Apps` extension with
+  `apps.tool(resource_uri=...)` before `MCPServer(extensions=[apps])` is built;
+  a UI tool registered afterwards would be silently dropped. `get_targets`
+  carries no card, so it is added with `server.add_tool` after construction.
   Never annotate a tool as returning a bare `dict`.
+
+## Cards
+
+Slate, Matchup and Game-log cards (crf04/statsplus-mcp#2, design in
+crf04/statsplus#83) render `structuredContent` only; the tool text states every
+fact a card shows, so a non-Apps client reads the same answer. `get_targets`
+and `get_matchup` without a player stay text-only, by design.
+
+- The cards are self-contained: no CDN, no network, no dependency beyond
+  `cards/shared.css` and `cards/bridge.js`, both inlined at serve time
+  (`server.build_card`).
+- A card renders defensively: a Matchup driver's `vs_league` or `diet_share`
+  can be null, a Slate entry's `driver` can be null, and a game-log's
+  `averages` / `season_averages` / `display` can be null (no games matched).
+  Never assume a field the tool documents as nullable is present.
+- The game-log card shows the tool's own precomputed `display` block (per 36,
+  games over the line) rather than recomputing that arithmetic in JS: the
+  values must match the tool text exactly (crf04/statsplus#91's "no computed
+  statistics" amendment), and a second computation path could drift from it.
+- `harness/` renders the served cards through the official host-side
+  `AppBridge` (`@modelcontextprotocol/ext-apps`), which schema-checks every
+  message:
+  1. `.venv/bin/python harness/build_fixtures.py` — builds real, tool-shaped
+     `structuredContent` fixtures for the empty and thin (<5 games) game-log
+     states, which the fixture `/api` cannot produce on its own.
+  2. `.venv/bin/python harness/smoke_stdio.py` — drives the real server over
+     real stdio and saves each served card (`harness/out/`, gitignored).
+  3. `cd harness && npm install && npm run render` — renders every card at
+     640px and 340px, light and dark, through the real `AppBridge`; fails on
+     any console error or horizontal overflow. Needs Node and a Chromium/Chrome
+     binary; set `CHROMIUM_PATH` if `playwright-core` cannot find one.
+     Screenshots land in `harness/screenshots/` (gitignored).
+
+The harness is not part of `./scripts/check.sh` (it needs Node and a browser
+binary neither the Python venv nor CI necessarily has); run it alongside the
+gate when a card changes.
 
 ## Known gaps
 

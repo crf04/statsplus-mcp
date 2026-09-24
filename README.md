@@ -26,6 +26,13 @@ to today.
 Resource `statsplus://vocabulary` holds the glossary, the rank scale, the
 Base -> filter table and the shot-zone fallbacks.
 
+`get_slate`, `get_matchup` (with a player) and `query_game_logs` each render an
+[MCP Apps](https://modelcontextprotocol.io/specification/draft/extensions/apps)
+card in a client that supports it (Claude Desktop); `get_targets` and
+`get_matchup` without a player stay text-only. Every fact a card shows is also
+stated in the tool's text, so a non-Apps client reads the same answer. See
+[AGENTS.md#cards](AGENTS.md#cards) for how the cards are built and verified.
+
 Every rank runs **1-30, where 1 = allows the most** of the metric. A nearest
 filter ranks a different metric than the Matchup row it came from, so the tools
 say so whenever one is used.

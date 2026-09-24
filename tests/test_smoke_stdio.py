@@ -16,6 +16,23 @@ pytestmark = pytest.mark.anyio
 
 HERE = Path(__file__).parent
 
+APP_MIME_TYPE = "text/html;profile=mcp-app"
+CARD_TOOLS = {
+    "get_slate": ("ui://statsplus/slate.html", {"date": "2026-04-10"}),
+    "get_matchup": (
+        "ui://statsplus/matchup.html",
+        {"game": "DET @ CHA", "date": "2026-04-10", "player": "Cade Cunningham"},
+    ),
+    "query_game_logs": (
+        "ui://statsplus/game-logs.html",
+        {
+            "player": "Cade Cunningham",
+            "date": "2026-04-10",
+            "vs": [{"filter": "Play type: PnR ball handler", "ranks": [1, 8]}],
+        },
+    ),
+}
+
 
 def params() -> StdioServerParameters:
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(HERE.parent / "src"), str(HERE)])}
@@ -40,6 +57,43 @@ async def test_stdio_lists_tools_and_resource_and_calls_a_tool(apps):
         )
         assert not result.is_error
         assert "Play type: PnR ball handler" in result.content[0].text
+        assert (result.structured_content is not None) == apps
+
+
+async def test_get_targets_carries_no_ui_resource():
+    async with Client(params(), extensions=[APPS]) as client:
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+        assert tools["get_targets"].meta is None or "ui" not in tools["get_targets"].meta
+
+
+@pytest.mark.parametrize("name", list(CARD_TOOLS))
+async def test_card_tool_carries_a_ui_resource_uri(name):
+    uri, _ = CARD_TOOLS[name]
+    async with Client(params(), extensions=[APPS]) as client:
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+        assert tools[name].meta["ui"]["resourceUri"] == uri
+
+
+@pytest.mark.parametrize("name", list(CARD_TOOLS))
+async def test_card_resource_is_mcp_app_html_with_identical_meta_on_list_and_read(name):
+    uri, _ = CARD_TOOLS[name]
+    async with Client(params(), extensions=[APPS]) as client:
+        listed = {str(r.uri): r for r in (await client.list_resources()).resources}
+        assert uri in listed
+        content = (await client.read_resource(uri)).contents[0]
+        assert content.mime_type == APP_MIME_TYPE
+        assert listed[uri].meta == content.meta
+        assert content.meta["ui"]["prefersBorder"] is True
+        assert "<title>" in content.text and "/*SHARED_CSS*/" not in content.text
+
+
+@pytest.mark.parametrize("apps", [True, False])
+@pytest.mark.parametrize("name", list(CARD_TOOLS))
+async def test_card_tool_sends_structured_content_only_to_an_apps_client(name, apps):
+    _, arguments = CARD_TOOLS[name]
+    async with Client(params(), extensions=[APPS] if apps else None) as client:
+        result = await client.call_tool(name, arguments)
+        assert not result.is_error
         assert (result.structured_content is not None) == apps
 
 
