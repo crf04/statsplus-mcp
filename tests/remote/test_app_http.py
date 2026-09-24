@@ -20,11 +20,28 @@ from cryptography.fernet import Fernet
 
 from remote.test_firebase import PROJECT_ID, _jwk, _token, keypair  # noqa: F401
 from statsplus_mcp.remote.app import build_remote_server
+from statsplus_mcp.remote.clients import InMemoryClientStore
 from statsplus_mcp.remote.firebase import StaticJWKS
 from statsplus_mcp.remote.grants import InMemoryGrantStore
 from statsplus_mcp.remote.settings import RemoteSettings
 
 ISSUER = "https://mcp.statsplus.test"
+
+
+def _firebase_handler(request: httpx.Request) -> httpx.Response:
+    """A Firebase exchange that always succeeds, echoing back whatever refresh token was
+    presented (used by both `/login/callback`'s exchange and a `/token` refresh's)."""
+
+    body = request.read().decode()
+    refresh_token = dict(pair.split("=") for pair in body.split("&"))["refresh_token"]
+    return httpx.Response(
+        200,
+        json={
+            "id_token": f"id-token-for-{refresh_token}",
+            "refresh_token": refresh_token,
+            "expires_in": "3600",
+        },
+    )
 
 
 @pytest.fixture
@@ -41,7 +58,9 @@ def app_and_key(keypair):  # noqa: F811 (the fixture imported above)
     server = build_remote_server(
         settings=settings,
         grant_store=InMemoryGrantStore(),
+        client_store=InMemoryClientStore(),
         jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
+        firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(_firebase_handler)),
     )
     return server.streamable_http_app(), private_key, server
 

@@ -140,6 +140,13 @@ class TokenCache:
         if self._cached and self._cached.token == token:
             self._cached = None
 
+    def warm(self, token: str, lifetime: int) -> None:
+        """Seeds the cache with a token already fetched elsewhere (e.g. a Firebase
+        refresh performed during the OAuth `/token` refresh exchange), so the next
+        `get()` does not repeat that exchange."""
+
+        self._cached = _Cached(token, self._clock() + min(self._cache_seconds, max(lifetime - 60, 0)))
+
     async def get(self, fetch: Callable[[], Awaitable[tuple[str, int]]]) -> str:
         async with self._lock:
             now = self._clock()

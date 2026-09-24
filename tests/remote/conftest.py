@@ -1,10 +1,13 @@
-"""A throwaway local Postgres for `test_postgres_grants.py`.
+"""A throwaway local Postgres for `test_postgres_grants.py` and
+`test_postgres_clients.py`.
 
 Starts (once per test session) a fresh `initdb` cluster in a temp directory on
-an ephemeral port, applies `migrations/0001_grants.sql`, and tears it down at
-the end. Skips the tests that need it when `initdb`/`pg_ctl` are not on PATH or
-fail to start, per the task's "test against Postgres only if trivially
-available" instruction.
+an ephemeral port, applies every `migrations/*.sql` file in order (as
+`scripts/migrate.py` does before a deploy), and tears it down at the end.
+Skips the tests that need it, rather than failing them, when `initdb`/`pg_ctl`
+are not on PATH or fail to start: the Postgres-backed stores
+(crf04/statsplus-mcp#3) are then exercised only by their in-memory counterpart's
+shared behaviour tests.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-MIGRATION = Path(__file__).parent.parent.parent / "migrations" / "0001_grants.sql"
+MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "migrations"
 # Homebrew's postgres on macOS can fail to start ("postmaster became multithreaded
 # during startup") unless the locale is pinned and Objective-C's post-fork safety
 # check is disabled; both are process-local and harmless outside this fixture.
@@ -86,29 +89,30 @@ def postgres_dsn() -> Iterator[str]:
 
         dsn = f"postgresql://postgres@127.0.0.1:{port}/postgres"
         try:
-            try:
-                createdb = subprocess.run(
-                    [
-                        "psql",
-                        "-h",
-                        "127.0.0.1",
-                        "-p",
-                        str(port),
-                        "-U",
-                        "postgres",
-                        "-v",
-                        "ON_ERROR_STOP=1",
-                        "-f",
-                        str(MIGRATION),
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                )
-            except subprocess.TimeoutExpired as error:
-                pytest.skip(f"applying migrations/0001_grants.sql timed out: {error}")
-            if createdb.returncode != 0:
-                pytest.skip(f"applying migrations/0001_grants.sql failed: {createdb.stderr}")
+            for migration in sorted(MIGRATIONS_DIR.glob("*.sql")):
+                try:
+                    createdb = subprocess.run(
+                        [
+                            "psql",
+                            "-h",
+                            "127.0.0.1",
+                            "-p",
+                            str(port),
+                            "-U",
+                            "postgres",
+                            "-v",
+                            "ON_ERROR_STOP=1",
+                            "-f",
+                            str(migration),
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                    )
+                except subprocess.TimeoutExpired as error:
+                    pytest.skip(f"applying {migration.name} timed out: {error}")
+                if createdb.returncode != 0:
+                    pytest.skip(f"applying {migration.name} failed: {createdb.stderr}")
             yield dsn
         finally:
             subprocess.run(

@@ -2,31 +2,36 @@
 
 Built on `mcp.server.auth.provider.OAuthAuthorizationServerProvider`: the SDK's
 `create_auth_routes` / `MCPServer` own discovery, DCR, PKCE verification and the
-token-endpoint mechanics (see AGENTS.md entry point 4). This provider supplies
-StatsPlus's three specifics: Google sign-in through Firebase runs on `/login`
-instead of a third-party redirect, the grant store persists one Firebase refresh
-token per viewer, and every issued access token carries the viewer's Firebase
-`uid` (Seam 1 of the parallel contract).
+token-endpoint mechanics (see `.venv/lib/*/site-packages/mcp/server/auth/`).
+This provider supplies StatsPlus's three specifics: Google sign-in through
+Firebase runs on `/login` instead of a third-party redirect, the grant store
+persists one Firebase refresh token per viewer, and every issued access token
+carries the viewer's Firebase `uid`.
 """
 
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+import httpx
 from mcp.server.auth.provider import (
     AuthorizationParams,
     AuthorizeError,
     OAuthAuthorizationServerProvider,
     RegistrationError,
     TokenError,
+    construct_redirect_uri,
 )
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import AnyUrl
 
-from statsplus_mcp.remote.crypto import encrypt_refresh_token, hash_refresh_token
+from statsplus_mcp.firebase_tokens import ExchangeRefused, ExchangeUnavailable
+from statsplus_mcp.firebase_tokens import exchange_refresh_token as firebase_exchange_refresh_token
+from statsplus_mcp.remote.clients import ClientStore
+from statsplus_mcp.remote.crypto import decrypt_refresh_token, encrypt_refresh_token, hash_refresh_token
 from statsplus_mcp.remote.firebase import FirebaseVerificationError, JWKSSource, verify_id_token
 from statsplus_mcp.remote.grants import GrantStore, utcnow
 from statsplus_mcp.remote.oauth_models import (
@@ -83,20 +88,38 @@ class StatsPlusAuthProvider(
         firebase_project_id: str,
         firebase_api_key: str,
         grant_store: GrantStore,
+        client_store: ClientStore,
         jwks: JWKSSource,
         encryption_key: bytes,
         clock: Callable[[], datetime] = utcnow,
+        firebase_http_client: httpx.AsyncClient | None = None,
+        on_grant_revoked: Callable[[str], Awaitable[None]] | None = None,
+        on_refresh_exchanged: Callable[[str, str, int], None] | None = None,
     ) -> None:
+        """`firebase_http_client` is a test seam for the Firebase calls this provider itself
+        makes (login verification, the refresh-token exchange on `/token` refresh); `None` is
+        a real `httpx.AsyncClient` (production). `on_grant_revoked(grant_id)` runs after a
+        grant is deleted because Firebase explicitly refused its refresh token, so the caller
+        (`remote/app.py`) can drop anything else it is holding for that grant (a cached
+        `StatsPlusAPI`). `on_refresh_exchanged(grant_id, id_token, expires_in)` runs after a
+        successful `/token` refresh, so the caller can warm that grant's own ID-token cache
+        (`GrantTokenProvider.warm`) and skip repeating the exchange on the tool call that
+        follows.
+        """
+
         self.resource_url = resource_url
         self.login_base_url = login_base_url.rstrip("/")
         self.firebase_project_id = firebase_project_id
         self.firebase_api_key = firebase_api_key
         self.grant_store = grant_store
+        self.client_store = client_store
         self.jwks = jwks
         self.encryption_key = encryption_key
         self._clock = clock
+        self._firebase_http_client = firebase_http_client
+        self._on_grant_revoked = on_grant_revoked
+        self._on_refresh_exchanged = on_refresh_exchanged
 
-        self._clients: dict[str, OAuthClientInformationFull] = {}
         self._pending: dict[str, PendingAuthorization] = {}
         self._codes: dict[str, StatsPlusAuthorizationCode] = {}
         self._access_tokens: dict[str, StatsPlusAccessToken] = {}
@@ -104,7 +127,7 @@ class StatsPlusAuthProvider(
     # -- DCR -----------------------------------------------------------
 
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
-        return self._clients.get(client_id)
+        return await self.client_store.get(client_id)
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         for uri in client_info.redirect_uris or []:
@@ -115,7 +138,7 @@ class StatsPlusAuthProvider(
                         f"{uri} is not https://claude.ai/api/mcp/auth_callback or an http loopback redirect"
                     ),
                 )
-        self._clients[client_info.client_id] = client_info
+        await self.client_store.put(client_info)
 
     # -- /authorize -> our own /login -----------------------------------
 
@@ -124,6 +147,7 @@ class StatsPlusAuthProvider(
             raise AuthorizeError(
                 error="invalid_target", error_description=f"unknown resource {params.resource!r}"
             )
+        self._purge_expired()
         flow_id = new_token("flow")
         self._pending[flow_id] = PendingAuthorization(
             flow_id=flow_id,
@@ -158,6 +182,25 @@ class StatsPlusAuthProvider(
             raise LoginFlowError(f"Google sign-in could not be verified: {error}") from error
         uid = claims["uid"]
 
+        # The posted `firebase_refresh_token` is never itself authenticated (it did not come
+        # signed, unlike `id_token`), so a caller could post someone else's refresh token
+        # alongside their own valid id_token. Exchange it once here and require the account it
+        # actually belongs to match the verified id_token's uid before it is ever stored.
+        try:
+            exchanged = await firebase_exchange_refresh_token(
+                firebase_refresh_token, api_key=self.firebase_api_key, client=self._firebase_http_client
+            )
+        except ExchangeRefused as error:
+            raise LoginFlowError(
+                "Google sign-in could not be verified: the refresh token was refused."
+            ) from error
+        except ExchangeUnavailable as error:
+            raise LoginFlowError(f"Google sign-in could not be verified: {error}") from error
+        if exchanged.user_id is not None and exchanged.user_id != uid:
+            raise LoginFlowError(
+                "Google sign-in could not be verified: the refresh token does not belong to the signed-in account."
+            )
+
         initial_refresh_token = new_token("mrt")
         now = self._clock()
         grant = await self.grant_store.create(
@@ -165,7 +208,8 @@ class StatsPlusAuthProvider(
             client_id=pending.client_id,
             scopes=tuple(pending.scopes),
             resource=pending.resource,
-            encrypted_refresh_token=encrypt_refresh_token(firebase_refresh_token, self.encryption_key),
+            # Store what the exchange returned: Google may have rotated it in that same call.
+            encrypted_refresh_token=encrypt_refresh_token(exchanged.refresh_token, self.encryption_key),
             refresh_token_hash=hash_refresh_token(initial_refresh_token),
             now=now,
         )
@@ -185,8 +229,6 @@ class StatsPlusAuthProvider(
             grant_id=grant.id,
             initial_refresh_token=initial_refresh_token,
         )
-
-        from mcp.server.auth.provider import construct_redirect_uri
 
         return construct_redirect_uri(str(pending.redirect_uri), code=code, state=pending.state)
 
@@ -249,6 +291,40 @@ class StatsPlusAuthProvider(
             )
         except LookupError as error:
             raise TokenError(error="invalid_grant", error_description="grant no longer exists") from error
+
+        # Confirm the underlying Firebase credential is still good, rather than only rolling
+        # the MCP-issued refresh token: a viewer who disabled or deleted their Google account
+        # (or was signed out everywhere) would otherwise keep getting fresh MCP access tokens
+        # forever, each one still able to call `/api` with a stale, unusable Firebase identity.
+        firebase_refresh_token = decrypt_refresh_token(grant.encrypted_refresh_token, self.encryption_key)
+        try:
+            exchanged = await firebase_exchange_refresh_token(
+                firebase_refresh_token, api_key=self.firebase_api_key, client=self._firebase_http_client
+            )
+        except ExchangeRefused as error:
+            await self.grant_store.delete(grant.id)
+            if self._on_grant_revoked is not None:
+                await self._on_grant_revoked(grant.id)
+            raise TokenError(
+                error="invalid_grant", error_description="StatsPlus sign-in was revoked; sign in again."
+            ) from error
+        except ExchangeUnavailable as error:
+            # Transient: the MCP refresh token above already rotated, so the *next* refresh
+            # would fail if the old one were reused anyway; do not delete the grant, only fail
+            # this attempt. `invalid_request` (rather than `invalid_grant`/`invalid_client`) is
+            # the token-endpoint error least likely to make a client treat this as permanent.
+            raise TokenError(
+                error="invalid_request",
+                error_description=f"StatsPlus sign-in could not be refreshed right now: {error}",
+            ) from error
+
+        if exchanged.refresh_token != firebase_refresh_token:
+            await self.grant_store.update_encrypted_refresh_token(
+                grant.id, encrypt_refresh_token(exchanged.refresh_token, self.encryption_key)
+            )
+        if self._on_refresh_exchanged is not None:
+            self._on_refresh_exchanged(grant.id, exchanged.id_token, exchanged.expires_in)
+
         access_token = self._mint_access_token(
             client_id=client.client_id,
             uid=grant.uid,
@@ -281,7 +357,35 @@ class StatsPlusAuthProvider(
         else:
             await self.grant_store.delete(token.grant_id)
 
+    async def revoke_access_tokens_for_grant(self, grant_id: str) -> None:
+        """Revokes every still-live access token minted for `grant_id`, so a request already
+        holding one gets a real 401 instead of continuing to work after the grant is gone
+        (the client then refreshes, gets `invalid_grant`, and re-prompts sign-in)."""
+
+        for token, access_token in list(self._access_tokens.items()):
+            if (access_token.claims or {}).get("grant_id") == grant_id:
+                del self._access_tokens[token]
+
     # -- helpers -----------------------------------------------------
+
+    def _purge_expired(self) -> None:
+        """Drops pending logins, authorization codes and access tokens whose TTL has already
+        passed, called on `authorize` (a steady, moderate-traffic entry point) so an abandoned
+        flow's entries do not sit forever: nothing here previously purged an entry that was
+        created and then never looked up again."""
+
+        now = self._clock()
+        for flow_id, pending in list(self._pending.items()):
+            if pending.expires_at < now:
+                del self._pending[flow_id]
+
+        now_ts = time.time()
+        for code, authorization_code in list(self._codes.items()):
+            if authorization_code.expires_at < now_ts:
+                del self._codes[code]
+        for token, access_token in list(self._access_tokens.items()):
+            if access_token.expires_at and access_token.expires_at < int(now_ts):
+                del self._access_tokens[token]
 
     def _mint_access_token(
         self, *, client_id: str, uid: str, scopes: list[str], resource: str | None, grant_id: str

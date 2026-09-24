@@ -62,6 +62,13 @@ class GrantTokenProvider:
     def invalidate(self, token: str) -> None:
         self._cache.invalidate(token)
 
+    def warm(self, id_token: str, expires_in: int) -> None:
+        """Seeds this grant's cache with an ID token a Firebase refresh already fetched
+        elsewhere (the OAuth `/token` refresh exchange, `StatsPlusAuthProvider.exchange_refresh_token`),
+        so the next tool call for this grant does not repeat that exchange."""
+
+        self._cache.warm(id_token, expires_in)
+
     async def token(self) -> str:
         return await self._cache.get(self._exchange)
 

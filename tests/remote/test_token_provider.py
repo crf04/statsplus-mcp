@@ -157,6 +157,75 @@ async def test_a_refused_firebase_refresh_deletes_the_grant_and_raises_grant_rev
 
 
 @pytest.mark.anyio
+async def test_a_refused_firebase_refresh_runs_on_revoked_with_the_grant_id() -> None:
+    """Review round 1, R2 + R4: `remote/app.py` wires `on_revoked` to evict the grant's cached
+    `StatsPlusAPI` and revoke its access tokens. That only happens if a refusal discovered
+    mid-tool-call (not just at `/token` refresh) actually runs the hook."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": {"code": 400, "message": "TOKEN_EXPIRED"}})
+
+    store = InMemoryGrantStore()
+    from statsplus_mcp.remote.grants import utcnow
+
+    grant = await store.create(
+        uid="uid-1",
+        client_id="client-1",
+        scopes=("statsplus.read",),
+        resource=None,
+        encrypted_refresh_token=encrypt_refresh_token("firebase-refresh-1", KEY),
+        refresh_token_hash="hash-1",
+        now=utcnow(),
+    )
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    revoked: list[str] = []
+
+    async def on_revoked(grant_id: str) -> None:
+        revoked.append(grant_id)
+
+    provider = GrantTokenProvider(
+        grant.id,
+        grant.encrypted_refresh_token,
+        api_key="k",
+        encryption_key=KEY,
+        grant_store=store,
+        client=client,
+        on_revoked=on_revoked,
+    )
+
+    with pytest.raises(GrantRevoked):
+        await provider.token()
+
+    assert revoked == [grant.id]
+
+
+@pytest.mark.anyio
+async def test_warm_seeds_the_cache_so_the_next_call_skips_the_exchange() -> None:
+    """Review round 1, R3's "warm the ID-token cache": `warm()` lets a Firebase exchange
+    performed elsewhere (the OAuth `/token` refresh) seed this grant's cache directly."""
+
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            200,
+            json={
+                "id_token": "should-not-be-used",
+                "refresh_token": "firebase-refresh-1",
+                "expires_in": "3600",
+            },
+        )
+
+    provider, _store = _provider(handler)
+    provider.warm("warmed-id-token", 3600)
+
+    assert await provider.token() == "warmed-id-token"
+    assert calls == 0
+
+
+@pytest.mark.anyio
 async def test_a_network_error_raises_without_deleting_the_grant() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("boom", request=request)
