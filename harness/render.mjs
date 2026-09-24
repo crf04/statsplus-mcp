@@ -1,0 +1,62 @@
+// Render every card the way a host does, through the official host-side
+// AppBridge from @modelcontextprotocol/ext-apps, which schema-checks every
+// message. Reads what harness/smoke_stdio.py saved from the real server
+// (out/), plus the real tool-shaped empty and thin game-log states built by
+// harness/build_fixtures.py (fixtures/), and writes light/dark x
+// desktop/phone screenshots.
+import { chromium } from "playwright-core";
+import fs from "node:fs";
+
+const read = (p) => fs.readFileSync(new URL(p, import.meta.url), "utf8");
+const bundle = read("host.bundle.js");
+const load = (card) => ({ card, html: read(`out/${card}.html`), ...JSON.parse(read(`out/${card}.json`)) });
+const loadFixture = (card, name) => ({
+  card,
+  html: read(`out/${card}.html`),
+  ...JSON.parse(read(`fixtures/${name}.json`)),
+});
+
+const base = ["slate", "matchup", "game-logs"].map(load);
+const edges = [
+  { ...loadFixture("game-logs", "game-logs-empty"), name: "game-logs-empty" },
+  { ...loadFixture("game-logs", "game-logs-thin"), name: "game-logs-thin" },
+];
+const variants = [
+  { name: "desktop-light", theme: "light", width: 640, bg: "#faf9f5" },
+  { name: "desktop-dark", theme: "dark", width: 640, bg: "#262624" },
+  { name: "phone-light", theme: "light", width: 340, bg: "#faf9f5" },
+  { name: "phone-dark", theme: "dark", width: 340, bg: "#262624" },
+];
+const jobs = [
+  ...base.flatMap((c) => variants.map((v) => ({ ...c, ...v, file: `${c.card}-${v.name}` }))),
+  ...edges.flatMap((c) => variants.map((v) => ({ ...c, ...v, file: `${c.name}-${v.name}` }))),
+];
+
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+const errors = [];
+fs.mkdirSync(new URL("screenshots/", import.meta.url), { recursive: true });
+for (const j of jobs) {
+  const page = await browser.newPage({
+    viewport: { width: j.width + 40, height: 1000 },
+    deviceScaleFactor: 2,
+    colorScheme: j.theme,
+  });
+  page.on("console", (m) => m.type() === "error" && errors.push(`${j.file}: ${m.text()}`));
+  page.on("pageerror", (e) => errors.push(`${j.file}: ${e.message}`));
+  await page.setContent(
+    `<!doctype html><body style="margin:0;padding:20px;background:${j.bg}"><div id="slot" style="border:1px solid rgba(127,127,127,.3);border-radius:12px;overflow:hidden;width:${j.width}px"></div><script>${bundle}</script></body>`
+  );
+  await page.evaluate((a) => window.mountCard(a), { html: j.html, structured: j.structured, text: j.text, theme: j.theme, width: j.width });
+  await page.waitForFunction(() => window.__log.initialized && window.__log.sizes.length > 0, null, { timeout: 5000 });
+  await page.waitForTimeout(300);
+  const frame = page.frames()[1];
+  const overflow = await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+  if (overflow) errors.push(`${j.file}: horizontal overflow`);
+  const height = (await page.evaluate(() => window.__log.sizes)).at(-1);
+  console.log(`${j.file.padEnd(30)} height=${height}px`);
+  await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}.png`, import.meta.url).pathname });
+  await page.close();
+}
+await browser.close();
+console.log("errors:", errors.length ? errors : "none");
+process.exitCode = errors.length ? 1 : 0;

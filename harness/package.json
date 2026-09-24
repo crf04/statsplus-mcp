@@ -1,0 +1,14 @@
+{
+  "name": "statsplus-mcp-card-harness",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild host.js --bundle --format=iife --outfile=host.bundle.js --log-level=warning",
+    "render": "npm run build && node render.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "2.0.0",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.63.0"
+  }
+}
