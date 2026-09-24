@@ -1,11 +1,12 @@
 """A real Streamable HTTP tool call, end to end, over the ASGI app: two viewers
 sign in, and each `get_slate` call reaches the fixture `/api` transport bearing
 that grant's own Firebase ID token - never the other viewer's, and never an
-owner-style static token (Seam 2 of the parallel contract).
+owner-style static token.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import httpx
@@ -24,6 +25,8 @@ from statsplus_mcp.remote.app import build_remote_server
 from statsplus_mcp.remote.clients import InMemoryClientStore
 from statsplus_mcp.remote.firebase import StaticJWKS
 from statsplus_mcp.remote.grants import InMemoryGrantStore
+from statsplus_mcp.remote.oauth_models import StatsPlusRefreshToken
+from statsplus_mcp.remote.provider import SCOPE
 from statsplus_mcp.remote.settings import RemoteSettings
 
 ISSUER = "https://mcp.statsplus.test"
@@ -32,6 +35,9 @@ ISSUER = "https://mcp.statsplus.test"
 def _firebase_handler(request: httpx.Request) -> httpx.Response:
     # Each grant's decrypted Firebase refresh token names the ID token it gets back,
     # so a captured Authorization header traces straight back to whose sign-in it was.
+    # `user_id` is derived the same way, by this test module's own naming convention
+    # (`firebase-refresh-<suffix>` <-> `uid-<suffix>`, e.g. "firebase-refresh-a"/"uid-a"):
+    # `complete_login` requires it to match the signed-in `id_token`'s uid (review round 2, RR5).
     body = request.read().decode()
     refresh_token = dict(pair.split("=") for pair in body.split("&"))["refresh_token"]
     return httpx.Response(
@@ -40,6 +46,7 @@ def _firebase_handler(request: httpx.Request) -> httpx.Response:
             "id_token": f"id-token-for-{refresh_token}",
             "refresh_token": refresh_token,
             "expires_in": "3600",
+            "user_id": "uid-" + refresh_token.removeprefix("firebase-refresh-"),
         },
     )
 
@@ -86,7 +93,7 @@ def app_and_key(keypair, api_calls):  # noqa: F811 (the fixture imported above)
 @pytest.fixture
 def app_and_key_with_limiter(keypair, api_calls):  # noqa: F811 (the fixture imported above)
     """Same as `app_and_key`, but with a one-call-per-minute `RateLimiter` injected, to prove
-    limits are keyed per caller (crf04/statsplus-mcp#4 consuming #3's Seam 1 over remote)."""
+    limits are keyed per caller (crf04/statsplus-mcp#4 consuming each remote grant's own uid)."""
 
     _calls, api_handler = api_calls
     private_key, public_key = keypair
@@ -198,6 +205,409 @@ async def test_two_viewers_tool_calls_carry_their_own_id_token(app_and_key, api_
     ]
 
 
+@pytest.mark.anyio
+async def test_a_refresh_that_rotates_the_firebase_token_updates_a_cached_grant_token_provider(
+    keypair,  # noqa: F811
+) -> None:
+    """Review round 2, RR3: a tool call before a `/token` refresh caches this grant's own
+    `GrantTokenProvider`, built from the grant's *then-current* encrypted Firebase refresh
+    token. If that refresh later rotates the token at Firebase and the cached provider's own
+    copy is never told, the provider keeps decrypting and re-presenting the stale, already-
+    superseded token on its next real exchange - forced here by one 401 from the backend, which
+    invalidates the warmed cache and makes `GrantTokenProvider` exchange again for real - exactly
+    what a real Firebase would then start refusing."""
+
+    calls: list[httpx.Request] = []
+    api_call_count = 0
+
+    def api_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal api_call_count
+        api_call_count += 1
+        calls.append(request)
+        if api_call_count == 2:  # the second tool call's first attempt: still the warmed, pre-rotation token
+            return httpx.Response(401, json={"error": "invalid_token"})
+        return httpx.Response(200, json=load("slate-2026-04-10.json"))
+
+    def firebase_handler(request: httpx.Request) -> httpx.Response:
+        body = request.read().decode()
+        presented = dict(pair.split("=") for pair in body.split("&"))["refresh_token"]
+        # Rotates whenever the original, never-yet-rotated token is presented (the /token
+        # refresh's own exchange); the login and the first tool call both present it unrotated.
+        if presented == "firebase-refresh-initial-untouched":
+            return httpx.Response(
+                200,
+                json={
+                    "id_token": f"id-token-for-{presented}",
+                    "refresh_token": "firebase-refresh-rotated",
+                    "expires_in": "3600",
+                    "user_id": "uid-rr3",
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "id_token": f"id-token-for-{presented}",
+                "refresh_token": presented,
+                "expires_in": "3600",
+                "user_id": "uid-rr3",
+            },
+        )
+
+    private_key, public_key = keypair
+    settings = RemoteSettings(
+        api_base_url="https://statsplus.test",
+        firebase_api_key="web-api-key",
+        firebase_project_id=PROJECT_ID,
+        database_url="postgresql://unused",
+        encryption_key=Fernet.generate_key(),
+        issuer_url=ISSUER,
+    )
+    server = build_remote_server(
+        settings=settings,
+        grant_store=InMemoryGrantStore(),
+        client_store=InMemoryClientStore(),
+        jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
+        firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(firebase_handler)),
+        api_transport=httpx.MockTransport(api_handler),
+    )
+    app = server.streamable_http_app(
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False)
+    )
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url=ISSUER) as client:
+            client_info = await _register_client(client, "https://claude.ai/api/mcp/auth_callback")
+            verifier, challenge = _pkce_pair()
+            authorize = await client.get(
+                "/authorize",
+                params={
+                    "client_id": client_info["client_id"],
+                    "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+                    "response_type": "code",
+                    "code_challenge": challenge,
+                    "code_challenge_method": "S256",
+                    "resource": f"{ISSUER}/mcp",
+                },
+                follow_redirects=False,
+            )
+            flow_id = authorize.headers["location"].split("flow=")[1]
+            callback = await client.post(
+                "/login/callback",
+                json={
+                    "flow": flow_id,
+                    "id_token": _token(private_key, "key-1", uid="uid-rr3"),
+                    "refresh_token": "firebase-refresh-initial-untouched",
+                },
+            )
+            redirect_url = callback.json()["redirect"]
+            code = dict(pair.split("=") for pair in redirect_url.split("?", 1)[1].split("&"))["code"]
+            token_response = (
+                await client.post(
+                    "/token",
+                    data={
+                        "grant_type": "authorization_code",
+                        "code": code,
+                        "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+                        "client_id": client_info["client_id"],
+                        "code_verifier": verifier,
+                    },
+                )
+            ).json()
+
+            # First tool call: caches this grant's GrantTokenProvider, still built off the
+            # unrotated refresh token.
+            await _call_get_slate(app, token_response["access_token"], date="2026-04-10")
+
+            # /token refresh: Firebase rotates the refresh token this time.
+            refreshed = (
+                await client.post(
+                    "/token",
+                    data={
+                        "grant_type": "refresh_token",
+                        "refresh_token": token_response["refresh_token"],
+                        "client_id": client_info["client_id"],
+                    },
+                )
+            ).json()
+
+            # Second tool call, with the fresh access token: the backend's one 401 forces a real
+            # re-exchange (not just the warmed cache), which must present the *rotated* token.
+            await _call_get_slate(app, refreshed["access_token"], date="2026-04-11")
+
+    auth_headers = [c.headers["authorization"] for c in calls if c.url.path == "/api/games/slate"]
+    assert auth_headers[-1] == "Bearer id-token-for-firebase-refresh-rotated"
+
+
+# --- Review round 2, RR7: one test per mutation survivor ----------------------------------------
+
+
+@pytest.mark.anyio
+async def test_a_tool_call_right_after_a_refresh_does_not_repeat_the_firebase_exchange(keypair) -> None:  # noqa: F811
+    """`remote/app.py:87` (`_warm_grant_cache`'s `cached.tokens.warm(...)` call): a mutation that
+    made `warm` a no-op still passed every other test - the tool call right after a refresh just
+    paid for one avoidable extra Firebase exchange, and nothing here counted exchanges to notice.
+    This counts them: after the refresh warms the grant's cache, the tool call that follows must
+    not trigger another one.
+
+    `expires_in` is deliberately short (real wall-clock seconds, `TokenCache` has no injectable
+    clock through this stack) and the first tool call's own cache entry is left to actually
+    expire before the refresh: with a normal ~1-hour `expires_in`, that first entry would still
+    be fresh by the time of the second tool call regardless of whether `warm` ran, masking the
+    mutation entirely."""
+
+    firebase_call_count = 0
+
+    def firebase_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal firebase_call_count
+        firebase_call_count += 1
+        body = request.read().decode()
+        presented = dict(pair.split("=") for pair in body.split("&"))["refresh_token"]
+        return httpx.Response(
+            200,
+            json={
+                "id_token": f"id-{firebase_call_count}",
+                "refresh_token": presented,
+                "expires_in": "61",  # TokenCache keeps it for expires_in - 60 = ~1 real second
+                "user_id": "uid-warm",
+            },
+        )
+
+    def api_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=load("slate-2026-04-10.json"))
+
+    private_key, public_key = keypair
+    settings = RemoteSettings(
+        api_base_url="https://statsplus.test",
+        firebase_api_key="web-api-key",
+        firebase_project_id=PROJECT_ID,
+        database_url="postgresql://unused",
+        encryption_key=Fernet.generate_key(),
+        issuer_url=ISSUER,
+    )
+    server = build_remote_server(
+        settings=settings,
+        grant_store=InMemoryGrantStore(),
+        client_store=InMemoryClientStore(),
+        jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
+        firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(firebase_handler)),
+        api_transport=httpx.MockTransport(api_handler),
+    )
+    app = server.streamable_http_app(
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False)
+    )
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url=ISSUER) as client:
+            client_info = await _register_client(client, "https://claude.ai/api/mcp/auth_callback")
+            verifier, challenge = _pkce_pair()
+            authorize = await client.get(
+                "/authorize",
+                params={
+                    "client_id": client_info["client_id"],
+                    "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+                    "response_type": "code",
+                    "code_challenge": challenge,
+                    "code_challenge_method": "S256",
+                    "resource": f"{ISSUER}/mcp",
+                },
+                follow_redirects=False,
+            )
+            flow_id = authorize.headers["location"].split("flow=")[1]
+            callback = await client.post(
+                "/login/callback",
+                json={
+                    "flow": flow_id,
+                    "id_token": _token(private_key, "key-1", uid="uid-warm"),
+                    "refresh_token": "firebase-refresh-warm",
+                },
+            )
+            redirect_url = callback.json()["redirect"]
+            code = dict(pair.split("=") for pair in redirect_url.split("?", 1)[1].split("&"))["code"]
+            token_response = (
+                await client.post(
+                    "/token",
+                    data={
+                        "grant_type": "authorization_code",
+                        "code": code,
+                        "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+                        "client_id": client_info["client_id"],
+                        "code_verifier": verifier,
+                    },
+                )
+            ).json()
+            assert firebase_call_count == 1  # only the login's own exchange so far
+
+            await _call_get_slate(app, token_response["access_token"], date="2026-04-10")
+            assert firebase_call_count == 2  # the tool call's cache was empty: one real exchange
+
+            # Let that first exchange's ~1-second cache entry actually expire (real wall-clock:
+            # see the docstring above) before refreshing, so only `warm` - not a still-fresh
+            # leftover entry - can explain the second tool call skipping a fourth exchange.
+            await asyncio.sleep(1.2)
+
+            refreshed = (
+                await client.post(
+                    "/token",
+                    data={
+                        "grant_type": "refresh_token",
+                        "refresh_token": token_response["refresh_token"],
+                        "client_id": client_info["client_id"],
+                    },
+                )
+            ).json()
+            assert firebase_call_count == 3  # the refresh's own exchange, which warms the grant's cache
+
+            await _call_get_slate(app, refreshed["access_token"], date="2026-04-11")
+            assert firebase_call_count == 3  # served from the warmed cache: no fourth exchange
+
+
+@pytest.mark.anyio
+async def test_a_tool_call_that_hits_grant_revoked_makes_the_access_token_401_afterward(
+    keypair,  # noqa: F811
+    api_calls,
+) -> None:
+    """`remote/app.py:78` (app.py:75-78, `_evict_grant`): a `GrantRevoked` discovered *during* a
+    tool call - Firebase explicitly refusing the grant's stored refresh token, not just a
+    `/token` refresh - must still revoke that grant's access tokens via the `on_revoked` hook
+    wired into `GrantTokenProvider` (`api_for_caller`). A request already holding that access
+    token must then get a real HTTP 401, not keep being served or merely error at the tool level."""
+
+    _calls, api_handler = api_calls
+    firebase_call_count = 0
+
+    def firebase_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal firebase_call_count
+        firebase_call_count += 1
+        body = request.read().decode()
+        presented = dict(pair.split("=") for pair in body.split("&"))["refresh_token"]
+        if firebase_call_count == 1:  # the login's own exchange succeeds
+            return httpx.Response(
+                200,
+                json={
+                    "id_token": "id-1",
+                    "refresh_token": presented,
+                    "expires_in": "3600",
+                    "user_id": "uid-revoke",
+                },
+            )
+        # The grant's *first ever* tool-call exchange (the per-grant cache starts empty) is
+        # refused: no backend trickery needed to reach GrantRevoked from inside a tool call.
+        return httpx.Response(400, json={"error": {"code": 400, "message": "TOKEN_EXPIRED"}})
+
+    private_key, public_key = keypair
+    settings = RemoteSettings(
+        api_base_url="https://statsplus.test",
+        firebase_api_key="web-api-key",
+        firebase_project_id=PROJECT_ID,
+        database_url="postgresql://unused",
+        encryption_key=Fernet.generate_key(),
+        issuer_url=ISSUER,
+    )
+    server = build_remote_server(
+        settings=settings,
+        grant_store=InMemoryGrantStore(),
+        client_store=InMemoryClientStore(),
+        jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
+        firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(firebase_handler)),
+        api_transport=httpx.MockTransport(api_handler),
+    )
+    app = server.streamable_http_app(
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False)
+    )
+
+    async with app.router.lifespan_context(app):
+        access_token = await _sign_in_and_get_token(
+            app, private_key, uid="uid-revoke", firebase_refresh_token="firebase-refresh-revoke"
+        )
+        # The tool call's own exchange is refused: GrantRevoked, surfaced as a tool error.
+        await _call_get_slate(app, access_token, date="2026-04-10")
+        assert not _calls  # never reached the backend: the exchange failed first
+
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url=ISSUER) as raw_client:
+            response = await raw_client.post(
+                "/mcp",
+                json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                headers={
+                    "Accept": "application/json, text/event-stream",
+                    "MCP-Protocol-Version": "2025-06-18",
+                    "Authorization": f"Bearer {access_token}",
+                },
+            )
+    assert response.status_code == 401
+
+
+@pytest.mark.anyio
+async def test_grant_revocation_evicts_the_cached_api_client_not_just_deletes_the_grant(
+    keypair,  # noqa: F811
+    api_calls,
+) -> None:
+    """`remote/app.py:75-77`: `_evict_grant` must actually pop and close this grant's cached
+    `StatsPlusAPI`, not just leave it in `api_cache`. A grant revoked through a path that never
+    itself fails a Firebase exchange - `provider.revoke_token` for a refresh token, wired to
+    `_evict_grant` by review round 2's RR6 - would otherwise leave a perfectly-working cached
+    client behind: the next request for that `grant_id` would be served from `api_cache` before
+    ever consulting the grant store, bypassing the revocation entirely."""
+
+    calls, api_handler = api_calls
+    private_key, public_key = keypair
+    settings = RemoteSettings(
+        api_base_url="https://statsplus.test",
+        firebase_api_key="web-api-key",
+        firebase_project_id=PROJECT_ID,
+        database_url="postgresql://unused",
+        encryption_key=Fernet.generate_key(),
+        issuer_url=ISSUER,
+    )
+    server = build_remote_server(
+        settings=settings,
+        grant_store=InMemoryGrantStore(),
+        client_store=InMemoryClientStore(),
+        jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
+        firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(_firebase_handler)),
+        api_transport=httpx.MockTransport(api_handler),
+    )
+    app = server.streamable_http_app(
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False)
+    )
+    provider = server._auth_server_provider
+
+    async with app.router.lifespan_context(app):
+        access_token = await _sign_in_and_get_token(
+            app, private_key, uid="uid-evict", firebase_refresh_token="firebase-refresh-evict"
+        )
+        await _call_get_slate(app, access_token, date="2026-04-10")  # seeds api_cache[grant_id]
+
+        loaded = await provider.load_access_token(access_token)
+        assert loaded is not None
+        grant_id = (loaded.claims or {})["grant_id"]
+
+        # Stands in for the SDK's own /revoke endpoint revoking this grant's refresh token -
+        # Firebase itself is never consulted, so a still-working cached client is the only thing
+        # that could serve a request for this grant afterward.
+        await provider.revoke_token(
+            StatsPlusRefreshToken(token="unused", client_id="unused", scopes=[SCOPE], grant_id=grant_id)
+        )
+        assert await provider.grant_store.get(grant_id) is None
+
+        # A fresh access token minted directly for the now-deleted grant, standing in for a
+        # request already in flight when the revocation landed.
+        forged = provider._mint_access_token(
+            client_id="client-1",
+            uid="uid-evict",
+            scopes=[SCOPE],
+            resource=settings.resource_url,
+            grant_id=grant_id,
+        )
+        before = len(calls)
+        await _call_get_slate(app, forged.token, date="2026-04-11")
+
+    # Never reached the backend: no stale cached client served it.
+    assert len(calls) == before
+
+
 # --- one tool surface: cards and ops apply to the remote server too (statsplus#91) -----------
 
 
@@ -277,7 +687,7 @@ async def test_two_uids_get_separate_rate_limit_buckets_and_the_log_line_carries
     app_and_key_with_limiter, capsys
 ) -> None:
     """crf04/statsplus-mcp#4's per-uid limits and tool-call log must see the real caller identity
-    remote grants carry (#3's Seam 1), not a single shared bucket: with a one-call-per-minute
+    remote grants carry, not a single shared bucket: with a one-call-per-minute
     limiter, a second viewer must not be blocked by the first viewer's call, and the JSON log line
     for each call must carry a *different* hashed uid (never the raw Firebase uid)."""
 

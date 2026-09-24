@@ -19,10 +19,6 @@ from statsplus_mcp.firebase_tokens import exchange_refresh_token as firebase_exc
 from statsplus_mcp.remote.crypto import decrypt_refresh_token, encrypt_refresh_token
 from statsplus_mcp.remote.grants import GrantStore
 
-# Kept for callers that imported the exchange from here before it moved to the shared
-# `statsplus_mcp.firebase_tokens` module.
-exchange_refresh_token = firebase_exchange_refresh_token
-
 
 class RemoteAuthError(RuntimeError):
     """A grant's Firebase credential could not be exchanged for an ID token."""
@@ -61,6 +57,16 @@ class GrantTokenProvider:
 
     def invalidate(self, token: str) -> None:
         self._cache.invalidate(token)
+
+    def update_encrypted_refresh_token(self, encrypted_refresh_token: bytes) -> None:
+        """Updates this provider's own copy of the grant's encrypted Firebase refresh token,
+        without touching the grant store (the caller already persisted it there). Lets a
+        Firebase exchange performed elsewhere (the OAuth `/token` refresh,
+        `StatsPlusAuthProvider.exchange_refresh_token`) that rotated the refresh token keep a
+        cached `GrantTokenProvider` (`remote/app.py`'s `api_cache`) in sync, so the next tool
+        call for this grant decrypts the current token instead of the one it was built with."""
+
+        self._encrypted_refresh_token = encrypted_refresh_token
 
     def warm(self, id_token: str, expires_in: int) -> None:
         """Seeds this grant's cache with an ID token a Firebase refresh already fetched

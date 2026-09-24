@@ -94,17 +94,20 @@ class StatsPlusAuthProvider(
         clock: Callable[[], datetime] = utcnow,
         firebase_http_client: httpx.AsyncClient | None = None,
         on_grant_revoked: Callable[[str], Awaitable[None]] | None = None,
-        on_refresh_exchanged: Callable[[str, str, int], None] | None = None,
+        on_refresh_exchanged: Callable[[str, bytes, str, int], None] | None = None,
     ) -> None:
         """`firebase_http_client` is a test seam for the Firebase calls this provider itself
         makes (login verification, the refresh-token exchange on `/token` refresh); `None` is
         a real `httpx.AsyncClient` (production). `on_grant_revoked(grant_id)` runs after a
-        grant is deleted because Firebase explicitly refused its refresh token, so the caller
-        (`remote/app.py`) can drop anything else it is holding for that grant (a cached
-        `StatsPlusAPI`). `on_refresh_exchanged(grant_id, id_token, expires_in)` runs after a
-        successful `/token` refresh, so the caller can warm that grant's own ID-token cache
-        (`GrantTokenProvider.warm`) and skip repeating the exchange on the tool call that
-        follows.
+        grant is deleted - because Firebase explicitly refused its refresh token, or because
+        the SDK revoked the grant's refresh token directly - so the caller (`remote/app.py`)
+        can drop anything else it is holding for that grant (a cached `StatsPlusAPI`).
+        `on_refresh_exchanged(grant_id, encrypted_refresh_token, id_token, expires_in)` runs
+        after a successful `/token` refresh, so the caller can warm that grant's own ID-token
+        cache (`GrantTokenProvider.warm`) and skip repeating the exchange on the tool call
+        that follows, and update that same cached provider's own copy of the encrypted
+        refresh token if Firebase rotated it (`GrantTokenProvider.update_encrypted_refresh_token`)
+        - otherwise a cached provider would keep exchanging a stale, Google-rotated token.
         """
 
         self.resource_url = resource_url
@@ -196,7 +199,7 @@ class StatsPlusAuthProvider(
             ) from error
         except ExchangeUnavailable as error:
             raise LoginFlowError(f"Google sign-in could not be verified: {error}") from error
-        if exchanged.user_id is not None and exchanged.user_id != uid:
+        if exchanged.user_id != uid:
             raise LoginFlowError(
                 "Google sign-in could not be verified: the refresh token does not belong to the signed-in account."
             )
@@ -284,46 +287,58 @@ class StatsPlusAuthProvider(
         refresh_token: StatsPlusRefreshToken,
         scopes: list[str],
     ) -> OAuthToken:
-        new_refresh_token = new_token("mrt")
-        try:
-            grant = await self.grant_store.rotate_refresh_token(
-                refresh_token.grant_id, new_hash=hash_refresh_token(new_refresh_token), now=self._clock()
-            )
-        except LookupError as error:
-            raise TokenError(error="invalid_grant", error_description="grant no longer exists") from error
+        self._purge_expired()
+        grant = await self.grant_store.get(refresh_token.grant_id)
+        if grant is None:
+            raise TokenError(error="invalid_grant", error_description="grant no longer exists")
 
         # Confirm the underlying Firebase credential is still good, rather than only rolling
         # the MCP-issued refresh token: a viewer who disabled or deleted their Google account
         # (or was signed out everywhere) would otherwise keep getting fresh MCP access tokens
         # forever, each one still able to call `/api` with a stale, unusable Firebase identity.
+        #
+        # This exchange runs *before* the MCP refresh token is rotated (review round 2, RR1): a
+        # transient Firebase failure must leave the client's already-stored MCP refresh token
+        # usable for the next retry. Rotating first and exchanging second (the previous order)
+        # meant a transient failure here still burned the old MCP refresh token, orphaning the
+        # grant - the next retry's `load_refresh_token` would already be refusing it.
         firebase_refresh_token = decrypt_refresh_token(grant.encrypted_refresh_token, self.encryption_key)
         try:
             exchanged = await firebase_exchange_refresh_token(
                 firebase_refresh_token, api_key=self.firebase_api_key, client=self._firebase_http_client
             )
         except ExchangeRefused as error:
-            await self.grant_store.delete(grant.id)
-            if self._on_grant_revoked is not None:
-                await self._on_grant_revoked(grant.id)
+            await self._delete_grant(grant.id)
             raise TokenError(
                 error="invalid_grant", error_description="StatsPlus sign-in was revoked; sign in again."
             ) from error
         except ExchangeUnavailable as error:
-            # Transient: the MCP refresh token above already rotated, so the *next* refresh
-            # would fail if the old one were reused anyway; do not delete the grant, only fail
-            # this attempt. `invalid_request` (rather than `invalid_grant`/`invalid_client`) is
-            # the token-endpoint error least likely to make a client treat this as permanent.
+            # Transient: neither the grant nor its MCP refresh token have been touched, so the
+            # client's existing refresh token is still good for a retry. `invalid_request`
+            # (rather than `invalid_grant`/`invalid_client`) is the token-endpoint error least
+            # likely to make a client treat this as permanent and discard that stored token.
             raise TokenError(
                 error="invalid_request",
                 error_description=f"StatsPlus sign-in could not be refreshed right now: {error}",
             ) from error
 
+        encrypted_refresh_token = grant.encrypted_refresh_token
         if exchanged.refresh_token != firebase_refresh_token:
-            await self.grant_store.update_encrypted_refresh_token(
-                grant.id, encrypt_refresh_token(exchanged.refresh_token, self.encryption_key)
+            encrypted_refresh_token = encrypt_refresh_token(exchanged.refresh_token, self.encryption_key)
+            await self.grant_store.update_encrypted_refresh_token(grant.id, encrypted_refresh_token)
+
+        new_refresh_token = new_token("mrt")
+        try:
+            grant = await self.grant_store.rotate_refresh_token(
+                grant.id, new_hash=hash_refresh_token(new_refresh_token), now=self._clock()
             )
+        except LookupError as error:
+            raise TokenError(error="invalid_grant", error_description="grant no longer exists") from error
+
         if self._on_refresh_exchanged is not None:
-            self._on_refresh_exchanged(grant.id, exchanged.id_token, exchanged.expires_in)
+            self._on_refresh_exchanged(
+                grant.id, encrypted_refresh_token, exchanged.id_token, exchanged.expires_in
+            )
 
         access_token = self._mint_access_token(
             client_id=client.client_id,
@@ -355,7 +370,7 @@ class StatsPlusAuthProvider(
         if isinstance(token, StatsPlusAccessToken):
             self._access_tokens.pop(token.token, None)
         else:
-            await self.grant_store.delete(token.grant_id)
+            await self._delete_grant(token.grant_id)
 
     async def revoke_access_tokens_for_grant(self, grant_id: str) -> None:
         """Revokes every still-live access token minted for `grant_id`, so a request already
@@ -368,11 +383,24 @@ class StatsPlusAuthProvider(
 
     # -- helpers -----------------------------------------------------
 
+    async def _delete_grant(self, grant_id: str) -> None:
+        """The one path every grant deletion goes through (review round 2, RR6): deletes the
+        grant and, if the caller supplied one, runs `on_grant_revoked` so `remote/app.py` drops
+        the grant's cached `StatsPlusAPI` and revokes its still-live access tokens. Before this,
+        `revoke_token`'s own refresh-token-revocation path deleted the grant directly, so a
+        refresh token revoked through the SDK's own revocation endpoint left that grant's access
+        tokens and cached API client behind."""
+
+        await self.grant_store.delete(grant_id)
+        if self._on_grant_revoked is not None:
+            await self._on_grant_revoked(grant_id)
+
     def _purge_expired(self) -> None:
         """Drops pending logins, authorization codes and access tokens whose TTL has already
-        passed, called on `authorize` (a steady, moderate-traffic entry point) so an abandoned
-        flow's entries do not sit forever: nothing here previously purged an entry that was
-        created and then never looked up again."""
+        passed, called on `authorize` and on `exchange_refresh_token` (both steady,
+        moderate-traffic entry points) so an abandoned flow's entries do not sit forever:
+        nothing here previously purged an entry that was created and then never looked up
+        again."""
 
         now = self._clock()
         for flow_id, pending in list(self._pending.items()):
