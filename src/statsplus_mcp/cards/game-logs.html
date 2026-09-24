@@ -81,7 +81,7 @@
       }
     });
     if (line != null) s += `<line class="line" x1="${L}" x2="${W}" y1="${y(line)}" y2="${y(line)}"/>`;
-    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${stat} by game against his season average">${s}</svg>`;
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${stat} by game against the chart line">${s}</svg>`;
   }
 
   const LINE_SOURCE_LABEL = { season_average: "Season avg", filtered_average: "Filtered avg", posted_line: "Line" };

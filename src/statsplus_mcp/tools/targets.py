@@ -10,8 +10,11 @@ from statsplus_mcp.vocabulary import (
     BASE_LABELS,
     RANK_SCALE,
     flip_matchup_rank,
+    row_metric,
     share_text,
     slice_label,
+    threshold_text,
+    tip_text,
     vs_league_text,
 )
 
@@ -58,7 +61,7 @@ def _target(item: dict[str, Any]) -> dict[str, Any]:
         {
             "base": BASE_LABELS.get(q["base"], q["base"]),
             "slice": slice_label(q["base"], q["slice_key"]),
-            "rule": f"{_COMPARATOR.get(q['comparator'], q['comparator'])} {share_text(q['threshold'])}",
+            "rule": f"{_COMPARATOR.get(q['comparator'], q['comparator'])} {threshold_text(q['threshold'])}",
         }
         for q in target.get("qualifiers") or []
     ]
@@ -69,7 +72,7 @@ def _target(item: dict[str, Any]) -> dict[str, Any]:
             season = (metric.get("opponent") or {}).get("season") or {}
             metrics.append(
                 {
-                    "metric": metric.get("label") or metric.get("key"),
+                    "metric": row_metric(entry["base"], metric["key"]),
                     "opponent_rank": flip_matchup_rank(season.get("rank")),
                     "vs_league": vs_league_text(season.get("percent_vs_league_average")),
                 }
@@ -104,7 +107,7 @@ def _target(item: dict[str, Any]) -> dict[str, Any]:
             "label": _team_label(game),
             "opposing_team": (game.get("opposing_team") or {}).get("tricode"),
             "state": (game.get("status") or {}).get("state"),
-            "tip": (game.get("status") or {}).get("label"),
+            "tip": tip_text(game.get("status") or {}),
         },
         "evidence": availability.get("status"),
         "unavailable_reason": _REASONS.get(reason, reason) if reason else None,
@@ -131,7 +134,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
             continue
         g = t["game"]
         lines.append(
-            f"{head}: {t['status']} in {g['label']} ({g['state']}, {g['tip']}); opposing team {g['opposing_team']}; "
+            f"{head}: {t['status']} in {g['label']} ({g['state']}{', ' + g['tip'] if g['tip'] else ''}); opposing team {g['opposing_team']}; "
             f"evidence {t['evidence']}"
             + (f" ({t['unavailable_reason']})" if t["unavailable_reason"] else "")
             + "."

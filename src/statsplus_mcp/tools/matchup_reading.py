@@ -60,18 +60,24 @@ def season_window(player: dict[str, Any], market: str) -> dict[str, Any]:
 
 
 def season_score(window: dict[str, Any]) -> dict[str, Any] | None:
-    """The market's Season score: the Blend, or the single component a one-Base market carries.
+    """The market's score cell: the Blend, or the single component a one-Base market carries.
 
     Defensive markets (TOV, STL, BLK, STKS) omit `blend` because they have one
-    `traditional` component; that component *is* their score, unchanged.
+    `traditional` component; that component is their score, unchanged, and the
+    cell's `no_blend_component` names it (the web app's Score Matrix shows no Blend there).
     """
 
     blend = window.get("blend")
     if blend and blend.get("value") is not None:
-        return blend
-    components = [c for c in (window.get("components") or {}).values() if c and c.get("value") is not None]
+        return score_cell(blend)
+    components = [
+        (base, c) for base, c in (window.get("components") or {}).items() if c and c.get("value") is not None
+    ]
     if len(components) == 1 and not window.get("missing_inputs"):
-        return components[0]
+        base, component = components[0]
+        cell = score_cell(component)
+        cell["no_blend_component"] = BASE_LABELS.get(base, base)
+        return cell
     return None
 
 
@@ -126,7 +132,9 @@ def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, mark
     rows = [
         row
         for row in (opponent.get("defense_sheet") or {}).get(base) or []
-        if market in (row.get("markets") or []) and (row.get("season") or {}).get("rank") is not None
+        if market in (row.get("markets") or [])
+        and (row.get("season") or {}).get("rank") is not None
+        and (row.get("season") or {}).get("percent_vs_league_average") is not None
     ]
     scored_rows = [r for r in rows if split_row_key(r["key"])[1] != "POSS"]
     rows = scored_rows or rows
@@ -141,7 +149,7 @@ def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, mark
         top_slice = max({split_row_key(r["key"])[0] for r in by_slice}, key=lambda s: (shares[s], s))
         rows = [r for r in by_slice if split_row_key(r["key"])[0] == top_slice]
         share = shares[top_slice]
-    row = max(rows, key=lambda r: abs(r["season"].get("percent_vs_league_average") or 0))
+    row = max(rows, key=lambda r: abs(r["season"]["percent_vs_league_average"]))
     return Driver(base, row["key"], row["season"], share)
 
 

@@ -16,6 +16,25 @@ def test_games_are_named_by_teams(query):
     assert match.game is not None and match.game["game_id"] == "0022501151"
 
 
+# Live /games/slate sends team names as the string "None" (seen 2026-09-24 on the 2026-04-10 Slate).
+LIVE_SHAPE_GAMES = [
+    {**g, "away_team": {**g["away_team"], "name": "None"}, "home_team": {**g["home_team"], "name": "None"}}
+    for g in GAMES
+]
+
+
+@pytest.mark.parametrize(
+    "query", ["DET @ CHA", "Pistons at Hornets", "Detroit", "Charlotte", "Hornets", "Charlotte Hornets"]
+)
+def test_teams_are_named_even_when_the_slate_sends_no_names(query):
+    match = resolve_game(query, LIVE_SHAPE_GAMES)
+    assert match.game is not None and match.game["game_id"] == "0022501151"
+
+
+def test_a_team_name_never_matches_the_string_none():
+    assert resolve_game("None @ CHA", LIVE_SHAPE_GAMES).game is None
+
+
 def test_unknown_game_lists_the_slate():
     match = resolve_game("LAL @ SAS", GAMES)
     assert match.game is None
