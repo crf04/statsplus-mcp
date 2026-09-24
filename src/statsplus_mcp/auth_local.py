@@ -59,8 +59,11 @@ class FirebaseTokenProvider:
             client=client,
         )
 
-    def invalidate(self) -> None:
-        self._cached = None
+    def invalidate(self, token: str) -> None:
+        """Drop `token` after the /api refused it, unless a newer token has already replaced it."""
+
+        if self._cached and self._cached.token == token:
+            self._cached = None
 
     async def token(self) -> str:
         async with self._lock:
@@ -88,7 +91,12 @@ class FirebaseTokenProvider:
         if response.status_code != 200:
             code = _error_code(response)
             raise AuthError(f"Firebase token exchange was refused ({response.status_code} {code}).")
-        body = response.json()
+        try:
+            body = response.json()
+        except ValueError as error:
+            raise AuthError("Firebase token exchange returned a response that is not JSON.") from error
+        if not isinstance(body, dict):
+            raise AuthError("Firebase token exchange returned an unexpected response.")
         token = body.get("id_token")
         if not token:
             raise AuthError("Firebase token exchange returned no id_token.")

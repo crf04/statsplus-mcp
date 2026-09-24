@@ -30,7 +30,8 @@ Params = Sequence[tuple[str, str]]
 class TokenProvider(Protocol):
     async def token(self) -> str: ...
 
-    def invalidate(self) -> None: ...
+    def invalidate(self, token: str) -> None:
+        """Drop `token` if it is still the cached one; a newer token is kept."""
 
 
 class EndpointNotAllowed(ValueError):
@@ -51,18 +52,23 @@ class APIError(RuntimeError):
         self.message = message
 
 
+def _flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes"}
+
+
 @dataclass(frozen=True)
 class Settings:
     base_url: str
-    send_date_to: bool = False
+    send_date_to: bool = False  # STATSPLUS_GAME_LOGS_DATE_TO: crf04/statsplus-backend#307 is deployed
+    sheet_filters: bool = False  # STATSPLUS_SHEET_FILTERS: crf04/statsplus-backend#308 is deployed
     timeout_seconds: float = 20.0
 
     @classmethod
     def from_env(cls) -> Settings:
         return cls(
             base_url=os.environ.get("STATSPLUS_API_BASE_URL", ""),
-            send_date_to=os.environ.get("STATSPLUS_GAME_LOGS_DATE_TO", "").strip().lower()
-            in {"1", "true", "yes"},
+            send_date_to=_flag("STATSPLUS_GAME_LOGS_DATE_TO"),
+            sheet_filters=_flag("STATSPLUS_SHEET_FILTERS"),
         )
 
 
@@ -99,25 +105,32 @@ class StatsPlusAPI:
     async def get(self, path: str, params: Params = ()) -> Any:
         if path not in ALLOWED_PATHS:
             raise EndpointNotAllowed(f"{path!r} is not an allowlisted StatsPlus endpoint.")
-        response = await self._send(path, params)
+        token, response = await self._send(path, params)
         if response.status_code == 401:
-            # A revoked or expired ID token: refresh once, then give up.
-            self.tokens.invalidate()
-            response = await self._send(path, params)
+            # A revoked or expired ID token: refresh once, then give up. Only the
+            # token that was refused is dropped, so parallel 401s share one exchange.
+            self.tokens.invalidate(token)
+            _, response = await self._send(path, params)
         if response.status_code >= 400:
             raise _api_error(response)
-        return response.json()
+        try:
+            return response.json()
+        except ValueError as error:
+            raise APIError(
+                response.status_code, "invalid_response", "StatsPlus returned a response that is not JSON."
+            ) from error
 
-    async def _send(self, path: str, params: Params) -> httpx.Response:
+    async def _send(self, path: str, params: Params) -> tuple[str, httpx.Response]:
         token = await self.tokens.token()
         try:
-            return await self._http().get(
+            response = await self._http().get(
                 path, params=list(params), headers={"Authorization": f"Bearer {token}"}
             )
         except httpx.HTTPError as error:
             raise APIError(
                 0, "network_error", f"StatsPlus could not be reached ({type(error).__name__})."
             ) from error
+        return token, response
 
     # Typed helpers, one per allowlisted endpoint.
 

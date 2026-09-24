@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 import httpx
 import pytest
 
@@ -13,6 +15,7 @@ from statsplus_mcp.api import (
     StatsPlusAPI,
     api_root,
 )
+from statsplus_mcp.auth_local import FirebaseTokenProvider
 
 pytestmark = pytest.mark.anyio
 
@@ -81,6 +84,38 @@ async def test_a_401_refreshes_the_token_once():
     assert tokens.invalidated == 1
 
 
+async def test_parallel_401s_share_one_token_exchange():
+    exchanges: list[str] = []
+
+    def google(request: httpx.Request) -> httpx.Response:
+        exchanges.append("x")
+        return httpx.Response(200, json={"id_token": f"id-{len(exchanges)}", "expires_in": "3600"})
+
+    def refuse_the_first_token(request: httpx.Request) -> httpx.Response | None:
+        if request.headers["Authorization"] == "Bearer id-1":
+            return httpx.Response(401, json={"error": {"code": "invalid_token", "message": "expired"}})
+        return httpx.Response(200, json=[])
+
+    class Transport(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            await asyncio.sleep(0)  # let the parallel requests interleave
+            return refuse_the_first_token(request)
+
+    tokens = FirebaseTokenProvider(
+        "web-key", "refresh-1", client=httpx.AsyncClient(transport=httpx.MockTransport(google))
+    )
+    api = StatsPlusAPI(Settings(base_url="https://statsplus.test"), tokens, transport=Transport())
+    assert await asyncio.gather(*(api.players() for _ in range(5))) == [[]] * 5
+    assert len(exchanges) == 2  # the first token, then exactly one refresh
+
+
+async def test_a_non_json_success_is_an_api_error():
+    transport = FixtureTransport({"/games/slate": lambda r: httpx.Response(200, text="<html>proxy</html>")})
+    with pytest.raises(APIError) as caught:
+        await make_api(transport).slate("2026-04-10")
+    assert (caught.value.status, caught.value.code) == (200, "invalid_response")
+
+
 async def test_backend_errors_keep_the_documented_code():
     transport = FixtureTransport(
         {
@@ -101,9 +136,13 @@ def test_api_root_normalizes_the_base_url():
         api_root("  ")
 
 
-def test_settings_read_the_date_to_switch(monkeypatch):
+def test_settings_read_the_date_to_and_sheet_filter_switches(monkeypatch):
     monkeypatch.setenv("STATSPLUS_API_BASE_URL", "https://x.test")
     monkeypatch.delenv("STATSPLUS_GAME_LOGS_DATE_TO", raising=False)
+    monkeypatch.delenv("STATSPLUS_SHEET_FILTERS", raising=False)
     assert Settings.from_env().send_date_to is False
+    assert Settings.from_env().sheet_filters is False  # off by default until statsplus-backend#308 deploys
     monkeypatch.setenv("STATSPLUS_GAME_LOGS_DATE_TO", "1")
+    monkeypatch.setenv("STATSPLUS_SHEET_FILTERS", "1")
     assert Settings.from_env().send_date_to is True
+    assert Settings.from_env().sheet_filters is True

@@ -69,9 +69,27 @@ async def test_invalidate_forces_a_new_exchange():
     client, seen = google([token_response("id-1"), token_response("id-2")])
     provider = FirebaseTokenProvider("web-key", "refresh-1", client=client)
     await provider.token()
-    provider.invalidate()
+    provider.invalidate("id-1")
     assert await provider.token() == "id-2"
     assert len(seen) == 2
+
+
+async def test_invalidating_a_stale_token_keeps_the_newer_one():
+    client, seen = google([token_response("id-1"), token_response("id-2")])
+    provider = FirebaseTokenProvider("web-key", "refresh-1", client=client)
+    await provider.token()
+    provider.invalidate("id-1")
+    assert await provider.token() == "id-2"
+    provider.invalidate("id-1")  # a late 401 for the old token
+    assert await provider.token() == "id-2"
+    assert len(seen) == 2
+
+
+async def test_a_non_json_success_is_an_auth_error():
+    client, _ = google([httpx.Response(200, text="<html>captive portal</html>")])
+    provider = FirebaseTokenProvider("web-key", "refresh-1", client=client)
+    with pytest.raises(AuthError, match="not JSON"):
+        await provider.token()
 
 
 async def test_a_refused_exchange_raises_without_leaking_secrets():

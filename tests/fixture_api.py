@@ -28,7 +28,7 @@ class StaticTokens:
     async def token(self) -> str:
         return "test-id-token"
 
-    def invalidate(self) -> None:
+    def invalidate(self, token: str) -> None:
         self.invalidated += 1
 
 
@@ -66,6 +66,19 @@ class FixtureTransport(httpx.AsyncBaseTransport):
                 )
             return httpx.Response(200, json=load(file.name))
         if path == "/games/game_logs":
+            # Like the backend, resolve `player_name` itself: a full name it knows gets
+            # logs (the same body for anyone), anything else is 404 resource_not_found.
+            known = {name.casefold() for name in load("players.json")}
+            if request.url.params.get("player_name", "").casefold() not in known:
+                return httpx.Response(
+                    404,
+                    json={
+                        "error": {
+                            "code": "resource_not_found",
+                            "message": "The requested player was not found.",
+                        }
+                    },
+                )
             return httpx.Response(200, json=load("game-logs-cade-cunningham.json"))
         if path == "/players":
             return httpx.Response(200, json=load("players.json"))
@@ -76,10 +89,19 @@ class FixtureTransport(httpx.AsyncBaseTransport):
     def paths(self) -> list[str]:
         return [r.url.path for r in self.requests]
 
+    def game_log_params(self) -> list[list[tuple[str, str]]]:
+        """The query of every /games/game_logs request, in order."""
 
-def make_api(transport: FixtureTransport | None = None, *, send_date_to: bool = False) -> StatsPlusAPI:
+        return [
+            list(r.url.params.multi_items()) for r in self.requests if r.url.path == "/api/games/game_logs"
+        ]
+
+
+def make_api(
+    transport: FixtureTransport | None = None, *, send_date_to: bool = False, sheet_filters: bool = False
+) -> StatsPlusAPI:
     return StatsPlusAPI(
-        Settings(base_url="https://statsplus.test", send_date_to=send_date_to),
+        Settings(base_url="https://statsplus.test", send_date_to=send_date_to, sheet_filters=sheet_filters),
         StaticTokens(),
         transport=transport or FixtureTransport(),
     )
