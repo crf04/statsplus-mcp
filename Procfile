@@ -1,0 +1,1 @@
+remote: statsplus-mcp-remote

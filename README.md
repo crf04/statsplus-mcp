@@ -6,8 +6,10 @@ defenses like that one, and your Targets. It reads the StatsPlus backend `/api`
 and returns short, relabelled results, and it never computes statistics of its own.
 
 Contract: crf04/statsplus#91 (tool shapes from crf04/statsplus#80, as revised
-there). This release is the local, owner-only stdio server (crf04/statsplus-mcp#1).
-Cards, remote sign-in and operations come later.
+there). It runs two ways: the local, owner-only stdio server (crf04/statsplus-mcp#1),
+and a remote Streamable HTTP server with Google sign-in through Firebase
+(crf04/statsplus-mcp#3), so any viewer can add the connector in claude.ai and get
+answers from their own StatsPlus account. Cards and operations come later.
 
 ## Tools
 
@@ -91,6 +93,52 @@ Then try:
 2. "How's Cade Cunningham's matchup against Charlotte?"
 3. "Show his game logs against defenses like that."
 4. "Do any of my Targets hit that night?"
+
+## Remote server (crf04/statsplus-mcp#3)
+
+`statsplus-mcp-remote` runs the Streamable HTTP server: it is its own OAuth 2.1
+authorization server (built on the MCP Python SDK's
+`OAuthAuthorizationServerProvider`), with a Google sign-in page it serves itself
+at `/login` (Firebase `signInWithPopup(GoogleAuthProvider)`). A viewer adds the
+connector's public URL (`https://<host>/mcp`) in claude.ai, web, Desktop or
+mobile, signs in with Google, and every tool call after that runs against their
+own StatsPlus account, never the owner's.
+
+Discovery, Dynamic Client Registration, PKCE and the token endpoint are the
+SDK's; this server supplies the Firebase bridge and the grant store: one row per
+signed-in viewer (`migrations/0001_grants.sql`) holding their Firebase uid, their
+**encrypted** Firebase refresh token, and a **hashed**, rotating MCP refresh
+token. See [AGENTS.md](AGENTS.md) and `src/statsplus_mcp/remote/` for the design
+(entry point 4) and crf04/statsplus-mcp#3 for the contract.
+
+### Remote environment
+
+In addition to `STATSPLUS_API_BASE_URL`, `STATSPLUS_GAME_LOGS_DATE_TO` and
+`STATSPLUS_SHEET_FILTERS` above:
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `STATSPLUS_FIREBASE_API_KEY` | Yes | The StatsPlus Firebase web API key (public; same as the web app's). |
+| `STATSPLUS_FIREBASE_PROJECT_ID` | Yes | The Firebase project id, e.g. `statsplus-xxxxx`. Used to verify ID tokens (`aud`/`iss`) and to build the login page's `authDomain` (`<project-id>.firebaseapp.com`). |
+| `STATSPLUS_GRANT_ENCRYPTION_KEY` | Yes | A Fernet key (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`) that encrypts every stored Firebase refresh token. Rotating it signs everyone out (existing grants can no longer be decrypted); treat it like a password. |
+| `DATABASE_URL` | Yes | The MCP's **own** Postgres (`migrations/0001_grants.sql`), not the backend's database. A standard `postgresql://` DSN. |
+| `STATSPLUS_ISSUER_URL` | Yes | This server's own public HTTPS URL, e.g. `https://statsplus-mcp.up.railway.app` (no path). The connector URL viewers add is `<this>/mcp`; the login page is `<this>/login`. |
+
+No Firebase Admin service account is used or needed: ID tokens are verified
+against Google's public certs (JWKS), and ID tokens are minted from the stored
+refresh token at `securetoken.googleapis.com`, exactly as the local server does
+for the owner (`auth_local.py`), just once per grant instead of once per process.
+
+### Deploying (Railway)
+
+`railway.json`, `Procfile` and `runtime.txt` (matching the backend's own layout)
+describe the always-on service: `railway.json`'s `preDeployCommand` runs
+`scripts/migrate.py` (applies `migrations/*.sql`, idempotently) before every
+deploy, and `Procfile` starts `statsplus-mcp-remote`, which reads `PORT` from
+the environment. Deploying it in the backend's Railway project, provisioning its
+own Postgres, and setting the secrets above are **owner steps**, listed as unmet
+live checks below; this task did not deploy anything or touch the Railway or
+Firebase consoles.
 
 ## Known gaps
 
