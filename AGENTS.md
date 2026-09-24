@@ -29,14 +29,16 @@ simpler; ask for one only when a number would otherwise be wrong.
 
 | Path | Role |
 | --- | --- |
-| `src/statsplus_mcp/server.py` | Builds the `MCPServer`: the four tools and the `statsplus://vocabulary` resource |
+| `src/statsplus_mcp/server.py` | Builds the `MCPServer`: the four tools and the `statsplus://vocabulary` resource. Its `call()` dispatch owns limits -> cache -> run -> log for every tool call, and passes the OAuth kwargs (`auth_server_provider`/`auth`/`auth_errors`/`auth_error_text`) through to `MCPServer` and the remote server |
 | `src/statsplus_mcp/api.py` | The `/api` client, the endpoint allowlist and the backend error shape |
+| `src/statsplus_mcp/envutil.py` | The env-var parsers (`flag`, `required`, `env_int`, `env_float`) shared by `api.Settings`, `remote.settings.RemoteSettings` and `ops`' settings |
 | `src/statsplus_mcp/auth_local.py` | The owner's Firebase refresh token exchanged for a cached ID token (stdio) |
 | `src/statsplus_mcp/vocabulary.py` | Filter labels, Bases, the 1-30 rank scale, rank encoding, score labels, the resource text |
 | `src/statsplus_mcp/resolve.py` | Game names and player names mapped to backend identities, or `needs_choice` |
 | `src/statsplus_mcp/results.py` | The `CallToolResult` wrapper: text always, `structuredContent` only for MCP Apps clients |
 | `src/statsplus_mcp/tools/` | One module per tool, plus `matchup_reading.py`, shared by Slate and Matchup |
 | `src/statsplus_mcp/cards/` | The Slate, Matchup and Game-log `ui://` cards (crf04/statsplus-mcp#2): `shared.css` and `bridge.js` are inlined into each card at serve time |
+| `src/statsplus_mcp/ops/` | Per-uid limits (`limits.py`), the shared Slate/Matchup cache (`cache.py`) and the structured tool-call log (`call_log.py`), wired into `server.py`'s dispatch (crf04/statsplus-mcp#4) |
 | `tests/fixtures/` | `/api` responses built from the backend documentation |
 | `tests/fixture_api.py` | An httpx transport that serves those fixtures and records every request |
 | `tests/smoke_server.py` | The real server on stdio over the fixture transport, for the smoke test |

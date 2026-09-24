@@ -61,6 +61,7 @@ python3 -m venv .venv
 | `STATSPLUS_LIMIT_PER_MINUTE` | No | Default `20`. The per-uid (Firebase uid remote, `owner` stdio) tool-call cap per rolling minute. A capped call returns `limit_reached` as data, not a transport error. In-process only: correct for a single Railway replica. |
 | `STATSPLUS_LIMIT_PER_DAY` | No | Default `300`. The per-uid daily tool-call cap, independent of the per-minute one. |
 | `STATSPLUS_CACHE_TODAY_TTL_SECONDS` | No | Default `60`. How long a `get_slate`/`get_matchup` result for today's Slate date stays in the shared cache. A past Slate date is cached indefinitely, since it never changes; `get_targets` and `query_game_logs` are per-user and are never put in this cache. |
+| `STATSPLUS_CACHE_MAX_ENTRIES` | No | Default `500`. Caps the shared cache's entry count; over the cap, the least recently used entry is evicted first. |
 
 The server starts and lists its tools without these variables. A tool call then
 reports which variable is missing.
@@ -77,10 +78,15 @@ All of it is in-process state, correct for one Railway replica:
   error. `STATSPLUS_LIMIT_PER_MINUTE`/`STATSPLUS_LIMIT_PER_DAY` default to `20`/`300`
   pending the demo rehearsal's measured call counts (crf04/statsplus#90/#91).
 - **Cache.** Trimmed `get_slate` and `get_matchup` results are shared across every
-  viewer, keyed by date (and game, and player). A past Slate date is held
-  indefinitely; today's date ("today" in US Eastern, the Slate date convention) is
-  held for `STATSPLUS_CACHE_TODAY_TTL_SECONDS` (default 60s). `get_targets` and
-  `query_game_logs` are per-user and are never cached.
+  viewer, keyed by date (and game, and player; `date=None` resolves to the current
+  US Eastern date before it becomes a key, and a `get_matchup` game/player key
+  folds case and whitespace only). A past Slate date is held indefinitely; today's
+  date ("today" in US Eastern, the Slate date convention) is held for
+  `STATSPLUS_CACHE_TODAY_TTL_SECONDS` (default 60s). The cache is capped at
+  `STATSPLUS_CACHE_MAX_ENTRIES` (default 500), evicting the least recently used
+  entry first. `get_targets` and `query_game_logs` are per-user and are never
+  cached; a result degraded by a transient backend problem (e.g. one game's
+  Matchup failing on a `get_slate` call) is never cached either.
 - **Logs.** One JSON line per tool call to stdout, with a hashed (never raw) uid,
   the tool and its arguments, latency, backend calls made, response size, whether
   the cache was hit, and the outcome (`ok`, `error` or `limit`). No third party, no
