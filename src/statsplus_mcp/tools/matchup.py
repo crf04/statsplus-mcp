@@ -175,7 +175,7 @@ async def _unscheduled(
         if player and reason in ("player_not_found", "no_player_diet"):
             return _player_not_scored(player, found, player_team, reason, names)
         candidates = error.details.get("candidates") if error.code == "invalid_input" else None
-        if not candidates:
+        if not candidates or not player:
             raise
         # Namesakes the backend could not tell apart: the user picks one by team.
         choices = sorted(

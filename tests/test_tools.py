@@ -522,8 +522,12 @@ async def test_unscheduled_ranks_are_flipped_onto_the_shared_scale(call):
 async def test_unscheduled_ids_never_reach_the_model(call, key):
     result = await call("get_matchup", CALLS[key])
     blob = text_of(result) + json.dumps(result.structured_content)
-    for player in load("matchup-unscheduled-det-cha.json")["players"]:
+    body = load("matchup-unscheduled-det-cha.json")
+    for player in body["players"]:
         assert str(player["canonical_id"]) not in blob
+        assert str(player["team_id"]) not in blob
+    for team in body["teams"]:
+        assert str(team["team_id"]) not in blob
     assert "canonical_id" not in blob and "player_id" not in blob and "team_id" not in blob
 
 
@@ -747,6 +751,28 @@ async def test_unscheduled_namesakes_come_back_as_a_choice_by_team(call):
     assert "- Jalen Williams (OKC)" in text and "- Jalen Williams (PHX)" in text
     assert "- Jalen Williams\n" in text  # a candidate the catalog names no team for
     assert "Name (TEAM)" in text
+
+
+async def test_unscheduled_namesake_error_details_stay_server_side(call):
+    result = await call(
+        "get_matchup", {"player": "Jalen Williams", "opponent": "CHA"}, via=_two_jalen_williams([])
+    )
+    blob = text_of(result) + json.dumps(result.structured_content)
+    assert set(result.structured_content) == {"needs_choice", "reason"}
+    for backend_only in ("candidates", "parameters", "player_name", "narrow it with player_team"):
+        assert backend_only not in blob
+
+
+async def test_a_namesake_error_in_team_mode_raises_as_a_backend_error(call):
+    def route(_request: httpx.Request) -> httpx.Response:
+        details = {"parameter": "team", "candidates": [{"name": "X", "team": "DET"}]}
+        error = {"code": "invalid_input", "message": "Unexpected.", "details": details}
+        return httpx.Response(400, json={"error": error})
+
+    via = FixtureTransport({"/matchups/unscheduled": route})
+    result = await call("get_matchup", CALLS["get_matchup_unscheduled_team"], via=via)
+    assert result.is_error
+    assert "StatsPlus returned an error (400 invalid_input): Unexpected." in text_of(result)
 
 
 async def test_unscheduled_name_with_a_team_sends_player_team(call):
