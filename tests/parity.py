@@ -49,8 +49,10 @@ def _int_found(key: str | None, value: int, text: str) -> bool:
 
 
 def _range_stated(low: int, high: int, text: str) -> bool:
-    """A rank range reads "ranks low-high" or, in words, "ranked low–high of 30"."""
+    """A rank range reads "ranks low-high" or, in words, "ranked low–high of 30" ("rank 8 of 30" for one)."""
 
+    if low == high and re.search(rf"(?<![\d.])rank {low} of ", text):
+        return True
     return f"ranks {low}-{high}" in text or f"ranked {low}–{high} of " in text
 
 

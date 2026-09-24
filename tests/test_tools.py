@@ -992,3 +992,17 @@ def test_the_server_instructions_say_favourable_tov_means_more_turnovers():
     from statsplus_mcp.server import instructions
 
     assert "for TOV, favourable means more turnovers" in instructions(sheet_filters=False)
+
+
+@pytest.mark.parametrize("ranks", [[1, 1], [8, 8], [30, 30]])
+@pytest.mark.parametrize("sheet_filters", [False, True])
+async def test_a_single_rank_filter_keeps_parity(call, ranks, sheet_filters):
+    # A one-team range reads "rank 8 of 30", not "ranked 8–8 of 30".
+    vs = SHEET_CALLS if sheet_filters else CALLS
+    arguments = {**vs["query_game_logs"], "vs": [{**vs["query_game_logs"]["vs"][0], "ranks": ranks}]}
+    result = await call("query_game_logs", arguments, sheet_filters=sheet_filters)
+    assert not result.is_error, text_of(result)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+    # The singular spelling states only a one-team range, and only its own rank.
+    assert missing_from_text({"ranks": [8, 9]}, "rank 8 of 30") == ["$.ranks=[8, 9]"]
+    assert missing_from_text({"ranks": [8, 8]}, "rank 18 of 30") == ["$.ranks=[8, 8]"]
