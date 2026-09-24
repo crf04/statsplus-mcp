@@ -149,7 +149,7 @@
       <div class="metrics">
         <div class="metric"><div class="k">Raw</div><div class="v">${fmt(raw)}</div><div class="from">from <b>${fmt(sraw)}</b></div>${fmtChg(disp ? disp.raw_change_pct : null)}</div>
         <div class="metric"><div class="k">Per 36</div><div class="v">${fmt(p36)}</div><div class="from">from <b>${fmt(sp36)}</b></div>${fmtChg(disp ? disp.per36_change_pct : null)}</div>
-        <div class="metric"><div class="k">Over avg</div><div class="v">${over || "n/a"}</div><div class="from">${overPct != null ? overPct.toFixed(0) + "%" : "n/a"} · L5 <b>${overL5 || "n/a"}</b> · L10 <b>${overL10 || "n/a"}</b></div></div>
+        <div class="metric"><div class="k">Over avg</div><div class="v">${over || "n/a"}</div><div class="from">${overPct != null ? fmt(overPct) + "%" : "n/a"} · L5 <b>${overL5 || "n/a"}</b> · L10 <b>${overL10 || "n/a"}</b></div></div>
       </div>
       ${chips}
       <div class="legend"><span><i class="dash"></i>${esc(lineSourceLabel(d.line.source))} <b>${fmt(line)}</b></span><span><i class="sw" style="background:rgba(var(--up-rgb),.8)"></i>over</span><span><i class="sw" style="background:rgba(var(--down-rgb),.72)"></i>under</span></div>

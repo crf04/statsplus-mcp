@@ -52,6 +52,22 @@ for (const j of jobs) {
   const frame = page.frames()[1];
   const overflow = await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   if (overflow) errors.push(`${j.file}: horizontal overflow`);
+  // RC6: assert the Slate card's 8/6 shown-entry switch actually reacts to width
+  // (SHOWN_DESKTOP/SHOWN_PHONE in slate.html), and the game-log legend derives its
+  // label from display.line.source (LINE_SOURCE_LABEL in game-logs.html) rather
+  // than a hard-coded string.
+  if (j.card === "slate" && j.structured && j.structured.top) {
+    const shown = await frame.locator(".item").count();
+    const expected = Math.min(j.structured.top.length, j.width < 521 ? 6 : 8);
+    if (shown !== expected) errors.push(`${j.file}: expected ${expected} shown Slate items, got ${shown}`);
+  }
+  if (j.card === "game-logs" && j.structured && j.structured.line) {
+    const label = { season_average: "Season avg", filtered_average: "Filtered avg", posted_line: "Line" }[j.structured.line.source] || j.structured.line.source;
+    const legend = await frame.locator(".legend").first().innerText().catch(() => "");
+    if (j.structured.games && j.structured.games.length && !legend.includes(label)) {
+      errors.push(`${j.file}: legend missing line-source label "${label}" (got "${legend}")`);
+    }
+  }
   const height = (await page.evaluate(() => window.__log.sizes)).at(-1);
   console.log(`${j.file.padEnd(30)} height=${height}px`);
   await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}.png`, import.meta.url).pathname });

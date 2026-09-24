@@ -32,7 +32,7 @@ def reset_backend_calls() -> None:
 
 
 def note_backend_call() -> None:
-    """The one line `StatsPlusAPI.get` adds (Seam 3). A no-op when no tool call is in progress."""
+    """The one line `StatsPlusAPI.get` adds. A no-op when no tool call is in progress."""
 
     counter = _BACKEND_CALLS.get()
     if counter is not None:

@@ -1,4 +1,4 @@
-"""ops.limits: per-uid caps, their reset, `limit_reached` shape/text, and Seam 1 (caller identity)."""
+"""ops.limits: per-uid caps, their reset, `limit_reached` shape/text, and caller identity."""
 
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ def test_limit_reached_output_is_data_not_an_error_and_the_text_states_the_windo
     assert "60s" in output.text
 
 
-# --- Seam 1: caller identity -------------------------------------------------
+# --- caller identity ----------------------------------------------------------
 
 
 def test_caller_uid_is_owner_with_no_access_token_in_context():
@@ -112,7 +112,7 @@ async def test_caller_uid_reads_the_uid_off_a_simulated_authenticated_caller():
     from mcp.server.auth.provider import AccessToken
 
     class FakeAccessToken(AccessToken):
-        """Stands in for #3's provider-issued AccessToken subclass (Seam 1), which carries `uid`."""
+        """Stands in for crf04/statsplus-mcp#3's provider-issued AccessToken subclass, which carries `uid`."""
 
         uid: str
 

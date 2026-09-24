@@ -282,6 +282,20 @@ async def test_matchup_cache_key_folds_case_and_whitespace_but_not_wording(call,
     assert len(transport.requests) > made  # different wording for the same game: a cheap key misses it
 
 
+async def test_matchup_cache_key_includes_the_player(call, transport):
+    """A dropped `player` from the cache key (crf04/statsplus-mcp round-2 review RC6 mutation
+    survivor) would serve the second player's driver-specific answer from the first player's
+    cached entry: same game/date, different player must still be a cache miss."""
+
+    cache = SharedCache(clock=fixed_clock)
+    args = {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"}
+    await call("get_matchup", args, cache=cache)
+    made = len(transport.requests)
+
+    await call("get_matchup", {**args, "player": "Jalen Duren"}, cache=cache)
+    assert len(transport.requests) > made  # different player, same game/date: real backend fetch
+
+
 # --- O5: exactly one log line per call, including invalid dates and unexpected exceptions -----
 
 
@@ -321,22 +335,8 @@ async def test_an_unexpected_exception_is_logged_and_still_propagates_unchanged(
 
 
 # --- O6: test gaps named by the review -----------------------------------------
-
-
-async def test_cache_settings_from_env_reads_ttl_and_the_new_max_entries_var(monkeypatch):
-    monkeypatch.setenv("STATSPLUS_CACHE_TODAY_TTL_SECONDS", "12")
-    monkeypatch.setenv("STATSPLUS_CACHE_MAX_ENTRIES", "7")
-    settings = CacheSettings.from_env()
-    assert settings.today_ttl_seconds == 12.0
-    assert settings.max_entries == 7
-
-
-async def test_limiter_settings_from_env_reads_per_minute_and_per_day(monkeypatch):
-    monkeypatch.setenv("STATSPLUS_LIMIT_PER_MINUTE", "5")
-    monkeypatch.setenv("STATSPLUS_LIMIT_PER_DAY", "50")
-    settings = LimiterSettings.from_env()
-    assert settings.per_minute == 5
-    assert settings.per_day == 50
+# (env configurability of CacheSettings/LimiterSettings defaults is covered by
+# test_ops_cache.py and test_ops_limits.py; not duplicated here)
 
 
 async def test_an_auth_error_from_api_factory_is_mapped_to_stdios_sign_in_branch_and_logged(capsys):

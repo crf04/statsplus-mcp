@@ -83,7 +83,7 @@ def test_arguments_containing_a_pydantic_model_still_serialize():
     assert record["arguments"]["vs"] == [{"filter": "Play type: PnR ball handler", "ranks": [1, 8]}]
 
 
-# --- backend-call counter (Seam 3) -------------------------------------------
+# --- backend-call counter -----------------------------------------------------
 
 
 def test_backend_calls_is_zero_before_any_reset():

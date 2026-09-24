@@ -154,17 +154,20 @@ def build_server(
         started = time.perf_counter()
         reset_backend_calls()
 
-        if not valid_date(date):
-            error_text = f"date must be YYYY-MM-DD, got {date!r}."
+        def log(*, response_size: int, cache_hit: bool, outcome: str) -> None:
             log_call(
                 tool=tool,
                 uid=uid,
                 arguments=arguments,
                 latency_ms=(time.perf_counter() - started) * 1000,
-                response_size=len(error_text),
-                cache_hit=False,
-                outcome="error",
+                response_size=response_size,
+                cache_hit=cache_hit,
+                outcome=outcome,
             )
+
+        if not valid_date(date):
+            error_text = f"date must be YYYY-MM-DD, got {date!r}."
+            log(response_size=len(error_text), cache_hit=False, outcome="error")
             return error_result(error_text)
 
         decision = limiter.allow(uid)
@@ -196,36 +199,19 @@ def build_server(
             outcome = "error"
             error_text = f"StatsPlus returned an error ({error.status} {error.code}): {error.message}"
         except Exception:
-            log_call(
-                tool=tool,
-                uid=uid,
-                arguments=arguments,
-                latency_ms=(time.perf_counter() - started) * 1000,
-                response_size=0,
-                cache_hit=cache_hit,
-                outcome="error",
-            )
+            log(response_size=0, cache_hit=cache_hit, outcome="error")
             raise
         else:
             if output.error:
                 outcome = "error"
 
-        latency_ms = (time.perf_counter() - started) * 1000
         if output is None:
             result = error_result(error_text or "StatsPlus error.")
             response_size = len(error_text or "")
         else:
             result = to_result(output, structured=client_supports_apps(ctx))
             response_size = len(output.text) + (len(json.dumps(output.data)) if output.data else 0)
-        log_call(
-            tool=tool,
-            uid=uid,
-            arguments=arguments,
-            latency_ms=latency_ms,
-            response_size=response_size,
-            cache_hit=cache_hit,
-            outcome=outcome,
-        )
+        log(response_size=response_size, cache_hit=cache_hit, outcome=outcome)
         return result
 
     async def get_slate(ctx: Context, date: DateArg = None) -> CallToolResult:

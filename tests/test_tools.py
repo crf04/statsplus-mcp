@@ -584,52 +584,73 @@ async def test_game_logs_without_a_date_send_no_cutoff_or_season(call, transport
     assert data["applied"]["season"] == "current season"
 
 
-def _web_app_change(current, previous):
-    """MetricsDashboardRow.getChange: (current - previous) / previous * 100, 0/0 -> 0, N/0 -> None."""
-
-    if previous == 0:
-        return 0.0 if current == 0 else None
-    return round((current - previous) / previous * 100, 1)
-
-
-def _web_app_direction(current, season):
-    """PerformanceAverages getStatColor/getComparisonIcon: ratio > 1.05 up, < 0.95 down, else flat."""
-
-    if current is None or season is None:
-        return None
-    if season == 0:
-        return "flat" if current == 0 else "up"
-    ratio = current / season
-    return "up" if ratio > 1.05 else "down" if ratio < 0.95 else "flat"
-
-
 async def test_game_logs_display_arithmetic_matches_the_web_app(call):
+    # Expected values are hard-coded from the web-app formulas (MetricsDashboardRow.getChange,
+    # PerformanceAverages' getStatColor/getComparisonIcon) applied by hand to the
+    # game-logs-cade-cunningham.json fixture's averages/season_averages (filtered MIN 35.73,
+    # PTS 29.36, REB 5.91, AST 9.55; season MIN 35.1, PTS 25.8, REB 6.2, AST 9.1), not
+    # re-derived from the tool's own output. This must not re-implement the tool's formula:
+    # a re-implementation that also rounds per-36 before computing change/direction would
+    # reproduce the same bug it's meant to catch (crf04/statsplus-mcp round-2 review RC1).
     data = (await call("query_game_logs", CALLS["query_game_logs"])).structured_content
     display = data["display"]
     averages, season = data["averages"], data["season_averages"]
-    assert display["per36"]["PTS"] == round(averages["PTS"] / averages["MIN"] * 36, 1)
-    assert display["season_per36"]["PTS"] == round(season["PTS"] / season["MIN"] * 36, 1)
+    assert (averages["MIN"], averages["PTS"], averages["REB"], averages["AST"]) == (35.73, 29.36, 5.91, 9.55)
+    assert (season["MIN"], season["PTS"], season["REB"], season["AST"]) == (35.1, 25.8, 6.2, 9.1)
+
+    # Per-36 values shown by the card/text: rounded to 1 dp for display, same as the web app's
+    # formatNumber(..., 1) in PerformanceAverages / MetricsDashboardRow.
+    assert display["per36"]["PTS"] == 29.6  # 29.36 / 35.73 * 36 = 29.58186... -> 29.6
+    assert display["season_per36"]["PTS"] == 26.5  # 25.8 / 35.1 * 36 = 26.46153... -> 26.5
+    assert display["per36"]["REB"] == 6.0  # 5.91 / 35.73 * 36 = 5.95465... -> 6.0
+    assert display["season_per36"]["REB"] == 6.4  # 6.2 / 35.1 * 36 = 6.35897... -> 6.4
+    assert display["per36"]["AST"] == 9.6  # 9.55 / 35.73 * 36 = 9.62216... -> 9.6
+    assert display["season_per36"]["AST"] == 9.3  # 9.1 / 35.1 * 36 = 9.33333... -> 9.3
+
     over = sum(g["PTS"] > season["PTS"] for g in data["games"])
     assert display["over_line"] == f"{over}/{len(data['games'])}"
     assert data["line"]["source"] == "season_average"
 
     # Card-only facts (crf04/statsplus#91 amendment): the same arithmetic MetricsDashboardRow and
-    # PerformanceAverages do in the browser, so the card can show them only if the tool states them too.
-    assert display["raw_change_pct"] == _web_app_change(averages["PTS"], season["PTS"])
-    assert display["per36_change_pct"] == _web_app_change(
-        display["per36"]["PTS"], display["season_per36"]["PTS"]
-    )
+    # PerformanceAverages do in the browser, computed from the UNROUNDED per-36 value (the web
+    # app's getPer36Value/calculatePer36 are never rounded before getChange/getComparisonIcon).
+    assert display["raw_change_pct"] == 13.8  # (29.36 - 25.8) / 25.8 * 100 = 13.798... -> 13.8
+    # per36_change_pct from unrounded 29.58186.../26.46153...: 11.8, NOT 11.7 (the rounded-first
+    # value 29.6/26.5 would give). This is the exact value the round-2 review's fixture caught.
+    assert display["per36_change_pct"] == 11.8
     over_num, over_den = (int(x) for x in display["over_line"].split("/"))
     assert display["over_line_pct"] == (round(over_num / over_den * 100, 1) if over_den else None)
-    for market in ("REB", "AST"):
-        entry = display["others"][market]
-        assert entry["current"] == display["per36"][market]
-        assert entry["season"] == display["season_per36"][market]
-        assert entry["direction"] == _web_app_direction(entry["current"], entry["season"])
+
+    reb_entry, ast_entry = display["others"]["REB"], display["others"]["AST"]
+    assert (reb_entry["current"], reb_entry["season"]) == (6.0, 6.4)
+    # direction from unrounded 5.95465.../6.35897... = 0.9364 ratio -> "down" (< 0.95)
+    assert reb_entry["direction"] == "down"
+    assert (ast_entry["current"], ast_entry["season"]) == (9.6, 9.3)
+    # direction from unrounded 9.62216.../9.33333... = 1.0309 ratio -> "flat" (between 0.95, 1.05)
+    assert ast_entry["direction"] == "flat"
+
     min_entry = display["others"]["MIN"]
     assert min_entry["current"] == averages["MIN"]
     assert min_entry["season"] == season["MIN"]
-    assert min_entry["direction"] == _web_app_direction(min_entry["current"], min_entry["season"])
+    # PerformanceAverages' allStats excludes MIN, so the web app never assigns it a direction.
+    assert min_entry["direction"] is None
+
+
+def test_over_line_counts_a_missing_stat_as_under_and_as_a_game():
+    # ChartComponent's overLineCount uses numericOrZero(log[lineType]) > line, over gameLogs.length
+    # games — a game with no reported chart stat is neither excluded from the denominator nor
+    # skipped; it counts as under the line (crf04/statsplus-mcp round-2 review RC3).
+    from statsplus_mcp.tools.game_logs import _display
+
+    averages = {"MIN": 30.0, "PTS": 20.0, "REB": 5.0, "AST": 5.0}
+    season = {"MIN": 30.0, "PTS": 20.0, "REB": 5.0, "AST": 5.0}
+    games = [
+        {"date": "2026-01-01", "PTS": 25},  # over
+        {"date": "2026-01-02", "PTS": None},  # missing -> counts as 0 (under), still a game
+        {"date": "2026-01-03", "PTS": 15},  # under
+    ]
+    disp = _display("PTS", averages, season, games, ["PTS", "REB", "AST"])
+    assert disp["over_line"] == "1/3"
 
 
 async def test_game_logs_let_the_backend_resolve_the_name(call, transport):

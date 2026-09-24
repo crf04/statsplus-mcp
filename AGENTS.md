@@ -33,6 +33,8 @@ simpler; ask for one only when a number would otherwise be wrong.
 | `src/statsplus_mcp/api.py` | The `/api` client, the endpoint allowlist and the backend error shape |
 | `src/statsplus_mcp/envutil.py` | The env-var parsers (`flag`, `required`, `env_int`, `env_float`) shared by `api.Settings`, `remote.settings.RemoteSettings` and `ops`' settings |
 | `src/statsplus_mcp/auth_local.py` | The owner's Firebase refresh token exchanged for a cached ID token (stdio) |
+| `src/statsplus_mcp/firebase_tokens.py` | The Firebase Secure Token refresh-exchange and its ~55-minute ID-token cache, shared by `auth_local.py` and `remote/token_provider.py` |
+| `src/statsplus_mcp/__main__.py` | `python -m statsplus_mcp` entry point; calls `server.main` |
 | `src/statsplus_mcp/vocabulary.py` | Filter labels, Bases, the 1-30 rank scale, rank encoding, score labels, the resource text |
 | `src/statsplus_mcp/resolve.py` | Game names and player names mapped to backend identities, or `needs_choice` |
 | `src/statsplus_mcp/results.py` | The `CallToolResult` wrapper: text always, `structuredContent` only for MCP Apps clients |
@@ -48,6 +50,8 @@ simpler; ask for one only when a number would otherwise be wrong.
 | `tests/smoke_server.py` | The real server on stdio over the fixture transport, for the smoke test |
 | `tests/remote/` | Tests for `src/statsplus_mcp/remote/`: `conftest.py`'s `postgres_dsn` fixture is a throwaway local Postgres cluster for `test_postgres_grants.py`/`test_postgres_clients.py`; `*_store_behavior.py` are the behavior suites both the in-memory and Postgres store run; `test_app_http.py`/`test_app_tool_calls.py` exercise the built app end to end over an in-process ASGI transport |
 | `harness/` | Renders the served cards through the official MCP Apps host bridge; see [Cards](#cards) |
+| `harness/host.js` | `window.mountCard`: builds the real `AppBridge` host side (theme/size CSS variables, message log) around an iframe, bundled by esbuild into `host.bundle.js` |
+| `harness/render.mjs` | Drives `host.bundle.js` in headless Chromium for each card x variant, asserts no console errors/horizontal overflow/DOM regressions, and writes `screenshots/*.png` |
 
 ## Rules every change keeps
 

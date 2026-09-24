@@ -438,7 +438,12 @@ def _display(
 
     Amendment to "never compute" on crf04/statsplus#91: the card shows these,
     matching the web app's own formulas (MetricsDashboardRow, PerformanceAverages)
-    exactly, so the text can state the same values the card does.
+    exactly, so the text can state the same values the card does. The web app
+    computes `getChange`/`getComparisonIcon` from the unrounded per-36 value
+    (ChartComponent's getPer36Value, PerformanceAverages' calculatePer36) and
+    only rounds for display; `per36_change_pct` and `others[*].direction` here
+    do the same — computed from the unrounded per-36 values, not from the
+    1-dp values returned in `per36`/`season_per36`.
     """
 
     if not averages or not season:
@@ -449,17 +454,21 @@ def _display(
         minutes, value = row.get("MIN"), row.get(MARKET_COLUMNS[market])
         if not minutes or value is None:
             return None
-        return round(value / minutes * 36, 1)
+        return value / minutes * 36
 
     raw, season_raw = averages.get(column), season.get(column)
-    per36_map = {m: per36(averages, m) for m in markets}
-    season_per36_map = {m: per36(season, m) for m in markets}
+    per36_raw_map = {m: per36(averages, m) for m in markets}
+    season_per36_raw_map = {m: per36(season, m) for m in markets}
+    per36_map = {m: (v if v is None else round(v, 1)) for m, v in per36_raw_map.items()}
+    season_per36_map = {m: (v if v is None else round(v, 1)) for m, v in season_per36_raw_map.items()}
     line = season.get(column)
     recent = list(reversed(games))
 
     def over(sample: list[dict[str, Any]]) -> str:
-        valid = [g for g in sample if g.get(chart) is not None]
-        return f"{sum(g[chart] > line for g in valid)}/{len(valid)}"
+        # ChartComponent's overLineCount/numericOrZero: a missing stat counts as 0 (so it is
+        # "under"), and every game counts in the denominator, not just games with the stat.
+        count = sum((g.get(chart) if g.get(chart) is not None else 0) > line for g in sample)
+        return f"{count}/{len(sample)}"
 
     over_line = over(games) if line is not None else None
 
@@ -473,7 +482,7 @@ def _display(
         m: {
             "current": per36_map[m],
             "season": season_per36_map[m],
-            "direction": _direction(per36_map[m], season_per36_map[m]),
+            "direction": _direction(per36_raw_map[m], season_per36_raw_map[m]),
         }
         for m in markets
         if m != chart
@@ -481,7 +490,9 @@ def _display(
     others["MIN"] = {
         "current": averages.get("MIN"),
         "season": season.get("MIN"),
-        "direction": _direction(averages.get("MIN"), season.get("MIN")),
+        # PerformanceAverages excludes MIN from its compared stats (allStats filters out 'MIN'),
+        # so the web app never assigns MIN a direction; MIN's value is still shown, unranked.
+        "direction": None,
     }
 
     return {
@@ -492,7 +503,7 @@ def _display(
         "over_line_last5": over(recent[:5]) if line is not None else None,
         "over_line_last10": over(recent[:10]) if line is not None else None,
         "raw_change_pct": _change_pct(raw, season_raw),
-        "per36_change_pct": _change_pct(per36_map.get(chart), season_per36_map.get(chart)),
+        "per36_change_pct": _change_pct(per36_raw_map.get(chart), season_per36_raw_map.get(chart)),
         "over_line_pct": over_pct(over_line),
         "others": others,
     }
@@ -578,7 +589,8 @@ def _lines(d: dict[str, Any]) -> list[str]:
                 f"Chart stat {d['chart_stat']}; line source {d['line']['source']}: {d['line']['note']} "
                 f"Line {_fmt(disp['line'])}; {d['chart_stat']} over it in {disp['over_line']} games "
                 f"({_fmt(disp['over_line_pct'])}%), last 5 {disp['over_line_last5']}, "
-                f"last 10 {disp['over_line_last10']}."
+                f"last 10 {disp['over_line_last10']} (a game with no reported {d['chart_stat']} counts "
+                f"as under the line and still counts as a game, matching the web app)."
             )
     else:
         lines.append(f"Chart stat {d['chart_stat']}; line source {d['line']['source']}: {d['line']['note']}")
