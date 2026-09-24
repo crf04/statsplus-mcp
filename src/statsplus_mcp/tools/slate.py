@@ -79,10 +79,12 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
     limits: list[str] = []
     per_base: dict[str, list[dict[str, Any]]] = {label: [] for _, label in BASES}
     excluded_thin = 0
+    degraded = False
     for game, matchup in zip(games, matchups, strict=True):
         label = game_label(game)
         if isinstance(matchup, APIError):
             limits.append(f"Matchup for {label} unavailable ({matchup.code}).")
+            degraded = True
             continue
         for limit in matchup_limits(matchup):
             if limit not in limits:
@@ -140,7 +142,7 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
         "excluded_thin": excluded_thin,
         "limits": limits,
     }
-    return ToolOutput(data, _lines(data))
+    return ToolOutput(data, _lines(data), degraded=degraded)
 
 
 def _game(game: dict[str, Any]) -> dict[str, Any]:

@@ -271,3 +271,31 @@ async def test_two_uids_get_separate_rate_limit_buckets_and_the_log_line_carries
     assert first_record["uid"] != second_record["uid"]
     assert "uid-limit-a" not in first_line
     assert "uid-limit-b" not in second_line
+
+
+@pytest.mark.anyio
+async def test_a_second_call_from_the_same_uid_is_actually_capped_by_the_injected_limiter(
+    app_and_key_with_limiter, capsys
+):
+    """Distinct from the test above: that one proves two different uids get independent buckets,
+    which would also pass if `build_remote_server` silently ignored the injected `limiter` kwarg
+    and just built its own (limits keyed correctly, but never actually enforced). This proves the
+    *same* uid calling twice, with a one-call-per-minute limiter and a clock that never advances,
+    really is capped on the second call."""
+
+    app, private_key = app_and_key_with_limiter
+
+    async with app.router.lifespan_context(app):
+        token = await _sign_in_and_get_token(
+            app, private_key, uid="uid-same", firebase_refresh_token="firebase-refresh-same"
+        )
+
+        capsys.readouterr()
+        await _call_get_slate(app, token, date="2026-04-10")
+        first_line = capsys.readouterr().out.strip().splitlines()[-1]
+
+        await _call_get_slate(app, token, date="2026-04-11")
+        second_line = capsys.readouterr().out.strip().splitlines()[-1]
+
+    assert json.loads(first_line)["outcome"] == "ok"
+    assert json.loads(second_line)["outcome"] == "limit"

@@ -14,6 +14,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from statsplus_mcp.envutil import flag
 from statsplus_mcp.ops.call_log import note_backend_call
 
 ALLOWED_PATHS = frozenset(
@@ -54,10 +55,6 @@ class APIError(RuntimeError):
         self.message = message
 
 
-def _flag(name: str) -> bool:
-    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes"}
-
-
 @dataclass(frozen=True)
 class Settings:
     base_url: str
@@ -69,8 +66,8 @@ class Settings:
     def from_env(cls) -> Settings:
         return cls(
             base_url=os.environ.get("STATSPLUS_API_BASE_URL", ""),
-            send_date_to=_flag("STATSPLUS_GAME_LOGS_DATE_TO"),
-            sheet_filters=_flag("STATSPLUS_SHEET_FILTERS"),
+            send_date_to=flag("STATSPLUS_GAME_LOGS_DATE_TO"),
+            sheet_filters=flag("STATSPLUS_SHEET_FILTERS"),
         )
 
 
@@ -107,7 +104,10 @@ class StatsPlusAPI:
     async def get(self, path: str, params: Params = ()) -> Any:
         if path not in ALLOWED_PATHS:
             raise EndpointNotAllowed(f"{path!r} is not an allowlisted StatsPlus endpoint.")
-        note_backend_call()  # Seam 3 (mcp-parallel-contract.md): counted per logical call, not per retry.
+        # Counted per logical call, not per retry: a 401-triggered re-send below reuses this same
+        # count, so ops.call_log's backend_calls reflects work done, not HTTP requests sent
+        # (crf04/statsplus-mcp#4's structured tool-call log).
+        note_backend_call()
         token, response = await self._send(path, params)
         if response.status_code == 401:
             # A revoked or expired ID token: refresh once, then give up. Only the

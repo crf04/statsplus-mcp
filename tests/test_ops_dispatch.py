@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import datetime
 
+import httpx
 import pytest
 
+from fixture_api import FixtureTransport
 from statsplus_mcp.ops.cache import EASTERN, CacheSettings, SharedCache
 from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
 
@@ -205,10 +208,6 @@ async def test_a_limited_call_is_logged_with_outcome_limit(call, capsys):
 
 
 async def test_a_backend_error_is_logged_with_outcome_error(call, capsys):
-    import httpx
-
-    from fixture_api import FixtureTransport
-
     failing = FixtureTransport(
         {
             "/games/slate": lambda r: httpx.Response(
@@ -220,3 +219,197 @@ async def test_a_backend_error_is_logged_with_outcome_error(call, capsys):
     assert result.is_error
     record = json.loads(capsys.readouterr().out.strip())
     assert record["outcome"] == "error"
+
+
+# --- O1: a result degraded by a backend error is never cached ----------------
+
+
+async def test_a_slate_degraded_by_a_transient_per_game_matchup_error_is_not_cached(call):
+    """slate.run turns a per-game Matchup APIError into a `limits` line, not a tool error (it still
+    answers with the other game). That answer must not be cached: the failure was one game's, not
+    the whole Slate's, and it may well not recur on the next call."""
+
+    failing = FixtureTransport(
+        {
+            "/games/matchup?game_id=0022501151": lambda r: httpx.Response(
+                500, json={"error": {"code": "server_error", "message": "boom"}}
+            )
+        }
+    )
+    cache = SharedCache(clock=fixed_clock)
+    first = await call("get_slate", {"date": DATE}, cache=cache, via=failing)
+    assert not first.is_error
+    made = len(failing.requests)
+    assert made > 0
+
+    second = await call("get_slate", {"date": DATE}, cache=cache, via=failing)
+    assert not second.is_error
+    assert len(failing.requests) > made  # re-fetched; a cached (degraded) answer would add zero
+
+
+# --- O2: date=None is resolved to a concrete Eastern date before it is a cache key ------------
+
+
+async def test_a_none_date_slate_gets_a_fresh_cache_key_after_midnight_eastern_rolls_over(call, transport):
+    moving = {"t": datetime(2026, 4, 10, 23, 59, 50, tzinfo=EASTERN).timestamp()}
+
+    def moving_clock() -> float:
+        return moving["t"]
+
+    # A long TTL: if the fix worked only because "today"'s entry had already expired, this test
+    # would pass for the wrong reason. 120s comfortably outlives the 20s gap below.
+    cache = SharedCache(CacheSettings(today_ttl_seconds=120.0), clock=moving_clock)
+    await call("get_slate", {"date": None}, cache=cache)
+    made = len(transport.requests)
+
+    moving["t"] = datetime(2026, 4, 11, 0, 0, 10, tzinfo=EASTERN).timestamp()
+    await call("get_slate", {"date": None}, cache=cache)
+    assert len(transport.requests) > made  # a new Eastern day is a different key, not a stale hit
+
+
+# --- O3: get_matchup's cache key normalizes case/whitespace only, not game/player text --------
+
+
+async def test_matchup_cache_key_folds_case_and_whitespace_but_not_wording(call, transport):
+    cache = SharedCache(clock=fixed_clock)
+    await call("get_matchup", {"game": "DET @ CHA", "date": DATE, "player": None}, cache=cache)
+    made = len(transport.requests)
+
+    await call("get_matchup", {"game": "  det   @  cha  ", "date": DATE, "player": None}, cache=cache)
+    assert len(transport.requests) == made  # only case/whitespace differ: same key
+
+    await call("get_matchup", {"game": "Pistons at Hornets", "date": DATE, "player": None}, cache=cache)
+    assert len(transport.requests) > made  # different wording for the same game: a cheap key misses it
+
+
+# --- O5: exactly one log line per call, including invalid dates and unexpected exceptions -----
+
+
+async def test_an_invalid_date_still_logs_exactly_one_line_with_outcome_error(call, capsys):
+    result = await call("get_slate", {"date": "not-a-date"})
+    assert result.is_error
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert len(lines) == 1
+    record = json.loads(lines[0])
+    assert record["outcome"] == "error"
+    assert record["backend_calls"] == 0
+
+
+async def test_an_unexpected_exception_is_logged_and_still_propagates_unchanged(call, capsys):
+    """`call`'s `except Exception` (O5) must log, then re-raise rather than swallow the error: the
+    re-raised exception reaches the MCP SDK's own tool dispatch exactly as it would have before
+    logging was added, which converts it to `is_error=True` with a generic message (never our
+    ops-layer's own error text) — the observable proof that our new `except Exception` clause
+    does not intercept the exception's handling, only adds the missing log line around it."""
+
+    class Boom(RuntimeError):
+        pass
+
+    def blow_up(request: httpx.Request) -> httpx.Response:
+        raise Boom("kaboom")
+
+    failing = FixtureTransport({"/games/slate": blow_up})
+    result = await call("get_slate", {"date": DATE}, via=failing)
+    assert result.is_error
+    assert "get_slate" in result.content[0].text  # the SDK's own generic wording, not ours
+
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert len(lines) == 1
+    record = json.loads(lines[0])
+    assert record["outcome"] == "error"
+    assert record["backend_calls"] == 1
+
+
+# --- O6: test gaps named by the review -----------------------------------------
+
+
+async def test_cache_settings_from_env_reads_ttl_and_the_new_max_entries_var(monkeypatch):
+    monkeypatch.setenv("STATSPLUS_CACHE_TODAY_TTL_SECONDS", "12")
+    monkeypatch.setenv("STATSPLUS_CACHE_MAX_ENTRIES", "7")
+    settings = CacheSettings.from_env()
+    assert settings.today_ttl_seconds == 12.0
+    assert settings.max_entries == 7
+
+
+async def test_limiter_settings_from_env_reads_per_minute_and_per_day(monkeypatch):
+    monkeypatch.setenv("STATSPLUS_LIMIT_PER_MINUTE", "5")
+    monkeypatch.setenv("STATSPLUS_LIMIT_PER_DAY", "50")
+    settings = LimiterSettings.from_env()
+    assert settings.per_minute == 5
+    assert settings.per_day == 50
+
+
+async def test_an_auth_error_from_api_factory_is_mapped_to_stdios_sign_in_branch_and_logged(capsys):
+    """stdio's default `auth_errors=(AuthError,)`: a token-provider failure must not blow up as an
+    unhandled exception, and must still produce the one expected log line."""
+
+    from mcp import Client
+
+    from statsplus_mcp.auth_local import AuthError
+    from statsplus_mcp.server import build_server
+
+    def boom_factory():
+        raise AuthError("no refresh token on disk")
+
+    server = build_server(boom_factory)
+    async with Client(server) as client:
+        result = await client.call_tool("get_slate", {"date": DATE})
+    assert result.is_error
+    assert "StatsPlus is not configured" in result.content[0].text
+    record = json.loads(capsys.readouterr().out.strip())
+    assert record["outcome"] == "error"
+
+
+async def test_a_caller_supplied_auth_errors_tuple_is_what_remote_uses_to_fold_in_its_own_exception():
+    """`remote.app.build_remote_server` passes `auth_errors=(RemoteAuthError,)` and its own
+    `auth_error_text`; this proves that generic seam (not RemoteAuthError itself, which is
+    exercised together with the OAuth flow in tests/remote/) actually reaches the sign-in branch
+    with the caller's own wording, not AuthError's."""
+
+    from mcp import Client
+
+    from statsplus_mcp.server import build_server
+
+    class GrantRevoked(Exception):
+        pass
+
+    def boom_factory():
+        raise GrantRevoked("sign in again")
+
+    server = build_server(
+        boom_factory,
+        auth_errors=(GrantRevoked,),
+        auth_error_text=lambda error: f"StatsPlus sign-in is required or was revoked: {error}",
+    )
+    async with Client(server) as client:
+        result = await client.call_tool("get_slate", {"date": DATE})
+    assert result.is_error
+    assert "sign-in is required or was revoked: sign in again" in result.content[0].text
+
+
+async def test_a_limited_call_is_not_served_from_a_warm_cache(call):
+    """Limits run before the cache lookup: a capped call must come back limit_reached even when
+    the shared cache already holds a fresh answer for that key."""
+
+    cache = SharedCache(clock=fixed_clock)
+    limiter = RateLimiter(LimiterSettings(per_minute=1, per_day=100), clock=fixed_clock)
+    warm = await call("get_slate", {"date": DATE}, cache=cache, limiter=limiter)
+    assert "limit_reached" not in (warm.structured_content or {})
+
+    limited = await call("get_slate", {"date": DATE}, cache=cache, limiter=limiter)
+    assert "limit_reached" in (limited.structured_content or {})  # not the warm cached Slate data
+
+
+async def test_concurrent_tool_calls_do_not_leak_backend_call_counts_into_each_other(call, capsys):
+    capsys.readouterr()
+    await asyncio.gather(
+        call("get_matchup", {"game": "DET @ CHA", "date": DATE, "player": None}),
+        call("get_matchup", {"game": "BOS @ WAS", "date": DATE, "player": None}),
+    )
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert len(lines) == 2
+    for line in lines:
+        record = json.loads(line)
+        # get_matchup makes exactly two backend calls (slate, then matchup) per call; not more,
+        # which is what a leaked context would add from the concurrent sibling call.
+        assert record["backend_calls"] == 2

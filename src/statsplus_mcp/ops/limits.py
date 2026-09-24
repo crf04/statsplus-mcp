@@ -1,8 +1,8 @@
 """Per-uid tool-call limits (crf04/statsplus-mcp#4).
 
 In-process only: correct for a single Railway replica, not for several. A
-per-minute and a daily cap, keyed by the caller's Firebase uid (remote) or
-`"owner"` (stdio) per Seam 1 of mcp-parallel-contract.md. A capped call returns
+per-minute and a daily cap, keyed by the caller's Firebase uid over remote
+transport, or `"owner"` on stdio (`caller_uid`, below). A capped call returns
 `limit_reached` as ordinary tool-result data (crf04/statsplus#78's honest-limits
 rule): Claude can relay it, and it is never a transport-level tool error.
 """
@@ -10,12 +10,12 @@ rule): Claude can relay it, and it is never a transport-level tool error.
 from __future__ import annotations
 
 import math
-import os
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from statsplus_mcp.envutil import env_int
 from statsplus_mcp.results import ToolOutput
 
 # crf04/statsplus#90/#91: "the exact numbers are set from the rehearsal's measured
@@ -29,11 +29,6 @@ _MINUTE_SECONDS = 60.0
 _DAY_SECONDS = 86400.0
 
 
-def _env_int(name: str, default: int) -> int:
-    value = os.environ.get(name, "").strip()
-    return int(value) if value else default
-
-
 @dataclass(frozen=True)
 class LimiterSettings:
     per_minute: int = DEFAULT_PER_MINUTE
@@ -42,8 +37,8 @@ class LimiterSettings:
     @classmethod
     def from_env(cls) -> LimiterSettings:
         return cls(
-            per_minute=_env_int("STATSPLUS_LIMIT_PER_MINUTE", DEFAULT_PER_MINUTE),
-            per_day=_env_int("STATSPLUS_LIMIT_PER_DAY", DEFAULT_PER_DAY),
+            per_minute=env_int("STATSPLUS_LIMIT_PER_MINUTE", DEFAULT_PER_MINUTE),
+            per_day=env_int("STATSPLUS_LIMIT_PER_DAY", DEFAULT_PER_DAY),
         )
 
 
@@ -127,8 +122,11 @@ class RateLimiter:
 
 
 def caller_uid() -> str:
-    """Seam 1 (mcp-parallel-contract.md): the calling Firebase uid over remote transport, or
-    "owner" on stdio (`get_access_token()` returns None there). Never imports `statsplus_mcp.remote`."""
+    """The calling Firebase uid over remote transport (carried as `uid` on the request's
+    `AccessToken` by `remote.provider.StatsPlusAuthProvider`), or "owner" on stdio, where
+    `get_access_token()` returns None because no auth middleware ran. Never imports
+    `statsplus_mcp.remote`, so this module (and the stdio server that uses it) has no dependency
+    on the remote/OAuth stack."""
 
     from mcp.server.auth.middleware.auth_context import get_access_token
 

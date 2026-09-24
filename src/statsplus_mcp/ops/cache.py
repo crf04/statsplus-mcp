@@ -11,44 +11,52 @@ today's date can still change during the day, so it is held only briefly (env TT
 Cached entries are the tool's `ToolOutput` (data + text), not a `CallToolResult`:
 `results.to_result` derives both the text and the (client-conditional)
 structuredContent from it, so a cache hit renders identically to a fresh call for
-every client, per Seam 4 of mcp-parallel-contract.md.
+every client, as `server.py`'s dispatch (limits -> cache -> run -> log) requires.
 """
 
 from __future__ import annotations
 
-import os
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from statsplus_mcp.envutil import env_float, env_int
 from statsplus_mcp.results import ToolOutput
 
 # The Slate date convention (README.md, AGENTS.md): YYYY-MM-DD in US Eastern.
 EASTERN = ZoneInfo("America/New_York")
 DEFAULT_TODAY_TTL_SECONDS = 60.0
-
-
-def _env_float(name: str, default: float) -> float:
-    value = os.environ.get(name, "").strip()
-    return float(value) if value else default
+DEFAULT_MAX_ENTRIES = 500  # generous for a Slate's ~15 games x (team + per-player Matchup views)
 
 
 @dataclass(frozen=True)
 class CacheSettings:
     today_ttl_seconds: float = DEFAULT_TODAY_TTL_SECONDS
+    max_entries: int = DEFAULT_MAX_ENTRIES
 
     @classmethod
     def from_env(cls) -> CacheSettings:
         return cls(
-            today_ttl_seconds=_env_float("STATSPLUS_CACHE_TODAY_TTL_SECONDS", DEFAULT_TODAY_TTL_SECONDS)
+            today_ttl_seconds=env_float("STATSPLUS_CACHE_TODAY_TTL_SECONDS", DEFAULT_TODAY_TTL_SECONDS),
+            max_entries=env_int("STATSPLUS_CACHE_MAX_ENTRIES", DEFAULT_MAX_ENTRIES),
         )
 
 
 def eastern_today(clock: Callable[[], float] = time.time) -> str:
     return datetime.fromtimestamp(clock(), tz=EASTERN).date().isoformat()
+
+
+def normalize_key_text(value: str | None) -> str | None:
+    """Cheap, backend-call-free cache-key normalisation: case and whitespace only. "DET @ CHA"
+    and "det  @  cha" collapse to the same key; "DET @ CHA" and "Pistons at Hornets" still don't,
+    since resolving that equivalence would mean calling the backend before we know whether the
+    result is even cacheable."""
+
+    return " ".join(value.split()).casefold() if value is not None else None
 
 
 def _is_past(date_value: str | None, clock: Callable[[], float]) -> bool:
@@ -72,8 +80,19 @@ class SharedCache:
     def __init__(self, settings: CacheSettings | None = None, *, clock: Callable[[], float] = time.time):
         self.settings = settings or CacheSettings.from_env()
         self._clock = clock
-        self._entries: dict[CacheKey, _Entry] = {}
+        # Insertion order doubles as recency: `get` moves a hit to the end, `set` appends, and a
+        # set over the cap evicts from the front (the least recently touched entry).
+        self._entries: OrderedDict[CacheKey, _Entry] = OrderedDict()
         self._lock = threading.Lock()
+
+    def resolve_date(self, date: str | None) -> str:
+        """A cache key must name a concrete date: `None` ("today") is resolved eagerly, against
+        this cache's own clock, so a call made just before midnight Eastern and one made just
+        after share no key with each other, even though both passed `date=None`. Keying on the
+        raw `None` would instead let a still-warm "today" entry from the day before go on being
+        served as today's Slate for as long as its TTL has left."""
+
+        return date if date is not None else eastern_today(self._clock)
 
     def get(self, key: CacheKey) -> ToolOutput | None:
         with self._lock:
@@ -83,9 +102,13 @@ class SharedCache:
             if entry.expires_at is not None and self._clock() >= entry.expires_at:
                 del self._entries[key]
                 return None
+            self._entries.move_to_end(key)
             return entry.output
 
     def set(self, key: CacheKey, output: ToolOutput, *, date: str | None) -> None:
         expires_at = None if _is_past(date, self._clock) else self._clock() + self.settings.today_ttl_seconds
         with self._lock:
             self._entries[key] = _Entry(output, expires_at)
+            self._entries.move_to_end(key)
+            while len(self._entries) > self.settings.max_entries:
+                self._entries.popitem(last=False)  # evict the least recently used entry

@@ -123,3 +123,22 @@ async def test_caller_uid_reads_the_uid_off_a_simulated_authenticated_caller():
     finally:
         auth_context_var.reset(reset)
     assert caller_uid() == "owner"  # the context is restored afterwards
+
+
+# --- O6: env configurability of defaults was untested ---------------------------
+
+
+def test_limiter_settings_from_env_reads_per_minute_and_per_day(monkeypatch):
+    monkeypatch.setenv("STATSPLUS_LIMIT_PER_MINUTE", "5")
+    monkeypatch.setenv("STATSPLUS_LIMIT_PER_DAY", "50")
+    settings = LimiterSettings.from_env()
+    assert settings.per_minute == 5
+    assert settings.per_day == 50
+
+
+def test_limiter_settings_from_env_falls_back_to_defaults_when_unset(monkeypatch):
+    monkeypatch.delenv("STATSPLUS_LIMIT_PER_MINUTE", raising=False)
+    monkeypatch.delenv("STATSPLUS_LIMIT_PER_DAY", raising=False)
+    settings = LimiterSettings.from_env()
+    assert settings.per_minute == 20
+    assert settings.per_day == 300

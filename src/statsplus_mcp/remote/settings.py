@@ -7,23 +7,17 @@ stdio server never needed.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 
 from statsplus_mcp.api import ConfigurationError
+from statsplus_mcp.envutil import flag as _flag
+from statsplus_mcp.envutil import required as _env_required
 from statsplus_mcp.remote.crypto import ENV_VAR as ENCRYPTION_KEY_ENV_VAR
 from statsplus_mcp.remote.crypto import load_encryption_key
 
 
-def _flag(name: str) -> bool:
-    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes"}
-
-
 def _required(name: str) -> str:
-    value = os.environ.get(name, "").strip()
-    if not value:
-        raise ConfigurationError(f"Set {name}.")
-    return value
+    return _env_required(name, ConfigurationError)
 
 
 @dataclass(frozen=True)

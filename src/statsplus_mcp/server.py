@@ -30,7 +30,7 @@ from pydantic import Field
 
 from statsplus_mcp.api import APIError, ConfigurationError, EndpointNotAllowed, Settings, StatsPlusAPI
 from statsplus_mcp.auth_local import AuthError, FirebaseTokenProvider
-from statsplus_mcp.ops.cache import CacheKey, SharedCache
+from statsplus_mcp.ops.cache import CacheKey, SharedCache, normalize_key_text
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
 from statsplus_mcp.ops.limits import RateLimiter, caller_uid, limit_reached_output
 from statsplus_mcp.resolve import valid_date
@@ -82,12 +82,13 @@ def _owner_api_factory() -> Callable[[], StatsPlusAPI]:
     """The default `api_factory`: the owner's one `StatsPlusAPI`, built lazily on first use (so the
     server starts and lists tools without credentials) and reused for the life of this server."""
 
-    holder: dict[str, StatsPlusAPI] = {}
+    api: StatsPlusAPI | None = None
 
     def factory() -> StatsPlusAPI:
-        if "api" not in holder:
-            holder["api"] = StatsPlusAPI(Settings.from_env(), FirebaseTokenProvider.from_env())
-        return holder["api"]
+        nonlocal api
+        if api is None:
+            api = StatsPlusAPI(Settings.from_env(), FirebaseTokenProvider.from_env())
+        return api
 
     return factory
 
@@ -111,9 +112,11 @@ def build_server(
 
     `api_factory` supplies the `StatsPlusAPI` a tool call uses, called fresh on every dispatch (sync
     or async; either is accepted). It defaults to the memoized owner API (stdio, single caller); the
-    remote server (`remote.app.build_remote_server`) passes its own per-caller factory instead
-    (Seam 2 of mcp-parallel-contract.md), resolved from `mcp.server.auth`'s current-request
-    `AccessToken` rather than the process-wide owner token.
+    remote server (`remote.app.build_remote_server`) passes its own per-caller factory instead, so
+    each Firebase-authenticated caller gets their own `StatsPlusAPI` built from their own grant
+    rather than sharing the process-wide owner token — resolved from `mcp.server.auth`'s
+    current-request `AccessToken` (crf04/statsplus-mcp#4 building on crf04/statsplus-mcp#3's OAuth
+    provider).
 
     `auth_server_provider`/`auth` are the `MCPServer` OAuth kwargs; the remote server passes its
     Firebase-backed provider and `AuthSettings`, stdio leaves them `None`. `auth_errors`/
@@ -140,20 +143,35 @@ def build_server(
         work: Callable[[], Awaitable[ToolOutput]],
         cache_key: CacheKey | None = None,
     ) -> CallToolResult:
-        """Tool dispatch (Seam 4): limits -> cache -> run -> log. `cache_key` is set only for the two
-        shared-cache tools (get_slate, get_matchup); get_targets and query_game_logs are per-user and
-        always run. A capped call never reaches `work()` or the backend."""
+        """Tool dispatch: limits -> cache -> run -> log (crf04/statsplus-mcp#4). `cache_key` is set
+        only for the two shared-cache tools (get_slate, get_matchup); get_targets and
+        query_game_logs are per-user and always run. A capped call never reaches `work()` or the
+        backend. Exactly one log line is written per call — including an invalid date and an
+        unexpected exception, which is logged with outcome=error and then re-raised unchanged, so
+        a bug still surfaces as it did before logging was added."""
 
-        if not valid_date(date):
-            return error_result(f"date must be YYYY-MM-DD, got {date!r}.")
         uid = caller_uid()
         started = time.perf_counter()
         reset_backend_calls()
+
+        if not valid_date(date):
+            error_text = f"date must be YYYY-MM-DD, got {date!r}."
+            log_call(
+                tool=tool,
+                uid=uid,
+                arguments=arguments,
+                latency_ms=(time.perf_counter() - started) * 1000,
+                response_size=len(error_text),
+                cache_hit=False,
+                outcome="error",
+            )
+            return error_result(error_text)
+
         decision = limiter.allow(uid)
         cache_hit = False
         outcome = "ok"
         output: ToolOutput | None = None
-        error_text: str | None = None
+        error_text = None
         try:
             if not decision.allowed:
                 outcome = "limit"
@@ -163,7 +181,10 @@ def build_server(
                 output = hit
             else:
                 output = await work()
-                if cache_key is not None and not output.error:
+                # A result degraded by a transient backend problem (O1) must not be cached: the
+                # next call might not hit the same problem, and caching it (a past date, forever)
+                # would keep serving the degraded answer long after the backend recovered.
+                if cache_key is not None and not output.error and not output.degraded:
                     cache.set(cache_key, output, date=date)
         except (ConfigurationError, *auth_errors) as error:
             outcome = "error"
@@ -174,6 +195,17 @@ def build_server(
         except APIError as error:
             outcome = "error"
             error_text = f"StatsPlus returned an error ({error.status} {error.code}): {error.message}"
+        except Exception:
+            log_call(
+                tool=tool,
+                uid=uid,
+                arguments=arguments,
+                latency_ms=(time.perf_counter() - started) * 1000,
+                response_size=0,
+                cache_hit=cache_hit,
+                outcome="error",
+            )
+            raise
         else:
             if output.error:
                 outcome = "error"
@@ -201,7 +233,12 @@ def build_server(
             return await slate.run(await api(), date, sheet_filters=sheet_filters)
 
         return await call(
-            ctx, date, tool="get_slate", arguments={"date": date}, cache_key=("get_slate", date), work=work
+            ctx,
+            date,
+            tool="get_slate",
+            arguments={"date": date},
+            cache_key=("get_slate", cache.resolve_date(date)),
+            work=work,
         )
 
     async def get_matchup(
@@ -225,7 +262,12 @@ def build_server(
             date,
             tool="get_matchup",
             arguments={"game": game, "date": date, "player": player},
-            cache_key=("get_matchup", date, game, player),
+            cache_key=(
+                "get_matchup",
+                cache.resolve_date(date),
+                normalize_key_text(game),
+                normalize_key_text(player),
+            ),
             work=work,
         )
 
