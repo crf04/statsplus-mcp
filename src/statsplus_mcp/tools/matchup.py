@@ -209,11 +209,11 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
                 f"{base} {percent_text(c['value'])}{' [thin]' if c['thin'] else ''}" if c else f"{base} none"
             )
         line += f". By Base: {', '.join(parts)}"
-        for drv in m["drivers"]:
-            line += f". {_driver_text(drv, p['opponent'])}"
         if m.get("missing_inputs"):
             line += f". Missing inputs: {', '.join(m['missing_inputs'])}"
         lines.append(line + ".")
+        # One line per driver, so each driver's filter wording and reason stay with that driver.
+        lines += [f"  {m['market']} {_driver_text(drv, p['opponent'])}." for drv in m["drivers"]]
     return lines + limit_lines(d["limits"])
 
 
@@ -272,14 +272,12 @@ def _game_lines(d: dict[str, Any]) -> list[str]:
         lines.append(
             f"{t['team']} top Season Matchup Scores vs {t['opponent']} ({t['excluded_thin']} thin excluded): {top}."
         )
-        lines.append(
-            f"{t['opponent']} defense, slices it allows the most vs league (softest): "
-            + ("; ".join(_slice_text(s) for s in t["opponent_softest"]) or "none")
-            + "."
-        )
-        lines.append(
-            f"{t['opponent']} defense, slices it allows the least vs league (toughest): "
-            + ("; ".join(_slice_text(s) for s in t["opponent_toughest"]) or "none")
-            + "."
-        )
+        for kind, words in (("softest", "the most"), ("toughest", "the least")):
+            slices = t[f"opponent_{kind}"]
+            lines.append(
+                f"{t['opponent']} defense, slices it allows {words} vs league ({kind}):"
+                + ("" if slices else " none.")
+            )
+            # One line per slice, so each slice's filter wording and reason stay with that slice.
+            lines += [f"  - {_slice_text(s)}." for s in slices]
     return lines + limit_lines(d["limits"])

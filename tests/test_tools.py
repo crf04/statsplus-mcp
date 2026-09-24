@@ -74,6 +74,45 @@ async def test_parity_catches_a_rank_dropped_from_the_text(call):
     assert "$.top[0].driver.opponent_rank=5" in missing_from_text(result.structured_content, text)
 
 
+def test_parity_checks_each_entry_on_its_own_line():
+    drivers = {
+        "drivers": [
+            {"slice": "Handoff", "filter_match": "nearest", "nearest_reason": "ranks efficiency"},
+            {"slice": "Isolation", "filter_match": "nearest", "nearest_reason": "ranks efficiency"},
+        ]
+    }
+    both = "Handoff; nearest filter (ranks efficiency).\nIsolation; nearest filter (ranks efficiency)."
+    assert missing_from_text(drivers, both) == []
+    # "nearest" and the reason still appear in the text, but not on the Handoff driver's line.
+    dropped = "Handoff; filter.\nIsolation; nearest filter (ranks efficiency)."
+    assert missing_from_text(drivers, dropped) == [
+        "$.drivers[0]: no line states all of ['filter_match', 'nearest_reason', 'slice']"
+    ]
+
+
+@pytest.mark.parametrize("sheet_filters", [False, True])
+@pytest.mark.parametrize("key", ["get_matchup", "get_matchup_game", "get_slate"])
+async def test_parity_catches_one_drivers_filter_wording_dropped(call, key, sheet_filters):
+    result = await call(tool_name(key), SHEET_CALLS[key], sheet_filters=sheet_filters)
+    text = text_of(result)
+    wording = "exact filter: " if sheet_filters else "nearest filter: "
+    assert text.count(wording) > 1  # other entries keep the same wording
+    dropped = text.replace(wording, "filter: ", 1)
+    assert missing_from_text(result.structured_content, text) == []
+    assert any("no line states all of" in m for m in missing_from_text(result.structured_content, dropped))
+
+
+async def test_parity_catches_one_drivers_nearest_reason_dropped(call):
+    result = await call("get_matchup", CALLS["get_matchup"])
+    text = text_of(result)
+    reason = "(PnR ball handler filter ranks points per possession; the Matchup ranked points allowed per 48)"
+    assert text.count(reason) == 2  # the PTS and PRA drivers share it
+    dropped = text.replace(reason, "", 1)
+    assert "$.markets[0].drivers[0]: no line" in " ".join(
+        missing_from_text(result.structured_content, dropped)
+    )
+
+
 @pytest.mark.parametrize("key", list(CALLS))
 async def test_structured_content_only_for_an_apps_client(call, key):
     with_apps = await call(tool_name(key), CALLS[key], apps=True)
