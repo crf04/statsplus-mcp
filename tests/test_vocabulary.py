@@ -258,3 +258,9 @@ def test_a_status_label_is_dropped_only_when_it_repeats_the_state():
     assert v.tip_text({"state": "final", "label": "Final"}) is None
     assert v.tip_text({"state": "scheduled", "label": "7:00 PM ET"}) == "7:00 PM ET"
     assert v.tip_text({}) is None
+
+
+def test_favourable_means_more_of_the_stat_even_for_turnovers():
+    # Owner decision (2026-09-24): a favourable TOV score means more turnovers.
+    assert v.score_label(0.04) == "+4% vs league (favourable)"
+    assert "for TOV, favourable means more turnovers" in v.vocabulary_markdown()

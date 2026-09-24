@@ -986,3 +986,9 @@ async def test_targets_name_opponent_metrics_in_words(call):
         "PnR ball handler points allowed per 48",
     ]
     assert "PRBallHandler" not in text_of(result)
+
+
+def test_the_server_instructions_say_favourable_tov_means_more_turnovers():
+    from statsplus_mcp.server import instructions
+
+    assert "for TOV, favourable means more turnovers" in instructions(sheet_filters=False)

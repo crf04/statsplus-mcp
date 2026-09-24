@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 _INSTRUCTIONS = (
     "StatsPlus reports NBA matchup facts from the user's own StatsPlus account; it never predicts. "
-    "{ranks} Matchup Scores are labelled on the value (positive favours the player). Name games by teams "
+    "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
     "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
     "mean. Limits come back as data: say them in the same sentence as the number. The "
     "statsplus://vocabulary resource has the glossary and filter table."

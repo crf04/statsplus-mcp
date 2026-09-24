@@ -507,7 +507,8 @@ def vocabulary_markdown(sheet_filters: bool = False) -> str:
         "- **Matchup**: one game's Defense Sheets, Player Diets and Matchup Scores.",
         "- **Matchup Score**: how a player's scoring profile meets this opponent, as a fraction vs a"
         " league-average matchup: sum over a Base's slices of Diet share x (opponent allowed per 48 /"
-        " league average - 1). Positive favours the player. Shown as e.g. `+9% vs league (favourable)`.",
+        " league average - 1). Positive means more of the stat and is labelled favourable; for TOV, favourable"
+        " means more turnovers. Shown as e.g. `+9% vs league (favourable)`.",
         "- **Base**: one way of slicing offense and defense. The five Bases are Shot types, Shot zones,"
         " Play types, Assist locations and Traditional.",
         "- **Component**: a Matchup Score computed from one Base. **Blend**: the mean of a market's components.",
