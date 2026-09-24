@@ -27,11 +27,20 @@ def server_for():
     `send_date_to` mirrors STATSPLUS_GAME_LOGS_DATE_TO and `sheet_filters` STATSPLUS_SHEET_FILTERS.
     """
 
-    def build(transport: FixtureTransport, *, send_date_to: bool = False, sheet_filters: bool = False):
+    def build(
+        transport: FixtureTransport,
+        *,
+        send_date_to: bool = False,
+        sheet_filters: bool = False,
+        limiter=None,
+        cache=None,
+    ):
         return build_server(
             lambda: make_api(transport, send_date_to=send_date_to, sheet_filters=sheet_filters),
             today=lambda: TODAY,
             sheet_filters=sheet_filters,
+            limiter=limiter,
+            cache=cache,
         )
 
     return build
@@ -39,7 +48,11 @@ def server_for():
 
 @pytest.fixture
 def call(server_for, transport):
-    """Call a tool over an in-process MCP client. `apps=True` negotiates MCP Apps."""
+    """Call a tool over an in-process MCP client. `apps=True` negotiates MCP Apps.
+
+    `limiter`/`cache` let ops tests inject a `RateLimiter`/`SharedCache` with a fake clock and small
+    caps; by default each call builds a fresh (unshared) real one, matching the other tools' tests.
+    """
 
     async def run(
         name: str,
@@ -49,8 +62,16 @@ def call(server_for, transport):
         send_date_to: bool = False,
         sheet_filters: bool = False,
         via=None,
+        limiter=None,
+        cache=None,
     ):
-        server = server_for(via or transport, send_date_to=send_date_to, sheet_filters=sheet_filters)
+        server = server_for(
+            via or transport,
+            send_date_to=send_date_to,
+            sheet_filters=sheet_filters,
+            limiter=limiter,
+            cache=cache,
+        )
         async with Client(server, extensions=[APPS] if apps else None) as client:
             return await client.call_tool(name, arguments)
 

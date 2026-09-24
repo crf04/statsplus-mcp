@@ -11,10 +11,12 @@ SDK traps from crf04/statsplus#79:
 
 from __future__ import annotations
 
+import json
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from datetime import date as Date
-from typing import Annotated
+from typing import Annotated, Any
 
 from mcp.server.apps import client_supports_apps
 from mcp.server.mcpserver import Context, MCPServer
@@ -23,6 +25,9 @@ from pydantic import Field
 
 from statsplus_mcp.api import APIError, ConfigurationError, EndpointNotAllowed, Settings, StatsPlusAPI
 from statsplus_mcp.auth_local import AuthError, FirebaseTokenProvider
+from statsplus_mcp.ops.cache import CacheKey, SharedCache
+from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
+from statsplus_mcp.ops.limits import RateLimiter, caller_uid, limit_reached_output
 from statsplus_mcp.resolve import valid_date
 from statsplus_mcp.results import ToolOutput, error_result, to_result
 from statsplus_mcp.tools import game_logs, matchup, slate, targets
@@ -67,11 +72,19 @@ def build_server(
     *,
     today: Callable[[], Date] = Date.today,
     sheet_filters: bool | None = None,
+    limiter: RateLimiter | None = None,
+    cache: SharedCache | None = None,
 ) -> MCPServer:
-    """`sheet_filters` defaults to STATSPLUS_SHEET_FILTERS; it shapes the descriptions, so it is fixed here."""
+    """`sheet_filters` defaults to STATSPLUS_SHEET_FILTERS; it shapes the descriptions, so it is fixed here.
+
+    `limiter` and `cache` default to one process-wide `RateLimiter`/`SharedCache` (env-configured,
+    real clock); tests inject their own with a fake clock to control caps and TTLs.
+    """
 
     if sheet_filters is None:
         sheet_filters = Settings.from_env().sheet_filters
+    limiter = limiter or RateLimiter()
+    cache = cache or SharedCache()
     api_holder: dict[str, StatsPlusAPI] = {}
 
     def api() -> StatsPlusAPI:
@@ -81,22 +94,79 @@ def build_server(
         return api_holder["api"]
 
     async def call(
-        ctx: Context, date: str | None, work: Callable[[], Awaitable[ToolOutput]]
+        ctx: Context,
+        date: str | None,
+        *,
+        tool: str,
+        arguments: dict[str, Any],
+        work: Callable[[], Awaitable[ToolOutput]],
+        cache_key: CacheKey | None = None,
     ) -> CallToolResult:
+        """Tool dispatch (Seam 4): limits -> cache -> run -> log. `cache_key` is set only for the two
+        shared-cache tools (get_slate, get_matchup); get_targets and query_game_logs are per-user and
+        always run. A capped call never reaches `work()` or the backend."""
+
         if not valid_date(date):
             return error_result(f"date must be YYYY-MM-DD, got {date!r}.")
+        uid = caller_uid()
+        started = time.perf_counter()
+        reset_backend_calls()
+        decision = limiter.allow(uid)
+        cache_hit = False
+        outcome = "ok"
+        output: ToolOutput | None = None
+        error_text: str | None = None
         try:
-            output = await work()
+            if not decision.allowed:
+                outcome = "limit"
+                output = limit_reached_output(decision)
+            elif cache_key is not None and (hit := cache.get(cache_key)) is not None:
+                cache_hit = True
+                output = hit
+            else:
+                output = await work()
+                if cache_key is not None and not output.error:
+                    cache.set(cache_key, output, date=date)
         except (ConfigurationError, AuthError) as error:
-            return error_result(f"StatsPlus is not configured: {error}")
+            outcome = "error"
+            error_text = f"StatsPlus is not configured: {error}"
         except EndpointNotAllowed as error:
-            return error_result(str(error))
+            outcome = "error"
+            error_text = str(error)
         except APIError as error:
-            return error_result(f"StatsPlus returned an error ({error.status} {error.code}): {error.message}")
-        return to_result(output, structured=client_supports_apps(ctx))
+            outcome = "error"
+            error_text = f"StatsPlus returned an error ({error.status} {error.code}): {error.message}"
+        else:
+            if output.error:
+                outcome = "error"
+
+        latency_ms = (time.perf_counter() - started) * 1000
+        if output is None:
+            result = error_result(error_text or "StatsPlus error.")
+            response_size = len(error_text or "")
+        else:
+            result = to_result(output, structured=client_supports_apps(ctx))
+            response_size = len(output.text) + (len(json.dumps(output.data)) if output.data else 0)
+        log_call(
+            tool=tool,
+            uid=uid,
+            arguments=arguments,
+            latency_ms=latency_ms,
+            response_size=response_size,
+            cache_hit=cache_hit,
+            outcome=outcome,
+        )
+        return result
 
     async def get_slate(ctx: Context, date: DateArg = None) -> CallToolResult:
-        return await call(ctx, date, lambda: slate.run(api(), date, sheet_filters=sheet_filters))
+        return await call(
+            ctx,
+            date,
+            tool="get_slate",
+            arguments={"date": date},
+            cache_key=("get_slate", date),
+            work=lambda: slate.run(api(), date, sheet_filters=sheet_filters),
+        )
 
     async def get_matchup(
         game: Annotated[
@@ -112,7 +182,12 @@ def build_server(
         ] = None,
     ) -> CallToolResult:
         return await call(
-            ctx, date, lambda: matchup.run(api(), game, date, player, sheet_filters=sheet_filters)
+            ctx,
+            date,
+            tool="get_matchup",
+            arguments={"game": game, "date": date, "player": player},
+            cache_key=("get_matchup", date, game, player),
+            work=lambda: matchup.run(api(), game, date, player, sheet_filters=sheet_filters),
         )
 
     async def query_game_logs(
@@ -132,10 +207,20 @@ def build_server(
             game_logs.Market, Field(description="The stat the question is about (charted). Default PTS.")
         ] = "PTS",
     ) -> CallToolResult:
+        # Per-user (game_logs.run resolves the player itself); never put in the shared cache.
         return await call(
             ctx,
             date,
-            lambda: game_logs.run(
+            tool="query_game_logs",
+            arguments={
+                "player": player,
+                "vs": vs,
+                "last_n": last_n,
+                "season": season,
+                "date": date,
+                "market": market,
+            },
+            work=lambda: game_logs.run(
                 api(),
                 player=player,
                 vs=vs,
@@ -150,7 +235,10 @@ def build_server(
         )
 
     async def get_targets(ctx: Context, date: DateArg = None) -> CallToolResult:
-        return await call(ctx, date, lambda: targets.run(api(), date))
+        # Per-user (the caller's own Targets); never put in the shared cache.
+        return await call(
+            ctx, date, tool="get_targets", arguments={"date": date}, work=lambda: targets.run(api(), date)
+        )
 
     server = MCPServer("StatsPlus", instructions=instructions(sheet_filters))
     for fn, name, title, description in (

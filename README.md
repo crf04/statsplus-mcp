@@ -51,9 +51,33 @@ python3 -m venv .venv
 | `STATSPLUS_FIREBASE_REFRESH_TOKEN` | Yes | Your own Firebase refresh token. The server exchanges it at `securetoken.googleapis.com` for an ID token, caches that for about 55 minutes, and sends it as `Authorization: Bearer`. Treat it like a password. |
 | `STATSPLUS_GAME_LOGS_DATE_TO` | No | Set to `1` once crf04/statsplus-backend#307 is deployed. `query_game_logs` then sends `date_to` = the day before the Slate date, so the game being asked about is never in its own evidence. While it is off, the result says "no cutoff" and lists the gap under `limits`. |
 | `STATSPLUS_SHEET_FILTERS` | No | Set to `1` once crf04/statsplus-backend#308 is deployed. Matchup and Slate drivers then carry their exact Defense Sheet row reference (`sheet:<base>:<row key>`), and `query_game_logs` accepts it as `vs: [{row, ranks}]`, ranking on exactly the Matchup's metric. While it is off (the default), drivers name a readable filter marked `exact` or `nearest filter`, with the reason when it ranks a different metric. |
+| `STATSPLUS_LIMIT_PER_MINUTE` | No | Default `20`. The per-uid (Firebase uid remote, `owner` stdio) tool-call cap per rolling minute. A capped call returns `limit_reached` as data, not a transport error. In-process only: correct for a single Railway replica. |
+| `STATSPLUS_LIMIT_PER_DAY` | No | Default `300`. The per-uid daily tool-call cap, independent of the per-minute one. |
+| `STATSPLUS_CACHE_TODAY_TTL_SECONDS` | No | Default `60`. How long a `get_slate`/`get_matchup` result for today's Slate date stays in the shared cache. A past Slate date is cached indefinitely, since it never changes; `get_targets` and `query_game_logs` are per-user and are never put in this cache. |
 
 The server starts and lists its tools without these variables. A tool call then
 reports which variable is missing.
+
+### Operations (crf04/statsplus-mcp#4)
+
+Per-uid limits, a shared response cache and structured logs guard the backend
+against fan-out (`get_slate` fetches one Matchup per game) and multiple viewers.
+All of it is in-process state, correct for one Railway replica:
+
+- **Limits.** A per-minute and a daily tool-call cap, keyed by the caller (Firebase
+  uid remotely, `owner` on stdio). A capped call returns `{"limit_reached": {...}}`
+  as ordinary tool-result data, with text Claude can relay; it is never a transport
+  error. `STATSPLUS_LIMIT_PER_MINUTE`/`STATSPLUS_LIMIT_PER_DAY` default to `20`/`300`
+  pending the demo rehearsal's measured call counts (crf04/statsplus#90/#91).
+- **Cache.** Trimmed `get_slate` and `get_matchup` results are shared across every
+  viewer, keyed by date (and game, and player). A past Slate date is held
+  indefinitely; today's date ("today" in US Eastern, the Slate date convention) is
+  held for `STATSPLUS_CACHE_TODAY_TTL_SECONDS` (default 60s). `get_targets` and
+  `query_game_logs` are per-user and are never cached.
+- **Logs.** One JSON line per tool call to stdout, with a hashed (never raw) uid,
+  the tool and its arguments, latency, backend calls made, response size, whether
+  the cache was hit, and the outcome (`ok`, `error` or `limit`). No third party, no
+  durable storage.
 
 ### Claude Desktop
 
