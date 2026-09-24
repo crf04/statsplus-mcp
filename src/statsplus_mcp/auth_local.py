@@ -110,9 +110,11 @@ class FirebaseTokenProvider:
 
 
 def _error_code(response: httpx.Response) -> str:
+    """Google's error message, never the body itself: a body that is not a JSON object is not echoed."""
+
     try:
         error = response.json().get("error")
-    except ValueError:
+    except (ValueError, AttributeError):  # not JSON, or JSON that is not an object
         return "unreadable error"
     if isinstance(error, dict):
         return str(error.get("message", "unknown error"))

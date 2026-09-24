@@ -102,6 +102,19 @@ async def test_a_refused_exchange_raises_without_leaking_secrets():
     assert "web-key" not in str(caught.value)
 
 
+@pytest.mark.parametrize(
+    "body", [["super-secret-refresh", "web-key"], "super-secret-refresh web-key", 401, None]
+)
+async def test_a_refused_exchange_with_a_non_object_body_is_an_auth_error(body):
+    client, _ = google([httpx.Response(400, json=body)])
+    provider = FirebaseTokenProvider("web-key", "super-secret-refresh", client=client)
+    with pytest.raises(AuthError) as caught:
+        await provider.token()
+    assert str(caught.value) == "Firebase token exchange was refused (400 unreadable error)."
+    assert "super-secret-refresh" not in str(caught.value)
+    assert "web-key" not in str(caught.value)
+
+
 def test_missing_configuration_is_reported(monkeypatch):
     monkeypatch.delenv("STATSPLUS_FIREBASE_API_KEY", raising=False)
     monkeypatch.delenv("STATSPLUS_FIREBASE_REFRESH_TOKEN", raising=False)
