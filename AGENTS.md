@@ -45,10 +45,25 @@ simpler; ask for one only when a number would otherwise be wrong.
 - **Allowlist.** Only `/games/slate`, `/games/matchup`, `/games/game_logs`,
   `/players` and `/user/targets/resolve` may be called. `StatsPlusAPI.get`
   refuses anything else before it sends a request.
-- **One rank scale.** Ranks run 1-30, where 1 = allows the most. The backend's
-  Matchup ranks (1 = allows the fewest) are flipped to `31 - rank`. Game-log ranges
-  are encoded as the frontend encodes them: `[1,N]` -> `N`, `[31-N,30]` -> `-N`,
-  and anything else -> `low,high`. Words describe amounts, never quality.
+- **One rank direction.** Ranks run 1-30, where 1 = allows the most. The backend's
+  Matchup ranks (1 = allows the fewest) are flipped to `31 - rank`. Every game-log
+  range is sent as `rank_filter[]=low,high`, including `[1,N]` as `1,N` (the same
+  teams as the web app's `N`). Never send `-N`: it selects different teams when a
+  filter ranks fewer than 30 teams (crf04/statsplus#91 amendment of 2026-09-24).
+  Words describe amounts, never quality.
+- **Exact or nearest filter.** A Matchup or Slate driver chains into
+  `query_game_logs`. With `STATSPLUS_SHEET_FILTERS=1` it carries its exact Defense
+  Sheet row reference `sheet:<base>:<row key>` (crf04/statsplus-backend#308). While
+  that setting is off, it carries the readable-label filter, marked `exact` only
+  when that filter ranks the row's own Season per-48 metric, and otherwise
+  `nearest` with the reason in words (`vocabulary.filter_for_row`). Never call a
+  nearest filter the same scale as the Matchup rank.
+- **Cutoff.** A Slate date `D` sends `date_to = D - 1` (behind
+  `STATSPLUS_GAME_LOGS_DATE_TO`), so a game is never inside its own evidence.
+- **Players in game logs.** Names go straight to `/games/game_logs`, which
+  resolves them itself. `/players` lists only current-season players with
+  play-type Diet facts, so it is consulted only after the backend reports a player
+  not found (for `needs_choice`, a single-match retry, or suggestions).
 - **No computed statistics.** The only exception is display arithmetic that the
   web app also does in the browser (per 36, games over a line). Whenever the
   structured data carries it, the text must state it too.
@@ -59,6 +74,20 @@ simpler; ask for one only when a number would otherwise be wrong.
 - **SDK traps (crf04/statsplus#79).** When the cards arrive (crf04/statsplus-mcp#2),
   register the `Apps` UI tools first and build `MCPServer(extensions=[apps])` last.
   Never annotate a tool as returning a bare `dict`.
+
+## Known gaps
+
+These are backend facts, not MCP choices. Never fill them with invented values;
+the text and `limits` state them (card work in crf04/statsplus-mcp#2 must too).
+
+- `season_averages` carries no game count, so the MCP reports none.
+- `games[].opp_rank` is always null: the backend returns no per-game opponent
+  rank, and game-log rankings are whole-season as of today. The Slate and Matchup
+  Defense Sheet ranks are Season ranks for only the teams on that Slate, taken at
+  that date's snapshot, so they are not the game-log ranking and are not copied in.
+- `applied.teams_matched` lists only the matched opponents he faced; the backend
+  does not return the matched teams he did not face.
+- Game-log rows have no win/loss or score column, so games show no result.
 
 ## Change loop
 
