@@ -446,7 +446,7 @@ def percent_text(fraction: float) -> str:
 
 
 def score_label(value: float) -> str:
-    """Label a Matchup Score on the value itself. Positive favours the player; a value shown as 0% is neutral."""
+    """Label a Matchup Score on the value itself. Positive (more of the stat) is favourable; 0% is neutral."""
 
     text = percent_text(value)
     tone = "neutral" if text == "0%" else "favourable" if value > 0 else "unfavourable"

@@ -1006,3 +1006,9 @@ async def test_a_single_rank_filter_keeps_parity(call, ranks, sheet_filters):
     # The singular spelling states only a one-team range, and only its own rank.
     assert missing_from_text({"ranks": [8, 9]}, "rank 8 of 30") == ["$.ranks=[8, 9]"]
     assert missing_from_text({"ranks": [8, 8]}, "rank 18 of 30") == ["$.ranks=[8, 8]"]
+
+
+async def test_no_description_says_positive_favours_the_player(server_for, transport):
+    # "Favours the player" reads as good for him; a favourable TOV score means more turnovers.
+    for tool in await server_for(transport).list_tools():
+        assert "favours the player" not in tool.description, tool.name

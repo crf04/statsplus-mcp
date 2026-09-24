@@ -21,7 +21,7 @@ _DESCRIPTION = (
     "List a Slate's games and the top Season Matchup Score components across it. Each Base (Shot types, "
     "Shot zones, Play types, Assist locations, Traditional) is ranked on its own across every player and "
     "market, so a player can appear once per strong Base. Each entry names the market, the Base, the "
-    "component score (positive favours the player, e.g. '+9% vs league (favourable)'), the Base's top slice "
+    "component score (positive = more of the stat = favourable, e.g. '+9% vs league (favourable)'), the Base's top slice "
     "for that player, the opponent's Defense Sheet row (its metric) and rank on a 1-30 scale where 1 = "
     "allows the most, and {chain} Thin components are excluded and counted. `date` is the Slate date "
     "(YYYY-MM-DD, US Eastern); omit it for today. Cannot answer: picks, predictions or probabilities; "

@@ -27,8 +27,8 @@ _DESCRIPTION = (
     "locations, Traditional; null = no component), thin flags, and the 1-2 driving Bases: the opponent's "
     "Defense Sheet row (its metric), the opponent's rank on a 1-30 scale where 1 = allows the most, % vs "
     "league, the player's Diet share and {chain} Without `player`: each team's top scores and the "
-    "opponent's 3 softest and 3 toughest slices. Scores are labelled on the value; positive favours the "
-    "player. An ambiguous player returns `needs_choice` instead of data. Cannot answer: picks, predictions "
+    "opponent's 3 softest and 3 toughest slices. Scores are labelled on the value; positive = more of the "
+    "stat = favourable (for TOV, more turnovers). An ambiguous player returns `needs_choice` instead of data. Cannot answer: picks, predictions "
     "or probabilities; how he actually played (use query_game_logs); injuries or lines the backend lacks."
 )
 CHAIN_SHEET = (
