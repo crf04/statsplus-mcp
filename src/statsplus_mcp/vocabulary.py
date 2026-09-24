@@ -9,7 +9,7 @@ formats backend values.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 RANK_TEAMS = 30
 RANK_SCALE = "1-30, 1 = allows the most of the metric"
@@ -20,30 +20,34 @@ class OpponentFilter:
     label: str
     token: str  # the backend `teams_against[]` value
     category: str
+    metric: str  # what the backend ranks, in words (team_filter_rankings.TEAM_FILTER_RANKINGS)
     verb: str = "allowing"
+
+
+_ASSIST_WORDS = {"Two-pointers": "two-point", "Three-pointers": "three-point"}
 
 
 def _filters() -> tuple[OpponentFilter, ...]:
     traditional = [
-        ("Points allowed", "OPP_PTS", "allowing"),
-        ("Rebounds allowed", "OPP_REB", "allowing"),
-        ("Assists allowed", "OPP_AST", "allowing"),
-        ("Steals + blocks", "OPP_STOCKS", "allowing"),
-        ("Steals", "OPP_STL", "allowing"),
-        ("Blocks", "OPP_BLK", "allowing"),
-        ("Free throw attempts allowed", "OPP_FTA", "allowing"),
-        ("Turnovers forced", "OPP_TOV", "forcing"),
-        ("3s allowed", "OPP_FG3M", "allowing"),
-        ("3PT attempts allowed", "OPP_FG3A", "allowing"),
+        ("Points allowed", "OPP_PTS", "allowing", "points allowed per 48"),
+        ("Rebounds allowed", "OPP_REB", "allowing", "rebounds allowed per 48"),
+        ("Assists allowed", "OPP_AST", "allowing", "assists allowed per 48 (traditional box score)"),
+        ("Steals + blocks", "OPP_STOCKS", "allowing", "steals + blocks per 48"),
+        ("Steals", "OPP_STL", "allowing", "steals per 48"),
+        ("Blocks", "OPP_BLK", "allowing", "blocks per 48"),
+        ("Free throw attempts allowed", "OPP_FTA", "allowing", "free throw attempts allowed per 48"),
+        ("Turnovers forced", "OPP_TOV", "forcing", "turnovers forced per 48"),
+        ("3s allowed", "OPP_FG3M", "allowing", "3PT makes allowed per 48"),
+        ("3PT attempts allowed", "OPP_FG3A", "allowing", "3PT attempts allowed per 48"),
     ]
     shot_types = [
-        ("Catch & shoot points", "C&S PTS"),
-        ("Catch & shoot 3s", "C&S 3s"),
-        ("Catch & shoot 3PA", "C&S 3A"),
-        ("Pull-up points", "PU PTS"),
-        ("Pull-up 2s", "PU 2s"),
-        ("Pull-up 3s", "PU 3s"),
-        ("Less Than 10 ft", "Less Than 10 ft"),
+        ("Catch & shoot points", "C&S PTS", "3s and 2s made, as points, allowed per 48"),
+        ("Catch & shoot 3s", "C&S 3s", "3PT makes allowed per 48"),
+        ("Catch & shoot 3PA", "C&S 3A", "3PT attempts allowed per 48"),
+        ("Pull-up points", "PU PTS", "3s and 2s made, as points, allowed per 48"),
+        ("Pull-up 2s", "PU 2s", "2PT makes allowed per 48"),
+        ("Pull-up 3s", "PU 3s", "3PT makes allowed per 48"),
+        ("Less Than 10 ft", "Less Than 10 ft", "2PT makes allowed per 48"),
     ]
     play_types = [
         ("Transition", "Transition"),
@@ -69,12 +73,26 @@ def _filters() -> tuple[OpponentFilter, ...]:
     ]
     return (
         *(
-            OpponentFilter(f"Traditional: {name}", token, "Traditional", verb)
-            for name, token, verb in traditional
+            OpponentFilter(f"Traditional: {name}", token, "Traditional", metric, verb)
+            for name, token, verb, metric in traditional
         ),
-        *(OpponentFilter(f"Shot type: {name}", token, "Shot type") for name, token in shot_types),
-        *(OpponentFilter(f"Play type: {name}", token, "Play type") for name, token in play_types),
-        *(OpponentFilter(f"Assist location: {name}", token, "Assist location") for name, token in assists),
+        *(
+            OpponentFilter(f"Shot type: {name}", token, "Shot type", metric)
+            for name, token, metric in shot_types
+        ),
+        *(
+            OpponentFilter(f"Play type: {name}", token, "Play type", "points per possession")
+            for name, token in play_types
+        ),
+        *(
+            OpponentFilter(
+                f"Assist location: {name}",
+                token,
+                "Assist location",
+                f"{_ASSIST_WORDS.get(name, name.lower())} assists allowed per 48",
+            )
+            for name, token in assists
+        ),
     )
 
 
@@ -168,8 +186,8 @@ SLICE_LABELS: dict[str, dict[str, str]] = {
     },
 }
 
-# Shot zones have no game-log filter yet (crf04/statsplus#78 known gap); these are
-# the nearest filters, named so Claude can say so rather than pretend.
+# Shot zones have no readable-label game-log filter (crf04/statsplus#78 known
+# gap). Without Defense Sheet row filters these are the nearest filters.
 SHOT_ZONE_FALLBACKS: dict[str, str] = {
     "Restricted Area": "Shot type: Less Than 10 ft",
     "In The Paint (Non-RA)": "Shot type: Less Than 10 ft",
@@ -181,52 +199,47 @@ SHOT_ZONE_FALLBACKS: dict[str, str] = {
 # Stats the backend's defensive columns count *for* the defence, so "allows the
 # most" does not read as "softest" for them.
 DEFENSIVE_COLUMN_KEYS = frozenset({"OPP_TOV", "OPP_STL", "OPP_BLK"})
-POINTS_MARKETS = frozenset({"PTS", "PA", "PR", "PRA"})
+
+STAT_WORDS = {
+    "PTS": "points",
+    "POSS": "possessions",
+    "FG2M": "2PT makes",
+    "FG2A": "2PT attempts",
+    "FG3M": "3PT makes",
+    "FG3A": "3PT attempts",
+    "FGM": "field goals made",
+    "FGA": "field goal attempts",
+}
+
+# Shot-type Sheet rows -> the readable-label filter token. Only the pairs in
+# `_SHOT_TYPE_EXACT` rank the same Season per-48 metric as the Sheet row
+# (statsplus-backend `team_filter_rankings.TEAM_FILTER_RANKINGS`).
+_SHOT_TYPE_FILTERS: dict[tuple[str, str], str] = {
+    ("Catch and Shoot", "FG3M"): "C&S 3s",
+    ("Catch and Shoot", "FG3A"): "C&S 3A",
+    ("Catch and Shoot", "FG2M"): "C&S PTS",
+    ("Catch and Shoot", "FG2A"): "C&S PTS",
+    ("Pullups", "FG2M"): "PU 2s",
+    ("Pullups", "FG3M"): "PU 3s",
+    ("Pullups", "FG2A"): "PU 2s",
+    ("Pullups", "FG3A"): "PU 3s",
+}
+_SHOT_TYPE_EXACT = frozenset(
+    {
+        ("Catch and Shoot", "FG3M"),
+        ("Catch and Shoot", "FG3A"),
+        ("Pullups", "FG2M"),
+        ("Pullups", "FG3M"),
+        ("Less Than 10 ft", "FG2M"),
+    }
+)
+
+SHEET_PREFIX = "sheet:"
+SHEET_BASES = tuple(base for base, _ in BASES)
 
 
 def slice_label(base: str, slice_key: str) -> str:
     return SLICE_LABELS.get(base, {}).get(slice_key, slice_key)
-
-
-@dataclass(frozen=True)
-class RowFilter:
-    """The game-log filter a Matchup Defense Sheet row maps to."""
-
-    label: str
-    exact: bool  # False when the row is a shot zone and `label` is only the nearest filter
-
-
-def filter_for_row(base: str, slice_key: str, stat_key: str, market: str | None) -> RowFilter | None:
-    """Map one Matchup Defense Sheet row (Base, slice, stat) to a game-log filter label."""
-
-    if base == "play_types":
-        token = slice_key
-    elif base == "assist_locations":
-        token = "OPP_AST" if slice_key == "Assists" else slice_key
-    elif base == "traditional":
-        token = slice_key
-    elif base == "shot_types":
-        if slice_key == "Less Than 10 ft":
-            token = "Less Than 10 ft"
-        else:
-            prefix = "C&S" if slice_key == "Catch and Shoot" else "PU"
-            if market in POINTS_MARKETS:
-                token = f"{prefix} PTS"
-            elif stat_key == "FG3M":
-                token = f"{prefix} 3s"
-            elif stat_key == "FG3A":
-                token = "C&S 3A" if prefix == "C&S" else "PU 3s"
-            elif stat_key in ("FG2M", "FG2A"):
-                token = "C&S PTS" if prefix == "C&S" else "PU 2s"
-            else:
-                token = f"{prefix} PTS"
-    elif base == "shot_zones":
-        fallback = SHOT_ZONE_FALLBACKS.get(slice_key)
-        return RowFilter(fallback, exact=False) if fallback else None
-    else:
-        return None
-    found = FILTER_BY_TOKEN.get(token)
-    return RowFilter(found.label, exact=True) if found else None
 
 
 def split_row_key(key: str) -> tuple[str, str]:
@@ -236,6 +249,125 @@ def split_row_key(key: str) -> tuple[str, str]:
     if not slice_key:
         return key, key
     return slice_key, stat_key
+
+
+def sheet_reference(base: str, row_key: str) -> str:
+    """The backend `teams_against[]` Defense Sheet row reference (statsplus-backend#308)."""
+
+    return f"{SHEET_PREFIX}{base}:{row_key}"
+
+
+def parse_sheet_reference(reference: str) -> tuple[str, str] | None:
+    """`"sheet:play_types:PRBallHandler:PTS"` -> (`play_types`, `PRBallHandler:PTS`), else None."""
+
+    if not reference.startswith(SHEET_PREFIX):
+        return None
+    base, sep, row_key = reference[len(SHEET_PREFIX) :].partition(":")
+    if not sep or base not in SHEET_BASES or not row_key.strip():
+        return None
+    return base, row_key
+
+
+def row_metric(base: str, row_key: str, *, with_slice: bool = True) -> str:
+    """A Defense Sheet row's Season metric in words, e.g. "PnR ball handler points allowed per 48"."""
+
+    slice_key, stat_key = split_row_key(row_key)
+    name = slice_label(base, slice_key)
+    if base == "assist_locations":
+        subject = "assists (assist locations)" if slice_key == "Assists" else f"{name.lower()} assists"
+        return f"{subject} allowed per 48"
+    if base == "traditional" or slice_key == stat_key:
+        if slice_key == "OPP_TOV":
+            return "turnovers forced per 48"
+        if slice_key in DEFENSIVE_COLUMN_KEYS:
+            return f"{name.lower()} per 48"
+        return f"{name.lower()} allowed per 48"
+    stat = STAT_WORDS.get(stat_key, stat_key)
+    return f"{name} {stat} allowed per 48" if with_slice else f"{stat} allowed per 48"
+
+
+@dataclass(frozen=True)
+class RowFilter:
+    """The readable-label game-log filter nearest to one Matchup Defense Sheet row."""
+
+    label: str
+    exact: bool  # True only when the filter ranks the row's own Season per-48 metric
+    reason: str | None = None  # why a nearest filter is not the row's metric
+
+
+def filter_for_row(base: str, slice_key: str, stat_key: str) -> RowFilter | None:
+    """Map one Defense Sheet row (Base, slice, stat) to a readable-label game-log filter.
+
+    `exact` is True only when the filter ranks the same Season allowed-per-48
+    metric the Sheet row ranks, so a team's rank matches (up to ties). Play
+    types rank points per possession, `C&S PTS` / `PU PTS` rank a points
+    composite, and shot zones have no filter: those are nearest filters.
+    """
+
+    if base == "play_types":
+        token, exact = slice_key, False
+    elif base == "assist_locations":
+        # "Assists" is the assist-location ledger's total; OPP_AST ranks the
+        # traditional box-score publication, a different source.
+        token, exact = ("OPP_AST", False) if slice_key == "Assists" else (slice_key, True)
+    elif base == "traditional":
+        token, exact = slice_key, True
+    elif base == "shot_types":
+        token = (
+            "Less Than 10 ft"
+            if slice_key == "Less Than 10 ft"
+            else _SHOT_TYPE_FILTERS.get((slice_key, stat_key))
+        )
+        exact = (slice_key, stat_key) in _SHOT_TYPE_EXACT
+    elif base == "shot_zones":
+        label = SHOT_ZONE_FALLBACKS.get(slice_key)
+        token, exact = (FILTER_BY_LABEL[label].token if label else None), False
+    else:
+        return None
+    found = FILTER_BY_TOKEN.get(token or "")
+    if found is None:
+        return None
+    if exact:
+        return RowFilter(found.label, True)
+    with_slice = base in ("shot_zones", "assist_locations")
+    row_key = slice_key if slice_key == stat_key else f"{slice_key}:{stat_key}"
+    reason = (
+        f"{found.label.split(': ', 1)[-1]} filter ranks {found.metric}; "
+        f"the Matchup ranked {row_metric(base, row_key, with_slice=with_slice)}"
+    )
+    return RowFilter(found.label, False, reason)
+
+
+def chain_filter(base: str, row_key: str, *, sheet_filters: bool) -> dict[str, Any]:
+    """What `query_game_logs` should be given to chain on one Defense Sheet row.
+
+    With Defense Sheet row filters on, the exact `sheet:` reference; otherwise
+    the nearest readable-label filter, marked `exact` or `nearest` with the
+    reason in words.
+    """
+
+    if sheet_filters:
+        return {"row": sheet_reference(base, row_key), "filter_match": "exact"}
+    slice_key, stat_key = split_row_key(row_key)
+    found = filter_for_row(base, slice_key, stat_key)
+    if found is None:
+        return {"filter": None, "filter_match": "none"}
+    out: dict[str, Any] = {"filter": found.label, "filter_match": "exact" if found.exact else "nearest"}
+    if not found.exact:
+        out["nearest_reason"] = found.reason
+    return out
+
+
+def chain_text(chain: dict[str, Any]) -> str:
+    """The words for `chain_filter`'s result, stating every field it carries."""
+
+    if "row" in chain:
+        return f"exact filter: row {chain['row']} (ranks the same Season metric)"
+    if chain.get("filter") is None:
+        return "game-log filter: none"
+    if chain["filter_match"] == "exact":
+        return f"exact filter: {chain['filter']} (ranks the same Season metric)"
+    return f"nearest filter: {chain['filter']} ({chain['nearest_reason']})"
 
 
 # ---------------------------------------------------------------------------
@@ -252,28 +384,20 @@ def flip_matchup_rank(rank: int | None) -> int | None:
 
 
 def encode_rank_range(low: int, high: int) -> str:
-    """The backend `rank_filter[]` entry for an inclusive range on the 1-30 scale.
+    """The backend `rank_filter[]` entry for an inclusive range on the 1-30 scale: always `low,high`.
 
-    `[1, N]` -> `N` (the first N), `[31-N, 30]` -> `-N` (the last N), anything
-    else -> `low,high`. Rank 1 is the highest value of the filter's metric
-    (`GameService._select_rank`), which is the "allows the most" end.
+    `GameService._select_rank` slices a highest-value-first ranking, so rank 1
+    is the "allows the most" end. `low,high` names exact positions even when a
+    filter ranks fewer than 30 teams, where `-N` would select different teams
+    (crf04/statsplus#91 amendment of 2026-09-24).
     """
 
     if not (1 <= low <= high <= RANK_TEAMS):
         raise ValueError(f"ranks must satisfy 1 <= low <= high <= {RANK_TEAMS}, got [{low}, {high}]")
-    if low == 1:
-        return str(high)
-    if high == RANK_TEAMS:
-        return f"-{RANK_TEAMS + 1 - low}"
     return f"{low},{high}"
 
 
-def describe_ranks(label: str, low: int, high: int) -> str:
-    """Words for a rank range. Words describe amounts, never quality."""
-
-    flt = FILTER_BY_LABEL.get(label)
-    verb = flt.verb if flt else "allowing"
-    amount = "force" if verb == "forcing" else "allow"
+def _rank_words(subject: str, amount: str, low: int, high: int) -> str:
     span = f"rank {low}" if low == high else f"ranked {low}–{high}"
     if low == 1 and high == RANK_TEAMS:
         where = "every ranked team"
@@ -283,7 +407,22 @@ def describe_ranks(label: str, low: int, high: int) -> str:
         where = f"the {RANK_TEAMS + 1 - low} that {amount} the least"
     else:
         where = "between the ends"
-    return f"{span} of {RANK_TEAMS} in {verb} {label.split(': ', 1)[-1]} ({where})"
+    return f"{span} of {RANK_TEAMS} in {subject} ({where})"
+
+
+def describe_ranks(label: str, low: int, high: int) -> str:
+    """Words for a rank range on a readable-label filter. Words describe amounts, never quality."""
+
+    flt = FILTER_BY_LABEL.get(label)
+    verb = flt.verb if flt else "allowing"
+    amount = "force" if verb == "forcing" else "allow"
+    return _rank_words(f"{verb} {label.split(': ', 1)[-1]}", amount, low, high)
+
+
+def describe_row_ranks(metric: str, low: int, high: int) -> str:
+    """Words for a rank range on a Defense Sheet row, named by its metric."""
+
+    return _rank_words(metric, "force" if "forced" in metric else "allow", low, high)
 
 
 # ---------------------------------------------------------------------------
@@ -291,26 +430,32 @@ def describe_ranks(label: str, low: int, high: int) -> str:
 # ---------------------------------------------------------------------------
 
 
-def percent_text(fraction: float) -> str:
-    """0.09 -> "+9%"; small values keep one decimal so they never read as zero."""
+def _percent(pct: float) -> str:
+    """A percent value: "+9%", "+0.4%" below 1 so it never reads as zero, and "0%" when it rounds to 0."""
 
-    pct = fraction * 100
-    return f"{pct:+.1f}%" if 0 < abs(pct) < 1 else f"{pct:+.0f}%"
+    if round(pct, 1) == 0:
+        return "0%"
+    return f"{pct:+.1f}%" if abs(pct) < 0.95 else f"{pct:+.0f}%"
+
+
+def percent_text(fraction: float) -> str:
+    """0.09 -> "+9%"."""
+
+    return _percent(fraction * 100)
 
 
 def score_label(value: float) -> str:
-    """Label a Matchup Score on the value itself. Positive favours the player."""
+    """Label a Matchup Score on the value itself. Positive favours the player; a value shown as 0% is neutral."""
 
-    tone = "favourable" if value > 0 else "unfavourable" if value < 0 else "neutral"
-    return f"{percent_text(value)} vs league ({tone})"
+    text = percent_text(value)
+    tone = "neutral" if text == "0%" else "favourable" if value > 0 else "unfavourable"
+    return f"{text} vs league ({tone})"
 
 
 def vs_league_text(percent: float | None) -> str | None:
     """The backend's `percent_vs_league_average` is already in percent units."""
 
-    if percent is None:
-        return None
-    return f"{percent:+.1f}%" if 0 < abs(percent) < 1 else f"{percent:+.0f}%"
+    return None if percent is None else _percent(percent)
 
 
 def share_text(share: float | None) -> str | None:
@@ -320,10 +465,14 @@ def share_text(share: float | None) -> str | None:
 
 
 def season_for_date(iso_date: str) -> str:
-    """The NBA season a date falls in: 2026-04-10 -> 2025-26 (seasons start in October)."""
+    """The NBA season a date falls in: 2026-04-10 -> 2025-26.
+
+    Rolls over in October, as the backend's `current_nba_season` does
+    (statsplus-backend `app/config/settings.py`).
+    """
 
     year, month = int(iso_date[:4]), int(iso_date[5:7])
-    start = year if month >= 8 else year - 1
+    start = year if month >= 10 else year - 1
     return f"{start}-{(start + 1) % 100:02d}"
 
 
@@ -332,7 +481,7 @@ def season_for_date(iso_date: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def vocabulary_markdown() -> str:
+def vocabulary_markdown(sheet_filters: bool = False) -> str:
     lines = [
         "# StatsPlus vocabulary",
         "",
@@ -356,48 +505,16 @@ def vocabulary_markdown() -> str:
         "",
         "## Rank scale",
         "",
-        f"Every rank the tools send or accept is on one unsigned scale: {RANK_SCALE}.",
+        f"Every rank the tools send or accept runs {RANK_SCALE}.",
         "Words describe amounts (allows the most / the least), never quality: for a stat the defence"
         " forces (turnovers), allowing the most can be the tough end. Matchup ranks from the backend"
         " (1 = allows the fewest) are flipped to 31 - rank before they reach you.",
         "",
-        "## Base -> game-log filter labels",
+        *_chaining_section(sheet_filters),
         "",
-        "| Base | Matchup slice | Game-log filter label |",
-        "| --- | --- | --- |",
-    ]
-    for base, label in BASES:
-        for slice_key, slice_name in SLICE_LABELS[base].items():
-            if base == "shot_types":
-                mapped = ", ".join(
-                    sorted(
-                        {
-                            filter_for_row(base, slice_key, stat, market).label  # type: ignore[union-attr]
-                            for stat, market in (
-                                ("FG2M", "PTS"),
-                                ("FG3M", "3PM"),
-                                ("FG3A", "FG3A"),
-                                ("FG2A", "FG2A"),
-                            )
-                        }
-                    )
-                )
-            else:
-                row = filter_for_row(base, slice_key, slice_key, None)
-                mapped = row.label if row and row.exact else f"none (nearest: {row.label})" if row else "none"
-            lines.append(f"| {label} | {slice_name} | {mapped} |")
-    lines += [
+        "Every readable game-log filter label, and what it ranks:",
         "",
-        "Every game-log filter label:",
-        "",
-        *(f"- {f.label}" for f in OPPONENT_FILTERS),
-        "",
-        "## Shot-zone fallbacks",
-        "",
-        "Shot zones cannot filter game logs yet. When a shot zone drives a score, use the nearest filter"
-        " and say it is a substitute:",
-        "",
-        *(f"- {slice_label('shot_zones', zone)} -> {label}" for zone, label in SHOT_ZONE_FALLBACKS.items()),
+        *(f"- {f.label}: {f.metric}" for f in OPPONENT_FILTERS),
         "",
         "## What the tools cannot answer",
         "",
@@ -405,5 +522,53 @@ def vocabulary_markdown() -> str:
         " facts and decline the pick.",
         "- Injuries, posted lines or Last 15 defense for past Slates when the backend has none.",
         "- Opponent ranks as of a past date: game-log opponent ranks use the whole season as of today.",
+        "- Each game's opponent rank, and a game count for season averages: the backend reports neither.",
     ]
     return "\n".join(lines) + "\n"
+
+
+_SAMPLE_ROWS: dict[str, tuple[str, ...]] = {
+    "play_types": ("PTS",),
+    "shot_types": ("FG2M", "FG2A", "FG3M", "FG3A"),
+    "shot_zones": ("FGM", "FGA"),
+}
+
+
+def _chaining_section(sheet_filters: bool) -> list[str]:
+    if sheet_filters:
+        return [
+            "## Chaining a Matchup row into game logs",
+            "",
+            "Every driver from get_matchup and get_slate carries `row`, the exact Defense Sheet row reference"
+            " `sheet:<base>:<row key>`. Pass it to query_game_logs as `vs: [{row, ranks: [low, high]}]`: the"
+            " game logs then rank the 30 opponents by that row's Season allowed per 48, the same metric and"
+            " the same 1-30 scale as the Matchup rank (ties aside). This also covers shot zones.",
+        ]
+    lines = [
+        "## Chaining a Matchup row into game logs",
+        "",
+        "Defense Sheet row filters are not enabled, so a Matchup row maps to a readable game-log filter."
+        " An **exact** filter ranks the row's own Season per-48 metric, so ranks agree (ties aside). A"
+        " **nearest filter** ranks a different metric, so the same team can rank differently in the game"
+        " logs than in the Matchup: say so, with the reason.",
+        "",
+        "| Base | Sheet row | Game-log filter | Match |",
+        "| --- | --- | --- | --- |",
+    ]
+    for base, base_label in BASES:
+        for slice_key in SLICE_LABELS[base]:
+            stats = _SAMPLE_ROWS.get(base, (slice_key,))
+            for stat in stats:
+                row_key = slice_key if stat == slice_key else f"{slice_key}:{stat}"
+                found = filter_for_row(base, slice_key, stat)
+                if found is None:
+                    continue
+                match = "exact" if found.exact else f"nearest: {found.reason}"
+                lines.append(f"| {base_label} | {row_metric(base, row_key)} | {found.label} | {match} |")
+    lines += [
+        "",
+        "Shot-zone fallbacks (shot zones have no readable-label filter):",
+        "",
+        *(f"- {slice_label('shot_zones', zone)} -> {label}" for zone, label in SHOT_ZONE_FALLBACKS.items()),
+    ]
+    return lines

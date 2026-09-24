@@ -30,13 +30,27 @@ from statsplus_mcp.vocabulary import RANK_SCALE, vocabulary_markdown
 
 logger = logging.getLogger(__name__)
 
-INSTRUCTIONS = (
+_INSTRUCTIONS = (
     "StatsPlus reports NBA matchup facts from the user's own StatsPlus account; it never predicts. "
-    f"Every opponent rank is on one scale: {RANK_SCALE}. Matchup Scores are labelled on the value "
-    "(positive favours the player). Name games by teams and date ('DET @ CHA', 2026-04-10). When a tool "
-    "returns needs_choice, ask the user which player they mean. Limits come back as data: say them in the "
-    "same sentence as the number. The statsplus://vocabulary resource has the glossary and filter table."
+    "{ranks} Matchup Scores are labelled on the value (positive favours the player). Name games by teams "
+    "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
+    "mean. Limits come back as data: say them in the same sentence as the number. The "
+    "statsplus://vocabulary resource has the glossary and filter table."
 )
+RANKS_SHEET = (
+    f"Every opponent rank is on one scale: {RANK_SCALE}. To chain a Matchup driver into game logs, pass its "
+    "`row`: the game logs then rank the same metric as the Matchup."
+)
+RANKS_NEAREST = (
+    f"Every opponent rank runs {RANK_SCALE}, but a game-log filter can rank a different metric than the "
+    "Matchup row it came from: a driver marked `nearest` (with its reason) ranks something else, so the same "
+    "team can rank differently in its game logs. Say so whenever you chain one."
+)
+
+
+def instructions(sheet_filters: bool) -> str:
+    return _INSTRUCTIONS.format(ranks=RANKS_SHEET if sheet_filters else RANKS_NEAREST)
+
 
 DateArg = Annotated[str | None, Field(description="Slate date, YYYY-MM-DD (US Eastern). Omit for today.")]
 READ_ONLY = ToolAnnotations(
@@ -52,7 +66,12 @@ def build_server(
     api_factory: Callable[[], StatsPlusAPI] = _default_api,
     *,
     today: Callable[[], Date] = Date.today,
+    sheet_filters: bool | None = None,
 ) -> MCPServer:
+    """`sheet_filters` defaults to STATSPLUS_SHEET_FILTERS; it shapes the descriptions, so it is fixed here."""
+
+    if sheet_filters is None:
+        sheet_filters = Settings.from_env().sheet_filters
     api_holder: dict[str, StatsPlusAPI] = {}
 
     def api() -> StatsPlusAPI:
@@ -77,7 +96,7 @@ def build_server(
         return to_result(output, structured=client_supports_apps(ctx))
 
     async def get_slate(ctx: Context, date: DateArg = None) -> CallToolResult:
-        return await call(ctx, date, lambda: slate.run(api(), date))
+        return await call(ctx, date, lambda: slate.run(api(), date, sheet_filters=sheet_filters))
 
     async def get_matchup(
         game: Annotated[
@@ -92,7 +111,9 @@ def build_server(
             ),
         ] = None,
     ) -> CallToolResult:
-        return await call(ctx, date, lambda: matchup.run(api(), game, date, player))
+        return await call(
+            ctx, date, lambda: matchup.run(api(), game, date, player, sheet_filters=sheet_filters)
+        )
 
     async def query_game_logs(
         player: Annotated[str, Field(description="Player name, e.g. 'Cade Cunningham'.")],
@@ -100,7 +121,8 @@ def build_server(
         vs: Annotated[
             list[game_logs.VsFilter] | None,
             Field(
-                description="Opponent filters; each keeps opponents ranked low..high (1 = allows the most)."
+                description="Opponent filters; each keeps opponents ranked low..high (1 = allows the most) "
+                "on a readable `filter` label, or on a Defense Sheet `row` when a Matchup driver carries one."
             ),
         ] = None,
         last_n: Annotated[int | None, Field(ge=1, le=82, description="Keep only his last N games.")] = None,
@@ -122,6 +144,7 @@ def build_server(
                 date=date,
                 market=market,
                 send_date_to=api().settings.send_date_to,
+                sheet_filters=sheet_filters,
                 today=today,
             ),
         )
@@ -129,11 +152,11 @@ def build_server(
     async def get_targets(ctx: Context, date: DateArg = None) -> CallToolResult:
         return await call(ctx, date, lambda: targets.run(api(), date))
 
-    server = MCPServer("StatsPlus", instructions=INSTRUCTIONS)
+    server = MCPServer("StatsPlus", instructions=instructions(sheet_filters))
     for fn, name, title, description in (
-        (get_slate, "get_slate", "Slate", slate.DESCRIPTION),
-        (get_matchup, "get_matchup", "Matchup", matchup.DESCRIPTION),
-        (query_game_logs, "query_game_logs", "Game logs", game_logs.DESCRIPTION),
+        (get_slate, "get_slate", "Slate", slate.description(sheet_filters)),
+        (get_matchup, "get_matchup", "Matchup", matchup.description(sheet_filters)),
+        (query_game_logs, "query_game_logs", "Game logs", game_logs.description(sheet_filters)),
         (get_targets, "get_targets", "Targets", targets.DESCRIPTION),
     ):
         server.add_tool(fn, name=name, title=title, description=description, annotations=READ_ONLY)
@@ -141,11 +164,11 @@ def build_server(
     @server.resource(
         "statsplus://vocabulary",
         name="StatsPlus vocabulary",
-        description="Glossary, the 1-30 rank scale, the Base -> game-log filter table and shot-zone fallbacks.",
+        description="Glossary, the 1-30 rank scale and how a Matchup row chains into a game-log filter.",
         mime_type="text/markdown",
     )
     def vocabulary() -> str:
-        return vocabulary_markdown()
+        return vocabulary_markdown(sheet_filters)
 
     return server
 

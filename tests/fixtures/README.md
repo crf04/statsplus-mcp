@@ -29,16 +29,22 @@ set on purpose so that tests can pin behavior:
 | `slate-2026-04-10.json` | `GET /api/games/slate?date=2026-04-10` |
 | `matchup-0022501151.json` | `GET /api/games/matchup?game_id=0022501151` (DET @ CHA, historical mode) |
 | `matchup-0022501152.json` | `GET /api/games/matchup?game_id=0022501152` (BOS @ WAS, historical mode) |
-| `game-logs-cade-cunningham.json` | `GET /api/games/game_logs` (the same body is served for any parameters) |
+| `game-logs-cade-cunningham.json` | `GET /api/games/game_logs` (the same body for any known player and parameters) |
 | `players.json` | `GET /api/players` |
 | `targets-resolve-2026-04-10.json` | `GET /api/user/targets/resolve?date=2026-04-10` |
 
 Where the documentation left a shape open, the fixtures make these assumptions:
 
-- Game-log rows use the `nba_api` column names that the frontend's browser
-  fixture uses (`GAME_DATE`, `MATCHUP` as `"DET @ CHA"` or `"DET vs. CHA"`, `WL`,
-  `MIN`, `PTS`, and so on). The rows are sent newest first, and the MCP re-sorts
-  them oldest first.
+- Game-log rows carry exactly the columns `GameService.get_filtered_logs` returns
+  at `ca77661`: `app/services/game_log_frame.py` `GAME_LOG_FRAME_COLUMNS` plus
+  `DERIVED_GAME_LOG_COLUMNS`, minus the ids and the columns the service drops
+  (`PLAYER_*`, `GAME_ID`, `TEAM_*`, `NBA_FANTASY_PTS`, `FT_PCT`), plus
+  `PLAYTYPE_RTG`. There is no `WL`, score or plus/minus column. `MATCHUP` reads
+  `"DET @ CHA"` or `"DET vs. CHA"`. The rows are sent newest first, and the MCP
+  re-sorts them oldest first.
+- The test transport serves the game-log body only for a `player_name` that is a
+  full name in `players.json` (case-insensitive), and otherwise answers
+  `404 resource_not_found`, as the backend does for an unknown player.
 - `averages` and `season_averages` carry the `GameService` `average_columns`, and
   neither includes a game count.
 - Defense Sheet row keys are `slice:stat` (for example `PRBallHandler:PTS`), or the

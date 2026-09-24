@@ -18,25 +18,40 @@ from statsplus_mcp.tools.matchup_reading import (
     season_score,
     soft_and_tough,
 )
-from statsplus_mcp.vocabulary import BASE_LABELS, BASE_ORDER, RANK_SCALE, percent_text
+from statsplus_mcp.vocabulary import BASE_LABELS, BASE_ORDER, RANK_SCALE, chain_text, percent_text
 
-DESCRIPTION = (
+_DESCRIPTION = (
     "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', and pass the Slate "
     "`date` (YYYY-MM-DD; omit for today). With `player`: per market, the Season Matchup Score (Last 15 only "
     "when it disagrees), the component score for each Base (Shot types, Shot zones, Play types, Assist "
-    "locations, Traditional; null = no component), thin flags, and the 1-2 driving Bases with the game-log "
-    "filter label, the opponent's rank on a 1-30 scale where 1 = allows the most, % vs league and the "
-    "player's Diet share. The filter label can be passed straight to query_game_logs. Without `player`: each "
-    "team's top scores and the opponent's 3 softest and 3 toughest slices. Scores are labelled on the value; "
-    "positive favours the player. An ambiguous player returns `needs_choice` instead of data. Cannot answer: "
-    "picks, predictions or probabilities; how he actually played (use query_game_logs); injuries or lines "
-    "the backend lacks."
+    "locations, Traditional; null = no component), thin flags, and the 1-2 driving Bases: the opponent's "
+    "Defense Sheet row (its metric), the opponent's rank on a 1-30 scale where 1 = allows the most, % vs "
+    "league, the player's Diet share and {chain} Without `player`: each team's top scores and the "
+    "opponent's 3 softest and 3 toughest slices. Scores are labelled on the value; positive favours the "
+    "player. An ambiguous player returns `needs_choice` instead of data. Cannot answer: picks, predictions "
+    "or probabilities; how he actually played (use query_game_logs); injuries or lines the backend lacks."
 )
+CHAIN_SHEET = (
+    "the row reference `row` (sheet:<base>:<row key>). Pass `row` straight to query_game_logs' `vs` to rank "
+    "the game logs on exactly the same metric and scale as this Matchup rank."
+)
+CHAIN_NEAREST = (
+    "the game-log filter label to pass to query_game_logs. A filter marked `exact` ranks the same metric; one "
+    "marked `nearest` ranks a different metric (reason given), so a team's game-log rank can differ from "
+    "its Matchup rank: say so."
+)
+
+
+def description(sheet_filters: bool) -> str:
+    return _DESCRIPTION.format(chain=CHAIN_SHEET if sheet_filters else CHAIN_NEAREST)
+
 
 TOP_SCORES_PER_TEAM = 5
 
 
-async def run(api: StatsPlusAPI, game: str, date: str | None, player: str | None) -> ToolOutput:
+async def run(
+    api: StatsPlusAPI, game: str, date: str | None, player: str | None, *, sheet_filters: bool = False
+) -> ToolOutput:
     slate = await api.slate(date)
     slate_date = slate.get("slate_date") or date
     games = slate.get("games") or []
@@ -57,11 +72,13 @@ async def run(api: StatsPlusAPI, game: str, date: str | None, player: str | None
     header = {"label": game_label(match.game), "date": slate_date}
     limits = matchup_limits(matchup)
     if player:
-        return _for_player(matchup, header, player, limits)
-    return _for_game(matchup, header, limits)
+        return _for_player(matchup, header, player, limits, sheet_filters)
+    return _for_game(matchup, header, limits, sheet_filters)
 
 
-def _for_player(matchup: dict[str, Any], header: dict[str, Any], query: str, limits: list[str]) -> ToolOutput:
+def _for_player(
+    matchup: dict[str, Any], header: dict[str, Any], query: str, limits: list[str], sheet_filters: bool
+) -> ToolOutput:
     players = matchup.get("players") or []
     candidates = [Candidate(p["name"], p.get("tricode"), p.get("canonical_id")) for p in players]
     found = resolve_player(query, candidates)
@@ -92,7 +109,7 @@ def _for_player(matchup: dict[str, Any], header: dict[str, Any], query: str, lim
             "season": season,
             "last15": last15,
             "components": components_by_base(season_window),
-            "drivers": _drivers(row, opponent, market, season_window, season),
+            "drivers": _drivers(row, opponent, market, season_window, season, sheet_filters),
         }
         missing = season_window.get("missing_inputs") or []
         if missing:
@@ -124,6 +141,7 @@ def _drivers(
     market: str,
     window: dict[str, Any],
     season: dict[str, Any] | None,
+    sheet_filters: bool,
 ) -> list[dict[str, Any]]:
     """The 1-2 Bases whose components pull the score its way, strongest first."""
 
@@ -143,7 +161,7 @@ def _drivers(
     for base, _ in chosen:
         found = driver_for(player, opponent, base, market)
         if found:
-            drivers.append(found.as_dict())
+            drivers.append(found.as_dict(sheet_filters=sheet_filters))
     return drivers
 
 
@@ -166,16 +184,12 @@ def _cell_text(cell: dict[str, Any] | None) -> str:
 
 
 def _driver_text(d: dict[str, Any], opponent: str | None) -> str:
-    text = f"driven by {d['base']} ({d['slice']}): {opponent} ranks {d['opponent_rank']}"
+    text = f"driven by {d['base']} ({d['slice']}): {opponent} ranks {d['opponent_rank']} in {d['metric']}"
     text += f" ({d['vs_league']} vs league)"
     text += (
         f", {d['diet_share']} of his {d['base']} Diet" if d["diet_share"] else ", no Diet share for this Base"
     )
-    if d.get("shot_zone"):
-        text += f"; shot zones can't filter game logs, nearest filter: {d['filter']}"
-    else:
-        text += f"; game-log filter: {d['filter']}"
-    return text
+    return f"{text}; {chain_text(d)}"
 
 
 def _player_lines(d: dict[str, Any]) -> list[str]:
@@ -203,7 +217,9 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
     return lines + limit_lines(d["limits"])
 
 
-def _for_game(matchup: dict[str, Any], header: dict[str, Any], limits: list[str]) -> ToolOutput:
+def _for_game(
+    matchup: dict[str, Any], header: dict[str, Any], limits: list[str], sheet_filters: bool
+) -> ToolOutput:
     teams = []
     for team in matchup.get("teams") or []:
         tricode = team.get("tricode")
@@ -224,7 +240,7 @@ def _for_game(matchup: dict[str, Any], header: dict[str, Any], limits: list[str]
                     continue
                 scores.append({"player": player["name"], "market": market, "season": cell})
         scores.sort(key=lambda s: (-s["season"]["value"], s["player"], s["market"]))
-        softest, toughest = soft_and_tough(opponent)
+        softest, toughest = soft_and_tough(opponent, sheet_filters=sheet_filters)
         teams.append(
             {
                 "team": tricode,
@@ -240,10 +256,10 @@ def _for_game(matchup: dict[str, Any], header: dict[str, Any], limits: list[str]
 
 
 def _slice_text(s: dict[str, Any]) -> str:
-    text = f"{s['base']} {s['slice']} ({s['metric']}): rank {s['opponent_rank']}, {s['vs_league']} vs league"
-    if s.get("shot_zone"):
-        return text + f"; no shot-zone game-log filter, nearest: {s['filter']}"
-    return text + f"; game-log filter: {s['filter']}"
+    return (
+        f"{s['base']} {s['slice']} ({s['metric']}): rank {s['opponent_rank']}, {s['vs_league']} vs league; "
+        f"{chain_text(s)}"
+    )
 
 
 def _game_lines(d: dict[str, Any]) -> list[str]:

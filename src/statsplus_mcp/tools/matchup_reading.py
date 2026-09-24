@@ -13,9 +13,9 @@ from statsplus_mcp.vocabulary import (
     BASE_LABELS,
     BASES,
     DEFENSIVE_COLUMN_KEYS,
-    RowFilter,
-    filter_for_row,
+    chain_filter,
     flip_matchup_rank,
+    row_metric,
     score_label,
     share_text,
     slice_label,
@@ -85,24 +85,24 @@ def score_cell(cell: dict[str, Any] | None) -> dict[str, Any] | None:
 @dataclass
 class Driver:
     base: str
-    slice_key: str
-    stat_key: str
+    row_key: str  # the Defense Sheet row's `key`, e.g. "PRBallHandler:PTS"
     season: dict[str, Any]
     share: float | None
-    filter: RowFilter | None
 
-    def as_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {
-            "filter": self.filter.label if self.filter else slice_label(self.base, self.slice_key),
+    @property
+    def slice_key(self) -> str:
+        return split_row_key(self.row_key)[0]
+
+    def as_dict(self, *, sheet_filters: bool) -> dict[str, Any]:
+        return {
             "base": BASE_LABELS[self.base],
             "slice": slice_label(self.base, self.slice_key),
+            "metric": row_metric(self.base, self.row_key),
             "opponent_rank": flip_matchup_rank(self.season.get("rank")),
             "vs_league": vs_league_text(self.season.get("percent_vs_league_average")),
             "diet_share": share_text(self.share),
+            **chain_filter(self.base, self.row_key, sheet_filters=sheet_filters),
         }
-        if self.filter and not self.filter.exact:
-            out["shot_zone"] = slice_label(self.base, self.slice_key)
-        return out
 
 
 def diet_shares(player: dict[str, Any], base: str) -> dict[str, float]:
@@ -142,10 +142,7 @@ def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, mark
         rows = [r for r in by_slice if split_row_key(r["key"])[0] == top_slice]
         share = shares[top_slice]
     row = max(rows, key=lambda r: abs(r["season"].get("percent_vs_league_average") or 0))
-    slice_key, stat_key = split_row_key(row["key"])
-    return Driver(
-        base, slice_key, stat_key, row["season"], share, filter_for_row(base, slice_key, stat_key, market)
-    )
+    return Driver(base, row["key"], row["season"], share)
 
 
 def components_by_base(window: dict[str, Any]) -> dict[str, dict[str, Any] | None]:
@@ -161,11 +158,16 @@ def components_by_base(window: dict[str, Any]) -> dict[str, dict[str, Any] | Non
     return out
 
 
-def soft_and_tough(team: dict[str, Any], count: int = 3) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def soft_and_tough(
+    team: dict[str, Any], count: int = 3, *, sheet_filters: bool = False
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """A defence's slices that allow the most / the least vs league (Season window).
 
-    One entry per (Base, slice). Forced-stat columns (turnovers, steals,
-    blocks) are left out: allowing the most of those is not the soft end.
+    One entry per (Base, slice), the row furthest from league average. Forced-stat
+    columns (turnovers, steals, blocks) are left out: allowing the most of those
+    is not the soft end. The two lists never share a slice: with fewer than
+    `2 * count` slices, the softer half (the middle one included) is softest and
+    the rest toughest.
     """
 
     entries: dict[tuple[str, str], dict[str, Any]] = {}
@@ -177,36 +179,31 @@ def soft_and_tough(team: dict[str, Any], count: int = 3) -> tuple[list[dict[str,
                 continue
             if slice_key in DEFENSIVE_COLUMN_KEYS or stat_key == "POSS":
                 continue
-            entries.setdefault(
-                (base, slice_key), {"row": row, "base": base, "slice": slice_key, "stat": stat_key}
-            )
-            existing = entries[(base, slice_key)]
-            if abs(season["percent_vs_league_average"]) > abs(
+            existing = entries.get((base, slice_key))
+            if existing is None or abs(season["percent_vs_league_average"]) > abs(
                 existing["row"]["season"]["percent_vs_league_average"]
             ):
-                entries[(base, slice_key)] = {"row": row, "base": base, "slice": slice_key, "stat": stat_key}
+                entries[(base, slice_key)] = {"row": row, "base": base, "slice": slice_key}
 
     def describe(entry: dict[str, Any]) -> dict[str, Any]:
         row, base, slice_key = entry["row"], entry["base"], entry["slice"]
-        flt = filter_for_row(base, slice_key, entry["stat"], None)
-        out = {
+        return {
             "base": BASE_LABELS[base],
             "slice": slice_label(base, slice_key),
-            "metric": row.get("label") or row["key"],
+            "metric": row_metric(base, row["key"]),
             "opponent_rank": flip_matchup_rank(row["season"]["rank"]),
             "vs_league": vs_league_text(row["season"]["percent_vs_league_average"]),
-            "filter": flt.label if flt else None,
+            **chain_filter(base, row["key"], sheet_filters=sheet_filters),
         }
-        if flt and not flt.exact:
-            out["shot_zone"] = slice_label(base, slice_key)
-        return out
 
     ordered = sorted(
         entries.values(),
         key=lambda e: (-e["row"]["season"]["percent_vs_league_average"], e["base"], e["slice"]),
     )
-    softest = [describe(e) for e in ordered[:count]]
-    toughest = [describe(e) for e in reversed(ordered[-count:])] if len(ordered) > count else []
+    tough_count = min(count, len(ordered) // 2)
+    soft_count = min(count, len(ordered) - tough_count)
+    softest = [describe(e) for e in ordered[:soft_count]]
+    toughest = [describe(e) for e in reversed(ordered[len(ordered) - tough_count :])]
     return softest, toughest
 
 

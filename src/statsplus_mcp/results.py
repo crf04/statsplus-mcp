@@ -20,6 +20,7 @@ MAX_RESULT_CHARS = 150_000
 class ToolOutput:
     data: dict[str, Any]
     lines: list[str] = field(default_factory=list)
+    error: bool = False  # an invalid argument: returned as a tool error, like an invalid date
 
     @property
     def text(self) -> str:
@@ -27,6 +28,8 @@ class ToolOutput:
 
 
 def to_result(output: ToolOutput, *, structured: bool) -> CallToolResult:
+    if output.error:
+        return error_result(output.text)
     text = output.text
     size = len(text) + (len(json.dumps(output.data)) if structured else 0)
     if size > MAX_RESULT_CHARS:  # pragma: no cover - guarded by trimming; a safety net only

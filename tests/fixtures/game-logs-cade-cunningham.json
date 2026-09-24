@@ -1,10 +1,8 @@
 {
   "game_logs": [
     {
-      "SEASON_ID": "22025",
       "GAME_DATE": "2026-04-12",
       "MATCHUP": "DET @ UTA",
-      "WL": "W",
       "MIN": 34,
       "FGM": 12,
       "FGA": 22,
@@ -28,13 +26,13 @@
       "RA": 16,
       "STKS": 1,
       "FD_PTS": 55.5,
-      "PLAYTYPE_RTG": 108.4
+      "PLAYTYPE_RTG": 108.4,
+      "FG2M": 9,
+      "FG2A": 15
     },
     {
-      "SEASON_ID": "22025",
       "GAME_DATE": "2026-03-27",
       "MATCHUP": "DET vs. CHA",
-      "WL": "W",
       "MIN": 36,
       "FGM": 10,
       "FGA": 20,
@@ -58,13 +56,13 @@
       "RA": 16,
       "STKS": 1,
       "FD_PTS": 49.9,
-      "PLAYTYPE_RTG": 108.4
+      "PLAYTYPE_RTG": 108.4,
+      "FG2M": 8,
+      "FG2A": 14
     },
     {
-      "SEASON_ID": "22025",
       "GAME_DATE": "2026-03-18",
       "MATCHUP": "DET vs. WAS",
-      "WL": "W",
       "MIN": 33,
       "FGM": 11,
       "FGA": 21,
@@ -88,13 +86,13 @@
       "RA": 16,
       "STKS": 1,
       "FD_PTS": 53.8,
-      "PLAYTYPE_RTG": 108.4
+      "PLAYTYPE_RTG": 108.4,
+      "FG2M": 8,
+      "FG2A": 14
     },
     {
-      "SEASON_ID": "22025",
       "GAME_DATE": "2026-03-06",
       "MATCHUP": "DET @ POR",
-      "WL": "L",
       "MIN": 38,
       "FGM": 9,
       "FGA": 19,
@@ -118,13 +116,13 @@
       "RA": 14,
       "STKS": 1,
       "FD_PTS": 43.2,
-      "PLAYTYPE_RTG": 108.4
+      "PLAYTYPE_RTG": 108.4,
+      "FG2M": 7,
+      "FG2A": 13
     },
     {
-      "SEASON_ID": "22025",
       "GAME_DATE": "2026-02-22",
       "MATCHUP": "DET @ SAC",
-      "WL": "W",
       "MIN": 37,
       "FGM": 13,
       "FGA": 23,
@@ -148,13 +146,13 @@
       "RA": 18,
       "STKS": 1,
       "FD_PTS": 60.6,
-      "PLAYTYPE_RTG": 108.4
+      "PLAYTYPE_RTG": 108.4,
+      "FG2M": 10,
+      "FG2A": 16
     },
     {
-      "SEASON_ID": "22025",
       "GAME_DATE": "2026-02-09",
       "MATCHUP": "DET vs. NOP",
-      "WL": "W",
       "MIN": 35,
       "FGM": 10,
       "FGA": 20,
@@ -178,13 +176,13 @@
       "RA": 13,
       "STKS": 1,
       "FD_PTS": 44.7,
-      "PLAYTYPE_RTG": 108.4
+      "PLAYTYPE_RTG": 108.4,
+      "FG2M": 8,
+      "FG2A": 14
     },
     {
-      "SEASON_ID": "22025",
       "GAME_DATE": "2026-01-28",
       "MATCHUP": "DET @ TOR",
-      "WL": "L",
       "MIN": 36,
       "FGM": 8,
       "FGA": 18,
@@ -208,13 +206,13 @@
       "RA": 15,
       "STKS": 1,
       "FD_PTS": 43.0,
-      "PLAYTYPE_RTG": 108.4
+      "PLAYTYPE_RTG": 108.4,
+      "FG2M": 6,
+      "FG2A": 12
     },
     {
-      "SEASON_ID": "22025",
       "GAME_DATE": "2026-01-15",
       "MATCHUP": "DET vs. BKN",
-      "WL": "W",
       "MIN": 34,
       "FGM": 11,
       "FGA": 21,
@@ -238,13 +236,13 @@
       "RA": 16,
       "STKS": 1,
       "FD_PTS": 51.9,
-      "PLAYTYPE_RTG": 108.4
+      "PLAYTYPE_RTG": 108.4,
+      "FG2M": 8,
+      "FG2A": 14
     },
     {
-      "SEASON_ID": "22025",
       "GAME_DATE": "2025-12-30",
       "MATCHUP": "DET @ CHA",
-      "WL": "W",
       "MIN": 37,
       "FGM": 11,
       "FGA": 21,
@@ -268,13 +266,13 @@
       "RA": 17,
       "STKS": 1,
       "FD_PTS": 55.7,
-      "PLAYTYPE_RTG": 108.4
+      "PLAYTYPE_RTG": 108.4,
+      "FG2M": 8,
+      "FG2A": 14
     },
     {
-      "SEASON_ID": "22025",
       "GAME_DATE": "2025-12-12",
       "MATCHUP": "DET vs. UTA",
-      "WL": "W",
       "MIN": 35,
       "FGM": 10,
       "FGA": 20,
@@ -298,13 +296,13 @@
       "RA": 13,
       "STKS": 1,
       "FD_PTS": 47.0,
-      "PLAYTYPE_RTG": 108.4
+      "PLAYTYPE_RTG": 108.4,
+      "FG2M": 8,
+      "FG2A": 14
     },
     {
-      "SEASON_ID": "22025",
       "GAME_DATE": "2025-11-21",
       "MATCHUP": "DET @ WAS",
-      "WL": "W",
       "MIN": 38,
       "FGM": 11,
       "FGA": 21,
@@ -328,7 +326,9 @@
       "RA": 16,
       "STKS": 1,
       "FD_PTS": 53.2,
-      "PLAYTYPE_RTG": 108.4
+      "PLAYTYPE_RTG": 108.4,
+      "FG2M": 8,
+      "FG2A": 14
     }
   ],
   "averages": [

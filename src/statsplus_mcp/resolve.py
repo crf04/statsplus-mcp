@@ -91,12 +91,17 @@ def _choice(candidate: Candidate) -> dict[str, Any]:
     return {"name": candidate.name, "team": candidate.team} if candidate.team else {"name": candidate.name}
 
 
-def resolve_player(query: str, candidates: list[Candidate]) -> PlayerMatch:
-    team = None
+def split_team_suffix(query: str) -> tuple[str, str | None]:
+    """`"Jalen Williams (MEM)"` -> (`"Jalen Williams"`, `"MEM"`); no suffix -> (query, None)."""
+
     suffix = _TEAM_SUFFIX.search(query)
-    if suffix:
-        team = suffix.group(1).upper()
-        query = query[: suffix.start()]
+    if not suffix:
+        return query.strip(), None
+    return query[: suffix.start()].strip(), suffix.group(1).upper()
+
+
+def resolve_player(query: str, candidates: list[Candidate]) -> PlayerMatch:
+    query, team = split_team_suffix(query)
     pool = [c for c in candidates if team is None or (c.team or "").upper() == team]
     wanted = normalize(query)
     tokens = wanted.split()

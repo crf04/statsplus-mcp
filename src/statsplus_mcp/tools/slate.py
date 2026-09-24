@@ -15,27 +15,43 @@ from statsplus_mcp.tools.matchup_reading import (
     opponent_of,
     season_window,
 )
-from statsplus_mcp.vocabulary import BASE_LABELS, BASES, RANK_SCALE, score_label
+from statsplus_mcp.vocabulary import BASE_LABELS, BASES, RANK_SCALE, chain_text, score_label
 
-DESCRIPTION = (
+_DESCRIPTION = (
     "List a Slate's games and the top Season Matchup Score components across it. Each Base (Shot types, "
     "Shot zones, Play types, Assist locations, Traditional) is ranked on its own across every player and "
     "market, so a player can appear once per strong Base. Each entry names the market, the Base, the "
     "component score (positive favours the player, e.g. '+9% vs league (favourable)'), the Base's top slice "
-    "for that player and the opponent's rank on a 1-30 scale where 1 = allows the most. Thin components are "
-    "excluded and counted. `date` is the Slate date (YYYY-MM-DD, US Eastern); omit it for today. "
-    "Cannot answer: picks, predictions or probabilities; injuries or posted lines the backend lacks; "
-    "per-player detail (use get_matchup) or game logs (use query_game_logs)."
+    "for that player, the opponent's Defense Sheet row (its metric) and rank on a 1-30 scale where 1 = "
+    "allows the most, and {chain} Thin components are excluded and counted. `date` is the Slate date "
+    "(YYYY-MM-DD, US Eastern); omit it for today. Cannot answer: picks, predictions or probabilities; "
+    "injuries or posted lines the backend lacks; per-player detail (use get_matchup) or game logs (use "
+    "query_game_logs)."
 )
+CHAIN_SHEET = "`row`, the exact reference to pass to query_game_logs' `vs` (same metric and scale)."
+CHAIN_NEAREST = (
+    "the game-log filter to pass to query_game_logs, marked `exact` (same metric) or `nearest` (a different "
+    "metric, reason given, so the same team can rank differently in the game logs)."
+)
+
+
+def description(sheet_filters: bool) -> str:
+    return _DESCRIPTION.format(chain=CHAIN_SHEET if sheet_filters else CHAIN_NEAREST)
+
 
 PER_BASE = 3
 MAX_CONCURRENCY = 6
+SHEET_LIMIT = "Each driver's row ranks game logs on exactly the Matchup row's Season metric."
+NEAREST_LIMIT = (
+    "Defense Sheet row filters are off: a driver marked nearest filter ranks a different metric in game "
+    "logs than the Matchup row (play types, shot zones, some shot types), so the same team can rank "
+    "differently there; the reason is given."
+)
 
 
-async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
-    slate = await api.slate(date)
-    slate_date = slate.get("slate_date") or date
-    games = slate.get("games") or []
+async def _fetch_matchups(api: StatsPlusAPI, games: list[dict[str, Any]]) -> list[dict[str, Any] | APIError]:
+    """Every game's Matchup in parallel. A game whose Matchup fails with an /api error becomes that error
+    (reported as a limit); any other failure cancels the sibling requests and is raised as itself."""
 
     semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
 
@@ -46,7 +62,19 @@ async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
             except APIError as error:
                 return error
 
-    matchups = await asyncio.gather(*(fetch(g) for g in games))
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(fetch(game)) for game in games]
+    except BaseExceptionGroup as failure:
+        raise failure.exceptions[0] from None
+    return [task.result() for task in tasks]
+
+
+async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = False) -> ToolOutput:
+    slate = await api.slate(date)
+    slate_date = slate.get("slate_date") or date
+    games = slate.get("games") or []
+    matchups = await _fetch_matchups(api, games)
 
     limits: list[str] = []
     per_base: dict[str, list[dict[str, Any]]] = {label: [] for _, label in BASES}
@@ -75,6 +103,7 @@ async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
                     if value <= 0:
                         continue
                     driver = driver_for(player, opponent, base, market) if opponent else None
+                    driver_data = driver.as_dict(sheet_filters=sheet_filters) if driver else None
                     per_base[BASE_LABELS[base]].append(
                         {
                             "player": player.get("name"),
@@ -83,7 +112,7 @@ async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
                             "market": market,
                             "base": BASE_LABELS[base],
                             "component": {"value": value, "label": score_label(value)},
-                            "driver": _driver(driver),
+                            "driver": _driver(driver_data),
                         }
                     )
 
@@ -98,7 +127,7 @@ async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
         f"Top {PER_BASE} favourable components per Base; combo markets (PRA, PA, PR, RA, STKS) are not ranked"
         " because they are built from the same Bases.",
         "Thin components are excluded from the ranking.",
-        "Shot zones can't filter game logs yet; the nearest filter is named instead.",
+        SHEET_LIMIT if sheet_filters else NEAREST_LIMIT,
     ]
     data = {
         "date": slate_date,
@@ -122,14 +151,11 @@ def _game(game: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _driver(driver: Any) -> dict[str, Any] | None:
-    if driver is None:
+def _driver(full: dict[str, Any] | None) -> dict[str, Any] | None:
+    if full is None:
         return None
-    full = driver.as_dict()
-    out = {"slice": full["slice"], "opponent_rank": full["opponent_rank"], "filter": full["filter"]}
-    if "shot_zone" in full:
-        out["shot_zone"] = full["shot_zone"]
-    return out
+    keep = ("slice", "metric", "opponent_rank", "row", "filter", "filter_match", "nearest_reason")
+    return {key: full[key] for key in keep if key in full}
 
 
 def _lines(d: dict[str, Any]) -> list[str]:
@@ -157,10 +183,9 @@ def _lines(d: dict[str, Any]) -> list[str]:
         )
         drv = t["driver"]
         if drv:
-            line += f"; top slice {drv['slice']}, opponent ranks {drv['opponent_rank']}"
-            if drv.get("shot_zone"):
-                line += f"; no shot-zone game-log filter, nearest filter: {drv['filter']}"
-            else:
-                line += f"; game-log filter: {drv['filter']}"
+            line += (
+                f"; top slice {drv['slice']}, opponent ranks {drv['opponent_rank']} in {drv['metric']}; "
+                f"{chain_text(drv)}"
+            )
         lines.append(line + ".")
     return lines + limit_lines(d["limits"])

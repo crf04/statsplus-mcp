@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from urllib.parse import parse_qsl
 
@@ -39,11 +40,38 @@ def text_of(result) -> str:
 # --- every tool -------------------------------------------------------------
 
 
+SHEET_CALLS = {
+    **CALLS,
+    "query_game_logs": {
+        **CALLS["query_game_logs"],
+        "vs": [{"row": "sheet:play_types:PRBallHandler:PTS", "ranks": [1, 8]}],
+    },
+}
+
+
+@pytest.mark.parametrize("sheet_filters", [False, True])
 @pytest.mark.parametrize("key", list(CALLS))
-async def test_every_structured_value_appears_in_the_text(call, key):
-    result = await call(tool_name(key), CALLS[key])
+async def test_every_structured_value_appears_in_the_text(call, key, sheet_filters):
+    arguments = (SHEET_CALLS if sheet_filters else CALLS)[key]
+    result = await call(tool_name(key), arguments, sheet_filters=sheet_filters, send_date_to=sheet_filters)
     assert not result.is_error, text_of(result)
     assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+def test_parity_finds_a_number_only_in_its_labelled_context():
+    scale = "Opponent ranks: 1-30, 1 = allows the most of the metric."
+    assert missing_from_text({"opponent_rank": 30}, scale) == ["$.opponent_rank=30"]
+    assert missing_from_text({"opponent_rank": 30}, scale + " CHA ranks 30 in rebounds") == []
+    assert missing_from_text({"PTS": 31}, "PTS 3; MIN 31") == ["$.PTS=31"]
+    assert missing_from_text({"ranks": [1, 8]}, "the 8 that allow the most, ranks 11-18") == [
+        "$.ranks=[1, 8]"
+    ]
+
+
+async def test_parity_catches_a_rank_dropped_from_the_text(call):
+    result = await call("get_slate", {"date": DATE})
+    text = text_of(result).replace("opponent ranks 5 in", "opponent in")
+    assert "$.top[0].driver.opponent_rank=5" in missing_from_text(result.structured_content, text)
 
 
 @pytest.mark.parametrize("key", list(CALLS))
@@ -121,7 +149,15 @@ async def test_slate_shape_and_parallel_matchups(call, transport):
         "base": "Play types",
         "component": {"value": 0.12, "label": "+12% vs league (favourable)"},
         # CHA ranks 26th (1 = allows the fewest) on PnR ball handler points: 31 - 26 = 5.
-        "driver": {"slice": "PnR ball handler", "opponent_rank": 5, "filter": "Play type: PnR ball handler"},
+        "driver": {
+            "slice": "PnR ball handler",
+            "metric": "PnR ball handler points allowed per 48",
+            "opponent_rank": 5,
+            "filter": "Play type: PnR ball handler",
+            "filter_match": "nearest",
+            "nearest_reason": "PnR ball handler filter ranks points per possession; "
+            "the Matchup ranked points allowed per 48",
+        },
         "rank_in_base": 1,
     }
 
@@ -149,14 +185,74 @@ async def test_slate_ranks_each_base_on_its_own_and_excludes_thin(call):
 
 
 async def test_slate_names_the_nearest_filter_for_a_shot_zone(call):
-    top = (await call("get_slate", {"date": DATE})).structured_content["top"]
+    result = await call("get_slate", {"date": DATE})
+    top = result.structured_content["top"]
     zone = next(e for e in top if e["player"] == "Cade Cunningham" and e["base"] == "Shot zones")
     assert zone["driver"] == {
         "slice": "Restricted area",
+        "metric": "Restricted area field goals made allowed per 48",
         "opponent_rank": 6,
         "filter": "Shot type: Less Than 10 ft",
-        "shot_zone": "Restricted area",
+        "filter_match": "nearest",
+        "nearest_reason": "Less Than 10 ft filter ranks 2PT makes allowed per 48; "
+        "the Matchup ranked Restricted area field goals made allowed per 48",
     }
+    exact = next(e for e in top if e["base"] == "Traditional")
+    assert exact["driver"]["filter_match"] == "exact" and "nearest_reason" not in exact["driver"]
+    text = text_of(result)
+    assert "nearest filter: Shot type: Less Than 10 ft (" in text
+    assert "game-log filter" not in text
+
+
+async def test_slate_with_sheet_filters_carries_the_exact_row(call):
+    result = await call("get_slate", {"date": DATE}, sheet_filters=True)
+    top = result.structured_content["top"]
+    first = top[0]["driver"]
+    assert first == {
+        "slice": "PnR ball handler",
+        "metric": "PnR ball handler points allowed per 48",
+        "opponent_rank": 5,
+        "row": "sheet:play_types:PRBallHandler:PTS",
+        "filter_match": "exact",
+    }
+    zone = next(e for e in top if e["player"] == "Cade Cunningham" and e["base"] == "Shot zones")
+    assert zone["driver"]["row"] == "sheet:shot_zones:Restricted Area:FGM"
+    assert all("filter" not in e["driver"] and e["driver"]["filter_match"] == "exact" for e in top)
+    assert "nearest" not in text_of(result)
+
+
+async def test_slate_fan_out_cancels_siblings_when_auth_fails(call):
+    from statsplus_mcp.auth_local import AuthError
+
+    started, finished = [], []
+
+    async def slow(request):
+        started.append(request.url.params["game_id"])
+        await asyncio.sleep(0.05)
+        finished.append(request.url.params["game_id"])
+
+    class Failing(FixtureTransport):
+        async def handle_async_request(self, request):
+            if request.url.path == "/api/games/matchup":
+                if request.url.params["game_id"] == "0022501151":
+                    raise AuthError("Firebase token exchange was refused (400 INVALID_REFRESH_TOKEN).")
+                await slow(request)
+            return await super().handle_async_request(request)
+
+    result = await call("get_slate", {"date": DATE}, via=Failing())
+    assert result.is_error
+    assert "INVALID_REFRESH_TOKEN" in text_of(result)
+    await asyncio.sleep(0.1)
+    assert finished == []  # the sibling was cancelled, not left running
+
+
+async def test_slate_reports_a_non_json_matchup_as_a_limit(call):
+    broken = FixtureTransport(
+        {"/games/matchup?game_id=0022501152": lambda r: httpx.Response(200, text="<html>gateway</html>")}
+    )
+    data = (await call("get_slate", {"date": DATE}, via=broken)).structured_content
+    assert "Matchup for BOS @ WAS unavailable (invalid_response)." in data["limits"]
+    assert data["top"] and all(e["game"] == "DET @ CHA" for e in data["top"])
 
 
 async def test_slate_reports_a_failed_matchup_as_a_limit(call):
@@ -192,18 +288,42 @@ async def test_matchup_player_shape(call):
         "Traditional": None,
     }
     assert pts["drivers"][0] == {
-        "filter": "Play type: PnR ball handler",
         "base": "Play types",
         "slice": "PnR ball handler",
+        "metric": "PnR ball handler points allowed per 48",
         "opponent_rank": 5,
         "vs_league": "+14%",
         "diet_share": "37%",
+        "filter": "Play type: PnR ball handler",
+        "filter_match": "nearest",
+        "nearest_reason": "PnR ball handler filter ranks points per possession; "
+        "the Matchup ranked points allowed per 48",
     }
     assert 1 <= len(pts["drivers"]) <= 2
     tov = next(m for m in data["markets"] if m["market"] == "TOV")
     # A defensive market's one Traditional component is its score (no Blend is sent).
     assert tov["season"]["value"] == 0.04
     assert any("hindsight" in limit for limit in data["limits"])
+
+
+async def test_matchup_driver_text_names_a_nearest_filter_and_its_reason(call):
+    text = text_of(await call("get_matchup", CALLS["get_matchup"]))
+    assert (
+        "nearest filter: Play type: PnR ball handler (PnR ball handler filter ranks points per possession; "
+        "the Matchup ranked points allowed per 48)"
+    ) in text
+    assert "game-log filter" not in text
+
+
+async def test_matchup_with_sheet_filters_chains_on_the_exact_row(call):
+    result = await call("get_matchup", CALLS["get_matchup"], sheet_filters=True)
+    pts = result.structured_content["markets"][0]
+    assert pts["drivers"][0]["row"] == "sheet:play_types:PRBallHandler:PTS"
+    assert pts["drivers"][0]["filter_match"] == "exact"
+    assert "filter" not in pts["drivers"][0] and "nearest_reason" not in pts["drivers"][0]
+    assert "exact filter: row sheet:play_types:PRBallHandler:PTS" in text_of(result)
+    game = (await call("get_matchup", CALLS["get_matchup_game"], sheet_filters=True)).structured_content
+    assert all(s["row"].startswith("sheet:") for t in game["teams"] for s in t["opponent_softest"])
 
 
 async def test_matchup_ranks_are_flipped_onto_the_shared_scale(call):
@@ -270,7 +390,16 @@ async def test_matchup_without_player_shape(call):
     soft = [s["opponent_rank"] for s in det["opponent_softest"]]
     tough = [s["opponent_rank"] for s in det["opponent_toughest"]]
     assert max(soft) < min(tough)  # softest allow the most, so they sit at the low end of 1-30
-    assert set(det["opponent_softest"][0]) >= {"base", "slice", "opponent_rank", "vs_league", "filter"}
+    assert set(det["opponent_softest"][0]) >= {
+        "base",
+        "slice",
+        "metric",
+        "opponent_rank",
+        "vs_league",
+        "filter",
+    }
+    slices = [(s["base"], s["slice"]) for s in det["opponent_softest"] + det["opponent_toughest"]]
+    assert len(slices) == len(set(slices))
 
 
 # --- query_game_logs -----------------------------------------------------------
@@ -287,13 +416,13 @@ async def test_game_logs_shape_and_oldest_first(call):
     assert data["markets"] == ["PTS", "REB", "AST"] and data["chart_stat"] == "PTS"
     dates = [g["date"] for g in data["games"]]
     assert dates == sorted(dates)
-    assert set(data["games"][0]) == {"date", "opp", "home", "opp_rank", "wl", "MIN", "PTS", "REB", "AST"}
+    # Only real backend columns: there is no win/loss or score column to show.
+    assert set(data["games"][0]) == {"date", "opp", "home", "opp_rank", "MIN", "PTS", "REB", "AST"}
     assert data["games"][0] == {
         "date": "2025-11-21",
         "opp": "WAS",
         "home": False,
         "opp_rank": None,
-        "wl": "W",
         "MIN": 38,
         "PTS": 31,
         "REB": 6,
@@ -312,8 +441,9 @@ async def test_game_logs_shape_and_oldest_first(call):
     assert applied["filters"] == [
         {
             "filter": "Play type: PnR ball handler",
-            "ranks": [1, 8],
+            "metric": "points per possession",
             "words": "ranked 1–8 of 30 in allowing PnR ball handler (the 8 that allow the most)",
+            "ranks": [1, 8],
         }
     ]
     assert applied["season"] == "2025-26"
@@ -322,9 +452,9 @@ async def test_game_logs_shape_and_oldest_first(call):
 
 
 @pytest.mark.parametrize(
-    ("ranks", "encoded"), [([1, 8], "8"), ([23, 30], "-8"), ([11, 20], "11,20"), ([1, 30], "30")]
+    ("ranks", "encoded"), [([1, 8], "1,8"), ([23, 30], "23,30"), ([11, 20], "11,20"), ([1, 30], "1,30")]
 )
-async def test_game_logs_encode_ranks_like_the_frontend(call, transport, ranks, encoded):
+async def test_game_logs_always_send_low_high_ranks(call, transport, ranks, encoded):
     arguments = {
         **CALLS["query_game_logs"],
         "vs": [{"filter": "Play type: PnR ball handler", "ranks": ranks}],
@@ -347,7 +477,7 @@ async def test_game_logs_send_several_filters_in_order(call, transport):
     await call("query_game_logs", arguments)
     params = sent_params(transport)
     assert [v for k, v in params if k == "teams_against[]"] == ["PRBallHandler", "Less Than 10 ft"]
-    assert [v for k, v in params if k == "rank_filter[]"] == ["8", "-8"]
+    assert [v for k, v in params if k == "rank_filter[]"] == ["1,8", "23,30"]
     assert ("game_filter", "20") in params
 
 
@@ -373,18 +503,36 @@ async def test_date_to_off_claims_no_cutoff(call, transport):
     assert "date_to" not in dict(sent_params(transport))
     assert data["applied"]["through"] is None
     assert data["applied"]["through_words"] == "no cutoff"
-    assert any("No cutoff: games after 2026-04-10 are included" in limit for limit in data["limits"])
-    assert "through 2026-04-10" not in text_of(result)
+    assert any("No cutoff: games on and after 2026-04-10 are included" in limit for limit in data["limits"])
+    assert "through 2026-" not in text_of(result)
 
 
-async def test_date_to_on_sends_the_inclusive_cutoff(call, transport):
+async def test_date_to_on_stops_the_day_before_the_slate(call, transport):
     result = await call("query_game_logs", CALLS["query_game_logs"], send_date_to=True)
     data = result.structured_content
-    assert ("date_to", DATE) in sent_params(transport)
-    assert data["applied"]["through"] == DATE
-    assert data["applied"]["through_words"] == "through 2026-04-10 (inclusive)"
+    assert ("date_to", "2026-04-09") in sent_params(transport)
+    assert ("date_to", DATE) not in sent_params(transport)
+    assert data["applied"]["through"] == "2026-04-09"
+    assert (
+        data["applied"]["through_words"]
+        == "through 2026-04-09 (inclusive), the day before the 2026-04-10 Slate"
+    )
+    assert data["applied"]["through_words"] in text_of(result)
     assert not any("No cutoff" in limit for limit in data["limits"])
-    assert any("Season averages cover his whole season" in limit for limit in data["limits"])
+    assert any("including games after 2026-04-09" in limit for limit in data["limits"])
+
+
+async def test_date_to_crosses_a_month_boundary(call, transport):
+    arguments = {**CALLS["query_game_logs"], "date": "2026-03-01"}
+    data = (await call("query_game_logs", arguments, send_date_to=True)).structured_content
+    assert ("date_to", "2026-02-28") in sent_params(transport)
+    assert data["applied"]["through"] == "2026-02-28"
+
+
+async def test_an_impossible_date_is_an_error(call, transport):
+    result = await call("query_game_logs", {"player": "Cade Cunningham", "date": "2026-02-30"})
+    assert result.is_error
+    assert "/api/games/game_logs" not in transport.paths()
 
 
 async def test_game_logs_without_a_date_send_no_cutoff_or_season(call, transport):
@@ -408,22 +556,165 @@ async def test_game_logs_display_arithmetic_matches_the_web_app(call):
     assert data["line"]["source"] == "season_average"
 
 
+async def test_game_logs_let_the_backend_resolve_the_name(call, transport):
+    # A full name goes straight to the backend; /players is never a gate.
+    result = await call("query_game_logs", {"player": "Cade Cunningham"})
+    assert not result.is_error
+    assert "/api/players" not in transport.paths()
+    assert transport.game_log_params()[0][0] == ("player_name", "Cade Cunningham")
+
+
+async def test_game_logs_pass_through_a_player_missing_from_the_players_list(call):
+    # /players lists only current-season players with play-type Diet facts; the backend knows more.
+    backend = FixtureTransport({"/players": lambda r: httpx.Response(200, json=[])})
+    result = await call("query_game_logs", {"player": "Jalen Duren", "season": "2024-25"}, via=backend)
+    assert not result.is_error and result.structured_content["games"]
+    assert "/api/players" not in backend.paths()
+
+
 async def test_game_logs_ambiguous_player_returns_needs_choice(call, transport):
     result = await call("query_game_logs", {"player": "Ball"})
     assert result.structured_content == {
         "needs_choice": [{"name": "LaMelo Ball"}, {"name": "Lonzo Ball"}],
         "reason": "ambiguous",
     }
+    assert "Ask the user" in text_of(result)
+    # The backend was asked once, reported not found, and /players only offered the choice.
+    assert [p[0] for p in transport.game_log_params()] == [("player_name", "Ball")]
+    assert transport.paths()[-1] == "/api/players"
+
+
+async def test_game_logs_retry_a_partial_name_that_names_one_player(call, transport):
+    data = (await call("query_game_logs", {"player": "Cade"})).structured_content
+    assert [p[0] for p in transport.game_log_params()] == [
+        ("player_name", "Cade"),
+        ("player_name", "Cade Cunningham"),
+    ]
+    assert data["player"]["name"] == "Cade Cunningham"
+    assert '"Cade" was read as Cade Cunningham.' in data["limits"]
+
+
+async def test_game_logs_unknown_player_offers_suggestions(call, transport):
+    result = await call("query_game_logs", {"player": "Jalen Brunsen"})
+    data = result.structured_content
+    assert not result.is_error
+    assert data["player_not_found"] == "Jalen Brunsen"
+    assert data["suggestions"][0] == "Jalen Brunson"  # closest first, from /players
+    assert f"Did you mean: {', '.join(data['suggestions'])}?" in text_of(result)
+    assert "games" not in data
+
+
+async def test_game_logs_identical_names_are_resolved_by_the_backend(call):
+    # Two current players share a display name. The backend picks the one active that
+    # season; the MCP cannot select a namesake, so it passes the name through and says so
+    # when a team suffix asked for the other one.
+    duplicate = FixtureTransport(
+        {"/players": lambda r: httpx.Response(200, json=["Cade Cunningham", "Cade Cunningham"])}
+    )
+    result = await call("query_game_logs", {"player": "Cade Cunningham (MEM)"}, via=duplicate)
+    data = result.structured_content
+    assert "needs_choice" not in data
+    assert duplicate.game_log_params()[0][0] == ("player_name", "Cade Cunningham")
+    assert any("not the MEM one" in limit for limit in data["limits"])
+
+
+async def test_an_invalid_season_is_an_error(call, transport):
+    result = await call("query_game_logs", {"player": "Cade Cunningham", "season": "2025"})
+    assert result.is_error
+    assert "2025-26" in text_of(result)
     assert "/api/games/game_logs" not in transport.paths()
 
 
-async def test_game_logs_flag_identical_active_names(call):
-    duplicate = FixtureTransport(
-        {"/players": lambda r: httpx.Response(200, json=["Jalen Williams", "Jalen Williams"])}
-    )
-    result = await call("query_game_logs", {"player": "Jalen Williams"}, via=duplicate)
-    assert result.structured_content["reason"] in {"identical_names"}
-    assert "/api/games/game_logs" not in duplicate.paths()
+async def test_game_logs_say_what_the_backend_does_not_report(call):
+    result = await call("query_game_logs", CALLS["query_game_logs"])
+    data = result.structured_content
+    assert "games" not in data["season_averages"]
+    assert all(g["opp_rank"] is None for g in data["games"])
+    assert "StatsPlus reports no game count for the season averages." in data["limits"]
+    assert any("does not report each game's opponent rank (opp_rank is null)" in x for x in data["limits"])
+    text = text_of(result)
+    assert "Season averages (StatsPlus, no game count reported)" in text
+    assert "None" not in text
+
+
+async def test_game_logs_row_filters_are_refused_while_off(call, transport):
+    arguments = {
+        "player": "Cade Cunningham",
+        "vs": [{"row": "sheet:play_types:PRBallHandler:PTS", "ranks": [1, 8]}],
+    }
+    result = await call("query_game_logs", arguments, sheet_filters=False)
+    assert result.is_error
+    assert "not enabled" in text_of(result)
+    assert "/api/games/game_logs" not in transport.paths()
+
+
+async def test_game_logs_send_a_sheet_row_straight_through(call, transport):
+    arguments = {
+        "player": "Cade Cunningham",
+        "vs": [
+            {"row": "sheet:play_types:PRBallHandler:PTS", "ranks": [1, 8]},
+            {"filter": "Traditional: Rebounds allowed", "ranks": [11, 20]},
+        ],
+        "date": DATE,
+    }
+    result = await call("query_game_logs", arguments, sheet_filters=True)
+    params = sent_params(transport)
+    assert [v for k, v in params if k == "teams_against[]"] == [
+        "sheet:play_types:PRBallHandler:PTS",
+        "OPP_REB",
+    ]
+    assert [v for k, v in params if k == "rank_filter[]"] == ["1,8", "11,20"]
+    first = result.structured_content["applied"]["filters"][0]
+    assert first == {
+        "row": "sheet:play_types:PRBallHandler:PTS",
+        "metric": "PnR ball handler points allowed per 48",
+        "words": "ranked 1–8 of 30 in PnR ball handler points allowed per 48 (the 8 that allow the most)",
+        "ranks": [1, 8],
+    }
+    assert "Filter row sheet:play_types:PRBallHandler:PTS (ranks PnR ball handler points" in text_of(result)
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        {"row": "play_types:PRBallHandler:PTS", "ranks": [1, 8]},
+        {"row": "sheet:zones:Corner 3:FGM", "ranks": [1, 8]},
+        {"filter": "Play type: Cut", "row": "sheet:play_types:Cut:PTS", "ranks": [1, 8]},
+        {"ranks": [1, 8]},
+        {"filter": "Play type: Cut", "ranks": [1, 8, 9]},
+        {"filter": "Play type: Cut", "ranks": [4]},
+    ],
+)
+async def test_game_logs_reject_malformed_vs_items(call, transport, item):
+    result = await call("query_game_logs", {"player": "Cade Cunningham", "vs": [item]}, sheet_filters=True)
+    assert result.is_error
+    assert "/api/games/game_logs" not in transport.paths()
+
+
+async def test_the_ranks_schema_is_a_plain_two_item_array(server_for, transport):
+    tools = {t.name: t for t in await server_for(transport).list_tools()}
+    schema = json.dumps(tools["query_game_logs"].input_schema)
+    assert "prefixItems" not in schema
+    defs = tools["query_game_logs"].input_schema["$defs"]["VsFilter"]["properties"]["ranks"]
+    assert defs["type"] == "array" and defs["minItems"] == 2 and defs["maxItems"] == 2
+    assert defs["items"] == {"maximum": 30, "minimum": 1, "type": "integer"}
+
+
+@pytest.mark.parametrize("sheet_filters", [False, True])
+async def test_descriptions_and_instructions_follow_the_sheet_filter_setting(
+    server_for, transport, sheet_filters
+):
+    server = server_for(transport, sheet_filters=sheet_filters)
+    tools = {t.name: t.description for t in await server.list_tools()}
+    chaining = " ".join(tools[name] for name in ("get_slate", "get_matchup", "query_game_logs"))
+    instructions = server.instructions
+    if sheet_filters:
+        assert "row" in tools["query_game_logs"] and "sheet:" in tools["query_game_logs"]
+        assert "nearest" not in chaining and "one scale" in instructions
+    else:
+        assert "nearest" in tools["get_matchup"] and "nearest" in tools["query_game_logs"]
+        assert "sheet:" not in chaining
+        assert "one scale" not in instructions and "nearest" in instructions
 
 
 # --- get_targets ------------------------------------------------------------------

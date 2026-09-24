@@ -15,4 +15,4 @@ from statsplus_mcp.server import build_server
 
 if __name__ == "__main__":
     transport = FixtureTransport()
-    build_server(lambda: make_api(transport), today=lambda: TODAY).run()
+    build_server(lambda: make_api(transport), today=lambda: TODAY, sheet_filters=False).run()
