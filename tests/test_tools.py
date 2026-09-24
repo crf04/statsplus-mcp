@@ -722,6 +722,25 @@ async def test_game_logs_a_listed_player_without_logs_is_not_suggested_to_himsel
     assert "Did you mean" not in text
 
 
+async def test_game_logs_a_traded_player_is_not_called_a_namesake(call):
+    def traded(request: httpx.Request) -> httpx.Response:
+        body = load("game-logs-cade-cunningham.json")
+        rows = sorted(body["game_logs"], key=lambda r: r["GAME_DATE"])
+        for index, row in enumerate(rows):
+            team = "DAL" if index < len(rows) // 2 else "LAL"
+            row["MATCHUP"] = " ".join([team, *row["MATCHUP"].split()[1:]])
+        body["game_logs"] = rows
+        return httpx.Response(200, json=body)
+
+    via = FixtureTransport({"/games/game_logs": traded})
+    data = (await call("query_game_logs", {"player": "Cade Cunningham (DAL)"}, via=via)).structured_content
+    assert data["player"]["team"] == "LAL"  # his latest team
+    assert not any("namesake" in limit for limit in data["limits"])
+    # A team he never played for in these rows still names the namesake limit.
+    data = (await call("query_game_logs", {"player": "Cade Cunningham (MEM)"}, via=via)).structured_content
+    assert any("not the MEM one; a namesake cannot be selected" in limit for limit in data["limits"])
+
+
 async def test_game_logs_identical_names_are_resolved_by_the_backend(call):
     # Two current players share a display name. The backend picks the one active that
     # season; the MCP cannot select a namesake, so it passes the name through and says so

@@ -187,7 +187,9 @@ async def run(
     games = [_game(r, markets, bool(filters)) for r in rows]
     team = _team(rows)
     _, wanted_team = split_team_suffix(player)
-    if wanted_team and team and wanted_team != team:
+    # A traded player's rows carry every team he played for; only a team he never
+    # played for in these rows shows the backend picked a different namesake.
+    if wanted_team and rows and wanted_team not in _teams(rows):
         who = f"named {found.name}" if found.name else "StatsPlus matched"
         limits.append(
             f"StatsPlus looks players up by name alone, and these logs are for the {team} player {who}, "
@@ -361,11 +363,21 @@ def _opponent(matchup: str) -> tuple[str | None, bool]:
     return (parts[-1] if len(parts) >= 3 else None), " vs" in f" {matchup}"
 
 
-def _team(rows: list[dict[str, Any]]) -> str | None:
-    if not rows:
-        return None
-    parts = str(rows[-1].get("MATCHUP", "")).split()
+def _row_team(row: dict[str, Any]) -> str | None:
+    parts = str(row.get("MATCHUP", "")).split()
     return parts[0] if parts else None
+
+
+def _team(rows: list[dict[str, Any]]) -> str | None:
+    """His team in his latest game."""
+
+    return _row_team(rows[-1]) if rows else None
+
+
+def _teams(rows: list[dict[str, Any]]) -> set[str]:
+    """Every team he played for in these rows (several after a trade)."""
+
+    return {team for row in rows if (team := _row_team(row))}
 
 
 def _game(row: dict[str, Any], markets: list[str], filtered: bool) -> dict[str, Any]:
