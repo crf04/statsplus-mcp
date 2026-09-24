@@ -49,7 +49,7 @@
   }).observe(document.documentElement);
 
   request("ui/initialize", {
-    appInfo: { name: document.title || "StatsPlus card", version: "0.2.0" },
+    appInfo: { name: document.title || "StatsPlus card", version: "0.1.0" },
     appCapabilities: {},
     protocolVersion: PROTOCOL,
   }).then((result) => {
@@ -71,4 +71,6 @@ window.sp = {
     return `background: rgba(var(${v > 0 ? "--up-rgb" : "--down-rgb"}), ${a})`;
   },
   day: (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+  // Short Base labels for narrow cards (Slate and Matchup both show these).
+  SHORT: { "Shot types": "Shot", "Shot zones": "Zone", "Play types": "Play", "Assist locations": "Assist", "Traditional": "Trad" },
 };

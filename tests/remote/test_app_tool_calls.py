@@ -238,6 +238,41 @@ async def test_card_tools_expose_a_ui_resource_uri_and_the_card_resources_are_li
 
 
 @pytest.mark.anyio
+async def test_resources_read_over_http_matches_the_list_meta_and_mime_type(app_and_key) -> None:
+    """crf04/statsplus-mcp#2's cards must be fully readable by a remote viewer, not just listed
+    (`resources/list`): `resources/read` over the real Streamable HTTP transport must return the
+    inlined `text/html;profile=mcp-app` document with the same `_meta.ui` the list entry carries."""
+
+    app, private_key = app_and_key
+    uri = "ui://statsplus/slate.html"
+
+    async with app.router.lifespan_context(app):
+        access_token = await _sign_in_and_get_token(
+            app, private_key, uid="uid-cards-read", firebase_refresh_token="firebase-refresh-cards-read"
+        )
+        http_client = httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app),  # type: ignore[attr-defined]
+            base_url=ISSUER,
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        async with (
+            streamable_http_client(f"{ISSUER}/mcp", http_client=http_client) as (read, write),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+            listed = {str(r.uri): r for r in (await session.list_resources()).resources}
+            read = await session.read_resource(uri)
+
+    assert uri in listed
+    content = read.contents[0]
+    assert content.mime_type == "text/html;profile=mcp-app"
+    assert content.meta == listed[uri].meta
+    assert content.meta["ui"]["prefersBorder"] is True
+    assert "/*SHARED_CSS*/" not in content.text
+    assert "/*BRIDGE_JS*/" not in content.text
+
+
+@pytest.mark.anyio
 async def test_two_uids_get_separate_rate_limit_buckets_and_the_log_line_carries_a_hashed_uid(
     app_and_key_with_limiter, capsys
 ) -> None:

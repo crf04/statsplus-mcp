@@ -57,15 +57,14 @@
 <div id="root" class="empty">Loading game logs…</div>
 <script>
   const fmt = (v) => (v === null || v === undefined ? "n/a" : (typeof v === "number" ? v.toFixed(1) : String(v)));
-  const change = (cur, prev) => (cur == null || !prev) ? null : ((cur - prev) / prev) * 100;
-  const fmtChg = (c) => c === null ? "" : `<span class="chg ${c >= 0 ? "up" : "down"}"><span class="${c >= 0 ? "up" : "down"}">${c >= 0 ? "↑" : "↓"} ${Math.abs(c).toFixed(1)}%</span></span>`;
+  const fmtChg = (c) => c === null || c === undefined ? "" : `<span class="chg ${c >= 0 ? "up" : "down"}"><span class="${c >= 0 ? "up" : "down"}">${c >= 0 ? "↑" : "↓"} ${Math.abs(c).toFixed(1)}%</span></span>`;
 
   function chart(games, stat, line, el) {
     const { day } = window.sp;
     const W = Math.max(280, el.clientWidth || 600), H = 150, L = 26, B = 22, T = 8;
     const vals = games.map((g) => g[stat]).filter((v) => v != null);
     const top = Math.max(line || 0, ...vals, 1);
-    const step = top > 40 ? 10 : top > 20 ? 10 : 5;
+    const step = top > 20 ? 10 : 5;
     const ymax = Math.ceil((top * 1.08) / step) * step;
     const y = (v) => T + (H - T - B) * (1 - v / ymax);
     const slot = (W - L) / games.length, bw = Math.min(28, slot * 0.66);
@@ -84,6 +83,9 @@
     if (line != null) s += `<line class="line" x1="${L}" x2="${W}" y1="${y(line)}" y2="${y(line)}"/>`;
     el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${stat} by game against his season average">${s}</svg>`;
   }
+
+  const LINE_SOURCE_LABEL = { season_average: "Season avg", filtered_average: "Filtered avg", posted_line: "Line" };
+  const lineSourceLabel = (source) => LINE_SOURCE_LABEL[source] || source.replace(/_/g, " ");
 
   function filterLabel(f) {
     if (f.filter) return f.filter.split(/:\s*/)[1] || f.filter;
@@ -133,25 +135,24 @@
     const over = disp ? disp.over_line : null;
     const overL5 = disp ? disp.over_line_last5 : null;
     const overL10 = disp ? disp.over_line_last10 : null;
-    const overPct = over ? (Number(over.split("/")[0]) / Math.max(1, Number(over.split("/")[1])) * 100) : null;
+    const overPct = disp ? disp.over_line_pct : null;
     const others = disp
       ? [...d.markets.filter((k) => k !== stat), "MIN"].map((k) => {
           const isMin = k === "MIN";
-          const cur = isMin ? (avg ? avg.MIN : null) : disp.per36[k];
-          const prev = isMin ? (season ? season.MIN : null) : disp.season_per36[k];
-          const r = cur != null && prev ? cur / prev : null;
-          const [cls, arrow] = r == null ? ["", "→"] : r > 1.05 ? ["up", "↗"] : r < 0.95 ? ["down", "↘"] : ["", "→"];
-          return `<div class="other"><span class="k">${k}${isMin ? "" : " /36"}</span><span class="vs"><b class="${cls}">${fmt(cur)}</b> <span>vs</span> ${fmt(prev)} <span class="arrow ${cls}">${arrow}</span></span></div>`;
+          const o = disp.others[k];
+          const cls = o.direction === "up" ? "up" : o.direction === "down" ? "down" : "";
+          const arrow = o.direction === "up" ? "↗" : o.direction === "down" ? "↘" : "→";
+          return `<div class="other"><span class="k">${k}${isMin ? "" : " /36"}</span><span class="vs"><b class="${cls}">${fmt(o.current)}</b> <span>vs</span> ${fmt(o.season)} <span class="arrow ${cls}">${arrow}</span></span></div>`;
         }).join("")
       : "";
     root.innerHTML = `${header}
       <div class="metrics">
-        <div class="metric"><div class="k">Raw</div><div class="v">${fmt(raw)}</div><div class="from">from <b>${fmt(sraw)}</b></div>${fmtChg(change(raw, sraw))}</div>
-        <div class="metric"><div class="k">Per 36</div><div class="v">${fmt(p36)}</div><div class="from">from <b>${fmt(sp36)}</b></div>${fmtChg(change(p36, sp36))}</div>
+        <div class="metric"><div class="k">Raw</div><div class="v">${fmt(raw)}</div><div class="from">from <b>${fmt(sraw)}</b></div>${fmtChg(disp ? disp.raw_change_pct : null)}</div>
+        <div class="metric"><div class="k">Per 36</div><div class="v">${fmt(p36)}</div><div class="from">from <b>${fmt(sp36)}</b></div>${fmtChg(disp ? disp.per36_change_pct : null)}</div>
         <div class="metric"><div class="k">Over avg</div><div class="v">${over || "n/a"}</div><div class="from">${overPct != null ? overPct.toFixed(0) + "%" : "n/a"} · L5 <b>${overL5 || "n/a"}</b> · L10 <b>${overL10 || "n/a"}</b></div></div>
       </div>
       ${chips}
-      <div class="legend"><span><i class="dash"></i>Season avg <b>${fmt(sraw)}</b></span><span><i class="sw" style="background:rgba(var(--up-rgb),.8)"></i>over</span><span><i class="sw" style="background:rgba(var(--down-rgb),.72)"></i>under</span></div>
+      <div class="legend"><span><i class="dash"></i>${esc(lineSourceLabel(d.line.source))} <b>${fmt(line)}</b></span><span><i class="sw" style="background:rgba(var(--up-rgb),.8)"></i>over</span><span><i class="sw" style="background:rgba(var(--down-rgb),.72)"></i>under</span></div>
       <div class="chart" id="chart"></div>
       ${others ? `<div class="others">${others}</div>` : ""}
       <div class="others-note">Filtered vs season, per 36 minutes (MIN per game). Teams: ${a.teams_matched.length ? a.teams_matched.map(esc).join(", ") : "none reported"}.</div>

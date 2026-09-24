@@ -584,6 +584,25 @@ async def test_game_logs_without_a_date_send_no_cutoff_or_season(call, transport
     assert data["applied"]["season"] == "current season"
 
 
+def _web_app_change(current, previous):
+    """MetricsDashboardRow.getChange: (current - previous) / previous * 100, 0/0 -> 0, N/0 -> None."""
+
+    if previous == 0:
+        return 0.0 if current == 0 else None
+    return round((current - previous) / previous * 100, 1)
+
+
+def _web_app_direction(current, season):
+    """PerformanceAverages getStatColor/getComparisonIcon: ratio > 1.05 up, < 0.95 down, else flat."""
+
+    if current is None or season is None:
+        return None
+    if season == 0:
+        return "flat" if current == 0 else "up"
+    ratio = current / season
+    return "up" if ratio > 1.05 else "down" if ratio < 0.95 else "flat"
+
+
 async def test_game_logs_display_arithmetic_matches_the_web_app(call):
     data = (await call("query_game_logs", CALLS["query_game_logs"])).structured_content
     display = data["display"]
@@ -593,6 +612,24 @@ async def test_game_logs_display_arithmetic_matches_the_web_app(call):
     over = sum(g["PTS"] > season["PTS"] for g in data["games"])
     assert display["over_line"] == f"{over}/{len(data['games'])}"
     assert data["line"]["source"] == "season_average"
+
+    # Card-only facts (crf04/statsplus#91 amendment): the same arithmetic MetricsDashboardRow and
+    # PerformanceAverages do in the browser, so the card can show them only if the tool states them too.
+    assert display["raw_change_pct"] == _web_app_change(averages["PTS"], season["PTS"])
+    assert display["per36_change_pct"] == _web_app_change(
+        display["per36"]["PTS"], display["season_per36"]["PTS"]
+    )
+    over_num, over_den = (int(x) for x in display["over_line"].split("/"))
+    assert display["over_line_pct"] == (round(over_num / over_den * 100, 1) if over_den else None)
+    for market in ("REB", "AST"):
+        entry = display["others"][market]
+        assert entry["current"] == display["per36"][market]
+        assert entry["season"] == display["season_per36"][market]
+        assert entry["direction"] == _web_app_direction(entry["current"], entry["season"])
+    min_entry = display["others"]["MIN"]
+    assert min_entry["current"] == averages["MIN"]
+    assert min_entry["season"] == season["MIN"]
+    assert min_entry["direction"] == _web_app_direction(min_entry["current"], min_entry["season"])
 
 
 async def test_game_logs_let_the_backend_resolve_the_name(call, transport):
