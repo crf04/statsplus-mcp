@@ -174,8 +174,8 @@ async def test_slate_shape_and_parallel_matchups(call, transport):
     data = result.structured_content
     assert set(data) >= {"date", "games", "game_count", "top", "excluded_thin", "limits", "score_window"}
     assert data["games"] == [
-        {"label": "DET @ CHA", "tip": "Final", "state": "final"},
-        {"label": "BOS @ WAS", "tip": "Final", "state": "final"},
+        {"label": "DET @ CHA", "tip": None, "state": "final"},
+        {"label": "BOS @ WAS", "tip": None, "state": "final"},
     ]
     assert transport.paths().count("/api/games/matchup") == 2
     first = data["top"][0]
@@ -590,9 +590,12 @@ async def test_game_logs_display_arithmetic_matches_the_web_app(call):
     averages, season = data["averages"], data["season_averages"]
     assert display["per36"]["PTS"] == round(averages["PTS"] / averages["MIN"] * 36, 1)
     assert display["season_per36"]["PTS"] == round(season["PTS"] / season["MIN"] * 36, 1)
-    over = sum(g["PTS"] > season["PTS"] for g in data["games"])
+    # The web app's default line is the filtered average (ChartComponent `averages[0]`), not the season's.
+    assert any(season["PTS"] < g["PTS"] <= averages["PTS"] for g in data["games"])  # the two lines differ
+    assert display["line"] == averages["PTS"]
+    over = sum(g["PTS"] > averages["PTS"] for g in data["games"])
     assert display["over_line"] == f"{over}/{len(data['games'])}"
-    assert data["line"]["source"] == "season_average"
+    assert data["line"]["source"] == "filtered_average"
 
 
 async def test_game_logs_let_the_backend_resolve_the_name(call, transport):
@@ -872,6 +875,93 @@ async def test_targets_shape(call):
             "shares": [{"slice": "PnR ball handler", "share": "37%", "league_average": "32%"}],
         }
     ]
-    pts = next(m for m in live["context"][0]["metrics"] if m["metric"] == "PRBallHandler PTS")
+    pts = next(
+        m for m in live["context"][0]["metrics"] if m["metric"] == "PnR ball handler points allowed per 48"
+    )
     assert pts["opponent_rank"] == 5  # flipped from the Matchup's 26
     assert idle["status"] == "idle" and idle["game"] is None and idle["fits"] == []
+
+
+# --- shapes met in the live /api (crf04/statsplus-mcp#5 live checks) --------
+
+
+async def test_a_driver_never_names_a_row_the_backend_left_unmeasured(call):
+    # Live: CHA's "Less Than 10 ft" 3PT row had a rank but no % vs league, and the
+    # 3PM driver printed "(None vs league)". A driver comes from a measured row only.
+    matchup = load("matchup-0022501151.json")
+    cha = next(t for t in matchup["teams"] if t["tricode"] == "CHA")
+    for row in cha["defense_sheet"]["shot_types"]:
+        if row["key"] == "Pullups:FG3M":  # his top shot-types slice, the row bearing on 3PM
+            row["season"]["percent_vs_league_average"] = None
+    cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
+    cade["scores"]["3PM"]["season"]["components"]["shot_types"]["value"] = 0.06
+    transport = FixtureTransport()
+    transport.matchups["0022501151"] = matchup
+    result = await call("get_matchup", CALLS["get_matchup"], via=transport)
+    three = next(m for m in result.structured_content["markets"] if m["market"] == "3PM")
+    shot_types = next(d for d in three["drivers"] if d["base"] == "Shot types")
+    assert shot_types["vs_league"] is not None
+    assert shot_types["slice"] != "Pull-ups"
+    assert "None" not in text_of(result)
+    slate = await call("get_slate", CALLS["get_slate"], via=transport)
+    assert "None" not in text_of(slate)
+
+
+async def test_a_defensive_market_says_its_score_is_one_component_not_a_blend(call):
+    # The backend sends no Blend for TOV, STL, BLK and STKS; the web app's Score Matrix shows "—" there.
+    result = await call("get_matchup", CALLS["get_matchup"])
+    tov = next(m for m in result.structured_content["markets"] if m["market"] == "TOV")
+    assert tov["season"]["value"] == 0.04
+    assert tov["season"]["source"] == "the Traditional component; the backend sends no Blend for this market"
+    pts = result.structured_content["markets"][0]
+    assert "source" not in pts["season"]
+    assert (
+        "TOV: Season +4% vs league (favourable) (the Traditional component; the backend sends no Blend"
+        in (text_of(result))
+    )
+    game = await call("get_matchup", CALLS["get_matchup_game"])
+    top = [s for t in game.structured_content["teams"] for s in t["top_scores"] if s["market"] == "TOV"]
+    assert top and all("no Blend" in s["season"]["source"] for s in top)
+
+
+async def test_game_rows_do_not_repeat_the_missing_opponent_rank(call):
+    result = await call("query_game_logs", CALLS["query_game_logs"])
+    assert "opponent rank not reported" not in text_of(result)
+    assert any("opp_rank is null" in x for x in result.structured_content["limits"])
+
+
+async def test_a_final_game_states_its_status_once(call):
+    slate = await call("get_slate", CALLS["get_slate"])
+    assert slate.structured_content["games"][0] == {"label": "DET @ CHA", "tip": None, "state": "final"}
+    assert "DET @ CHA (final)" in text_of(slate) and "Final (final)" not in text_of(slate)
+    targets = await call("get_targets", CALLS["get_targets"])
+    assert "(final)" in text_of(targets) and "final, Final" not in text_of(targets)
+
+
+def _targets_with(threshold: float, share: float):
+    body = load("targets-resolve-2026-04-10.json")
+    live = body["targets"][0]
+    live["target"]["qualifiers"][0]["threshold"] = threshold
+    live["players"][0]["shares"][0]["share"] = share
+    return FixtureTransport({"/user/targets/resolve": lambda request: httpx.Response(200, json=body)})
+
+
+async def test_targets_spell_thresholds_and_shares_as_the_web_app_does(call):
+    # Web: a threshold keeps the decimal it was typed with (formatShare), an observed
+    # share is Math.round to the whole percent (formatObservedShare), halves rounding up.
+    result = await call("get_targets", CALLS["get_targets"], via=_targets_with(0.104, 0.605))
+    live = result.structured_content["targets"][0]
+    assert live["qualifiers"][0]["rule"] == "≥ 10.4%"
+    assert live["fits"][0]["shares"][0]["share"] == "61%"
+    whole = await call("get_targets", CALLS["get_targets"], via=_targets_with(0.3, 0.37))
+    assert whole.structured_content["targets"][0]["qualifiers"][0]["rule"] == "≥ 30%"
+
+
+async def test_targets_name_opponent_metrics_in_words(call):
+    result = await call("get_targets", CALLS["get_targets"])
+    metrics = [m["metric"] for m in result.structured_content["targets"][0]["context"][0]["metrics"]]
+    assert metrics == [
+        "PnR ball handler possessions allowed per 48",
+        "PnR ball handler points allowed per 48",
+    ]
+    assert "PRBallHandler" not in text_of(result)

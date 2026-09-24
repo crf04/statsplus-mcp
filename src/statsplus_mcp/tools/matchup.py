@@ -14,7 +14,6 @@ from statsplus_mcp.tools.matchup_reading import (
     market_sort_key,
     matchup_limits,
     opponent_of,
-    score_cell,
     season_score,
     soft_and_tough,
 )
@@ -100,8 +99,8 @@ def _for_player(
     for market in sorted((row.get("scores") or {}).keys(), key=market_sort_key):
         scores = row["scores"][market]
         season_window = scores.get("season") or {}
-        season = score_cell(season_score(season_window))
-        last15 = score_cell(season_score(scores.get("last_15") or {}))
+        season = season_score(season_window)
+        last15 = season_score(scores.get("last_15") or {})
         if last15 and season and _same_direction(season["value"], last15["value"]):
             last15 = None
         entry: dict[str, Any] = {
@@ -180,7 +179,8 @@ def _missing_words(item: str) -> str:
 def _cell_text(cell: dict[str, Any] | None) -> str:
     if cell is None:
         return "none"
-    return f"{cell['label']}{' [thin sample]' if cell['thin'] else ''}"
+    source = f" ({cell['source']})" if cell.get("source") else ""
+    return f"{cell['label']}{' [thin sample]' if cell['thin'] else ''}{source}"
 
 
 def _driver_text(d: dict[str, Any], opponent: str | None) -> str:
@@ -232,7 +232,7 @@ def _for_game(
             for market, windows in (player.get("scores") or {}).items():
                 if market in COMBO_MARKETS:
                     continue
-                cell = score_cell(season_score((windows or {}).get("season") or {}))
+                cell = season_score((windows or {}).get("season") or {})
                 if cell is None:
                     continue
                 if cell["thin"]:

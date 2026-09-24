@@ -240,3 +240,21 @@ def test_vocabulary_resource_with_row_filters_explains_the_row_reference():
     assert "sheet:<base>:<row key>" in text
     assert "nearest" not in text
     assert "probabilities" in text
+
+
+def test_shares_round_half_up_like_the_web_app():
+    # 0.605 * 100 is exactly 60.5 in floating point; Python's round() would give 60, Math.round gives 61.
+    assert v.share_text(0.605) == "61%"
+    assert v.share_text(0.37) == "37%"
+    assert v.share_text(None) is None
+
+
+def test_thresholds_keep_the_decimal_they_were_typed_with():
+    assert v.threshold_text(0.104) == "10.4%"
+    assert v.threshold_text(0.4) == "40%"
+
+
+def test_a_status_label_is_dropped_only_when_it_repeats_the_state():
+    assert v.tip_text({"state": "final", "label": "Final"}) is None
+    assert v.tip_text({"state": "scheduled", "label": "7:00 PM ET"}) == "7:00 PM ET"
+    assert v.tip_text({}) is None

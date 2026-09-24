@@ -15,7 +15,7 @@ from statsplus_mcp.tools.matchup_reading import (
     opponent_of,
     season_window,
 )
-from statsplus_mcp.vocabulary import BASE_LABELS, BASES, RANK_SCALE, chain_text, score_label
+from statsplus_mcp.vocabulary import BASE_LABELS, BASES, RANK_SCALE, chain_text, score_label, tip_text
 
 _DESCRIPTION = (
     "List a Slate's games and the top Season Matchup Score components across it. Each Base (Shot types, "
@@ -145,7 +145,7 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
 
 def _game(game: dict[str, Any]) -> dict[str, Any]:
     status = game.get("status") or {}
-    out = {"label": game_label(game), "tip": status.get("label"), "state": status.get("state")}
+    out = {"label": game_label(game), "tip": tip_text(status), "state": status.get("state")}
     if game.get("classification"):
         out["classification"] = game["classification"]
     return out
@@ -160,7 +160,7 @@ def _driver(full: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def _lines(d: dict[str, Any]) -> list[str]:
     games = ", ".join(
-        f"{g['label']} {g['tip']} ({g['state']}{', ' + g['classification'] if g.get('classification') else ''})"
+        f"{g['label']}{' ' + g['tip'] if g['tip'] else ''} ({g['state']}{', ' + g['classification'] if g.get('classification') else ''})"
         for g in d["games"]
     )
     lines = [

@@ -8,6 +8,7 @@ formats backend values.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -459,9 +460,24 @@ def vs_league_text(percent: float | None) -> str | None:
 
 
 def share_text(share: float | None) -> str | None:
+    """An observed share to the whole percent, halves rounding up like the web app's Math.round."""
+
     if share is None:
         return None
-    return f"{share * 100:.0f}%"
+    return f"{math.floor(share * 100 + 0.5)}%"
+
+
+def threshold_text(share: float) -> str:
+    """A Qualifier threshold as it was typed: 0.4 -> "40%", 0.104 -> "10.4%" (the web app's formatShare)."""
+
+    return f"{share * 100:.1f}".removesuffix(".0") + "%"
+
+
+def tip_text(status: dict[str, Any]) -> str | None:
+    """A game's status label, or None when it only repeats the state ("Final" for final)."""
+
+    label = status.get("label")
+    return None if label and label.casefold() == str(status.get("state") or "").casefold() else label
 
 
 def season_for_date(iso_date: str) -> str:

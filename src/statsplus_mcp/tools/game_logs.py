@@ -242,8 +242,8 @@ async def run(
         "season_averages": _averages(season_averages, markets, None),
         "games": games,
         "line": {
-            "source": "season_average",
-            "note": "No posted line is used, so the chart line is his season average.",
+            "source": "filtered_average",
+            "note": "No posted line is used, so the chart line is his filtered average, as the web app draws it.",
         },
         "display": _display(chart, averages, season_averages, games, markets),
         "limits": limits,
@@ -429,7 +429,7 @@ def _display(
             return None
         return round(value / minutes * 36, 1)
 
-    line = season.get(column)
+    line = averages.get(column)
     recent = list(reversed(games))
 
     def over(sample: list[dict[str, Any]]) -> str:
@@ -521,8 +521,5 @@ def _lines(d: dict[str, Any]) -> list[str]:
         lines.append("Games, oldest first:")
     for g in games:
         where = "vs" if g["home"] else "@"
-        rank = " (opponent rank not reported)" if "opp_rank" in g else ""
-        lines.append(
-            f"{g['date']} {where} {g['opp']}{rank}: " + ", ".join(f"{k} {_fmt(g[k])}" for k in stats)
-        )
+        lines.append(f"{g['date']} {where} {g['opp']}: " + ", ".join(f"{k} {_fmt(g[k])}" for k in stats))
     return lines + limit_lines(d["limits"])
