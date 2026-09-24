@@ -12,6 +12,7 @@ import pytest
 from fixture_api import FixtureTransport, load
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
+from statsplus_mcp.tools import matchup
 
 pytestmark = pytest.mark.anyio
 
@@ -907,21 +908,41 @@ async def test_a_driver_never_names_a_row_the_backend_left_unmeasured(call):
     assert "None" not in text_of(slate)
 
 
-async def test_a_defensive_market_says_its_score_is_one_component_not_a_blend(call):
+async def test_a_defensive_market_is_not_presented_as_a_season_blend(call):
     # The backend sends no Blend for TOV, STL, BLK and STKS; the web app's Score Matrix shows "—" there.
     result = await call("get_matchup", CALLS["get_matchup"])
-    tov = next(m for m in result.structured_content["markets"] if m["market"] == "TOV")
+    data = result.structured_content
+    tov = next(m for m in data["markets"] if m["market"] == "TOV")
     assert tov["season"]["value"] == 0.04
-    assert tov["season"]["source"] == "the Traditional component; the backend sends no Blend for this market"
-    pts = result.structured_content["markets"][0]
-    assert "source" not in pts["season"]
-    assert (
-        "TOV: Season +4% vs league (favourable) (the Traditional component; the backend sends no Blend"
-        in (text_of(result))
-    )
+    assert tov["season"]["no_blend_component"] == "Traditional"
+    assert "no_blend_component" not in data["markets"][0]["season"]
+    assert "TOV: Season no Blend; Traditional +4% vs league (favourable)." in text_of(result)
+    assert any("no Blend for defensive markets" in limit for limit in data["limits"])
     game = await call("get_matchup", CALLS["get_matchup_game"])
     top = [s for t in game.structured_content["teams"] for s in t["top_scores"] if s["market"] == "TOV"]
-    assert top and all("no Blend" in s["season"]["source"] for s in top)
+    assert top and all(s["season"]["no_blend_component"] == "Traditional" for s in top)
+    assert any("no Blend for defensive markets" in limit for limit in game.structured_content["limits"])
+
+
+def test_a_driver_without_a_percent_says_so_rather_than_none():
+    driver = {
+        "base": "Shot types",
+        "slice": "Pull-ups",
+        "metric": "Pull-ups 3PT makes allowed per 48",
+        "opponent_rank": 6,
+        "vs_league": None,
+        "diet_share": "40%",
+        "filter": "Shot type: Pull-up 3s",
+        "filter_match": "exact",
+    }
+    text = matchup._driver_text(driver, "CHA")
+    assert "(% vs league not reported)" in text and "None" not in text
+
+
+async def test_a_filter_line_states_its_rank_range_once(call):
+    result = await call("query_game_logs", CALLS["query_game_logs"])
+    line = next(x for x in text_of(result).splitlines() if x.startswith("Filter "))
+    assert line.count("1–8") + line.count("1-8") == 1
 
 
 async def test_game_rows_do_not_repeat_the_missing_opponent_rank(call):

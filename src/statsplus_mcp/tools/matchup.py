@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from statsplus_mcp.api import StatsPlusAPI
@@ -125,9 +126,19 @@ def _for_player(
         "rank_scale": RANK_SCALE,
         "bases": BASE_ORDER,
         "markets": markets,
-        "limits": limits,
+        "limits": limits + _no_blend_limit(m["season"] for m in markets),
     }
     return ToolOutput(data, _player_lines(data))
+
+
+NO_BLEND_LIMIT = (
+    "The backend sends no Blend for defensive markets (TOV, STL, BLK, STKS); their score is the "
+    "Traditional component alone."
+)
+
+
+def _no_blend_limit(cells: Iterable[dict[str, Any] | None]) -> list[str]:
+    return [NO_BLEND_LIMIT] if any(c and c.get("no_blend_component") for c in cells) else []
 
 
 def _same_direction(a: float, b: float) -> bool:
@@ -179,13 +190,13 @@ def _missing_words(item: str) -> str:
 def _cell_text(cell: dict[str, Any] | None) -> str:
     if cell is None:
         return "none"
-    source = f" ({cell['source']})" if cell.get("source") else ""
-    return f"{cell['label']}{' [thin sample]' if cell['thin'] else ''}{source}"
+    text = f"{cell['label']}{' [thin sample]' if cell['thin'] else ''}"
+    return f"no Blend; {cell['no_blend_component']} {text}" if cell.get("no_blend_component") else text
 
 
 def _driver_text(d: dict[str, Any], opponent: str | None) -> str:
     text = f"driven by {d['base']} ({d['slice']}): {opponent} ranks {d['opponent_rank']} in {d['metric']}"
-    text += f" ({d['vs_league']} vs league)"
+    text += f" ({d['vs_league']} vs league)" if d["vs_league"] else " (% vs league not reported)"
     text += (
         f", {d['diet_share']} of his {d['base']} Diet" if d["diet_share"] else ", no Diet share for this Base"
     )
@@ -251,7 +262,13 @@ def _for_game(
                 "opponent_toughest": toughest,
             }
         )
-    data = {"game": header, "rank_scale": RANK_SCALE, "teams": teams, "limits": limits}
+    cells = (s["season"] for t in teams for s in t["top_scores"])
+    data = {
+        "game": header,
+        "rank_scale": RANK_SCALE,
+        "teams": teams,
+        "limits": limits + _no_blend_limit(cells),
+    }
     return ToolOutput(data, _game_lines(data))
 
 

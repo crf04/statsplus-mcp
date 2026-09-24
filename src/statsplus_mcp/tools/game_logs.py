@@ -472,9 +472,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
             lines.append(f"Close names in the StatsPlus player list: {', '.join(d['suggestions'])}.")
     for f in a["filters"]:
         name = f"row {f['row']}" if "row" in f else f["filter"]
-        lines.append(
-            f"Filter {name} (ranks {f['metric']}): ranks {f['ranks'][0]}-{f['ranks'][1]}, {f['words']}."
-        )
+        lines.append(f"Filter {name} (ranks {f['metric']}): {f['words']}.")
     if a["filters"]:
         lines.append(
             f"Teams matched that he faced: {', '.join(a['teams_matched']) or 'none'}. "

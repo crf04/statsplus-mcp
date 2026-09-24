@@ -64,7 +64,7 @@ def season_score(window: dict[str, Any]) -> dict[str, Any] | None:
 
     Defensive markets (TOV, STL, BLK, STKS) omit `blend` because they have one
     `traditional` component; that component is their score, unchanged, and the
-    cell's `source` says so (the web app's Score Matrix shows no Blend there).
+    cell's `no_blend_component` names it (the web app's Score Matrix shows no Blend there).
     """
 
     blend = window.get("blend")
@@ -76,9 +76,7 @@ def season_score(window: dict[str, Any]) -> dict[str, Any] | None:
     if len(components) == 1 and not window.get("missing_inputs"):
         base, component = components[0]
         cell = score_cell(component)
-        cell["source"] = (
-            f"the {BASE_LABELS.get(base, base)} component; the backend sends no Blend for this market"
-        )
+        cell["no_blend_component"] = BASE_LABELS.get(base, base)
         return cell
     return None
 
