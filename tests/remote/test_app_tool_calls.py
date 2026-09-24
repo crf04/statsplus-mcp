@@ -209,13 +209,23 @@ async def test_two_viewers_tool_calls_carry_their_own_id_token(app_and_key, api_
 async def test_a_refresh_that_rotates_the_firebase_token_updates_a_cached_grant_token_provider(
     keypair,  # noqa: F811
 ) -> None:
-    """Review round 2, RR3: a tool call before a `/token` refresh caches this grant's own
-    `GrantTokenProvider`, built from the grant's *then-current* encrypted Firebase refresh
-    token. If that refresh later rotates the token at Firebase and the cached provider's own
-    copy is never told, the provider keeps decrypting and re-presenting the stale, already-
-    superseded token on its next real exchange - forced here by one 401 from the backend, which
-    invalidates the warmed cache and makes `GrantTokenProvider` exchange again for real - exactly
-    what a real Firebase would then start refusing."""
+    """Review round 2, RR3 (round 3 rework): a tool call before a `/token` refresh caches this
+    grant's own `GrantTokenProvider`, built from the grant's *then-current* encrypted Firebase
+    refresh token. If that refresh later rotates the token at Firebase and the cached provider's
+    own copy is never told (`app.py`'s `_warm_grant_cache` calling
+    `cached.tokens.update_encrypted_refresh_token`, app.py:93), the provider keeps decrypting and
+    re-presenting the stale, already-superseded token on its next real exchange.
+
+    `get_slate` makes 3 `/api` calls (one `slate`, one `matchup` per game in the two-game
+    fixture), so every Firebase exchange and every backend call in this flow is counted by
+    position: call 1 is the login's own exchange, call 2 is the first tool call's own exchange
+    (its per-grant cache starts empty), call 3 is the `/token` refresh's own exchange - the
+    *only* point this test ever rotates the Firebase refresh token - and call 4 is the second
+    tool call's forced re-exchange, triggered by one 401 on that call's very first backend
+    request (so the warmed-but-unrotated ID-token cache is invalidated before it could mask a
+    stale refresh token by never being consulted again). If `_warm_grant_cache` never synced the
+    cached provider's own copy of the encrypted refresh token, call 4 would present the
+    already-superseded pre-rotation token instead."""
 
     calls: list[httpx.Request] = []
     api_call_count = 0
@@ -224,16 +234,22 @@ async def test_a_refresh_that_rotates_the_firebase_token_updates_a_cached_grant_
         nonlocal api_call_count
         api_call_count += 1
         calls.append(request)
-        if api_call_count == 2:  # the second tool call's first attempt: still the warmed, pre-rotation token
+        if api_call_count == 4:  # the second tool call's very first backend request
             return httpx.Response(401, json={"error": "invalid_token"})
         return httpx.Response(200, json=load("slate-2026-04-10.json"))
 
+    firebase_call_count = 0
+
     def firebase_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal firebase_call_count
+        firebase_call_count += 1
         body = request.read().decode()
         presented = dict(pair.split("=") for pair in body.split("&"))["refresh_token"]
-        # Rotates whenever the original, never-yet-rotated token is presented (the /token
-        # refresh's own exchange); the login and the first tool call both present it unrotated.
-        if presented == "firebase-refresh-initial-untouched":
+        # Rotate on exactly the third Firebase exchange - the /token refresh's own exchange -
+        # and never on any other call, so a rotation surfacing anywhere else (a tool call's own
+        # exchange rotating and persisting it independently, the very bug that made the old
+        # version of this test vacuous) would not accidentally satisfy this test too.
+        if firebase_call_count == 3:
             return httpx.Response(
                 200,
                 json={

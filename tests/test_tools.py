@@ -636,6 +636,19 @@ async def test_game_logs_display_arithmetic_matches_the_web_app(call):
     assert min_entry["direction"] is None
 
 
+def test_direction_uses_the_unrounded_ratio_not_a_rounded_one():
+    # Review round 3 (optional item): current=5.229, previous=5.469 have a raw ratio of
+    # 5.229/5.469 = 0.9561... -> "flat" (>= 0.95). Rounding each to 1 dp first (5.2/5.5 =
+    # 0.9455...) crosses below 0.95 -> "down". `_direction` must be called with the unrounded
+    # per-36 values (as `_display` already does), never with values rounded for display first;
+    # this fails if a future change starts rounding its inputs before comparing the ratio.
+    from statsplus_mcp.tools.game_logs import _direction
+
+    current, previous = 5.229, 5.469
+    assert _direction(current, previous) == "flat"
+    assert _direction(round(current, 1), round(previous, 1)) == "down"
+
+
 def test_over_line_counts_a_missing_stat_as_under_and_as_a_game():
     # ChartComponent's overLineCount uses numericOrZero(log[lineType]) > line, over gameLogs.length
     # games — a game with no reported chart stat is neither excluded from the denominator nor

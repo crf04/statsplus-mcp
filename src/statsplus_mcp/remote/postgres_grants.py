@@ -82,13 +82,20 @@ class PostgresGrantStore:
         )
         return _from_row(row) if row else None
 
-    async def rotate_refresh_token(self, grant_id: str, *, new_hash: str, now: datetime) -> Grant:
+    async def rotate_refresh_token(
+        self, grant_id: str, *, old_hash: str, new_hash: str, now: datetime
+    ) -> Grant:
         expires_at = now + IDLE_EXPIRY
         row = await self._pool.fetchrow(
-            "UPDATE grants SET refresh_token_hash = $2, expires_at = $3 WHERE id = $1 RETURNING *",
+            """
+            UPDATE grants SET refresh_token_hash = $2, expires_at = $3
+            WHERE id = $1 AND refresh_token_hash = $4
+            RETURNING *
+            """,
             UUID(grant_id),
             new_hash,
             expires_at,
+            old_hash,
         )
         if row is None:
             raise GrantNotFound(grant_id)

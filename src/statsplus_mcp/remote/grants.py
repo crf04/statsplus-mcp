@@ -54,10 +54,16 @@ class GrantStore(Protocol):
 
     async def get_by_refresh_hash(self, refresh_token_hash: str) -> Grant | None: ...
 
-    async def rotate_refresh_token(self, grant_id: str, *, new_hash: str, now: datetime) -> Grant:
-        """Replaces the grant's refresh-token hash and rolls `expires_at` forward from `now`.
+    async def rotate_refresh_token(
+        self, grant_id: str, *, old_hash: str, new_hash: str, now: datetime
+    ) -> Grant:
+        """Replaces the grant's refresh-token hash and rolls `expires_at` forward from `now`,
+        but only if the grant's *current* hash is still `old_hash` (compare-and-swap): two
+        concurrent refreshes presenting the same MCP refresh token must not both succeed, since
+        each would otherwise roll a different, mutually-exclusive new hash into place and one
+        caller's freshly-minted refresh token would silently stop resolving.
 
-        Raises `GrantNotFound` if the grant no longer exists.
+        Raises `GrantNotFound` if the grant no longer exists or `old_hash` no longer matches.
         """
 
     async def update_encrypted_refresh_token(self, grant_id: str, encrypted_refresh_token: bytes) -> None:
@@ -109,10 +115,12 @@ class InMemoryGrantStore:
                 return grant
         return None
 
-    async def rotate_refresh_token(self, grant_id: str, *, new_hash: str, now: datetime) -> Grant:
+    async def rotate_refresh_token(
+        self, grant_id: str, *, old_hash: str, new_hash: str, now: datetime
+    ) -> Grant:
         async with self._lock:
             grant = self._grants.get(grant_id)
-            if grant is None:
+            if grant is None or grant.refresh_token_hash != old_hash:
                 raise GrantNotFound(grant_id)
             updated = replace(grant, refresh_token_hash=new_hash, expires_at=now + IDLE_EXPIRY)
             self._grants[grant_id] = updated

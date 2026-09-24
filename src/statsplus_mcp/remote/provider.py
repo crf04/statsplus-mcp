@@ -291,6 +291,10 @@ class StatsPlusAuthProvider(
         grant = await self.grant_store.get(refresh_token.grant_id)
         if grant is None:
             raise TokenError(error="invalid_grant", error_description="grant no longer exists")
+        # Captured now, before the Firebase exchange and the rotation below: the compare-and-swap
+        # this hash drives at `rotate_refresh_token` is exactly what makes two concurrent refreshes
+        # presenting the same MCP refresh token unable to both succeed (LOW review round 3 finding).
+        presented_hash = grant.refresh_token_hash
 
         # Confirm the underlying Firebase credential is still good, rather than only rolling
         # the MCP-issued refresh token: a viewer who disabled or deleted their Google account
@@ -330,9 +334,16 @@ class StatsPlusAuthProvider(
         new_refresh_token = new_token("mrt")
         try:
             grant = await self.grant_store.rotate_refresh_token(
-                grant.id, new_hash=hash_refresh_token(new_refresh_token), now=self._clock()
+                grant.id,
+                old_hash=presented_hash,
+                new_hash=hash_refresh_token(new_refresh_token),
+                now=self._clock(),
             )
         except LookupError as error:
+            # Also the compare-and-swap's loser: a concurrent refresh already rotated this hash
+            # out from under this one, so the presented (now-stale) MCP refresh token is refused
+            # exactly as a reused or unknown one would be, rather than minting a second live
+            # refresh token for the same grant.
             raise TokenError(error="invalid_grant", error_description="grant no longer exists") from error
 
         if self._on_refresh_exchanged is not None:

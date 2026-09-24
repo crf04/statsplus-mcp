@@ -16,6 +16,7 @@ from pydantic import AnyUrl
 
 from remote.test_firebase import PROJECT_ID, _jwk, _token, keypair  # noqa: F401  (fixture + helpers)
 from statsplus_mcp.remote.clients import InMemoryClientStore
+from statsplus_mcp.remote.crypto import decrypt_refresh_token
 from statsplus_mcp.remote.firebase import StaticJWKS
 from statsplus_mcp.remote.grants import GrantStore, InMemoryGrantStore
 from statsplus_mcp.remote.provider import (
@@ -248,6 +249,69 @@ async def test_refresh_rotation_refuses_the_old_refresh_token(provider: StatsPlu
     assert await provider.load_refresh_token(client, rotated.refresh_token) is not None
 
 
+class _RacingGrantStore:
+    """Wraps an `InMemoryGrantStore` to make a race deterministic instead of depending on
+    scheduler luck: the first `get()` a test drives through it also performs, inline, the
+    rotation a *second, concurrent* `/token` refresh would have already committed by the time
+    the real caller reaches its own `rotate_refresh_token` - exactly the interleaving that a
+    compare-and-swap must refuse, and exactly what asyncio.gather-based races cannot reliably
+    reproduce when neither coroutine here does any real I/O to suspend on."""
+
+    def __init__(self, inner: InMemoryGrantStore) -> None:
+        self._inner = inner
+        self._raced = False
+
+    async def create(self, **kwargs):  # type: ignore[no-untyped-def]
+        return await self._inner.create(**kwargs)
+
+    async def get(self, grant_id: str):  # type: ignore[no-untyped-def]
+        grant = await self._inner.get(grant_id)
+        if grant is not None and not self._raced:
+            self._raced = True
+            await self._inner.rotate_refresh_token(
+                grant_id,
+                old_hash=grant.refresh_token_hash,
+                new_hash="hash-from-a-concurrent-winner",
+                now=grant.created_at,
+            )
+        return grant
+
+    async def get_by_refresh_hash(self, refresh_token_hash: str):  # type: ignore[no-untyped-def]
+        return await self._inner.get_by_refresh_hash(refresh_token_hash)
+
+    async def rotate_refresh_token(self, grant_id: str, *, old_hash: str, new_hash: str, now):  # type: ignore[no-untyped-def]
+        return await self._inner.rotate_refresh_token(grant_id, old_hash=old_hash, new_hash=new_hash, now=now)
+
+    async def update_encrypted_refresh_token(self, grant_id: str, encrypted_refresh_token: bytes) -> None:
+        return await self._inner.update_encrypted_refresh_token(grant_id, encrypted_refresh_token)
+
+    async def delete(self, grant_id: str) -> None:
+        return await self._inner.delete(grant_id)
+
+
+@pytest.mark.anyio
+async def test_a_refresh_that_loses_the_rotation_race_is_invalid_grant(keypair) -> None:  # noqa: F811
+    """Review round 3, LOW: `rotate_refresh_token` never checked the grant's old hash, so two
+    concurrent refreshes presenting the same MCP refresh token both read the same starting grant,
+    both passed their own Firebase exchange, and both rolled a *different* new hash into place -
+    whichever wrote last simply overwrote the other's, silently stranding the refresh token the
+    other caller was handed. `_RacingGrantStore` makes this deterministic: by the time this
+    exchange calls its own `rotate_refresh_token`, the grant's hash has already been moved out
+    from under it by a simulated concurrent winner, so the compare-and-swap must refuse it as
+    `invalid_grant`, exactly as it would refuse rotating an already-deleted grant."""
+
+    grant_store = _RacingGrantStore(InMemoryGrantStore())
+    provider = _build_provider(keypair, grant_store=grant_store)
+    client, _tokens, loaded_refresh = await _signed_in(provider)
+
+    with pytest.raises(TokenError) as excinfo:
+        await provider.exchange_refresh_token(client, loaded_refresh, [SCOPE])
+    assert excinfo.value.error == "invalid_grant"
+
+    # The concurrent winner's own rotation is untouched by the loser's refused attempt.
+    assert await grant_store.get_by_refresh_hash("hash-from-a-concurrent-winner") is not None
+
+
 @pytest.mark.anyio
 async def test_refresh_token_idle_expiry(provider: StatsPlusAuthProvider) -> None:
     client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
@@ -456,6 +520,53 @@ async def test_refresh_warms_the_grants_id_token_cache(keypair) -> None:  # noqa
     stored_grant = await provider.grant_store.get(grant_id)
     assert stored_grant is not None
     assert encrypted_refresh_token == stored_grant.encrypted_refresh_token
+
+
+@pytest.mark.anyio
+async def test_refresh_that_rotates_the_firebase_token_persists_it_in_the_grant_store(keypair) -> None:  # noqa: F811
+    """Review round 3: `test_refresh_warms_the_grants_id_token_cache` above asserts the
+    `on_refresh_exchanged` callback carries the grant's current encrypted refresh token, but its
+    handler (`_default_firebase_handler`) always echoes the presented token back unrotated, so
+    `exchanged.refresh_token != firebase_refresh_token` (`provider.py`'s `exchange_refresh_token`)
+    is never true there and the `grant_store.update_encrypted_refresh_token` persistence itself is
+    never exercised - removing that call still passes the whole suite. This drives a real
+    rotation (the handler returns a distinct refresh token on every exchange) and reads the grant
+    back from the store afterward, decrypting it, to prove the *stored* row holds the new token
+    rather than merely the value threaded through the callback."""
+
+    firebase_call_count = 0
+
+    def rotating_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal firebase_call_count
+        firebase_call_count += 1
+        return httpx.Response(
+            200,
+            json={
+                "id_token": "firebase-id-token",
+                "refresh_token": f"firebase-refresh-rotated-{firebase_call_count}",
+                "expires_in": "3600",
+                "user_id": "uid-1",
+            },
+        )
+
+    provider = _build_provider(keypair, firebase_handler=rotating_handler)
+    client, _tokens, loaded_refresh = await _signed_in(provider)
+
+    grant_before = await provider.grant_store.get(loaded_refresh.grant_id)
+    assert grant_before is not None
+    assert (
+        decrypt_refresh_token(grant_before.encrypted_refresh_token, provider.encryption_key)
+        == "firebase-refresh-rotated-1"
+    )
+
+    await provider.exchange_refresh_token(client, loaded_refresh, [SCOPE])
+
+    grant_after = await provider.grant_store.get(loaded_refresh.grant_id)
+    assert grant_after is not None
+    assert (
+        decrypt_refresh_token(grant_after.encrypted_refresh_token, provider.encryption_key)
+        == "firebase-refresh-rotated-2"
+    )
 
 
 @pytest.mark.anyio

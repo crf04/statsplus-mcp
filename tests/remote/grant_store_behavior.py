@@ -37,14 +37,25 @@ async def check_grant_store_behavior(store: GrantStore) -> None:
 
     # Rotation: the old hash stops resolving, the new one does, and the idle expiry rolls forward.
     later = now + timedelta(days=10)
-    rotated = await store.rotate_refresh_token(grant.id, new_hash="hash-2", now=later)
+    rotated = await store.rotate_refresh_token(grant.id, old_hash="hash-1", new_hash="hash-2", now=later)
     assert rotated.refresh_token_hash == "hash-2"
     assert rotated.expires_at == later + IDLE_EXPIRY
     assert await store.get_by_refresh_hash("hash-1") is None
     assert await store.get_by_refresh_hash("hash-2") == rotated
 
     with pytest.raises(GrantNotFound):
-        await store.rotate_refresh_token("00000000-0000-0000-0000-000000000000", new_hash="x", now=later)
+        await store.rotate_refresh_token(
+            "00000000-0000-0000-0000-000000000000", old_hash="x", new_hash="x", now=later
+        )
+
+    # Compare-and-swap: two concurrent refreshes presenting the same (now-superseded) MCP
+    # refresh token must not both succeed - the loser, still passing the pre-rotation hash,
+    # is refused exactly like rotating a grant that no longer exists.
+    with pytest.raises(GrantNotFound):
+        await store.rotate_refresh_token(grant.id, old_hash="hash-1", new_hash="hash-3", now=later)
+    # The winner's rotation (to hash-2) is untouched by the loser's refused attempt.
+    assert await store.get_by_refresh_hash("hash-2") is not None
+    assert await store.get_by_refresh_hash("hash-3") is None
 
     # Firebase may rotate its own refresh token independently of MCP refresh rotation.
     await store.update_encrypted_refresh_token(grant.id, b"encrypted-2")
