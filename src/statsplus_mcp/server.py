@@ -12,6 +12,7 @@ SDK traps from crf04/statsplus#79:
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import time
@@ -21,6 +22,8 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from mcp.server.apps import Apps, client_supports_apps
+from mcp.server.auth.provider import OAuthAuthorizationServerProvider
+from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
 from mcp_types import CallToolResult, ToolAnnotations
 from pydantic import Field
@@ -75,35 +78,58 @@ def build_card(name: str) -> str:
     return html.replace("/*BRIDGE_JS*/", (CARDS_DIR / "bridge.js").read_text())
 
 
-def _default_api() -> StatsPlusAPI:
-    return StatsPlusAPI(Settings.from_env(), FirebaseTokenProvider.from_env())
+def _owner_api_factory() -> Callable[[], StatsPlusAPI]:
+    """The default `api_factory`: the owner's one `StatsPlusAPI`, built lazily on first use (so the
+    server starts and lists tools without credentials) and reused for the life of this server."""
+
+    holder: dict[str, StatsPlusAPI] = {}
+
+    def factory() -> StatsPlusAPI:
+        if "api" not in holder:
+            holder["api"] = StatsPlusAPI(Settings.from_env(), FirebaseTokenProvider.from_env())
+        return holder["api"]
+
+    return factory
 
 
 def build_server(
-    api_factory: Callable[[], StatsPlusAPI] = _default_api,
+    api_factory: Callable[[], StatsPlusAPI | Awaitable[StatsPlusAPI]] | None = None,
     *,
     today: Callable[[], Date] = Date.today,
     sheet_filters: bool | None = None,
     limiter: RateLimiter | None = None,
     cache: SharedCache | None = None,
+    auth_server_provider: OAuthAuthorizationServerProvider | None = None,
+    auth: AuthSettings | None = None,
+    auth_errors: tuple[type[Exception], ...] = (AuthError,),
+    auth_error_text: Callable[[Exception], str] = lambda error: f"StatsPlus is not configured: {error}",
 ) -> MCPServer:
     """`sheet_filters` defaults to STATSPLUS_SHEET_FILTERS; it shapes the descriptions, so it is fixed here.
 
     `limiter` and `cache` default to one process-wide `RateLimiter`/`SharedCache` (env-configured,
     real clock); tests inject their own with a fake clock to control caps and TTLs.
+
+    `api_factory` supplies the `StatsPlusAPI` a tool call uses, called fresh on every dispatch (sync
+    or async; either is accepted). It defaults to the memoized owner API (stdio, single caller); the
+    remote server (`remote.app.build_remote_server`) passes its own per-caller factory instead
+    (Seam 2 of mcp-parallel-contract.md), resolved from `mcp.server.auth`'s current-request
+    `AccessToken` rather than the process-wide owner token.
+
+    `auth_server_provider`/`auth` are the `MCPServer` OAuth kwargs; the remote server passes its
+    Firebase-backed provider and `AuthSettings`, stdio leaves them `None`. `auth_errors`/
+    `auth_error_text` let the caller (remote) fold its own auth exception (`RemoteAuthError`) and
+    wording into the same sign-in/misconfiguration branch stdio uses for `AuthError`.
     """
 
     if sheet_filters is None:
         sheet_filters = Settings.from_env().sheet_filters
     limiter = limiter or RateLimiter()
     cache = cache or SharedCache()
-    api_holder: dict[str, StatsPlusAPI] = {}
+    api_factory = api_factory or _owner_api_factory()
 
-    def api() -> StatsPlusAPI:
-        # Built on first use so the server starts (and lists tools) without credentials.
-        if "api" not in api_holder:
-            api_holder["api"] = api_factory()
-        return api_holder["api"]
+    async def api() -> StatsPlusAPI:
+        result = api_factory()
+        return await result if inspect.isawaitable(result) else result
 
     async def call(
         ctx: Context,
@@ -139,9 +165,9 @@ def build_server(
                 output = await work()
                 if cache_key is not None and not output.error:
                     cache.set(cache_key, output, date=date)
-        except (ConfigurationError, AuthError) as error:
+        except (ConfigurationError, *auth_errors) as error:
             outcome = "error"
-            error_text = f"StatsPlus is not configured: {error}"
+            error_text = auth_error_text(error)
         except EndpointNotAllowed as error:
             outcome = "error"
             error_text = str(error)
@@ -171,13 +197,11 @@ def build_server(
         return result
 
     async def get_slate(ctx: Context, date: DateArg = None) -> CallToolResult:
+        async def work() -> ToolOutput:
+            return await slate.run(await api(), date, sheet_filters=sheet_filters)
+
         return await call(
-            ctx,
-            date,
-            tool="get_slate",
-            arguments={"date": date},
-            cache_key=("get_slate", date),
-            work=lambda: slate.run(api(), date, sheet_filters=sheet_filters),
+            ctx, date, tool="get_slate", arguments={"date": date}, cache_key=("get_slate", date), work=work
         )
 
     async def get_matchup(
@@ -193,13 +217,16 @@ def build_server(
             ),
         ] = None,
     ) -> CallToolResult:
+        async def work() -> ToolOutput:
+            return await matchup.run(await api(), game, date, player, sheet_filters=sheet_filters)
+
         return await call(
             ctx,
             date,
             tool="get_matchup",
             arguments={"game": game, "date": date, "player": player},
             cache_key=("get_matchup", date, game, player),
-            work=lambda: matchup.run(api(), game, date, player, sheet_filters=sheet_filters),
+            work=work,
         )
 
     async def query_game_logs(
@@ -220,6 +247,21 @@ def build_server(
         ] = "PTS",
     ) -> CallToolResult:
         # Per-user (game_logs.run resolves the player itself); never put in the shared cache.
+        async def work() -> ToolOutput:
+            resolved_api = await api()
+            return await game_logs.run(
+                resolved_api,
+                player=player,
+                vs=vs,
+                last_n=last_n,
+                season=season,
+                date=date,
+                market=market,
+                send_date_to=resolved_api.settings.send_date_to,
+                sheet_filters=sheet_filters,
+                today=today,
+            )
+
         return await call(
             ctx,
             date,
@@ -232,25 +274,15 @@ def build_server(
                 "date": date,
                 "market": market,
             },
-            work=lambda: game_logs.run(
-                api(),
-                player=player,
-                vs=vs,
-                last_n=last_n,
-                season=season,
-                date=date,
-                market=market,
-                send_date_to=api().settings.send_date_to,
-                sheet_filters=sheet_filters,
-                today=today,
-            ),
+            work=work,
         )
 
     async def get_targets(ctx: Context, date: DateArg = None) -> CallToolResult:
         # Per-user (the caller's own Targets); never put in the shared cache.
-        return await call(
-            ctx, date, tool="get_targets", arguments={"date": date}, work=lambda: targets.run(api(), date)
-        )
+        async def work() -> ToolOutput:
+            return await targets.run(await api(), date)
+
+        return await call(ctx, date, tool="get_targets", arguments={"date": date}, work=work)
 
     apps = Apps()
     for fn, name, title, description, card in (
@@ -275,7 +307,13 @@ def build_server(
 
     # Built after every UI tool is registered on `apps`: MCPServer reads the
     # extension's tools at construction (crf04/statsplus#79).
-    server = MCPServer("StatsPlus", instructions=instructions(sheet_filters), extensions=[apps])
+    server = MCPServer(
+        "StatsPlus",
+        instructions=instructions(sheet_filters),
+        extensions=[apps],
+        auth_server_provider=auth_server_provider,
+        auth=auth,
+    )
     server.add_tool(
         get_targets,
         name="get_targets",
