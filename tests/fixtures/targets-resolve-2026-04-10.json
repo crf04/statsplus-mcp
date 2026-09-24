@@ -1,0 +1,173 @@
+{
+  "success": true,
+  "slate_date": "2026-04-10",
+  "targets": [
+    {
+      "target": {
+        "id": 7,
+        "opponent": "CHA",
+        "title": "CHA vs P&R ball handler ≥ 30%",
+        "note": "Leaks PnR",
+        "qualifiers": [
+          {
+            "base": "play_types",
+            "slice_key": "PRBallHandler",
+            "comparator": "at_or_above",
+            "threshold": 0.3
+          }
+        ],
+        "created_at": "2026-03-01T12:00:00+00:00",
+        "updated_at": "2026-03-01T12:00:00+00:00"
+      },
+      "game": {
+        "game_id": "0022501151",
+        "scheduled_at": "2026-04-10T23:00:00+00:00",
+        "status": {
+          "state": "final",
+          "label": "Final"
+        },
+        "opponent": {
+          "team_id": 1610612766,
+          "tricode": "CHA",
+          "name": "Charlotte Hornets"
+        },
+        "opposing_team": {
+          "team_id": 1610612765,
+          "tricode": "DET",
+          "name": "Detroit Pistons"
+        },
+        "away": {
+          "team_id": 1610612765,
+          "tricode": "DET",
+          "name": "Detroit Pistons"
+        },
+        "home": {
+          "team_id": 1610612766,
+          "tricode": "CHA",
+          "name": "Charlotte Hornets"
+        }
+      },
+      "context": [
+        {
+          "base": "play_types",
+          "slice_key": "PRBallHandler",
+          "label": "PRBallHandler",
+          "availability": {
+            "season": {
+              "status": "available",
+              "unavailable_reason": null
+            },
+            "last_15": {
+              "status": "unavailable",
+              "unavailable_reason": "provider_window_unsupported"
+            }
+          },
+          "metrics": [
+            {
+              "key": "PRBallHandler:POSS",
+              "label": "PRBallHandler POSS",
+              "markets": [
+                "PTS"
+              ],
+              "opponent": {
+                "season": {
+                  "allowed_per_48": 6.7998,
+                  "percent_vs_league_average": 8.45,
+                  "sigma_deviation": 1.0562,
+                  "rank": 22
+                },
+                "last_15": null
+              },
+              "league": {
+                "season": {
+                  "average_allowed_per_48": 6.27,
+                  "sigma": 0.5016
+                },
+                "last_15": null
+              }
+            },
+            {
+              "key": "PRBallHandler:PTS",
+              "label": "PRBallHandler PTS",
+              "markets": [
+                "PTS",
+                "PA",
+                "PR",
+                "PRA"
+              ],
+              "opponent": {
+                "season": {
+                  "allowed_per_48": 22.4345,
+                  "percent_vs_league_average": 13.65,
+                  "sigma_deviation": 1.7063,
+                  "rank": 26
+                },
+                "last_15": null
+              },
+              "league": {
+                "season": {
+                  "average_allowed_per_48": 19.74,
+                  "sigma": 1.5792
+                },
+                "last_15": null
+              }
+            }
+          ]
+        }
+      ],
+      "availability": {
+        "status": "available",
+        "source": "game_logs",
+        "context": "completed_season",
+        "unavailable_reason": null
+      },
+      "players": [
+        {
+          "canonical_id": 1630595,
+          "name": "Cade Cunningham",
+          "team_id": 1610612765,
+          "tricode": "DET",
+          "posted_markets": [],
+          "injury_badge_ref": null,
+          "season_scoring": 25.8,
+          "thin": false,
+          "shares": [
+            {
+              "base": "play_types",
+              "slice_key": "PRBallHandler",
+              "share": 0.37,
+              "league_average_share": 0.316
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "target": {
+        "id": 8,
+        "opponent": "MIA",
+        "title": "MIA vs Transition ≥ 20%",
+        "note": null,
+        "qualifiers": [
+          {
+            "base": "play_types",
+            "slice_key": "Transition",
+            "comparator": "at_or_above",
+            "threshold": 0.2
+          }
+        ],
+        "created_at": "2026-02-01T12:00:00+00:00",
+        "updated_at": "2026-02-01T12:00:00+00:00"
+      },
+      "game": null,
+      "context": [],
+      "availability": {
+        "status": "unavailable",
+        "source": null,
+        "context": null,
+        "unavailable_reason": "opponent_idle"
+      },
+      "players": []
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+# /api fixtures
+
+These fixtures are **derived from the backend documentation, not recorded**. The
+production `/api` needs a signed-in user, so none of these files came from a real
+response.
+
+Each file follows the response shape documented in `statsplus-backend`
+`docs/API_DOCUMENTATION.md` at `c57c4fa`. Field names and nesting were also checked
+against the route and service code at the same revision
+(`app/routes/game_routes.py`, `app/services/matchup.py`,
+`app/services/game_service.py` and `app/domain/team_matchup_taxonomy.py`).
+
+The players, games and numbers are invented, and the numbers are not
+mathematically consistent with each other. **Never quote them.** A few values are
+set on purpose so that tests can pin behavior:
+
+- Charlotte ranks 26th (1 = allows the fewest) on PnR ball handler points. The
+  #79 probe reported that rank, and it flips to 5 on the tools' scale. Cade
+  Cunningham's 37% PnR ball handler Diet share also comes from that probe.
+- Ron Holland II's score cells are all `thin`. He exercises the Slate's thin
+  exclusion.
+- The Cade Cunningham game logs include a game on 2026-04-12, after the
+  2026-04-10 Slate. They show what "no cutoff" means while `date_to` is off.
+- `players.json` holds LaMelo Ball and Lonzo Ball, so a search for "Ball" is
+  ambiguous.
+
+| File | Endpoint |
+| --- | --- |
+| `slate-2026-04-10.json` | `GET /api/games/slate?date=2026-04-10` |
+| `matchup-0022501151.json` | `GET /api/games/matchup?game_id=0022501151` (DET @ CHA, historical mode) |
+| `matchup-0022501152.json` | `GET /api/games/matchup?game_id=0022501152` (BOS @ WAS, historical mode) |
+| `game-logs-cade-cunningham.json` | `GET /api/games/game_logs` (the same body is served for any parameters) |
+| `players.json` | `GET /api/players` |
+| `targets-resolve-2026-04-10.json` | `GET /api/user/targets/resolve?date=2026-04-10` |
+
+Where the documentation left a shape open, the fixtures make these assumptions:
+
+- Game-log rows use the `nba_api` column names that the frontend's browser
+  fixture uses (`GAME_DATE`, `MATCHUP` as `"DET @ CHA"` or `"DET vs. CHA"`, `WL`,
+  `MIN`, `PTS`, and so on). The rows are sent newest first, and the MCP re-sorts
+  them oldest first.
+- `averages` and `season_averages` carry the `GameService` `average_columns`, and
+  neither includes a game count.
+- Defense Sheet row keys are `slice:stat` (for example `PRBallHandler:PTS`), or the
+  bare slice when the slice and the stat match (for example `OPP_REB` and
+  `AtRimAssists`). This follows `MatchupService._metric_key`.
+- Assist-location Diet keys are the backend's slice keys (`AtRimAssists` and so
+  on), as in the Targets `slice_key` table.
+
+When a real response turns up, replace the fixture, update this README, and keep
+the tests green.
