@@ -52,7 +52,14 @@ def instructions(sheet_filters: bool) -> str:
     return _INSTRUCTIONS.format(ranks=RANKS_SHEET if sheet_filters else RANKS_NEAREST)
 
 
-DateArg = Annotated[str | None, Field(description="Slate date, YYYY-MM-DD (US Eastern). Omit for today.")]
+DateArg = Annotated[
+    str | None,
+    Field(
+        description="Slate date, YYYY-MM-DD (US Eastern). Omit for today. If the user names no date and "
+        "that Slate has no games (e.g. the offseason), ask the user which date they mean; never guess a "
+        "future game's date."
+    ),
+]
 READ_ONLY = ToolAnnotations(
     read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )

@@ -459,6 +459,12 @@ def vs_league_text(percent: float | None) -> str | None:
     return None if percent is None else _percent(percent)
 
 
+EMPTY_SLATE = (
+    "StatsPlus has no games on that date (for example, in the offseason). Do not guess another date: ask the "
+    "user which Slate date they mean; past Slates, such as last season's, can be read by date."
+)
+
+
 def share_text(share: float | None) -> str | None:
     """An observed share to the whole percent, halves rounding up like the web app's Math.round."""
 

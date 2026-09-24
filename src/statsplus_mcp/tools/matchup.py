@@ -18,7 +18,14 @@ from statsplus_mcp.tools.matchup_reading import (
     season_score,
     soft_and_tough,
 )
-from statsplus_mcp.vocabulary import BASE_LABELS, BASE_ORDER, RANK_SCALE, chain_text, percent_text
+from statsplus_mcp.vocabulary import (
+    BASE_LABELS,
+    BASE_ORDER,
+    EMPTY_SLATE,
+    RANK_SCALE,
+    chain_text,
+    percent_text,
+)
 
 _DESCRIPTION = (
     "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', and pass the Slate "
@@ -59,7 +66,7 @@ async def run(
     if match.game is None:
         data = {"game": game, "date": slate_date, "game_candidates": match.candidates}
         if not games:
-            lines = [f"No games on the {slate_date} Slate."]
+            lines = [f"No games on the {slate_date} Slate. {EMPTY_SLATE}"]
         else:
             lines = [
                 f'"{game}" does not name exactly one game on the {slate_date} Slate. Games: '

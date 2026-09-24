@@ -1012,3 +1012,30 @@ async def test_no_description_says_positive_favours_the_player(server_for, trans
     # "Favours the player" reads as good for him; a favourable TOV score means more turnovers.
     for tool in await server_for(transport).list_tools():
         assert "favours the player" not in tool.description, tool.name
+
+
+# Live Desktop run (2026-09-24): asked about Cade's matchup with no date, Claude guessed
+# get_matchup(date="2026-10-28", game="CHA @ DET"), got an empty Slate and called it the offseason.
+NO_DATE_GUESSING = "Do not guess another date: ask the user which Slate date they mean"
+
+
+def _empty_slate():
+    body = {"slate_date": "2026-10-28", "games": []}
+    return FixtureTransport({"/games/slate": lambda request: httpx.Response(200, json=body)})
+
+
+@pytest.mark.parametrize(
+    "name, arguments",
+    [("get_slate", {"date": "2026-10-28"}), ("get_matchup", {"game": "CHA @ DET", "date": "2026-10-28"})],
+)
+async def test_an_empty_slate_asks_for_a_date_instead_of_inviting_a_guess(call, name, arguments):
+    result = await call(name, arguments, via=_empty_slate())
+    assert not result.is_error
+    assert NO_DATE_GUESSING in text_of(result)
+    assert "past Slates, such as last season's, can be read by date" in text_of(result)
+
+
+async def test_the_date_argument_says_not_to_guess_a_future_game(server_for, transport):
+    for tool in await server_for(transport).list_tools():
+        date = tool.input_schema["properties"]["date"]["description"]
+        assert "ask the user which date" in date and "never guess" in date, tool.name

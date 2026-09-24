@@ -15,7 +15,15 @@ from statsplus_mcp.tools.matchup_reading import (
     opponent_of,
     season_window,
 )
-from statsplus_mcp.vocabulary import BASE_LABELS, BASES, RANK_SCALE, chain_text, score_label, tip_text
+from statsplus_mcp.vocabulary import (
+    BASE_LABELS,
+    BASES,
+    EMPTY_SLATE,
+    RANK_SCALE,
+    chain_text,
+    score_label,
+    tip_text,
+)
 
 _DESCRIPTION = (
     "List a Slate's games and the top Season Matchup Score components across it. Each Base (Shot types, "
@@ -164,7 +172,8 @@ def _lines(d: dict[str, Any]) -> list[str]:
         for g in d["games"]
     )
     lines = [
-        f"{d['date']} Slate: {d['game_count']} games" + (f" ({games})." if d["games"] else "."),
+        f"{d['date']} Slate: {d['game_count']} games"
+        + (f" ({games})." if d["games"] else f". {EMPTY_SLATE}"),
         f"Ranking: {d['ranking']}. Score window: {d['score_window']}. Opponent ranks: {d['rank_scale']}.",
     ]
     if d["top"]:
