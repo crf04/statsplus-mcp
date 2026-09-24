@@ -13,11 +13,22 @@ import os
 
 from cryptography.fernet import Fernet, InvalidToken
 
+# Re-exported: `statsplus_mcp.api.ConfigurationError` is the one `ConfigurationError`
+# the server catches (see server.py's dispatch); this module used to define its own,
+# which that catch never matched.
+from statsplus_mcp.api import ConfigurationError
+
 ENV_VAR = "STATSPLUS_GRANT_ENCRYPTION_KEY"
 
-
-class ConfigurationError(RuntimeError):
-    """Required local configuration is missing."""
+__all__ = [
+    "ENV_VAR",
+    "ConfigurationError",
+    "DecryptionError",
+    "decrypt_refresh_token",
+    "encrypt_refresh_token",
+    "hash_refresh_token",
+    "load_encryption_key",
+]
 
 
 class DecryptionError(RuntimeError):

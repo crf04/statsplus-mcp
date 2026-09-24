@@ -141,12 +141,15 @@ connector's public URL (`https://<host>/mcp`) in claude.ai, web, Desktop or
 mobile, signs in with Google, and every tool call after that runs against their
 own StatsPlus account, never the owner's.
 
-Discovery, Dynamic Client Registration, PKCE and the token endpoint are the
-SDK's; this server supplies the Firebase bridge and the grant store: one row per
-signed-in viewer (`migrations/0001_grants.sql`) holding their Firebase uid, their
-**encrypted** Firebase refresh token, and a **hashed**, rotating MCP refresh
-token. See [AGENTS.md](AGENTS.md) and `src/statsplus_mcp/remote/` for the design
-(entry point 4) and crf04/statsplus-mcp#3 for the contract.
+Discovery, PKCE and the token endpoint are the SDK's; this server supplies the
+Firebase bridge, the grant store (one row per signed-in viewer,
+`migrations/0001_grants.sql`, holding their Firebase uid, their **encrypted**
+Firebase refresh token, and a **hashed**, rotating MCP refresh token) and the
+Dynamic Client Registration store (one row per registered client,
+`migrations/0002_clients.sql`, so a deploy or restart does not forget a
+`client_id` and break every viewer's next refresh). See
+[AGENTS.md](AGENTS.md#layout) and `src/statsplus_mcp/remote/` for the design
+and crf04/statsplus-mcp#3 for the contract.
 
 ### Remote environment
 
@@ -158,7 +161,7 @@ In addition to `STATSPLUS_API_BASE_URL`, `STATSPLUS_GAME_LOGS_DATE_TO` and
 | `STATSPLUS_FIREBASE_API_KEY` | Yes | The StatsPlus Firebase web API key (public; same as the web app's). |
 | `STATSPLUS_FIREBASE_PROJECT_ID` | Yes | The Firebase project id, e.g. `statsplus-xxxxx`. Used to verify ID tokens (`aud`/`iss`) and to build the login page's `authDomain` (`<project-id>.firebaseapp.com`). |
 | `STATSPLUS_GRANT_ENCRYPTION_KEY` | Yes | A Fernet key (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`) that encrypts every stored Firebase refresh token. Rotating it signs everyone out (existing grants can no longer be decrypted); treat it like a password. |
-| `DATABASE_URL` | Yes | The MCP's **own** Postgres (`migrations/0001_grants.sql`), not the backend's database. A standard `postgresql://` DSN. |
+| `DATABASE_URL` | Yes | The MCP's **own** Postgres (`migrations/*.sql`: grants and DCR clients), not the backend's database. A standard `postgresql://` DSN. |
 | `STATSPLUS_ISSUER_URL` | Yes | This server's own public HTTPS URL, e.g. `https://statsplus-mcp.up.railway.app` (no path). The connector URL viewers add is `<this>/mcp`; the login page is `<this>/login`. |
 
 No Firebase Admin service account is used or needed: ID tokens are verified
@@ -168,14 +171,25 @@ for the owner (`auth_local.py`), just once per grant instead of once per process
 
 ### Deploying (Railway)
 
-`railway.json`, `Procfile` and `runtime.txt` (matching the backend's own layout)
-describe the always-on service: `railway.json`'s `preDeployCommand` runs
+`railway.json` and `runtime.txt` (matching the backend's own layout) describe
+the always-on service: `railway.json`'s `preDeployCommand` runs
 `scripts/migrate.py` (applies `migrations/*.sql`, idempotently) before every
-deploy, and `Procfile` starts `statsplus-mcp-remote`, which reads `PORT` from
-the environment. Deploying it in the backend's Railway project, provisioning its
-own Postgres, and setting the secrets above are **owner steps**, listed as unmet
-live checks below; this task did not deploy anything or touch the Railway or
-Firebase consoles.
+deploy, and its `startCommand` runs `statsplus-mcp-remote`, which reads `PORT`
+from the environment.
+
+### Unmet live checks
+
+These are owner console steps outside this repository; no task in this
+codebase has performed them or touched the Railway or Firebase consoles:
+
+- Deploying this service in the backend's Railway project and provisioning its
+  own Postgres (`DATABASE_URL`).
+- Setting the remote-environment secrets above (`STATSPLUS_FIREBASE_API_KEY`,
+  `STATSPLUS_FIREBASE_PROJECT_ID`, `STATSPLUS_GRANT_ENCRYPTION_KEY`,
+  `STATSPLUS_ISSUER_URL`).
+- Adding this service's own domain to Firebase Auth's authorized domains
+  (crf04/statsplus#81), which `signInWithPopup` on `/login` requires
+  (`src/statsplus_mcp/remote/login.py`).
 
 ## Known gaps
 

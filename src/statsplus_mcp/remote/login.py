@@ -3,7 +3,8 @@
 Runs `signInWithPopup(GoogleAuthProvider)` client-side and posts the resulting
 Firebase ID token and `user.refreshToken` to `/login/callback`. This page's own
 domain must be added to Firebase Auth's authorized domains (crf04/statsplus#81);
-that is an owner console step, listed as an unmet live check in the report.
+that is an owner console step, listed under "Unmet live checks" in README.md's
+remote-server section.
 """
 
 from __future__ import annotations

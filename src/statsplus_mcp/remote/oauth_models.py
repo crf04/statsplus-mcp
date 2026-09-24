@@ -1,9 +1,9 @@
 """The SDK's OAuth model classes, extended with the one field each needs for StatsPlus.
 
-`StatsPlusAccessToken` is Seam 1 of the parallel contract
-(scratchpad `mcp-parallel-contract.md`): `crf04/statsplus-mcp#4` reads its `uid`
-via `mcp.server.auth.middleware.auth_context.get_access_token()` and must not
-import anything from `statsplus_mcp.remote`, so the field lives on a subclass of
+`StatsPlusAccessToken.uid` is how the rest of the server (`server.py`'s dispatch,
+`ops/limits.py`'s per-caller rate limiting) learns which viewer is calling,
+via `mcp.server.auth.middleware.auth_context.get_access_token()`. That code must
+not import anything from `statsplus_mcp.remote`, so `uid` lives on a subclass of
 `mcp.server.auth.provider.AccessToken`, never on a new unrelated type.
 """
 

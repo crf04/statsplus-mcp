@@ -6,8 +6,9 @@ Reuses `server.build_server` directly, so the same four tools, cards
 logs; crf04/statsplus-mcp#4) apply to remote viewers exactly as they do to stdio.
 This module supplies only what differs: a per-caller `StatsPlusAPI` built from the
 calling grant's own Firebase refresh token instead of the process-wide owner token
-(Seam 2 of mcp-parallel-contract.md), the OAuth server surface
-(`auth_server_provider`/`auth`), and the `/login` + `/login/callback` routes.
+(`api_for_caller`, using `remote/token_provider.py`'s `GrantTokenProvider`), the
+OAuth server surface (`auth_server_provider`/`auth`), and the `/login` +
+`/login/callback` routes.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, R
 from statsplus_mcp.api import Settings, StatsPlusAPI
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.ops.limits import RateLimiter
+from statsplus_mcp.remote.clients import ClientStore
 from statsplus_mcp.remote.firebase import GoogleJWKS
 from statsplus_mcp.remote.grants import GrantStore
 from statsplus_mcp.remote.login import login_page_html
@@ -42,6 +44,7 @@ def build_remote_server(
     *,
     settings: RemoteSettings,
     grant_store: GrantStore,
+    client_store: ClientStore,
     jwks=None,
     today: Callable[[], Date] = Date.today,
     firebase_http_client=None,
@@ -60,17 +63,42 @@ def build_remote_server(
     """
 
     jwks = jwks or GoogleJWKS()
+    api_cache: dict[str, StatsPlusAPI] = {}
+
+    async def _evict_grant(grant_id: str) -> None:
+        """Runs once a grant's Firebase credential is confirmed revoked (from either the
+        `/token` refresh path or a tool call's own refresh): drops and closes this grant's
+        cached `StatsPlusAPI` (its httpx client otherwise lived, unused, for the process
+        lifetime) and revokes any access token still minted for it, so a request already
+        holding one gets a real 401 rather than continuing to work."""
+
+        cached = api_cache.pop(grant_id, None)
+        if cached is not None:
+            await cached.aclose()
+        await auth_provider.revoke_access_tokens_for_grant(grant_id)
+
+    def _warm_grant_cache(grant_id: str, id_token: str, expires_in: int) -> None:
+        """Runs after a `/token` refresh's own Firebase exchange: if this grant already has a
+        cached `StatsPlusAPI` (a viewer who has called a tool before), seed its ID-token cache
+        so the tool call the client makes right after refreshing does not repeat the exchange."""
+
+        cached = api_cache.get(grant_id)
+        if cached is not None:
+            cached.tokens.warm(id_token, expires_in)  # type: ignore[attr-defined]
+
     auth_provider = StatsPlusAuthProvider(
         resource_url=settings.resource_url,
         login_base_url=settings.issuer_url,
         firebase_project_id=settings.firebase_project_id,
         firebase_api_key=settings.firebase_api_key,
         grant_store=grant_store,
+        client_store=client_store,
         jwks=jwks,
         encryption_key=settings.encryption_key,
+        firebase_http_client=firebase_http_client,
+        on_grant_revoked=_evict_grant,
+        on_refresh_exchanged=_warm_grant_cache,
     )
-
-    api_cache: dict[str, StatsPlusAPI] = {}
 
     async def api_for_caller() -> StatsPlusAPI:
         """The per-call `api_factory` (Seam 2): resolves the calling grant from the current
@@ -93,6 +121,7 @@ def build_remote_server(
             encryption_key=settings.encryption_key,
             grant_store=grant_store,
             client=firebase_http_client,
+            on_revoked=_evict_grant,
         )
         api = StatsPlusAPI(
             Settings(
@@ -175,15 +204,18 @@ def main() -> None:  # pragma: no cover - process entry point; exercised by depl
     settings = RemoteSettings.from_env()
 
     async def run() -> None:
+        from statsplus_mcp.remote.postgres_clients import PostgresClientStore
         from statsplus_mcp.remote.postgres_grants import PostgresGrantStore
 
         grant_store = await PostgresGrantStore.connect(settings.database_url)
-        server = build_remote_server(settings=settings, grant_store=grant_store)
+        client_store = await PostgresClientStore.connect(settings.database_url)
+        server = build_remote_server(settings=settings, grant_store=grant_store, client_store=client_store)
         port = int(os.environ.get("PORT", "8000"))
         try:
             await server.run_streamable_http_async(host="0.0.0.0", port=port)
         finally:
             await grant_store.close()
+            await client_store.close()
 
     asyncio.run(run())
 

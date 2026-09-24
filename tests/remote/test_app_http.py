@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -20,11 +21,28 @@ from cryptography.fernet import Fernet
 
 from remote.test_firebase import PROJECT_ID, _jwk, _token, keypair  # noqa: F401
 from statsplus_mcp.remote.app import build_remote_server
+from statsplus_mcp.remote.clients import InMemoryClientStore
 from statsplus_mcp.remote.firebase import StaticJWKS
 from statsplus_mcp.remote.grants import InMemoryGrantStore
 from statsplus_mcp.remote.settings import RemoteSettings
 
 ISSUER = "https://mcp.statsplus.test"
+
+
+def _firebase_handler(request: httpx.Request) -> httpx.Response:
+    """A Firebase exchange that always succeeds, echoing back whatever refresh token was
+    presented (used by both `/login/callback`'s exchange and a `/token` refresh's)."""
+
+    body = request.read().decode()
+    refresh_token = dict(pair.split("=") for pair in body.split("&"))["refresh_token"]
+    return httpx.Response(
+        200,
+        json={
+            "id_token": f"id-token-for-{refresh_token}",
+            "refresh_token": refresh_token,
+            "expires_in": "3600",
+        },
+    )
 
 
 @pytest.fixture
@@ -41,7 +59,9 @@ def app_and_key(keypair):  # noqa: F811 (the fixture imported above)
     server = build_remote_server(
         settings=settings,
         grant_store=InMemoryGrantStore(),
+        client_store=InMemoryClientStore(),
         jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
+        firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(_firebase_handler)),
     )
     return server.streamable_http_app(), private_key, server
 
@@ -319,3 +339,82 @@ async def test_a_token_issued_for_a_different_resource_is_refused_on_a_tool_call
         },
     )
     assert response.status_code == 401
+
+
+# --- Review round 1, R6: one test per surviving mutation -------------------------------------
+
+
+@pytest.mark.anyio
+async def test_a_token_without_the_required_scope_is_refused_on_a_tool_call(
+    client: httpx.AsyncClient, app_and_key
+) -> None:
+    """`AuthSettings(required_scopes=[SCOPE])` (`remote/app.py`): a mutation that passed `[]`
+    instead still passed every other test, since every token this server itself issues already
+    carries `statsplus.read`. Minting one without it directly against the provider is what
+    catches that: the bearer middleware must refuse it regardless."""
+
+    _app, _private_key, server = app_and_key
+    provider = server._auth_server_provider
+    scopeless_token = provider._mint_access_token(
+        client_id="someone", uid="uid-1", scopes=[], resource=f"{ISSUER}/mcp", grant_id="g1"
+    )
+
+    response = await client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        headers={
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": "2025-06-18",
+            "Authorization": f"Bearer {scopeless_token.token}",
+        },
+    )
+    # A valid but under-scoped token is 403 (insufficient_scope), not 401 (missing/invalid token).
+    assert response.status_code == 403
+
+
+@pytest.mark.anyio
+async def test_refresh_token_expiry_is_enforced_at_the_token_endpoint(
+    client: httpx.AsyncClient, app_and_key
+) -> None:
+    """The SDK's own `TokenHandler` refuses an expired refresh token (RFC 6749 §10.5) before
+    ever reaching `exchange_refresh_token`; a mutation that dropped that SDK-side check (or
+    stopped wiring `expires_at` through `load_refresh_token`) still passed every other test,
+    since none of them waits out the grant's real 30-day idle expiry. Signing in with the
+    provider's clock already 31 days in the past gives a grant whose `expires_at` is already
+    behind real wall-clock time, without waiting."""
+
+    _app, private_key, server = app_and_key
+    provider = server._auth_server_provider
+    provider._clock = lambda: datetime.now(UTC) - timedelta(days=31)
+    try:
+        resource = f"{ISSUER}/mcp"
+        redirect_uri = "https://claude.ai/api/mcp/auth_callback"
+        client_info, code, verifier = await _sign_in(
+            client, private_key, redirect_uri=redirect_uri, resource=resource
+        )
+    finally:
+        provider._clock = lambda: datetime.now(UTC)
+
+    tokens = (
+        await client.post(
+            "/token",
+            data={
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": redirect_uri,
+                "client_id": client_info["client_id"],
+                "code_verifier": verifier,
+            },
+        )
+    ).json()
+
+    refreshed = await client.post(
+        "/token",
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": tokens["refresh_token"],
+            "client_id": client_info["client_id"],
+        },
+    )
+    assert refreshed.status_code == 400
+    assert refreshed.json()["error"] == "invalid_grant"

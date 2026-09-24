@@ -39,9 +39,14 @@ simpler; ask for one only when a number would otherwise be wrong.
 | `src/statsplus_mcp/tools/` | One module per tool, plus `matchup_reading.py`, shared by Slate and Matchup |
 | `src/statsplus_mcp/cards/` | The Slate, Matchup and Game-log `ui://` cards (crf04/statsplus-mcp#2): `shared.css` and `bridge.js` are inlined into each card at serve time |
 | `src/statsplus_mcp/ops/` | Per-uid limits (`limits.py`), the shared Slate/Matchup cache (`cache.py`) and the structured tool-call log (`call_log.py`), wired into `server.py`'s dispatch (crf04/statsplus-mcp#4) |
+| `src/statsplus_mcp/remote/` | The remote (Streamable HTTP) server (crf04/statsplus-mcp#3): `app.py` builds it over `server.build_server`; `provider.py` is the OAuth authorization server (DCR, `/authorize` -> `/login`, the token endpoint); `login.py` serves the Firebase sign-in page; `firebase.py` verifies ID tokens against Google's JWKS; `grants.py`/`postgres_grants.py` and `clients.py`/`postgres_clients.py` are the grant and DCR-client stores (`GrantStore`/`ClientStore`, each with an in-memory test impl and the Postgres one Railway runs); `token_provider.py` is the per-grant `TokenProvider` for `/api`; `crypto.py` encrypts/hashes what those stores hold at rest; `oauth_models.py`/`tokens.py`/`settings.py` are the SDK model subclasses, random-token generation and env-var configuration |
+| `migrations/` | `*.sql`, applied in filename order by `scripts/migrate.py`; each is idempotent (`CREATE TABLE IF NOT EXISTS`) |
+| `scripts/migrate.py` | Applies `migrations/*.sql` to `DATABASE_URL`; run before every remote deploy (`railway.json`'s `preDeployCommand`) |
+| `railway.json`, `runtime.txt` | Railway's deploy config for `statsplus-mcp-remote` (build, pre-deploy migration, start command, restart policy) and its Python version |
 | `tests/fixtures/` | `/api` responses built from the backend documentation |
 | `tests/fixture_api.py` | An httpx transport that serves those fixtures and records every request |
 | `tests/smoke_server.py` | The real server on stdio over the fixture transport, for the smoke test |
+| `tests/remote/` | Tests for `src/statsplus_mcp/remote/`: `conftest.py`'s `postgres_dsn` fixture is a throwaway local Postgres cluster for `test_postgres_grants.py`/`test_postgres_clients.py`; `*_store_behavior.py` are the behavior suites both the in-memory and Postgres store run; `test_app_http.py`/`test_app_tool_calls.py` exercise the built app end to end over an in-process ASGI transport |
 | `harness/` | Renders the served cards through the official MCP Apps host bridge; see [Cards](#cards) |
 
 ## Rules every change keeps
@@ -159,6 +164,15 @@ the text and `limits` state them (card work in crf04/statsplus-mcp#2 must too).
 - Setup: `python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"` (Python 3.11
   or later).
 - Run on stdio: `.venv/bin/statsplus-mcp`, or `.venv/bin/python -m statsplus_mcp`.
-  The environment variables are listed in [README.md](README.md).
+  Run remote: `.venv/bin/statsplus-mcp-remote` (crf04/statsplus-mcp#3), after
+  `.venv/bin/python scripts/migrate.py` against `DATABASE_URL`. The environment
+  variables for both are listed in [README.md](README.md).
 - Tests never touch the network. The `/api` is served from fixtures, Google's
   token endpoint is mocked, and the stdio smoke test starts `tests/smoke_server.py`.
+  The one exception is `tests/remote/test_postgres_grants.py` and
+  `test_postgres_clients.py`: they start a throwaway local Postgres cluster
+  (`tests/remote/conftest.py`'s `postgres_dsn` fixture, via `initdb`/`pg_ctl` on
+  `PATH`) and run the same behavior suite as the in-memory store against it.
+  Without `initdb`/`pg_ctl`/`psql` on `PATH`, those two tests skip themselves
+  rather than fail; the Postgres-backed stores are then exercised only by their
+  in-memory counterpart's tests for that run.

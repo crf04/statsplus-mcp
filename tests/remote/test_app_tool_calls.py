@@ -21,6 +21,7 @@ from remote.test_app_http import _pkce_pair, _register_client
 from remote.test_firebase import PROJECT_ID, _jwk, _token, keypair  # noqa: F401
 from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
 from statsplus_mcp.remote.app import build_remote_server
+from statsplus_mcp.remote.clients import InMemoryClientStore
 from statsplus_mcp.remote.firebase import StaticJWKS
 from statsplus_mcp.remote.grants import InMemoryGrantStore
 from statsplus_mcp.remote.settings import RemoteSettings
@@ -69,6 +70,7 @@ def app_and_key(keypair, api_calls):  # noqa: F811 (the fixture imported above)
     server = build_remote_server(
         settings=settings,
         grant_store=InMemoryGrantStore(),
+        client_store=InMemoryClientStore(),
         jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
         firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(_firebase_handler)),
         api_transport=httpx.MockTransport(api_handler),
@@ -100,6 +102,7 @@ def app_and_key_with_limiter(keypair, api_calls):  # noqa: F811 (the fixture imp
     server = build_remote_server(
         settings=settings,
         grant_store=InMemoryGrantStore(),
+        client_store=InMemoryClientStore(),
         jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
         firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(_firebase_handler)),
         api_transport=httpx.MockTransport(api_handler),

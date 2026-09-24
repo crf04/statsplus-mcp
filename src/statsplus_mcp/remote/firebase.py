@@ -1,47 +1,60 @@
-"""Firebase on the remote path: verifying a viewer's ID token and refreshing it.
+"""Firebase on the remote path: verifying a viewer's ID token, plus the JWKS it's
+checked against.
 
 No Firebase Admin service account (crf04/statsplus#81): an ID token is verified
-against Google's public certs (JWKS) instead, and a stored refresh token is
-exchanged at `securetoken.googleapis.com` exactly as `auth_local.py` does for the
-owner, but once per grant rather than once per process.
+against Google's public certs (JWKS) here. The refresh-token exchange itself
+(`exchange_refresh_token` and its error types) lives in
+`statsplus_mcp.firebase_tokens`, shared with `auth_local.py`'s owner token; this
+module re-exports it so existing imports of `statsplus_mcp.remote.firebase` keep
+working.
 """
 
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
 from typing import Any, Protocol
 
 import httpx
 import jwt
 from jwt.algorithms import RSAAlgorithm
 
-SECURE_TOKEN_URL = "https://securetoken.googleapis.com/v1/token"
+from statsplus_mcp.firebase_tokens import (
+    SECURE_TOKEN_URL,
+    ExchangeError,
+    ExchangeRefused,
+    ExchangeResult,
+    ExchangeUnavailable,
+    exchange_refresh_token,
+)
+
 GOOGLE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"
 DEFAULT_JWKS_CACHE_SECONDS = 60 * 60
+
+# Kept as aliases so the modules and tests that already import these names from
+# here (rather than from `statsplus_mcp.firebase_tokens`) keep working.
+FirebaseExchangeError = ExchangeError
+FirebaseExchangeRefused = ExchangeRefused
+FirebaseExchangeUnavailable = ExchangeUnavailable
+
+__all__ = [
+    "DEFAULT_JWKS_CACHE_SECONDS",
+    "GOOGLE_JWKS_URL",
+    "SECURE_TOKEN_URL",
+    "ExchangeResult",
+    "FirebaseExchangeError",
+    "FirebaseExchangeRefused",
+    "FirebaseExchangeUnavailable",
+    "FirebaseVerificationError",
+    "GoogleJWKS",
+    "JWKSSource",
+    "StaticJWKS",
+    "exchange_refresh_token",
+    "verify_id_token",
+]
 
 
 class FirebaseVerificationError(RuntimeError):
     """An ID token failed verification. The message never contains the token."""
-
-
-class FirebaseExchangeError(RuntimeError):
-    """A refresh-token exchange failed."""
-
-
-class FirebaseExchangeRefused(FirebaseExchangeError):
-    """Google explicitly rejected the refresh token (disabled/deleted user, revoked grant).
-
-    The caller should treat this as `invalid_grant` and delete the grant.
-    """
-
-
-class FirebaseExchangeUnavailable(FirebaseExchangeError):
-    """The exchange could not be completed (network error or an upstream 5xx).
-
-    Transient, unlike `FirebaseExchangeRefused`: the caller should NOT delete the
-    grant for this, only fail the current call.
-    """
 
 
 class JWKSSource(Protocol):
@@ -133,63 +146,3 @@ async def verify_id_token(
         raise FirebaseVerificationError("ID token has no `sub`.")
     claims["uid"] = claims["sub"]
     return claims
-
-
-@dataclass(frozen=True)
-class ExchangeResult:
-    id_token: str
-    refresh_token: str
-    expires_in: int
-
-
-async def exchange_refresh_token(
-    refresh_token: str, *, api_key: str, client: httpx.AsyncClient | None = None
-) -> ExchangeResult:
-    owns_client = client is None
-    http = client or httpx.AsyncClient(timeout=15)
-    try:
-        try:
-            response = await http.post(
-                SECURE_TOKEN_URL,
-                params={"key": api_key},
-                data={"grant_type": "refresh_token", "refresh_token": refresh_token},
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-            )
-        except httpx.HTTPError as error:
-            raise FirebaseExchangeUnavailable(
-                f"Firebase token exchange failed: {type(error).__name__}."
-            ) from error
-    finally:
-        if owns_client:
-            await http.aclose()
-
-    if response.status_code == 400:
-        raise FirebaseExchangeRefused(f"Firebase refused the refresh token ({_error_code(response)}).")
-    if response.status_code >= 400:
-        raise FirebaseExchangeUnavailable(f"Firebase token exchange returned {response.status_code}.")
-
-    try:
-        body = response.json()
-    except ValueError as error:
-        raise FirebaseExchangeUnavailable(
-            "Firebase token exchange returned a response that is not JSON."
-        ) from error
-    if not isinstance(body, dict) or not body.get("id_token") or not body.get("refresh_token"):
-        raise FirebaseExchangeUnavailable("Firebase token exchange returned an unexpected response.")
-    try:
-        expires_in = int(body.get("expires_in", 3600))
-    except (TypeError, ValueError):
-        expires_in = 3600
-    return ExchangeResult(
-        id_token=body["id_token"], refresh_token=body["refresh_token"], expires_in=expires_in
-    )
-
-
-def _error_code(response: httpx.Response) -> str:
-    try:
-        error = response.json().get("error")
-    except (ValueError, AttributeError):
-        return "unreadable error"
-    if isinstance(error, dict):
-        return str(error.get("message", "unknown error"))
-    return str(error or "unknown error")
