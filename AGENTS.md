@@ -62,8 +62,14 @@ simpler; ask for one only when a number would otherwise be wrong.
   `STATSPLUS_GAME_LOGS_DATE_TO`), so a game is never inside its own evidence.
 - **Players in game logs.** Names go straight to `/games/game_logs`, which
   resolves them itself. `/players` lists only current-season players with
-  play-type Diet facts, so it is consulted only after the backend reports a player
-  not found (for `needs_choice`, a single-match retry, or suggestions).
+  play-type Diet facts, so it is never a gate. After the backend reports a player
+  not found, it offers `needs_choice`, a single-match retry, or suggestions (never
+  the name asked for; a listed player without logs is said to have none that
+  season). After logs come back, it only checks the name: the backend silently
+  fuzzy-matches (difflib, cutoff 0.8), so a name that is not exactly (case- and
+  accent-insensitively) in `/players`, or that cannot be checked, is presented as
+  "the closest match to" it, with the disclosure limit and up to 3 suggestions,
+  and never as the player the logs belong to (crf04/statsplus#91, 2026-09-24).
 - **No computed statistics.** The only exception is display arithmetic that the
   web app also does in the browser (per 36, games over a line). Whenever the
   structured data carries it, the text must state it too.
@@ -87,6 +93,9 @@ the text and `limits` state them (card work in crf04/statsplus-mcp#2 must too).
   that date's snapshot, so they are not the game-log ranking and are not copied in.
 - `applied.teams_matched` lists only the matched opponents he faced; the backend
   does not return the matched teams he did not face.
+- `/games/game_logs` does not echo whom it resolved `player_name` to, so the MCP
+  can only disclose a name that is not exactly a `/players` name, not name the
+  player the backend picked.
 - Game-log rows have no win/loss or score column, so games show no result.
 
 ## Change loop

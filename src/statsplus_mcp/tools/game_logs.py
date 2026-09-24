@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import date as Date
 from datetime import timedelta
 from difflib import get_close_matches
@@ -173,10 +174,10 @@ async def run(
         params.append(("rank_filter[]", encode_rank_range(low, high)))
         filters.append({**entry, "ranks": [low, high]})
 
-    found = await _fetch(api, player, params)
+    found = await _fetch(api, player, params, season_value)
     if isinstance(found, ToolOutput):
         return found
-    player_name, body, limits = found
+    body, limits = found.body, found.limits
 
     rows = sorted(body.get("game_logs") or [], key=lambda r: str(r.get("GAME_DATE", "")))
     averages = (body.get("averages") or [None])[0]
@@ -187,9 +188,10 @@ async def run(
     team = _team(rows)
     _, wanted_team = split_team_suffix(player)
     if wanted_team and team and wanted_team != team:
+        who = f"named {found.name}" if found.name else "StatsPlus matched"
         limits.append(
-            f"StatsPlus looks players up by name alone, and these logs are for the {team} player named "
-            f"{player_name}, not the {wanted_team} one; a namesake cannot be selected by team."
+            f"StatsPlus looks players up by name alone, and these logs are for the {team} player {who}, "
+            f"not the {wanted_team} one; a namesake cannot be selected by team."
         )
     teams_matched = sorted({g["opp"] for g in games if g["opp"]}) if filters else []
 
@@ -212,8 +214,13 @@ async def run(
     summary_parts = [f["words"] for f in filters] or ["all games"]
     if last_n:
         summary_parts.append(f"last {last_n} games")
+    if found.name:
+        player_data: dict[str, Any] = {"name": found.name, "team": team, "name_confirmed": True}
+    else:
+        # The backend fuzzy-matched a name that is not in /players: never attribute the logs to it.
+        player_data = {"name": None, "closest_match_to": found.query, "team": team, "name_confirmed": False}
     data = {
-        "player": {"name": player_name, "team": team},
+        "player": player_data,
         "applied": {
             "summary": "; ".join(summary_parts),
             "filters": filters,
@@ -239,6 +246,8 @@ async def run(
         "display": _display(chart, averages, season_averages, games, markets),
         "limits": limits,
     }
+    if found.suggestions:
+        data["suggestions"] = found.suggestions
     return ToolOutput(data, _lines(data))
 
 
@@ -253,22 +262,46 @@ async def _game_logs(api: StatsPlusAPI, name: str, params: list[tuple[str, str]]
         raise
 
 
+NAME_MATCHED_BY_STATSPLUS = (
+    "StatsPlus matched this name itself; these logs may be for the closest catalog name"
+)
+
+
+@dataclass
+class _Found:
+    """Game logs the backend returned, and whether the name is known to be the one asked for."""
+
+    query: str
+    name: str | None  # None when the backend matched a name that is not exactly in /players
+    body: dict[str, Any]
+    limits: list[str] = field(default_factory=list)
+    suggestions: list[str] = field(default_factory=list)
+
+
+def _suggestions(name: str, names: list[str]) -> list[str]:
+    wanted = normalize(name)
+    return [n for n in get_close_matches(name, names, n=4, cutoff=0.6) if normalize(n) != wanted][:3]
+
+
 async def _fetch(
-    api: StatsPlusAPI, query: str, params: list[tuple[str, str]]
-) -> tuple[str, dict[str, Any], list[str]] | ToolOutput:
-    """Let the backend resolve the name; consult /players only when it reports none.
+    api: StatsPlusAPI, query: str, params: list[tuple[str, str]], season: str | None
+) -> _Found | ToolOutput:
+    """Let the backend resolve the name, then check it against /players.
 
     The backend resolves `player_name` against its whole season catalog, preferring
-    the namesake active that season. `/players` lists only current-season players
-    with play-type Diet facts, so it is never a gate: it only turns a not-found into
-    `needs_choice` (several players match), one retry with the full name (exactly
-    one matches, e.g. "Cade"), or suggestions.
+    the namesake active that season, and fuzzy-matches a name it does not know
+    (difflib, cutoff 0.8) without saying whom it picked. So logs for a name that is
+    not exactly in /players are disclosed as the closest match, never attributed to
+    the typed name. `/players` lists only current-season players with play-type Diet
+    facts, so it is never a gate: after a not-found it only offers `needs_choice`
+    (several players match), one retry with the full name (exactly one matches,
+    e.g. "Cade"), or suggestions.
     """
 
     name, _ = split_team_suffix(query)
     body = await _game_logs(api, name, params)
     if body is not None:
-        return name, body, []
+        return await _checked(api, name, body)
 
     names = list(dict.fromkeys(await api.players()))
     found = resolve_player(name, [Candidate(n) for n in names])
@@ -276,17 +309,50 @@ async def _fetch(
         return ToolOutput(
             {"needs_choice": found.needs_choice, "reason": found.reason}, needs_choice_lines(name, found)
         )
-    if found.player is not None and normalize(found.player.name) != normalize(name):
+    if found.player is not None and normalize(found.player.name) == normalize(name):
+        season_words = season or "the current season"
+        return ToolOutput(
+            {"player_not_found": name, "in_player_list": True, "season": season_words},
+            [
+                f"{found.player.name} is in the StatsPlus player list, but StatsPlus has no game logs for "
+                f"them in {season_words}."
+            ],
+        )
+    if found.player is not None:
         body = await _game_logs(api, found.player.name, params)
         if body is not None:
-            return found.player.name, body, [f'"{name}" was read as {found.player.name}.']
-    suggestions = get_close_matches(name, names, n=3, cutoff=0.6)
+            return _Found(name, found.player.name, body, [f'"{name}" was read as {found.player.name}.'])
+    suggestions = _suggestions(name, names)
     data: dict[str, Any] = {"player_not_found": name}
     line = f'StatsPlus has no game logs for a player named "{name}".'
     if suggestions:
         data["suggestions"] = suggestions
         line += f" Did you mean: {', '.join(suggestions)}?"
     return ToolOutput(data, [line])
+
+
+async def _checked(api: StatsPlusAPI, name: str, body: dict[str, Any]) -> _Found:
+    """Logs for `name`, confirmed only when `name` is exactly a /players name."""
+
+    try:
+        names = list(dict.fromkeys(await api.players()))
+    except APIError:
+        return _Found(
+            name,
+            None,
+            body,
+            [f'{NAME_MATCHED_BY_STATSPLUS}. The StatsPlus player list could not be read to check "{name}".'],
+        )
+    exact = next((n for n in names if normalize(n) == normalize(name)), None)
+    if exact is not None:
+        return _Found(name, exact, body)
+    return _Found(
+        name,
+        None,
+        body,
+        [f'{NAME_MATCHED_BY_STATSPLUS}. "{name}" is not a name in the StatsPlus player list.'],
+        _suggestions(name, names),
+    )
 
 
 def _opponent(matchup: str) -> tuple[str | None, bool]:
@@ -375,11 +441,23 @@ def _fmt(value: Any) -> str:
 
 
 def _lines(d: dict[str, Any]) -> list[str]:
-    a = d["applied"]
+    a, p = d["applied"], d["player"]
+    team = p["team"] or "team n/a"
+    if p["name"]:
+        head = f"{p['name']} ({team}) game logs"
+    else:
+        head = f'Game logs for the closest match to "{p["closest_match_to"]}" ({team})'
     lines = [
-        f"{d['player']['name']} ({d['player']['team'] or 'team n/a'}) game logs, {a['season']}, "
-        f"{a['through_words']}: {a['summary']}. Opponent rank scale: {d['rank_scale']}.",
+        f"{head}, {a['season']}, {a['through_words']}: {a['summary']}. Opponent rank scale: {d['rank_scale']}.",
     ]
+    if not p["name"]:
+        lines.append(
+            f'{NAME_MATCHED_BY_STATSPLUS}, not necessarily "{p["closest_match_to"]}"; StatsPlus does not say '
+            f'whom it picked. Do not present these as "{p["closest_match_to"]}"\'s logs; ask the user which '
+            "player they mean if it matters."
+        )
+        if d.get("suggestions"):
+            lines.append(f"Close names in the StatsPlus player list: {', '.join(d['suggestions'])}.")
     for f in a["filters"]:
         name = f"row {f['row']}" if "row" in f else f["filter"]
         lines.append(

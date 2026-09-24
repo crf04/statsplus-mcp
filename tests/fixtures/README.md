@@ -29,7 +29,7 @@ set on purpose so that tests can pin behavior:
 | `slate-2026-04-10.json` | `GET /api/games/slate?date=2026-04-10` |
 | `matchup-0022501151.json` | `GET /api/games/matchup?game_id=0022501151` (DET @ CHA, historical mode) |
 | `matchup-0022501152.json` | `GET /api/games/matchup?game_id=0022501152` (BOS @ WAS, historical mode) |
-| `game-logs-cade-cunningham.json` | `GET /api/games/game_logs` (the same body for any known player and parameters) |
+| `game-logs-cade-cunningham.json` | `GET /api/games/game_logs` (the same body for any player the transport resolves, as the backend does: an exact case-insensitive `players.json` name, else the closest at difflib cutoff 0.8) |
 | `players.json` | `GET /api/players` |
 | `targets-resolve-2026-04-10.json` | `GET /api/user/targets/resolve?date=2026-04-10` |
 

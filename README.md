@@ -95,8 +95,10 @@ Then try:
 ## Known gaps
 
 The backend reports no game count for season averages and no per-game opponent
-rank, and game-log rows have no win/loss column. The tools say so rather than fill
-them in. See [AGENTS.md](AGENTS.md#known-gaps).
+rank, and game-log rows have no win/loss column. It matches a misspelt player name
+to the closest name without saying whom it picked, so game logs for a name that is
+not exactly in the StatsPlus player list are shown as the closest match, with
+suggestions. The tools say so rather than fill them in. See [AGENTS.md](AGENTS.md#known-gaps).
 
 ## Development
 

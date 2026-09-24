@@ -451,7 +451,7 @@ def sent_params(transport: FixtureTransport) -> list[tuple[str, str]]:
 
 async def test_game_logs_shape_and_oldest_first(call):
     data = (await call("query_game_logs", CALLS["query_game_logs"])).structured_content
-    assert data["player"] == {"name": "Cade Cunningham", "team": "DET"}
+    assert data["player"] == {"name": "Cade Cunningham", "team": "DET", "name_confirmed": True}
     assert data["markets"] == ["PTS", "REB", "AST"] and data["chart_stat"] == "PTS"
     dates = [g["date"] for g in data["games"]]
     assert dates == sorted(dates)
@@ -596,19 +596,80 @@ async def test_game_logs_display_arithmetic_matches_the_web_app(call):
 
 
 async def test_game_logs_let_the_backend_resolve_the_name(call, transport):
-    # A full name goes straight to the backend; /players is never a gate.
+    # A full name goes straight to the backend; /players is never a gate, only a check afterwards.
     result = await call("query_game_logs", {"player": "Cade Cunningham"})
     assert not result.is_error
-    assert "/api/players" not in transport.paths()
     assert transport.game_log_params()[0][0] == ("player_name", "Cade Cunningham")
+    assert transport.paths() == ["/api/games/game_logs", "/api/players"]
 
 
-async def test_game_logs_pass_through_a_player_missing_from_the_players_list(call):
-    # /players lists only current-season players with play-type Diet facts; the backend knows more.
+NAME_DISCLOSURE = "StatsPlus matched this name itself; these logs may be for the closest catalog name"
+
+
+async def test_game_logs_exact_name_is_not_disclosed(call, transport):
+    # Case and accents aside, an exact /players name is the player the logs belong to.
+    result = await call("query_game_logs", {"player": "cade cunningham"})
+    data, text = result.structured_content, text_of(result)
+    assert transport.resolved == ["Cade Cunningham"]
+    assert data["player"] == {"name": "Cade Cunningham", "team": "DET", "name_confirmed": True}
+    assert "suggestions" not in data
+    assert NAME_DISCLOSURE not in text and "closest match" not in text
+    assert text.startswith("Cade Cunningham (DET) game logs")
+
+
+async def test_game_logs_typo_resolved_by_the_backend_is_disclosed(call, transport):
+    result = await call("query_game_logs", {"player": "Jalen Brunsen"})
+    data, text = result.structured_content, text_of(result)
+    assert not result.is_error and data["games"]
+    assert transport.resolved == ["Jalen Brunson"]  # the backend picked the closest catalog name, silently
+    assert data["player"] == {
+        "name": None,
+        "closest_match_to": "Jalen Brunsen",
+        "team": "DET",
+        "name_confirmed": False,
+    }
+    assert any(limit.startswith(NAME_DISCLOSURE) for limit in data["limits"])
+    assert data["suggestions"] == ["Jalen Brunson", "Jalen Duren", "Jaylen Brown"]
+    assert text.startswith('Game logs for the closest match to "Jalen Brunsen" (DET)')
+    assert f"{NAME_DISCLOSURE}, not necessarily" in text
+    assert "Close names in the StatsPlus player list: Jalen Brunson, Jalen Duren, Jaylen Brown." in text
+    assert "Jalen Brunsen (" not in text  # never presented as the player the logs belong to
+    assert missing_from_text(data, text) == []
+
+
+async def test_game_logs_typo_closer_to_another_player_is_never_attributed(call, transport):
+    # Meant Jaylen Brown, but "Bruson" is closer to Brunson: the backend returns Brunson's logs.
+    result = await call("query_game_logs", {"player": "Jaylen Bruson"})
+    data, text = result.structured_content, text_of(result)
+    assert transport.resolved == ["Jalen Brunson"]
+    assert data["player"]["name"] is None and data["player"]["closest_match_to"] == "Jaylen Bruson"
+    assert data["suggestions"][:2] == ["Jalen Brunson", "Jaylen Brown"]
+    assert f"Limit: {NAME_DISCLOSURE}" in text
+    for name in ("Jaylen Bruson", "Jalen Brunson", "Jaylen Brown"):
+        assert f"{name} (DET) game logs" not in text
+    assert missing_from_text(data, text) == []
+
+
+async def test_game_logs_disclose_a_name_when_players_cannot_be_read(call):
+    down = FixtureTransport(
+        {"/players": lambda r: httpx.Response(503, json={"error": {"code": "unavailable", "message": "x"}})}
+    )
+    result = await call("query_game_logs", {"player": "Cade Cunningham"}, via=down)
+    data = result.structured_content
+    assert not result.is_error and data["games"]
+    assert data["player"]["name"] is None and "suggestions" not in data
+    assert any(limit.startswith(NAME_DISCLOSURE) and "could not be read" in limit for limit in data["limits"])
+
+
+async def test_game_logs_disclose_a_player_missing_from_the_players_list(call):
+    # /players lists only current-season players with play-type Diet facts; the backend knows more,
+    # but the MCP cannot tell an exact catalog name from a fuzzy match, so it discloses.
     backend = FixtureTransport({"/players": lambda r: httpx.Response(200, json=[])})
     result = await call("query_game_logs", {"player": "Jalen Duren", "season": "2024-25"}, via=backend)
-    assert not result.is_error and result.structured_content["games"]
-    assert "/api/players" not in backend.paths()
+    data = result.structured_content
+    assert not result.is_error and data["games"]
+    assert data["player"]["closest_match_to"] == "Jalen Duren"
+    assert any(limit.startswith(NAME_DISCLOSURE) for limit in data["limits"])
 
 
 async def test_game_logs_ambiguous_player_returns_needs_choice(call, transport):
@@ -629,18 +690,36 @@ async def test_game_logs_retry_a_partial_name_that_names_one_player(call, transp
         ("player_name", "Cade"),
         ("player_name", "Cade Cunningham"),
     ]
-    assert data["player"]["name"] == "Cade Cunningham"
+    assert data["player"]["name"] == "Cade Cunningham" and data["player"]["name_confirmed"]
     assert '"Cade" was read as Cade Cunningham.' in data["limits"]
 
 
 async def test_game_logs_unknown_player_offers_suggestions(call, transport):
-    result = await call("query_game_logs", {"player": "Jalen Brunsen"})
+    result = await call("query_game_logs", {"player": "Jaylin Brun"})
     data = result.structured_content
     assert not result.is_error
-    assert data["player_not_found"] == "Jalen Brunsen"
-    assert data["suggestions"][0] == "Jalen Brunson"  # closest first, from /players
+    assert transport.resolved == [None]  # below the backend's 0.8 cutoff
+    assert data["player_not_found"] == "Jaylin Brun"
+    assert data["suggestions"][:2] == ["Jaylen Brown", "Jalen Brunson"]  # closest first, from /players
     assert f"Did you mean: {', '.join(data['suggestions'])}?" in text_of(result)
     assert "games" not in data
+
+
+async def test_game_logs_a_listed_player_without_logs_is_not_suggested_to_himself(call):
+    no_logs = FixtureTransport(
+        {
+            "/games/game_logs": lambda r: httpx.Response(
+                404, json={"error": {"code": "resource_not_found", "message": "No logs."}}
+            )
+        }
+    )
+    result = await call("query_game_logs", {"player": "Jalen Duren", "season": "2024-25"}, via=no_logs)
+    data, text = result.structured_content, text_of(result)
+    assert data == {"player_not_found": "Jalen Duren", "in_player_list": True, "season": "2024-25"}
+    assert text == (
+        "Jalen Duren is in the StatsPlus player list, but StatsPlus has no game logs for them in 2024-25."
+    )
+    assert "Did you mean" not in text
 
 
 async def test_game_logs_identical_names_are_resolved_by_the_backend(call):

@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable
 from copy import deepcopy
 from datetime import date
+from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,17 @@ class StaticTokens:
         self.invalidated += 1
 
 
+def backend_resolve(player_name: str, catalog: list[str]) -> str | None:
+    """The backend's name resolution (crf04/statsplus-backend `GameService._resolve_from_catalog`)."""
+
+    target = player_name.strip().casefold()
+    exact = [name for name in catalog if name.strip().casefold() == target]
+    if exact:
+        return exact[0]
+    closest = get_close_matches(player_name, list(dict.fromkeys(catalog)), n=1, cutoff=0.8)
+    return closest[0] if closest else None
+
+
 Handler = Callable[[httpx.Request], httpx.Response | None]
 
 
@@ -42,6 +54,7 @@ class FixtureTransport(httpx.AsyncBaseTransport):
         self.requests: list[httpx.Request] = []
         self.overrides = overrides or {}
         self.matchups: dict[str, Any] = {}
+        self.resolved: list[str | None] = []  # whom each /games/game_logs request resolved to
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -66,10 +79,13 @@ class FixtureTransport(httpx.AsyncBaseTransport):
                 )
             return httpx.Response(200, json=load(file.name))
         if path == "/games/game_logs":
-            # Like the backend, resolve `player_name` itself: a full name it knows gets
-            # logs (the same body for anyone), anything else is 404 resource_not_found.
-            known = {name.casefold() for name in load("players.json")}
-            if request.url.params.get("player_name", "").casefold() not in known:
+            # Like the backend, resolve `player_name` itself, silently: an exact
+            # (case-insensitive) catalog name, else the closest catalog name at
+            # difflib cutoff 0.8, else 404 resource_not_found. The body is the same
+            # for anyone; `resolved` records whom it picked.
+            resolved = backend_resolve(request.url.params.get("player_name", ""), load("players.json"))
+            self.resolved.append(resolved)
+            if resolved is None:
                 return httpx.Response(
                     404,
                     json={
