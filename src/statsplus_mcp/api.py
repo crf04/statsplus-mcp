@@ -14,6 +14,8 @@ from typing import Any, Protocol
 
 import httpx
 
+from statsplus_mcp.ops.call_log import note_backend_call
+
 ALLOWED_PATHS = frozenset(
     {
         "/games/slate",
@@ -105,6 +107,7 @@ class StatsPlusAPI:
     async def get(self, path: str, params: Params = ()) -> Any:
         if path not in ALLOWED_PATHS:
             raise EndpointNotAllowed(f"{path!r} is not an allowlisted StatsPlus endpoint.")
+        note_backend_call()  # Seam 3 (mcp-parallel-contract.md): counted per logical call, not per retry.
         token, response = await self._send(path, params)
         if response.status_code == 401:
             # A revoked or expired ID token: refresh once, then give up. Only the
