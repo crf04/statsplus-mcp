@@ -8,8 +8,8 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from statsplus_mcp.remote.firebase import (
-    FirebaseExchangeRefused,
-    FirebaseExchangeUnavailable,
+    ExchangeRefused,
+    ExchangeUnavailable,
     FirebaseVerificationError,
     StaticJWKS,
     exchange_refresh_token,
@@ -167,7 +167,7 @@ async def test_exchange_refresh_token_raises_refused_on_400() -> None:
         return httpx.Response(400, json={"error": {"code": 400, "message": "TOKEN_EXPIRED"}})
 
     client = httpx.AsyncClient(transport=_transport(handler))
-    with pytest.raises(FirebaseExchangeRefused):
+    with pytest.raises(ExchangeRefused):
         await exchange_refresh_token("old-refresh-token", api_key="web-api-key", client=client)
 
 
@@ -177,7 +177,7 @@ async def test_exchange_refresh_token_raises_unavailable_on_network_error() -> N
         raise httpx.ConnectError("boom", request=request)
 
     client = httpx.AsyncClient(transport=_transport(handler))
-    with pytest.raises(FirebaseExchangeUnavailable):
+    with pytest.raises(ExchangeUnavailable):
         await exchange_refresh_token("old-refresh-token", api_key="web-api-key", client=client)
 
 
@@ -187,5 +187,5 @@ async def test_exchange_refresh_token_raises_unavailable_on_5xx() -> None:
         return httpx.Response(503, text="upstream is down")
 
     client = httpx.AsyncClient(transport=_transport(handler))
-    with pytest.raises(FirebaseExchangeUnavailable):
+    with pytest.raises(ExchangeUnavailable):
         await exchange_refresh_token("old-refresh-token", api_key="web-api-key", client=client)

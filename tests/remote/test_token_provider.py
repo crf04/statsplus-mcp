@@ -226,6 +226,30 @@ async def test_warm_seeds_the_cache_so_the_next_call_skips_the_exchange() -> Non
 
 
 @pytest.mark.anyio
+async def test_update_encrypted_refresh_token_changes_what_the_next_exchange_decrypts() -> None:
+    """Review round 2, RR3: `remote/app.py` calls this after a `/token` refresh Firebase-rotates
+    the grant's refresh token, so a cached `GrantTokenProvider` (built earlier, from the grant's
+    *old* encrypted token) does not keep decrypting and presenting that stale token forever."""
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = request.read().decode()
+        presented = dict(pair.split("=") for pair in body.split("&"))["refresh_token"]
+        seen.append(presented)
+        return httpx.Response(
+            200, json={"id_token": "id-1", "refresh_token": presented, "expires_in": "3600"}
+        )
+
+    provider, _store = _provider(handler)
+    provider.update_encrypted_refresh_token(encrypt_refresh_token("firebase-refresh-rotated", KEY))
+
+    await provider.token()
+
+    assert seen == ["firebase-refresh-rotated"]
+
+
+@pytest.mark.anyio
 async def test_a_network_error_raises_without_deleting_the_grant() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("boom", request=request)

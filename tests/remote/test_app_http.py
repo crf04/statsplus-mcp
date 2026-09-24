@@ -31,7 +31,11 @@ ISSUER = "https://mcp.statsplus.test"
 
 def _firebase_handler(request: httpx.Request) -> httpx.Response:
     """A Firebase exchange that always succeeds, echoing back whatever refresh token was
-    presented (used by both `/login/callback`'s exchange and a `/token` refresh's)."""
+    presented (used by both `/login/callback`'s exchange and a `/token` refresh's). `user_id`
+    is derived from the refresh token by this test module's own naming convention
+    (`firebase-refresh-<n>` <-> `uid-<n>`, e.g. every `_sign_in` call here defaults to
+    `firebase-refresh-1`/`uid-1`): `complete_login` requires it to match the signed-in
+    `id_token`'s uid (review round 2, RR5)."""
 
     body = request.read().decode()
     refresh_token = dict(pair.split("=") for pair in body.split("&"))["refresh_token"]
@@ -41,6 +45,7 @@ def _firebase_handler(request: httpx.Request) -> httpx.Response:
             "id_token": f"id-token-for-{refresh_token}",
             "refresh_token": refresh_token,
             "expires_in": "3600",
+            "user_id": "uid-" + refresh_token.removeprefix("firebase-refresh-"),
         },
     )
 
@@ -216,6 +221,9 @@ async def test_authorize_with_pkce_through_login_to_a_token(client: httpx.AsyncC
     assert body["access_token"]
     assert body["refresh_token"]
     assert body["scope"] == "statsplus.read"
+    # A mutation that changed `ACCESS_TOKEN_TTL` (review round 2, RR7) still passed every other
+    # test: nothing asserted the number itself.
+    assert body["expires_in"] == 3600
 
 
 @pytest.mark.anyio

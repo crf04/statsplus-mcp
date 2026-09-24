@@ -18,32 +18,16 @@ import httpx
 import jwt
 from jwt.algorithms import RSAAlgorithm
 
-from statsplus_mcp.firebase_tokens import (
-    SECURE_TOKEN_URL,
-    ExchangeError,
-    ExchangeRefused,
-    ExchangeResult,
-    ExchangeUnavailable,
-    exchange_refresh_token,
-)
+from statsplus_mcp.firebase_tokens import ExchangeRefused, ExchangeUnavailable, exchange_refresh_token
 
 GOOGLE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"
 DEFAULT_JWKS_CACHE_SECONDS = 60 * 60
 
-# Kept as aliases so the modules and tests that already import these names from
-# here (rather than from `statsplus_mcp.firebase_tokens`) keep working.
-FirebaseExchangeError = ExchangeError
-FirebaseExchangeRefused = ExchangeRefused
-FirebaseExchangeUnavailable = ExchangeUnavailable
-
 __all__ = [
     "DEFAULT_JWKS_CACHE_SECONDS",
     "GOOGLE_JWKS_URL",
-    "SECURE_TOKEN_URL",
-    "ExchangeResult",
-    "FirebaseExchangeError",
-    "FirebaseExchangeRefused",
-    "FirebaseExchangeUnavailable",
+    "ExchangeRefused",
+    "ExchangeUnavailable",
     "FirebaseVerificationError",
     "GoogleJWKS",
     "JWKSSource",

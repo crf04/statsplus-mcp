@@ -77,14 +77,20 @@ def build_remote_server(
             await cached.aclose()
         await auth_provider.revoke_access_tokens_for_grant(grant_id)
 
-    def _warm_grant_cache(grant_id: str, id_token: str, expires_in: int) -> None:
+    def _warm_grant_cache(
+        grant_id: str, encrypted_refresh_token: bytes, id_token: str, expires_in: int
+    ) -> None:
         """Runs after a `/token` refresh's own Firebase exchange: if this grant already has a
         cached `StatsPlusAPI` (a viewer who has called a tool before), seed its ID-token cache
-        so the tool call the client makes right after refreshing does not repeat the exchange."""
+        so the tool call the client makes right after refreshing does not repeat the exchange,
+        and update its cached `GrantTokenProvider`'s own copy of the encrypted refresh token
+        (review round 2, RR3) - otherwise that cached provider would keep decrypting the token
+        it was built with even after Firebase rotated it during this refresh."""
 
         cached = api_cache.get(grant_id)
         if cached is not None:
             cached.tokens.warm(id_token, expires_in)  # type: ignore[attr-defined]
+            cached.tokens.update_encrypted_refresh_token(encrypted_refresh_token)  # type: ignore[attr-defined]
 
     auth_provider = StatsPlusAuthProvider(
         resource_url=settings.resource_url,
@@ -101,8 +107,8 @@ def build_remote_server(
     )
 
     async def api_for_caller() -> StatsPlusAPI:
-        """The per-call `api_factory` (Seam 2): resolves the calling grant from the current
-        request's `AccessToken` and builds (or reuses) that grant's own `StatsPlusAPI`."""
+        """The per-call `api_factory`: resolves the calling grant from the current request's
+        `AccessToken` and builds (or reuses) that grant's own `StatsPlusAPI`."""
 
         token = get_access_token()
         grant_id = (token.claims or {}).get("grant_id") if token else None
