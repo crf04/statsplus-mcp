@@ -91,7 +91,7 @@
     const asOf = unscheduled ? (d.as_of && (d.as_of.season_defense || d.as_of.player_diets)) : null;
     const label = unscheduled ? `${d.player.team || "team n/a"} vs ${d.player.opponent || "opponent n/a"}` : d.game.label;
     const when = unscheduled
-      ? `Unscheduled Matchup (no scheduled game) · data as of ${asOf ? day(asOf) : "an unreported date"}`
+      ? `Unscheduled Matchup (no scheduled game) · data as of ${!asOf ? "an unreported date" : /^\d{4}-\d{2}-\d{2}$/.test(asOf) ? day(asOf) : asOf}`
       : `${day(d.game.date)} Slate`;
     const closest = d.player.closest_match_to
       ? `<div class="sub">Closest match to “${esc(d.player.closest_match_to)}”</div>`

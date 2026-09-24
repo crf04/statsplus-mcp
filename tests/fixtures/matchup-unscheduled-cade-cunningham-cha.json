@@ -1,11 +1,12 @@
 {
   "experience": {
     "mode": "unscheduled",
+    "player_source": "athlete_catalog",
     "sections": {
       "season_defense": {
         "status": "available",
         "source": "team_matchup_publication",
-        "context": "completed_season",
+        "context": "latest",
         "unavailable_reason": null
       },
       "last_15_defense": {
@@ -40,8 +41,8 @@
           "unavailable_reason": null
         },
         "last_15": {
-          "status": "unavailable",
-          "unavailable_reason": "no_point_in_time_snapshot"
+          "status": "missing",
+          "unavailable_reason": "not_stored"
         }
       },
       "shot_types": {
@@ -50,8 +51,8 @@
           "unavailable_reason": null
         },
         "last_15": {
-          "status": "unavailable",
-          "unavailable_reason": "no_point_in_time_snapshot"
+          "status": "missing",
+          "unavailable_reason": "not_stored"
         }
       },
       "assist_locations": {
@@ -60,8 +61,8 @@
           "unavailable_reason": null
         },
         "last_15": {
-          "status": "unavailable",
-          "unavailable_reason": "no_point_in_time_snapshot"
+          "status": "missing",
+          "unavailable_reason": "not_stored"
         }
       },
       "traditional": {
@@ -70,8 +71,8 @@
           "unavailable_reason": null
         },
         "last_15": {
-          "status": "unavailable",
-          "unavailable_reason": "no_point_in_time_snapshot"
+          "status": "missing",
+          "unavailable_reason": "not_stored"
         }
       }
     },
@@ -1419,12 +1420,22 @@
       "name": "Cade Cunningham",
       "team_id": 1610612765,
       "tricode": "DET",
+      "player_source": "athlete_catalog",
       "stat_categories": [
-        "PTS",
-        "REB",
-        "AST",
         "3PM",
+        "AST",
+        "BLK",
+        "FG2A",
+        "FG3A",
+        "FGA",
+        "PA",
+        "PR",
         "PRA",
+        "PTS",
+        "RA",
+        "REB",
+        "STKS",
+        "STL",
         "TOV"
       ],
       "provenance": {},
@@ -1722,50 +1733,20 @@
         "assist_locations": false
       },
       "scores": {
-        "PTS": {
+        "3PM": {
           "season": {
             "components": {
-              "play_types": {
-                "value": 0.12,
-                "thin": false
-              },
               "shot_zones": {
-                "value": 0.07,
+                "value": 0.03,
                 "thin": false
               },
               "shot_types": {
-                "value": 0.05,
+                "value": -0.02,
                 "thin": false
               }
             },
             "blend": {
-              "value": 0.08,
-              "thin": false
-            },
-            "missing_inputs": []
-          },
-          "last_15": {
-            "components": {},
-            "missing_inputs": [
-              "team_defense:play_types",
-              "team_defense:shot_zones",
-              "team_defense:shot_types",
-              "team_defense:assist_locations",
-              "team_defense:traditional"
-            ],
-            "blend": null
-          }
-        },
-        "REB": {
-          "season": {
-            "components": {
-              "traditional": {
-                "value": -0.05,
-                "thin": false
-              }
-            },
-            "blend": {
-              "value": -0.05,
+              "value": 0.005,
               "thin": false
             },
             "missing_inputs": []
@@ -1808,20 +1789,165 @@
             "blend": null
           }
         },
-        "3PM": {
+        "BLK": {
           "season": {
             "components": {
-              "shot_zones": {
-                "value": 0.03,
+              "traditional": {
+                "value": 0.01,
+                "thin": false
+              }
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ]
+          }
+        },
+        "FG2A": {
+          "season": {
+            "components": {
+              "shot_types": {
+                "value": 0.0,
                 "thin": false
               },
-              "shot_types": {
-                "value": -0.02,
+              "shot_zones": {
+                "value": 0.01,
                 "thin": false
               }
             },
             "blend": {
-              "value": 0.005,
+              "value": 0.0,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        },
+        "FG3A": {
+          "season": {
+            "components": {
+              "shot_types": {
+                "value": -0.01,
+                "thin": false
+              },
+              "shot_zones": {
+                "value": 0.0,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": -0.01,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        },
+        "FGA": {
+          "season": {
+            "components": {
+              "shot_types": {
+                "value": 0.03,
+                "thin": false
+              },
+              "shot_zones": {
+                "value": 0.04,
+                "thin": false
+              },
+              "play_types": {
+                "value": 0.05,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": 0.03,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        },
+        "PA": {
+          "season": {
+            "components": {
+              "play_types": {
+                "value": 0.02,
+                "thin": false
+              },
+              "assist_locations": {
+                "value": 0.03,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": 0.02,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        },
+        "PR": {
+          "season": {
+            "components": {
+              "play_types": {
+                "value": 0.01,
+                "thin": false
+              },
+              "traditional": {
+                "value": 0.02,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": 0.01,
               "thin": false
             },
             "missing_inputs": []
@@ -1880,6 +2006,138 @@
             "blend": null
           }
         },
+        "PTS": {
+          "season": {
+            "components": {
+              "play_types": {
+                "value": 0.12,
+                "thin": false
+              },
+              "shot_zones": {
+                "value": 0.07,
+                "thin": false
+              },
+              "shot_types": {
+                "value": 0.05,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": 0.08,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        },
+        "RA": {
+          "season": {
+            "components": {
+              "traditional": {
+                "value": 0.03,
+                "thin": false
+              },
+              "assist_locations": {
+                "value": 0.04,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": 0.03,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        },
+        "REB": {
+          "season": {
+            "components": {
+              "traditional": {
+                "value": -0.05,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": -0.05,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        },
+        "STKS": {
+          "season": {
+            "components": {
+              "traditional": {
+                "value": 0.01,
+                "thin": false
+              }
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ]
+          }
+        },
+        "STL": {
+          "season": {
+            "components": {
+              "traditional": {
+                "value": 0.0,
+                "thin": false
+              }
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ]
+          }
+        },
         "TOV": {
           "season": {
             "components": {
@@ -1905,24 +2163,110 @@
     }
   ],
   "freshness": {
-    "stats": {
+    "player_diets": {
+      "retrieved_at": "2026-04-14T09:00:00+00:00",
       "status": "fresh",
-      "retrieved_at": "2026-04-11T09:00:00+00:00"
-    },
-    "team_matchups": {
-      "season": {
-        "surfaces": {}
-      },
-      "last_15": {
-        "surfaces": {}
+      "surfaces": {
+        "assist_locations": {
+          "retrieved_at": "2026-04-14T09:00:00+00:00",
+          "status": "available",
+          "unavailable_reason": null
+        },
+        "play_types": {
+          "retrieved_at": "2026-04-14T09:00:00+00:00",
+          "status": "available",
+          "unavailable_reason": null
+        },
+        "shot_types": {
+          "retrieved_at": "2026-04-14T09:00:00+00:00",
+          "status": "available",
+          "unavailable_reason": null
+        },
+        "shot_zones": {
+          "retrieved_at": "2026-04-14T09:00:00+00:00",
+          "status": "available",
+          "unavailable_reason": null
+        }
       }
     },
-    "player_diets": {
-      "surfaces": {}
-    },
     "player_game_logs": {
-      "status": "fresh",
-      "retrieved_at": "2026-04-11T09:05:00+00:00"
+      "retrieved_at": "2026-04-14T09:00:00+00:00",
+      "status": "fresh"
+    },
+    "stats": {
+      "retrieved_at": "2026-04-14T09:00:00+00:00",
+      "status": "fresh"
+    },
+    "team_matchups": {
+      "last_15": {
+        "retrieved_at": null,
+        "status": "unavailable",
+        "surfaces": {
+          "assist_locations": {
+            "retrieved_at": null,
+            "status": "unavailable",
+            "unavailable_reason": "not_stored"
+          },
+          "play_types": {
+            "retrieved_at": null,
+            "status": "unavailable",
+            "unavailable_reason": "provider_window_unsupported"
+          },
+          "shot_types": {
+            "retrieved_at": null,
+            "status": "unavailable",
+            "unavailable_reason": "not_stored"
+          },
+          "shot_zones": {
+            "retrieved_at": null,
+            "status": "unavailable",
+            "unavailable_reason": "not_stored"
+          },
+          "traditional": {
+            "retrieved_at": null,
+            "status": "unavailable",
+            "unavailable_reason": "not_stored"
+          }
+        }
+      },
+      "season": {
+        "retrieved_at": "2026-04-14T09:00:00+00:00",
+        "status": "fresh",
+        "surfaces": {
+          "assist_locations": {
+            "retrieved_at": "2026-04-14T09:00:00+00:00",
+            "status": "available",
+            "unavailable_reason": null
+          },
+          "play_types": {
+            "retrieved_at": "2026-04-14T09:00:00+00:00",
+            "status": "available",
+            "unavailable_reason": null
+          },
+          "shot_types": {
+            "retrieved_at": "2026-04-14T09:00:00+00:00",
+            "status": "available",
+            "unavailable_reason": null
+          },
+          "shot_zones": {
+            "retrieved_at": "2026-04-14T09:00:00+00:00",
+            "status": "available",
+            "unavailable_reason": null
+          },
+          "traditional": {
+            "retrieved_at": "2026-04-14T09:00:00+00:00",
+            "status": "available",
+            "unavailable_reason": null
+          }
+        }
+      }
     }
+  },
+  "provenance": {},
+  "coverage": {
+    "coverage_cutoffs": [],
+    "mixed_cutoff": false,
+    "mixed_freshness": false,
+    "source": "database"
   }
 }

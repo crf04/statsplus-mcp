@@ -6,9 +6,10 @@ from collections.abc import Iterable
 from difflib import get_close_matches
 from typing import Any
 
-from statsplus_mcp.api import StatsPlusAPI
+from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import (
     Candidate,
+    PlayerMatch,
     game_label,
     needs_choice_lines,
     normalize,
@@ -19,6 +20,7 @@ from statsplus_mcp.resolve import (
     team_list,
 )
 from statsplus_mcp.results import ToolOutput, limit_lines
+from statsplus_mcp.tools.game_logs import _suggestions
 from statsplus_mcp.tools.matchup_reading import (
     COMBO_MARKETS,
     components_by_base,
@@ -130,14 +132,30 @@ async def _unscheduled(
     opp = resolve_team(opponent)
     if opp is None:
         return _team_not_found(opponent)
-    closest_to = None
+    closest_to = player_team = subject = None
+    names: list[str] = []
+    context: dict[str, Any] = {"mode": "unscheduled"}
+    extra_limits: list[str] = []
     if player:
-        found = await _catalog_player(api, player)
+        query, player_team = split_team_suffix(player)
+        found = await _catalog_player(api, query)
         if isinstance(found, ToolOutput):
             return found
-        query = split_team_suffix(player)[0]
-        closest_to = None if normalize(found) == normalize(query) else query
-        params = [("player_name", found), ("opponent", opp)]
+        found, names = found
+        if normalize(found) != normalize(query):
+            # As game logs disclose a fuzzy match: never present it as the name asked for.
+            closest_to = query
+            extra_limits.append(
+                f'"{query}" is not a name in the StatsPlus player list; this is the Matchup of the closest '
+                f'name, {found}. Do not present it as "{query}"\'s Matchup; ask the user which player they '
+                "mean if it matters."
+            )
+            suggestions = _suggestions(query, names)
+            if suggestions:
+                context["suggestions"] = suggestions
+        # A "Name (TEAM)" suffix narrows the backend's own match between namesakes.
+        params = [("player_name", found), *([("player_team", player_team)] if player_team else [])]
+        params.append(("opponent", opp))
     elif team:
         subject = resolve_team(team)
         if subject is None:
@@ -148,17 +166,36 @@ async def _unscheduled(
             {}, [f"Name a player or a team to see against {opp} in an Unscheduled Matchup."], error=True
         )
 
-    matchup = await api.unscheduled_matchup(params)
+    try:
+        matchup = await api.unscheduled_matchup(params)
+    except APIError as error:
+        reason = error.details.get("reason") if error.code == "resource_not_found" else None
+        if reason == "team_not_found":
+            return _team_not_found(player_team if player and player_team else opponent)
+        if player and reason in ("player_not_found", "no_player_diet"):
+            return _player_not_scored(player, found, player_team, reason, names)
+        candidates = error.details.get("candidates") if error.code == "invalid_input" else None
+        if not candidates:
+            raise
+        # Namesakes the backend could not tell apart: the user picks one by team.
+        choices = sorted(
+            (
+                {"name": c["name"], "team": c["team"]} if c.get("team") else {"name": c["name"]}
+                for c in candidates
+            ),
+            key=lambda c: (c["name"], c.get("team") or ""),
+        )
+        match = PlayerMatch(None, choices, "identical_names")
+        return ToolOutput({"needs_choice": choices, "reason": match.reason}, needs_choice_lines(query, match))
     raw = matchup.get("as_of") or {}
-    context = {
-        "mode": "unscheduled",
-        "as_of": {k: raw.get(k) for k in ("season", "season_defense", "last_15_defense", "player_diets")},
+    context["as_of"] = {
+        k: raw.get(k) for k in ("season", "season_defense", "last_15_defense", "player_diets")
     }
-    limits = [*matchup_limits(matchup), NOT_APPLICABLE]
+    limits = [*extra_limits, *matchup_limits(matchup), NOT_APPLICABLE]
     if not player:
         basis = (matchup.get("experience") or {}).get("participants_basis")
         if basis:
-            context["participants_basis"] = basis
+            context["participants_basis"] = _basis_words(basis)
         return _for_game(matchup, context, limits, sheet_filters, only=subject)
 
     players = matchup.get("players") or []
@@ -170,6 +207,44 @@ async def _unscheduled(
     return _player_output(matchup, row, context, limits, sheet_filters, closest_to)
 
 
+_BASIS_WORDS = {
+    ("athlete_catalog", "season_roster_with_player_diet"): (
+        "every current-season roster player with a Diet (Athlete Catalog)"
+    ),
+}
+
+
+def _basis_words(basis: Any) -> str:
+    """How team mode chose its players, in words (`experience.participants_basis`)."""
+
+    if not isinstance(basis, dict):
+        return str(basis).replace("_", " ")
+    key = (basis.get("source"), basis.get("context"))
+    if key in _BASIS_WORDS:
+        return _BASIS_WORDS[key]
+    return " ".join(str(v).replace("_", " ") for v in key if v) or "not stated"
+
+
+def _player_not_scored(query: str, name: str, team: str | None, reason: str, names: list[str]) -> ToolOutput:
+    """The route found no one to score: say so, never as a neutral matchup, and offer close names."""
+
+    if reason == "no_player_diet":
+        line = (
+            f"{name} has no current-season Diet in StatsPlus, so there is nothing to score against this "
+            "opponent (this is not a neutral matchup)."
+        )
+    elif team:
+        line = f"No {name} on {team}'s current-season roster in StatsPlus."
+    else:
+        line = f"StatsPlus has no current-season player named {name}."
+    data: dict[str, Any] = {"player_not_found": query}
+    suggestions = _suggestions(name, names)
+    if suggestions:
+        data["suggestions"] = suggestions
+        line += f" Close names in the StatsPlus player list: {', '.join(suggestions)}."
+    return ToolOutput(data, [line])
+
+
 def _team_not_found(query: str) -> ToolOutput:
     teams = team_list()
     return ToolOutput(
@@ -178,8 +253,8 @@ def _team_not_found(query: str) -> ToolOutput:
     )
 
 
-async def _catalog_player(api: StatsPlusAPI, query: str) -> str | ToolOutput:
-    """The exact `/players` name for `query`, or what to tell the user instead.
+async def _catalog_player(api: StatsPlusAPI, name: str) -> tuple[str, list[str]] | ToolOutput:
+    """The exact `/players` name for `name` (with the list), or what to tell the user instead.
 
     `/players` lists exactly the current-season players with Diets, the ones an
     Unscheduled Matchup can score. Several matches ask the user to choose; one
@@ -187,18 +262,17 @@ async def _catalog_player(api: StatsPlusAPI, query: str) -> str | ToolOutput:
     used and disclosed when it is not the name asked for.
     """
 
-    name, _ = split_team_suffix(query)
     names = list(dict.fromkeys(await api.players()))
     found = resolve_player(name, [Candidate(n) for n in names])
     if found.player is not None:
-        return found.player.name
+        return found.player.name, names
     if found.needs_choice:
         return ToolOutput(
             {"needs_choice": found.needs_choice, "reason": found.reason}, needs_choice_lines(name, found)
         )
     closest = get_close_matches(name, names, n=1, cutoff=0.8)
     if closest:
-        return closest[0]
+        return closest[0], names
     suggestions = get_close_matches(name, names, n=3, cutoff=0.6)
     data: dict[str, Any] = {"player_not_found": name}
     line = (
@@ -381,6 +455,8 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
     lines = [
         f"{_heading(d, subject)} Opponent ranks: {d['rank_scale']}. Bases in order: {', '.join(d['bases'])}.",
     ]
+    if d.get("suggestions"):
+        lines.append(f"Close names in the StatsPlus player list: {', '.join(d['suggestions'])}.")
     for m in d["markets"]:
         line = f"{m['market']}: Season {_cell_text(m['season'])}"
         if m["last15"]:

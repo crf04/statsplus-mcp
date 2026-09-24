@@ -55,21 +55,24 @@ Where the documentation left a shape open, the fixtures make these assumptions:
 - Assist-location Diet keys are the backend's slice keys (`AtRimAssists` and so
   on), as in the Targets `slice_key` table.
 
-The two Unscheduled Matchup fixtures (crf04/statsplus-mcp#8) were built before the
-backend documented the route (crf04/statsplus-backend#315), from the response contract
-in crf04/statsplus#95: the DET @ CHA game Matchup without `game`, `injuries`, the
-`schedule`/`participants`/`injuries` experience sections and the player keys
-`player_source`, `focal_game_line`, `posted_markets` and `injury_badge_ref`, plus
-`experience.mode = "unscheduled"` and an `as_of` block. The player fixture carries
-only the opponent's team, the team fixture both teams and the Pistons' players.
-These are assumptions to reconcile with the backend's "Unscheduled Matchup" section
-once it exists:
+The two Unscheduled Matchup fixtures (crf04/statsplus-mcp#8) follow the backend's
+"Get Unscheduled Matchup" section of `docs/API_DOCUMENTATION.md` at
+crf04/statsplus-backend `f7d66e42` (crf04/statsplus-backend#315). Their envelope
+(`experience`, `as_of`, `freshness`, `provenance`, `coverage`, the player keys, and
+`not_stored` Last 15 reasons) was also checked against a response the route served
+from its own route-test database (`tests/routes/test_unscheduled_matchup.py`) at
+`1e09a8b`. The teams, players, Defense Sheets and the six markets the game fixture
+carries come from the DET @ CHA game fixture; the other nine scoreable markets
+(`BLK`, `FG2A`, `FG3A`, `FGA`, `PA`, `PR`, `RA`, `STKS`, `STL`) are invented and all
+score below the pinned top scores. Player mode carries only the opponent's team;
+team mode carries `[DET, CHA]`, the Pistons' players and `participants_basis`.
 
-- `player_name` (an exact `/players` name) is accepted as well as `player_id`, since
-  `/players` returns names only and no allowlisted route maps a name to an id.
-- `as_of` holds `season`, `season_defense`, `last_15_defense` and `player_diets`,
-  the dates as `YYYY-MM-DD` (null when that window was not used).
-- `experience.participants_basis` is the string `current_season_players_with_diets`.
+- `as_of` dates are all `YYYY-MM-DD` or null.
+- An available section's `context` is `latest`; the offseason test changes it to
+  `completed_season`, as the route sends when the season is over.
+- The test transport answers `404 resource_not_found` with `details.reason`
+  (`team_not_found`, `player_not_found`, `no_player_diet`) as documented; the
+  namesake `400 invalid_input` with `details.candidates` is built in the tests.
 
 When a real response turns up, replace the fixture, update this README, and keep
 the tests green.

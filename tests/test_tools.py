@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from urllib.parse import parse_qsl
 
 import httpx
@@ -129,7 +130,8 @@ async def test_structured_content_only_for_an_apps_client(call, key):
 async def test_results_stay_well_under_the_size_limit(call, key):
     result = await call(tool_name(key), CALLS[key])
     size = len(text_of(result)) + len(json.dumps(result.structured_content))
-    assert size < MAX_RESULT_CHARS / 10
+    # An Unscheduled Matchup reads all 15 scoreable markets, as the route sends them (~18k chars).
+    assert size < MAX_RESULT_CHARS / 5
 
 
 @pytest.mark.parametrize("key", list(CALLS))
@@ -493,10 +495,10 @@ async def test_unscheduled_first_line_names_it_and_its_as_of_date(call):
 async def test_unscheduled_drivers_chain_like_the_game_matchups(call, transport, sheet_filters):
     unscheduled = await call("get_matchup", UNSCHEDULED, sheet_filters=sheet_filters)
     game = await call("get_matchup", CALLS["get_matchup"], sheet_filters=sheet_filters)
-    # The fixture is the same Defense Sheet and Diet, so the drivers must be the same.
-    assert [m["drivers"] for m in unscheduled.structured_content["markets"]] == [
-        m["drivers"] for m in game.structured_content["markets"]
-    ]
+    # The fixture is the same Defense Sheet and Diet, so each market both carry drives the same way.
+    game_drivers = {m["market"]: m["drivers"] for m in game.structured_content["markets"]}
+    unscheduled_drivers = {m["market"]: m["drivers"] for m in unscheduled.structured_content["markets"]}
+    assert {m: unscheduled_drivers[m] for m in game_drivers} == game_drivers
     driver = unscheduled.structured_content["markets"][0]["drivers"][0]
     link = {"row": driver["row"]} if sheet_filters else {"filter": driver["filter"]}
     logs = await call(
@@ -533,6 +535,14 @@ async def test_unscheduled_closest_match_player_is_disclosed(call, transport):
     assert data["player"]["closest_match_to"] == "Cade Cuningham"
     first = text_of(result).splitlines()[0]
     assert 'the closest match to "Cade Cuningham"' in first
+    # As game logs do: a limit that it is not the name asked for, and close names to choose from.
+    assert data["suggestions"] == ["Cade Cunningham"]
+    assert "Close names in the StatsPlus player list: Cade Cunningham." in text_of(result)
+    assert (
+        'Limit: "Cade Cuningham" is not a name in the StatsPlus player list; this is the Matchup of the '
+        'closest name, Cade Cunningham. Do not present it as "Cade Cuningham"\'s Matchup; ask the user which '
+        "player they mean if it matters."
+    ) in text_of(result)
 
 
 async def test_unscheduled_exact_name_is_not_disclosed(call):
@@ -554,6 +564,45 @@ async def test_unscheduled_unknown_player_offers_close_names(call, transport):
     assert result.structured_content["player_not_found"] == "Jalen Brunswick"
     assert "Jalen Brunson" in result.structured_content["suggestions"]
     assert "no current-season Diet" in text_of(result)
+
+
+async def test_unscheduled_player_without_a_diet_is_not_a_neutral_matchup(call, transport):
+    def players(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=[*load("players.json"), "Jalen Brunswick"])
+
+    via = FixtureTransport({"/players": players})
+    result = await call("get_matchup", {"player": "Jalen Brunswick", "opponent": "CHA"}, via=via)
+    assert not result.is_error, text_of(result)
+    data = result.structured_content
+    assert data["player_not_found"] == "Jalen Brunswick" and "markets" not in data
+    assert "Jalen Brunson" in data["suggestions"]
+    text = text_of(result)
+    assert "Jalen Brunswick has no current-season Diet in StatsPlus" in text
+    assert "not a neutral matchup" in text
+
+
+async def test_unscheduled_player_not_on_the_named_team_says_so(call, transport):
+    result = await call("get_matchup", {"player": "Cade Cunningham (BOS)", "opponent": "CHA"})
+    assert transport.unscheduled_params() == [
+        {"player_name": "Cade Cunningham", "player_team": "BOS", "opponent": "CHA"}
+    ]
+    assert result.structured_content["player_not_found"] == "Cade Cunningham (BOS)"
+    assert "No Cade Cunningham on BOS's current-season roster" in text_of(result)
+
+
+async def test_unscheduled_unknown_player_team_lists_the_team_names(call):
+    def route(_request: httpx.Request) -> httpx.Response:
+        error = {
+            "code": "resource_not_found",
+            "message": "The requested team was not found.",
+            "details": {"reason": "team_not_found"},
+        }
+        return httpx.Response(404, json={"error": error})
+
+    via = FixtureTransport({"/matchups/unscheduled": route})
+    result = await call("get_matchup", {"player": "Cade Cunningham (XYZ)", "opponent": "CHA"}, via=via)
+    assert result.structured_content["team_not_found"] == "XYZ"
+    assert "Charlotte Hornets (CHA)" in text_of(result)
 
 
 async def test_unscheduled_unknown_opponent_lists_the_team_names(call, transport):
@@ -583,7 +632,8 @@ async def test_unscheduled_team_mode_shows_that_team_against_the_opponent(call, 
     assert text.splitlines()[0].startswith(
         "Unscheduled Matchup (no scheduled game), data as of 2026-04-14: DET vs CHA"
     )
-    assert "Players: current_season_players_with_diets" in text
+    assert data["participants_basis"] == "every current-season roster player with a Diet (Athlete Catalog)"
+    assert "Players: every current-season roster player with a Diet (Athlete Catalog)." in text
 
 
 @pytest.mark.parametrize("key", ["get_matchup_unscheduled", "get_matchup_unscheduled_team"])
@@ -596,11 +646,117 @@ async def test_unscheduled_says_the_per_game_parts_do_not_apply(call, key):
     assert "Last 15 defense unavailable (the provider has no such window)" in text
 
 
+def _unscheduled_with(change) -> FixtureTransport:
+    """The route's player-mode body, changed by `change(body)`, for any unscheduled request."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = load("matchup-unscheduled-cade-cunningham-cha.json")
+        change(body)
+        return httpx.Response(200, json=body)
+
+    return FixtureTransport({"/matchups/unscheduled": handler})
+
+
+def _offseason(body) -> None:
+    body["experience"]["sections"]["season_defense"]["context"] = "completed_season"
+
+
 async def test_unscheduled_offseason_is_the_completed_season_not_hindsight(call):
-    result = await call("get_matchup", UNSCHEDULED)
+    result = await call("get_matchup", UNSCHEDULED, via=_unscheduled_with(_offseason))
     text = text_of(result)
-    assert "the completed 2025-26 season" in text
+    assert "Limit: Defense and Diets are the completed 2025-26 season, the latest data." in text
     assert "hindsight" not in text.casefold()
+
+
+async def test_unscheduled_latest_windows_are_not_called_a_completed_season(call):
+    text = text_of(await call("get_matchup", UNSCHEDULED))
+    assert "completed" not in text and "hindsight" not in text.casefold()
+
+
+async def test_unscheduled_heading_states_every_as_of_date(call):
+    first = text_of(await call("get_matchup", UNSCHEDULED)).splitlines()[0]
+    assert (
+        "2025-26 season (Season defense 2026-04-14, Last 15 defense none, player Diets 2026-04-14)" in first
+    )
+
+
+async def test_unscheduled_as_of_falls_back_when_a_window_is_missing(call):
+    def dated(body) -> None:
+        body["as_of"].update(season_defense=None, last_15_defense="2026-04-12", player_diets="2026-04-13")
+
+    result = await call("get_matchup", UNSCHEDULED, via=_unscheduled_with(dated))
+    first = text_of(result).splitlines()[0]
+    assert first.startswith("Unscheduled Matchup (no scheduled game), data as of 2026-04-13:")
+    assert "Season defense none, Last 15 defense 2026-04-12, player Diets 2026-04-13)" in first
+
+
+async def test_unscheduled_text_carries_no_backend_tokens(call):
+    for key in ("get_matchup_unscheduled", "get_matchup_unscheduled_team"):
+        text = text_of(await call("get_matchup", CALLS[key]))
+        assert re.findall(r"\b[a-z0-9]+(?:_[a-z0-9]+)+\b", text) == [], key
+
+
+def _two_jalen_williams(transport_calls: list) -> FixtureTransport:
+    """/players lists two identical names; the route refuses one without `player_team`."""
+
+    def players(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=["Jalen Williams", "Jalen Williams", "Cade Cunningham"])
+
+    def route(request: httpx.Request) -> httpx.Response:
+        params = dict(request.url.params)
+        transport_calls.append(params)
+        if "player_team" not in params:
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "code": "invalid_input",
+                        "message": "The player_name matches more than one player; narrow it with player_team.",
+                        "details": {
+                            "parameter": "player_name",
+                            "parameters": ["player_name"],
+                            "candidates": [
+                                {"name": "Jalen Williams", "team": "OKC"},
+                                {"name": "Jalen Williams", "team": "PHX"},
+                                {"name": "Jalen Williams", "team": None},
+                            ],
+                        },
+                    }
+                },
+            )
+        body = load("matchup-unscheduled-cade-cunningham-cha.json")
+        body["players"][0].update(name="Jalen Williams", tricode=params["player_team"])
+        return httpx.Response(200, json=body)
+
+    return FixtureTransport({"/players": players, "/matchups/unscheduled": route})
+
+
+async def test_unscheduled_namesakes_come_back_as_a_choice_by_team(call):
+    sent: list = []
+    result = await call(
+        "get_matchup", {"player": "Jalen Williams", "opponent": "CHA"}, via=_two_jalen_williams(sent)
+    )
+    assert not result.is_error, text_of(result)
+    assert sent == [{"player_name": "Jalen Williams", "opponent": "CHA"}]
+    assert result.structured_content["needs_choice"] == [
+        {"name": "Jalen Williams"},
+        {"name": "Jalen Williams", "team": "OKC"},
+        {"name": "Jalen Williams", "team": "PHX"},
+    ]
+    text = text_of(result)
+    assert "- Jalen Williams (OKC)" in text and "- Jalen Williams (PHX)" in text
+    assert "- Jalen Williams\n" in text  # a candidate the catalog names no team for
+    assert "Name (TEAM)" in text
+
+
+async def test_unscheduled_name_with_a_team_sends_player_team(call):
+    sent: list = []
+    result = await call(
+        "get_matchup", {"player": "Jalen Williams (okc)", "opponent": "CHA"}, via=_two_jalen_williams(sent)
+    )
+    assert not result.is_error, text_of(result)
+    assert sent == [{"player_name": "Jalen Williams", "player_team": "OKC", "opponent": "CHA"}]
+    assert result.structured_content["player"] == {"name": "Jalen Williams", "team": "OKC", "opponent": "CHA"}
 
 
 def sent_params(transport: FixtureTransport) -> list[tuple[str, str]]:

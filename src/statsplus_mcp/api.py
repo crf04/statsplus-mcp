@@ -49,11 +49,12 @@ class ConfigurationError(RuntimeError):
 class APIError(RuntimeError):
     """The backend returned its documented error shape (or an unreadable failure)."""
 
-    def __init__(self, status: int, code: str, message: str) -> None:
+    def __init__(self, status: int, code: str, message: str, details: dict[str, Any] | None = None) -> None:
         super().__init__(f"{status} {code}: {message}")
         self.status = status
         self.code = code
         self.message = message
+        self.details = details or {}
 
 
 @dataclass(frozen=True)
@@ -163,5 +164,11 @@ def _api_error(response: httpx.Response) -> APIError:
     except (ValueError, AttributeError):
         error = None
     if isinstance(error, dict):
-        return APIError(response.status_code, str(error.get("code", "error")), str(error.get("message", "")))
+        details = error.get("details")
+        return APIError(
+            response.status_code,
+            str(error.get("code", "error")),
+            str(error.get("message", "")),
+            details if isinstance(details, dict) else None,
+        )
     return APIError(response.status_code, "http_error", "StatsPlus returned an unexpected error.")

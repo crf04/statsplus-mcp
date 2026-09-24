@@ -126,12 +126,16 @@ class FixtureTransport(httpx.AsyncBaseTransport):
         ]
 
 
-def _not_found(message: str) -> httpx.Response:
-    return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": message}})
+def _not_found(message: str, reason: str | None = None) -> httpx.Response:
+    error: dict[str, Any] = {"code": "resource_not_found", "message": message}
+    if reason:
+        error["details"] = {"reason": reason}
+    return httpx.Response(404, json={"error": error})
 
 
 def _unscheduled(request: httpx.Request) -> httpx.Response:
-    """`GET /api/matchups/unscheduled`: exactly one of `player_name` or `team`, plus `opponent`.
+    """`GET /api/matchups/unscheduled`: exactly one of `player_name` or `team`, plus `opponent`
+    (and an optional `player_team` narrowing `player_name`).
 
     The fixtures hold Cade Cunningham (DET) and the Pistons, each against Charlotte. A
     `player_name` is matched to the current-season catalog exactly (case-insensitive), as
@@ -144,12 +148,14 @@ def _unscheduled(request: httpx.Request) -> httpx.Response:
         message = "Pass exactly one of player_id, player_name or team, plus opponent."
         return httpx.Response(400, json={"error": {"code": "invalid_input", "message": message}})
     if params["opponent"] != "CHA":
-        return _not_found("No Unscheduled Matchup fixture for that opponent.")
+        return _not_found("No Unscheduled Matchup fixture for that opponent.", "team_not_found")
     if params.get("team") == "DET":
         return httpx.Response(200, json=load("matchup-unscheduled-det-cha.json"))
+    if params.get("player_team", "DET") != "DET":
+        return _not_found("The requested player was not found.", "player_not_found")
     if params.get("player_name", "").casefold() == "cade cunningham":
         return httpx.Response(200, json=load("matchup-unscheduled-cade-cunningham-cha.json"))
-    return _not_found("The requested player was not found.")
+    return _not_found("The requested player has no current-season Player Diet.", "no_player_diet")
 
 
 def make_api(
