@@ -55,9 +55,8 @@
 <body>
 <div id="root" class="empty">Loading matchup…</div>
 <script>
-  const SHORT = { "Shot types": "Shot", "Shot zones": "Zone", "Play types": "Play", "Assist locations": "Assist", "Traditional": "Trad" };
   window.renderCard = function (d) {
-    const { esc, minus, pct, day, wash, ordinal } = window.sp;
+    const { esc, minus, pct, day, wash, ordinal, SHORT } = window.sp;
     const root = document.getElementById("root");
     if (!d || !d.markets) { root.className = "empty"; root.textContent = "No matchup data."; return; }
     root.className = "card";

@@ -38,13 +38,16 @@
 <body>
 <div id="root" class="empty">Loading Slate…</div>
 <script>
-  const SHOWN = 8;
-  const SHORT = { "Shot types": "Shot", "Shot zones": "Zone", "Play types": "Play", "Assist locations": "Assist", "Traditional": "Trad" };
+  // Desktop shows the top 8; below the card's own phone breakpoint (matching
+  // the `min-width: 521px` desktop layout above) a clipped card shows 6.
+  const SHOWN_DESKTOP = 8, SHOWN_PHONE = 6;
   window.renderCard = function (d) {
-    const { esc, pct, day, wash, ordinal } = window.sp;
+    const { esc, pct, day, wash, ordinal, SHORT } = window.sp;
     const root = document.getElementById("root");
     if (!d || !d.games) { root.className = "empty"; root.textContent = "No Slate data."; return; }
     root.className = "card";
+    const isPhone = (document.documentElement.clientWidth || window.innerWidth) < 521;
+    const SHOWN = isPhone ? SHOWN_PHONE : SHOWN_DESKTOP;
     if (!d.top.length) {
       root.innerHTML = `<div class="head"><div class="title">${esc(day(d.date))} Slate</div><div class="brand">StatsPlus</div></div>
         <p class="sub">${d.games.length ? `${d.games.length} games, but no scores that are not thin.` : "No games on this date."}</p>`;

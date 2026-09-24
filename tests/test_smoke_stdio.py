@@ -85,6 +85,10 @@ async def test_card_resource_is_mcp_app_html_with_identical_meta_on_list_and_rea
         assert listed[uri].meta == content.meta
         assert content.meta["ui"]["prefersBorder"] is True
         assert "<title>" in content.text and "/*SHARED_CSS*/" not in content.text
+        # The bridge (ui/initialize handshake, size-changed reporting) must be inlined too,
+        # not just the shared CSS: a card missing it never completes the host handshake.
+        assert "/*BRIDGE_JS*/" not in content.text
+        assert "ui/initialize" in content.text
 
 
 @pytest.mark.parametrize("apps", [True, False])

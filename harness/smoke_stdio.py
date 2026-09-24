@@ -43,33 +43,32 @@ def params() -> StdioServerParameters:
 
 
 async def run(extensions: dict | None) -> None:
-    async with stdio_client(params()) as (r, w):
-        async with ClientSession(r, w, extensions=extensions) as s:
-            await s.initialize()
-            tools = {t.name: t for t in (await s.list_tools()).tools}
-            listed = {str(x.uri): x for x in (await s.list_resources()).resources}
-            print(f"--- client negotiated Apps: {bool(extensions)}")
-            for name, args in CALLS.items():
-                uri = tools[name].meta["ui"]["resourceUri"]
-                content = (await s.read_resource(uri)).contents[0]
-                call = await s.call_tool(name, args)
-                text = call.content[0].text
-                assert content.mime_type == "text/html;profile=mcp-app", content.mime_type
-                assert listed[uri].meta == content.meta, (listed[uri].meta, content.meta)
-                assert (call.structured_content is not None) == bool(extensions)
-                print(
-                    f"{name}: {uri} html={len(content.text)}B meta={content.meta} "
-                    f"structured={call.structured_content is not None} text={len(text)} chars"
+    async with stdio_client(params()) as (r, w), ClientSession(r, w, extensions=extensions) as s:
+        await s.initialize()
+        tools = {t.name: t for t in (await s.list_tools()).tools}
+        listed = {str(x.uri): x for x in (await s.list_resources()).resources}
+        print(f"--- client negotiated Apps: {bool(extensions)}")
+        for name, args in CALLS.items():
+            uri = tools[name].meta["ui"]["resourceUri"]
+            content = (await s.read_resource(uri)).contents[0]
+            call = await s.call_tool(name, args)
+            text = call.content[0].text
+            assert content.mime_type == "text/html;profile=mcp-app", content.mime_type
+            assert listed[uri].meta == content.meta, (listed[uri].meta, content.meta)
+            assert (call.structured_content is not None) == bool(extensions)
+            print(
+                f"{name}: {uri} html={len(content.text)}B meta={content.meta} "
+                f"structured={call.structured_content is not None} text={len(text)} chars"
+            )
+            if extensions:
+                OUT.mkdir(exist_ok=True)
+                card = uri.removeprefix("ui://statsplus/").removesuffix(".html")
+                (OUT / f"{card}.html").write_text(content.text)
+                (OUT / f"{card}.json").write_text(
+                    json.dumps({"structured": call.structured_content, "text": text})
                 )
-                if extensions:
-                    OUT.mkdir(exist_ok=True)
-                    card = uri.removeprefix("ui://statsplus/").removesuffix(".html")
-                    (OUT / f"{card}.html").write_text(content.text)
-                    (OUT / f"{card}.json").write_text(
-                        json.dumps({"structured": call.structured_content, "text": text})
-                    )
-            targets_meta = tools["get_targets"].meta
-            assert not targets_meta or "ui" not in targets_meta, "get_targets must carry no card"
+        targets_meta = tools["get_targets"].meta
+        assert not targets_meta or "ui" not in targets_meta, "get_targets must carry no card"
 
 
 asyncio.run(run(APPS))

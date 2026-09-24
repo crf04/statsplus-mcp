@@ -79,7 +79,11 @@ async def build() -> None:
     body = load("game-logs-cade-cunningham.json")
     rows = sorted(body["game_logs"], key=lambda r: r["GAME_DATE"])
     thin_rows = rows[-3:]
-    thin_body = {**body, "game_logs": thin_rows, "averages": [_average(thin_rows, ["MIN", "PTS", "REB", "AST"])]}
+    thin_body = {
+        **body,
+        "game_logs": thin_rows,
+        "averages": [_average(thin_rows, ["MIN", "PTS", "REB", "AST"])],
+    }
     _write("game-logs-thin.json", await _game_logs_with(thin_body, vs=None, date=None, **common))
 
     empty_body = {**body, "game_logs": [], "averages": []}

@@ -9,7 +9,9 @@ Contract: crf04/statsplus#91 (tool shapes from crf04/statsplus#80, as revised
 there). It runs two ways: the local, owner-only stdio server (crf04/statsplus-mcp#1),
 and a remote Streamable HTTP server with Google sign-in through Firebase
 (crf04/statsplus-mcp#3), so any viewer can add the connector in claude.ai and get
-answers from their own StatsPlus account. Cards and operations come later.
+answers from their own StatsPlus account. Slate, Matchup and Game-log answers
+render as cards (crf04/statsplus-mcp#2), and per-uid limits, a shared cache and
+structured call logs (crf04/statsplus-mcp#4) apply on both surfaces.
 
 ## Tools
 
