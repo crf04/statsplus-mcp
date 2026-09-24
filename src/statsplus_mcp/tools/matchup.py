@@ -1,0 +1,269 @@
+"""get_matchup: one game's Matchup, for one player or for both teams."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from statsplus_mcp.api import StatsPlusAPI
+from statsplus_mcp.resolve import Candidate, game_label, needs_choice_lines, resolve_game, resolve_player
+from statsplus_mcp.results import ToolOutput, limit_lines
+from statsplus_mcp.tools.matchup_reading import (
+    COMBO_MARKETS,
+    components_by_base,
+    driver_for,
+    market_sort_key,
+    matchup_limits,
+    opponent_of,
+    score_cell,
+    season_score,
+    soft_and_tough,
+)
+from statsplus_mcp.vocabulary import BASE_LABELS, BASE_ORDER, RANK_SCALE, percent_text
+
+DESCRIPTION = (
+    "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', and pass the Slate "
+    "`date` (YYYY-MM-DD; omit for today). With `player`: per market, the Season Matchup Score (Last 15 only "
+    "when it disagrees), the component score for each Base (Shot types, Shot zones, Play types, Assist "
+    "locations, Traditional; null = no component), thin flags, and the 1-2 driving Bases with the game-log "
+    "filter label, the opponent's rank on a 1-30 scale where 1 = allows the most, % vs league and the "
+    "player's Diet share. The filter label can be passed straight to query_game_logs. Without `player`: each "
+    "team's top scores and the opponent's 3 softest and 3 toughest slices. Scores are labelled on the value; "
+    "positive favours the player. An ambiguous player returns `needs_choice` instead of data. Cannot answer: "
+    "picks, predictions or probabilities; how he actually played (use query_game_logs); injuries or lines "
+    "the backend lacks."
+)
+
+TOP_SCORES_PER_TEAM = 5
+
+
+async def run(api: StatsPlusAPI, game: str, date: str | None, player: str | None) -> ToolOutput:
+    slate = await api.slate(date)
+    slate_date = slate.get("slate_date") or date
+    games = slate.get("games") or []
+    match = resolve_game(game, games)
+    if match.game is None:
+        data = {"game": game, "date": slate_date, "game_candidates": match.candidates}
+        if not games:
+            lines = [f"No games on the {slate_date} Slate."]
+        else:
+            lines = [
+                f'"{game}" does not name exactly one game on the {slate_date} Slate. Games: '
+                + ", ".join(match.candidates)
+                + "."
+            ]
+        return ToolOutput(data, lines)
+
+    matchup = await api.matchup(str(match.game["game_id"]))
+    header = {"label": game_label(match.game), "date": slate_date}
+    limits = matchup_limits(matchup)
+    if player:
+        return _for_player(matchup, header, player, limits)
+    return _for_game(matchup, header, limits)
+
+
+def _for_player(matchup: dict[str, Any], header: dict[str, Any], query: str, limits: list[str]) -> ToolOutput:
+    players = matchup.get("players") or []
+    candidates = [Candidate(p["name"], p.get("tricode"), p.get("canonical_id")) for p in players]
+    found = resolve_player(query, candidates)
+    if found.player is None:
+        if found.reason == "not_found":
+            names = ", ".join(sorted(f"{c.name} ({c.team})" for c in candidates))
+            data = {"game": header, "player_not_found": query}
+            return ToolOutput(
+                data, [f'No player named "{query}" in the {header["label"]} Matchup. Players: {names}.']
+            )
+        data = {"game": header, "needs_choice": found.needs_choice, "reason": found.reason}
+        return ToolOutput(data, needs_choice_lines(query, found))
+
+    row = next(
+        p for p in players if p.get("canonical_id") == found.player.key and p["name"] == found.player.name
+    )
+    opponent = opponent_of(matchup, row.get("tricode"))
+    markets = []
+    for market in sorted((row.get("scores") or {}).keys(), key=market_sort_key):
+        scores = row["scores"][market]
+        season_window = scores.get("season") or {}
+        season = score_cell(season_score(season_window))
+        last15 = score_cell(season_score(scores.get("last_15") or {}))
+        if last15 and season and _same_direction(season["value"], last15["value"]):
+            last15 = None
+        entry: dict[str, Any] = {
+            "market": market,
+            "season": season,
+            "last15": last15,
+            "components": components_by_base(season_window),
+            "drivers": _drivers(row, opponent, market, season_window, season),
+        }
+        missing = season_window.get("missing_inputs") or []
+        if missing:
+            entry["missing_inputs"] = [_missing_words(m) for m in missing]
+        markets.append(entry)
+
+    data = {
+        "game": header,
+        "player": {
+            "name": row["name"],
+            "team": row.get("tricode"),
+            "opponent": opponent and opponent.get("tricode"),
+        },
+        "rank_scale": RANK_SCALE,
+        "bases": BASE_ORDER,
+        "markets": markets,
+        "limits": limits,
+    }
+    return ToolOutput(data, _player_lines(data))
+
+
+def _same_direction(a: float, b: float) -> bool:
+    return (a > 0) == (b > 0) and (a < 0) == (b < 0)
+
+
+def _drivers(
+    player: dict[str, Any],
+    opponent: dict[str, Any] | None,
+    market: str,
+    window: dict[str, Any],
+    season: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """The 1-2 Bases whose components pull the score its way, strongest first."""
+
+    if opponent is None:
+        return []
+    cells = [
+        (base, float(cell["value"]))
+        for base, cell in (window.get("components") or {}).items()
+        if cell and cell.get("value") is not None and base in BASE_LABELS
+    ]
+    if not cells:
+        return []
+    positive = season["value"] >= 0 if season else max(v for _, v in cells) >= -min(v for _, v in cells)
+    cells.sort(key=lambda c: -c[1] if positive else c[1])
+    chosen = [cells[0]] + [c for c in cells[1:2] if (c[1] > 0) == positive and c[1] != 0]
+    drivers = []
+    for base, _ in chosen:
+        found = driver_for(player, opponent, base, market)
+        if found:
+            drivers.append(found.as_dict())
+    return drivers
+
+
+def _missing_words(item: str) -> str:
+    kind, _, base = item.partition(":")
+    label = BASE_LABELS.get(base, base)
+    if kind == "team_defense":
+        return f"opponent defense for {label}"
+    if kind == "player_diet":
+        return f"player Diet for {label}"
+    if kind == "player_season_rate":
+        return "player season rate"
+    return item
+
+
+def _cell_text(cell: dict[str, Any] | None) -> str:
+    if cell is None:
+        return "none"
+    return f"{cell['label']}{' [thin sample]' if cell['thin'] else ''}"
+
+
+def _driver_text(d: dict[str, Any], opponent: str | None) -> str:
+    text = f"driven by {d['base']} ({d['slice']}): {opponent} ranks {d['opponent_rank']}"
+    text += f" ({d['vs_league']} vs league)"
+    text += (
+        f", {d['diet_share']} of his {d['base']} Diet" if d["diet_share"] else ", no Diet share for this Base"
+    )
+    if d.get("shot_zone"):
+        text += f"; shot zones can't filter game logs, nearest filter: {d['filter']}"
+    else:
+        text += f"; game-log filter: {d['filter']}"
+    return text
+
+
+def _player_lines(d: dict[str, Any]) -> list[str]:
+    p = d["player"]
+    lines = [
+        f"{p['name']} ({p['team']}) vs {p['opponent']}: {d['game']['label']}, {d['game']['date']} Slate. "
+        f"Opponent ranks: {d['rank_scale']}. Bases in order: {', '.join(d['bases'])}.",
+    ]
+    for m in d["markets"]:
+        line = f"{m['market']}: Season {_cell_text(m['season'])}"
+        if m["last15"]:
+            line += f"; Last 15 disagrees: {_cell_text(m['last15'])}"
+        parts = []
+        for base in d["bases"]:
+            c = m["components"][base]
+            parts.append(
+                f"{base} {percent_text(c['value'])}{' [thin]' if c['thin'] else ''}" if c else f"{base} none"
+            )
+        line += f". By Base: {', '.join(parts)}"
+        for drv in m["drivers"]:
+            line += f". {_driver_text(drv, p['opponent'])}"
+        if m.get("missing_inputs"):
+            line += f". Missing inputs: {', '.join(m['missing_inputs'])}"
+        lines.append(line + ".")
+    return lines + limit_lines(d["limits"])
+
+
+def _for_game(matchup: dict[str, Any], header: dict[str, Any], limits: list[str]) -> ToolOutput:
+    teams = []
+    for team in matchup.get("teams") or []:
+        tricode = team.get("tricode")
+        opponent = opponent_of(matchup, tricode) or {}
+        scores = []
+        excluded_thin = 0
+        for player in matchup.get("players") or []:
+            if player.get("tricode") != tricode:
+                continue
+            for market, windows in (player.get("scores") or {}).items():
+                if market in COMBO_MARKETS:
+                    continue
+                cell = score_cell(season_score((windows or {}).get("season") or {}))
+                if cell is None:
+                    continue
+                if cell["thin"]:
+                    excluded_thin += 1
+                    continue
+                scores.append({"player": player["name"], "market": market, "season": cell})
+        scores.sort(key=lambda s: (-s["season"]["value"], s["player"], s["market"]))
+        softest, toughest = soft_and_tough(opponent)
+        teams.append(
+            {
+                "team": tricode,
+                "opponent": opponent.get("tricode"),
+                "top_scores": scores[:TOP_SCORES_PER_TEAM],
+                "excluded_thin": excluded_thin,
+                "opponent_softest": softest,
+                "opponent_toughest": toughest,
+            }
+        )
+    data = {"game": header, "rank_scale": RANK_SCALE, "teams": teams, "limits": limits}
+    return ToolOutput(data, _game_lines(data))
+
+
+def _slice_text(s: dict[str, Any]) -> str:
+    text = f"{s['base']} {s['slice']} ({s['metric']}): rank {s['opponent_rank']}, {s['vs_league']} vs league"
+    if s.get("shot_zone"):
+        return text + f"; no shot-zone game-log filter, nearest: {s['filter']}"
+    return text + f"; game-log filter: {s['filter']}"
+
+
+def _game_lines(d: dict[str, Any]) -> list[str]:
+    lines = [f"{d['game']['label']} Matchup, {d['game']['date']} Slate. Opponent ranks: {d['rank_scale']}."]
+    for t in d["teams"]:
+        top = (
+            "; ".join(f"{s['player']} {s['market']} {_cell_text(s['season'])}" for s in t["top_scores"])
+            or "none"
+        )
+        lines.append(
+            f"{t['team']} top Season Matchup Scores vs {t['opponent']} ({t['excluded_thin']} thin excluded): {top}."
+        )
+        lines.append(
+            f"{t['opponent']} defense, slices it allows the most vs league (softest): "
+            + ("; ".join(_slice_text(s) for s in t["opponent_softest"]) or "none")
+            + "."
+        )
+        lines.append(
+            f"{t['opponent']} defense, slices it allows the least vs league (toughest): "
+            + ("; ".join(_slice_text(s) for s in t["opponent_toughest"]) or "none")
+            + "."
+        )
+    return lines + limit_lines(d["limits"])
