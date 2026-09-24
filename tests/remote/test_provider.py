@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -501,3 +502,95 @@ async def test_authorize_purges_abandoned_pending_authorizations(keypair) -> Non
 
     # The first, abandoned flow was purged; only the second (fresh) one remains.
     assert len(provider._pending) == 1
+
+
+# --- Review round 1, R6: one test per surviving mutation ---------------------------------
+
+
+@pytest.mark.anyio
+async def test_register_client_refuses_a_non_loopback_http_redirect(provider: StatsPlusAuthProvider) -> None:
+    """A mutation that dropped the loopback-host check (keeping only the scheme check) still
+    passed every other test: `http://evil.example/callback` is `http`, so `redirect_allowed`
+    must refuse it on the *host*, not just accept any `http://` URL."""
+
+    with pytest.raises(RegistrationError) as excinfo:
+        await _client(provider, redirect_uris=["http://evil.example/callback"])
+    assert excinfo.value.error == "invalid_redirect_uri"
+
+
+@pytest.mark.anyio
+async def test_login_flow_is_not_reusable(provider: StatsPlusAuthProvider) -> None:
+    """A mutation that left the flow's `del self._pending[flow_id]` out of `complete_login`
+    still passed every other test: a second `complete_login` for the same flow must fail, not
+    silently mint a second grant/code from the same sign-in."""
+
+    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    _verifier, challenge = _pkce_pair()
+    login_url = await provider.authorize(
+        client,
+        AuthorizationParams(
+            state=None,
+            scopes=[SCOPE],
+            code_challenge=challenge,
+            redirect_uri=AnyUrl(CLAUDE_AI_CALLBACK),
+            redirect_uri_provided_explicitly=True,
+            resource=RESOURCE_URL,
+        ),
+    )
+    flow_id = login_url.split("flow=")[1]
+
+    await provider.complete_login(
+        flow_id, id_token=_id_token(provider), firebase_refresh_token="firebase-refresh-token"
+    )
+
+    with pytest.raises(LoginFlowError):
+        await provider.complete_login(
+            flow_id, id_token=_id_token(provider), firebase_refresh_token="firebase-refresh-token"
+        )
+
+
+@pytest.mark.anyio
+async def test_login_flow_expiry_is_enforced(keypair) -> None:  # noqa: F811
+    """A mutation that dropped `pending_authorization`'s `expires_at` check still passed every
+    other test: a flow started more than `PENDING_FLOW_TTL` ago must be refused, not honored."""
+
+    clock = _Clock(datetime.now(UTC))
+    provider = _build_provider(keypair, clock=clock)
+    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    _verifier, challenge = _pkce_pair()
+    login_url = await provider.authorize(
+        client,
+        AuthorizationParams(
+            state=None,
+            scopes=[SCOPE],
+            code_challenge=challenge,
+            redirect_uri=AnyUrl(CLAUDE_AI_CALLBACK),
+            redirect_uri_provided_explicitly=True,
+            resource=RESOURCE_URL,
+        ),
+    )
+    flow_id = login_url.split("flow=")[1]
+
+    clock.now = clock.now + PENDING_FLOW_TTL + timedelta(seconds=1)
+
+    with pytest.raises(LoginFlowError):
+        await provider.complete_login(
+            flow_id, id_token=_id_token(provider), firebase_refresh_token="firebase-refresh-token"
+        )
+
+
+@pytest.mark.anyio
+async def test_load_access_token_refuses_an_expired_token(provider: StatsPlusAuthProvider) -> None:
+    """A mutation that dropped `load_access_token`'s expiry check still passed every other
+    test (access tokens are only ever read back seconds after being minted): an access token
+    already past its TTL must not resolve, even though it is still present in the store."""
+
+    access_token = provider._mint_access_token(
+        client_id="client-1", uid="uid-1", scopes=[SCOPE], resource=None, grant_id="grant-1"
+    )
+    # Simulate the access token's 1-hour TTL having already passed, without waiting for it.
+    provider._access_tokens[access_token.token].expires_at = int(time.time()) - 1
+
+    assert await provider.load_access_token(access_token.token) is None
+    # And it is swept out of the store, not just refused each time.
+    assert access_token.token not in provider._access_tokens
