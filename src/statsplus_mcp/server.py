@@ -70,6 +70,15 @@ DateArg = Annotated[
         "future game's date."
     ),
 ]
+MatchupDateArg = Annotated[
+    str | None,
+    Field(
+        description="Slate date, YYYY-MM-DD (US Eastern), for a `game`; omit for today's Slate. Omit both `date` "
+        "and `game`, and pass `opponent`, for an Unscheduled Matchup (no scheduled game needed): use that "
+        "whenever the user names an opponent but no game or date. If a Slate has no games, offer the "
+        "Unscheduled Matchup or ask the user which date they mean; never guess a future game's date."
+    ),
+]
 READ_ONLY = ToolAnnotations(
     read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )
@@ -235,31 +244,54 @@ def build_server(
         )
 
     async def get_matchup(
-        game: Annotated[
-            str, Field(description="The game by its teams, e.g. 'DET @ CHA' or 'Pistons at Hornets'.")
-        ],
         ctx: Context,
-        date: DateArg = None,
+        game: Annotated[
+            str | None,
+            Field(
+                description="The Slate game by its teams, e.g. 'DET @ CHA' or 'Pistons at Hornets'. Omit, with "
+                "no `date`, for an Unscheduled Matchup against `opponent`."
+            ),
+        ] = None,
+        date: MatchupDateArg = None,
         player: Annotated[
             str | None,
             Field(
-                description="Player name. Omit for both teams. Use 'Name (TEAM)' to pick between namesakes."
+                description="Player name. Omit for both teams (or for `team`). Use 'Name (TEAM)' to pick "
+                "between namesakes."
+            ),
+        ] = None,
+        opponent: Annotated[
+            str | None,
+            Field(
+                description="The opponent team, e.g. 'CHA' or 'Hornets'. With no `game` and no `date`, gives "
+                "an Unscheduled Matchup for `player` or `team` against it."
+            ),
+        ] = None,
+        team: Annotated[
+            str | None,
+            Field(
+                description="A team, e.g. 'DET' or 'Pistons', for an Unscheduled Matchup of that team's players "
+                "against `opponent`. Ignored when `player` is given."
             ),
         ] = None,
     ) -> CallToolResult:
         async def work() -> ToolOutput:
-            return await matchup.run(await api(), game, date, player, sheet_filters=sheet_filters)
+            return await matchup.run(
+                await api(), game, date, player, opponent=opponent, team=team, sheet_filters=sheet_filters
+            )
 
         return await call(
             ctx,
             date,
             tool="get_matchup",
-            arguments={"game": game, "date": date, "player": player},
+            arguments={"game": game, "date": date, "player": player, "opponent": opponent, "team": team},
             cache_key=(
                 "get_matchup",
                 cache.resolve_date(date),
                 normalize_key_text(game),
                 normalize_key_text(player),
+                normalize_key_text(opponent),
+                normalize_key_text(team),
             ),
             work=work,
         )

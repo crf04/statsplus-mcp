@@ -21,6 +21,8 @@ CALLS = {
     "get_slate": {"date": DATE},
     "get_matchup": {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"},
     "get_matchup_game": {"game": "DET @ CHA", "date": DATE},
+    "get_matchup_unscheduled": {"player": "Cade Cunningham", "opponent": "Charlotte"},
+    "get_matchup_unscheduled_team": {"team": "Pistons", "opponent": "Hornets"},
     "query_game_logs": {
         "player": "Cade Cunningham",
         "vs": [{"filter": "Play type: PnR ball handler", "ranks": [1, 8]}],
@@ -442,7 +444,163 @@ async def test_matchup_without_player_shape(call):
     assert len(slices) == len(set(slices))
 
 
-# --- query_game_logs -----------------------------------------------------------
+# --- get_matchup: Unscheduled Matchup ------------------------------------------
+
+UNSCHEDULED = CALLS["get_matchup_unscheduled"]
+
+
+async def test_unscheduled_player_and_opponent_without_a_date_call_the_new_route(call, transport):
+    result = await call("get_matchup", UNSCHEDULED)
+    assert not result.is_error, text_of(result)
+    assert "/api/games/slate" not in transport.paths() and "/api/games/matchup" not in transport.paths()
+    assert transport.unscheduled_params() == [{"player_name": "Cade Cunningham", "opponent": "CHA"}]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {**UNSCHEDULED, "date": DATE},
+        {"game": "DET @ CHA", "player": "Cade Cunningham", "opponent": "CHA", "date": DATE},
+        {"game": "DET @ CHA", "player": "Cade Cunningham"},
+    ],
+)
+async def test_a_date_or_a_game_keeps_the_dated_matchup(call, transport, arguments):
+    result = await call("get_matchup", arguments)
+    assert not result.is_error, text_of(result)
+    assert transport.unscheduled_params() == []
+    assert "/api/games/slate" in transport.paths()
+    assert result.structured_content["game"]["label"] == "DET @ CHA"
+    assert "mode" not in result.structured_content
+
+
+async def test_unscheduled_first_line_names_it_and_its_as_of_date(call):
+    result = await call("get_matchup", UNSCHEDULED)
+    first = text_of(result).splitlines()[0]
+    assert first.startswith("Unscheduled Matchup (no scheduled game), data as of 2026-04-14")
+    assert "Cade Cunningham (DET) vs CHA" in first
+    data = result.structured_content
+    assert data["mode"] == "unscheduled"
+    assert data["as_of"] == {
+        "season": "2025-26",
+        "season_defense": "2026-04-14",
+        "last_15_defense": None,
+        "player_diets": "2026-04-14",
+    }
+    assert "game" not in data
+
+
+@pytest.mark.parametrize("sheet_filters", [False, True])
+async def test_unscheduled_drivers_chain_like_the_game_matchups(call, transport, sheet_filters):
+    unscheduled = await call("get_matchup", UNSCHEDULED, sheet_filters=sheet_filters)
+    game = await call("get_matchup", CALLS["get_matchup"], sheet_filters=sheet_filters)
+    # The fixture is the same Defense Sheet and Diet, so the drivers must be the same.
+    assert [m["drivers"] for m in unscheduled.structured_content["markets"]] == [
+        m["drivers"] for m in game.structured_content["markets"]
+    ]
+    driver = unscheduled.structured_content["markets"][0]["drivers"][0]
+    link = {"row": driver["row"]} if sheet_filters else {"filter": driver["filter"]}
+    logs = await call(
+        "query_game_logs",
+        {"player": "Cade Cunningham", "vs": [{**link, "ranks": [1, 8]}]},
+        sheet_filters=sheet_filters,
+    )
+    assert not logs.is_error, text_of(logs)
+
+
+async def test_unscheduled_ranks_are_flipped_onto_the_shared_scale(call):
+    data = (await call("get_matchup", UNSCHEDULED)).structured_content
+    cha = load("matchup-unscheduled-cade-cunningham-cha.json")["teams"][0]
+    raw = {row["key"]: row["season"]["rank"] for rows in cha["defense_sheet"].values() for row in rows}
+    assert data["markets"][0]["drivers"][0]["opponent_rank"] == 31 - raw["PRBallHandler:PTS"] == 5
+    reb = next(m for m in data["markets"] if m["market"] == "REB")
+    assert reb["drivers"][0]["opponent_rank"] == 31 - raw["OPP_REB"]
+
+
+@pytest.mark.parametrize("key", ["get_matchup_unscheduled", "get_matchup_unscheduled_team"])
+async def test_unscheduled_ids_never_reach_the_model(call, key):
+    result = await call("get_matchup", CALLS[key])
+    blob = text_of(result) + json.dumps(result.structured_content)
+    for player in load("matchup-unscheduled-det-cha.json")["players"]:
+        assert str(player["canonical_id"]) not in blob
+    assert "canonical_id" not in blob and "player_id" not in blob and "team_id" not in blob
+
+
+async def test_unscheduled_closest_match_player_is_disclosed(call, transport):
+    result = await call("get_matchup", {"player": "Cade Cuningham", "opponent": "CHA"})
+    assert transport.unscheduled_params() == [{"player_name": "Cade Cunningham", "opponent": "CHA"}]
+    data = result.structured_content
+    assert data["player"]["name"] == "Cade Cunningham"
+    assert data["player"]["closest_match_to"] == "Cade Cuningham"
+    first = text_of(result).splitlines()[0]
+    assert 'the closest match to "Cade Cuningham"' in first
+
+
+async def test_unscheduled_exact_name_is_not_disclosed(call):
+    result = await call("get_matchup", {"player": "cade cunningham", "opponent": "CHA"})
+    assert "closest_match_to" not in result.structured_content["player"]
+    assert "closest match" not in text_of(result)
+
+
+async def test_unscheduled_ambiguous_player_returns_needs_choice(call, transport):
+    result = await call("get_matchup", {"player": "Ball", "opponent": "DET"})
+    assert result.structured_content["needs_choice"] == [{"name": "LaMelo Ball"}, {"name": "Lonzo Ball"}]
+    assert transport.unscheduled_params() == []
+    assert "Ask the user" in text_of(result)
+
+
+async def test_unscheduled_unknown_player_offers_close_names(call, transport):
+    result = await call("get_matchup", {"player": "Jalen Brunswick", "opponent": "CHA"})
+    assert transport.unscheduled_params() == []
+    assert result.structured_content["player_not_found"] == "Jalen Brunswick"
+    assert "Jalen Brunson" in result.structured_content["suggestions"]
+    assert "no current-season Diet" in text_of(result)
+
+
+async def test_unscheduled_unknown_opponent_lists_the_team_names(call, transport):
+    result = await call("get_matchup", {"player": "Cade Cunningham", "opponent": "Seattle"})
+    assert transport.requests == []
+    assert "Charlotte Hornets (CHA)" in text_of(result)
+    assert len(result.structured_content["valid_teams"]) == 30
+
+
+async def test_matchup_without_a_game_or_an_opponent_is_an_error(call, transport):
+    result = await call("get_matchup", {"player": "Cade Cunningham"})
+    assert result.is_error
+    assert transport.requests == []
+
+
+async def test_unscheduled_team_mode_shows_that_team_against_the_opponent(call, transport):
+    result = await call("get_matchup", CALLS["get_matchup_unscheduled_team"])
+    assert transport.unscheduled_params() == [{"team": "DET", "opponent": "CHA"}]
+    data = result.structured_content
+    assert data["mode"] == "unscheduled"
+    assert [t["team"] for t in data["teams"]] == ["DET"]
+    det = data["teams"][0]
+    assert det["opponent"] == "CHA" and len(det["top_scores"]) == 5
+    assert det["top_scores"][0]["player"] == "Cade Cunningham"
+    assert len(det["opponent_softest"]) == 3 and len(det["opponent_toughest"]) == 3
+    text = text_of(result)
+    assert text.splitlines()[0].startswith(
+        "Unscheduled Matchup (no scheduled game), data as of 2026-04-14: DET vs CHA"
+    )
+    assert "Players: current_season_players_with_diets" in text
+
+
+@pytest.mark.parametrize("key", ["get_matchup_unscheduled", "get_matchup_unscheduled_team"])
+async def test_unscheduled_says_the_per_game_parts_do_not_apply(call, key):
+    text = text_of(await call("get_matchup", CALLS[key]))
+    assert (
+        "Not applicable to an unscheduled matchup (no game): injuries, posted lines, participants and "
+        "head-to-head rows."
+    ) in text
+    assert "Last 15 defense unavailable (the provider has no such window)" in text
+
+
+async def test_unscheduled_offseason_is_the_completed_season_not_hindsight(call):
+    result = await call("get_matchup", UNSCHEDULED)
+    text = text_of(result)
+    assert "the completed 2025-26 season" in text
+    assert "hindsight" not in text.casefold()
 
 
 def sent_params(transport: FixtureTransport) -> list[tuple[str, str]]:
@@ -1087,7 +1245,7 @@ async def test_no_description_says_positive_favours_the_player(server_for, trans
 
 # Live Desktop run (2026-09-24): asked about Cade's matchup with no date, Claude guessed
 # get_matchup(date="2026-10-28", game="CHA @ DET"), got an empty Slate and called it the offseason.
-NO_DATE_GUESSING = "Do not guess another date: ask the user which Slate date they mean"
+NO_DATE_GUESSING = "Do not guess another date"
 
 
 def _empty_slate():
@@ -1104,9 +1262,21 @@ async def test_an_empty_slate_asks_for_a_date_instead_of_inviting_a_guess(call, 
     assert not result.is_error
     assert NO_DATE_GUESSING in text_of(result)
     assert "past Slates, such as last season's, can be read by date" in text_of(result)
+    # The Unscheduled Matchup answers "how does he match up against X" with no date at all.
+    assert "Unscheduled Matchup" in text_of(result)
+    assert "`opponent` and no `date` or `game`" in text_of(result)
 
 
 async def test_the_date_argument_says_not_to_guess_a_future_game(server_for, transport):
     for tool in await server_for(transport).list_tools():
         date = tool.input_schema["properties"]["date"]["description"]
         assert "ask the user which date" in date and "never guess" in date, tool.name
+
+
+async def test_get_matchup_offers_the_unscheduled_matchup_in_its_arguments(server_for, transport):
+    tool = next(t for t in await server_for(transport).list_tools() if t.name == "get_matchup")
+    properties = tool.input_schema["properties"]
+    assert "game" not in tool.input_schema.get("required", [])
+    assert {"opponent", "team"} <= set(properties)
+    assert "Unscheduled Matchup" in properties["date"]["description"]
+    assert "Unscheduled Matchup" in tool.description

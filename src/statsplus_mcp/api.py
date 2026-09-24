@@ -1,6 +1,6 @@
 """The StatsPlus /api client: allowlisted, read-only, authenticated.
 
-Only the five read endpoints the MCP needs can be called. Any other path raises
+Only the six read endpoints the MCP needs can be called. Any other path raises
 `EndpointNotAllowed` before a request is built, so no tool can reach a write,
 admin or unrelated route even by mistake.
 """
@@ -22,6 +22,7 @@ ALLOWED_PATHS = frozenset(
         "/games/slate",
         "/games/matchup",
         "/games/game_logs",
+        "/matchups/unscheduled",
         "/players",
         "/user/targets/resolve",
     }
@@ -142,6 +143,9 @@ class StatsPlusAPI:
 
     async def matchup(self, game_id: str) -> dict[str, Any]:
         return await self.get("/games/matchup", [("game_id", game_id)])
+
+    async def unscheduled_matchup(self, params: Params) -> dict[str, Any]:
+        return await self.get("/matchups/unscheduled", params)
 
     async def game_logs(self, params: Params) -> dict[str, Any]:
         return await self.get("/games/game_logs", params)

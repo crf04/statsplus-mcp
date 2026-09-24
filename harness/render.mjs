@@ -18,6 +18,7 @@ const loadFixture = (card, name) => ({
 
 const base = ["slate", "matchup", "game-logs"].map(load);
 const edges = [
+  { ...loadFixture("matchup", "matchup-unscheduled"), name: "matchup-unscheduled" },
   { ...loadFixture("game-logs", "game-logs-empty"), name: "game-logs-empty" },
   { ...loadFixture("game-logs", "game-logs-thin"), name: "game-logs-thin" },
 ];

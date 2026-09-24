@@ -16,12 +16,13 @@ structured call logs (crf04/statsplus-mcp#4) apply on both surfaces.
 ## Tools
 
 Every tool takes an optional Slate `date` (`YYYY-MM-DD`, US Eastern) and defaults
-to today.
+to today, except that `get_matchup` with `opponent` and neither `game` nor `date`
+answers an Unscheduled Matchup, which needs no Slate.
 
 | Tool | Answers |
 | --- | --- |
 | `get_slate(date?)` | The Slate's games and its top Season Matchup Score components. Each Base is ranked on its own, and thin components are excluded and counted. |
-| `get_matchup(game, date?, player?)` | For a player: the Season score for each market (a defensive market has no Blend, so it shows its Traditional component), the component for each Base, and the 1-2 driving Bases with the game-log filter to use (exact or nearest, or the exact `sheet:` row when enabled). Without a player: each team's top scores and the opponent's softest and toughest slices. |
+| `get_matchup(game?, date?, player?, opponent?, team?)` | For a player: the Season score for each market (a defensive market has no Blend, so it shows its Traditional component), the component for each Base, and the 1-2 driving Bases with the game-log filter to use (exact or nearest, or the exact `sheet:` row when enabled). Without a player: each team's top scores and the opponent's softest and toughest slices. With `opponent` and no `game` or `date`, a `player` or a `team` gets an Unscheduled Matchup (crf04/statsplus#95): the same reading against that opponent's latest Defense Sheet with no scheduled game, stating its as-of date and that injuries, lines, participants and head-to-head rows do not apply. |
 | `query_game_logs(player, vs?, last_n?, season?, date?, market?)` | His game logs, optionally against opponents in a rank range on each filter (`{filter, ranks}` or, when enabled, `{row, ranks}`). Includes the backend's filtered and season averages, with games oldest first, and the games over the filtered average (the web app's default chart line). |
 | `get_targets(date?)` | Your Targets resolved against the Slate, and the players who fit them. |
 

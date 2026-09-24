@@ -86,12 +86,23 @@
         </div>
       </div>`;
     }).join("");
+    // An Unscheduled Matchup (mode "unscheduled") has no game: it names its opponent and as-of date instead.
+    const unscheduled = d.mode === "unscheduled";
+    const asOf = unscheduled ? (d.as_of && (d.as_of.season_defense || d.as_of.player_diets)) : null;
+    const label = unscheduled ? `${d.player.team || "team n/a"} vs ${d.player.opponent || "opponent n/a"}` : d.game.label;
+    const when = unscheduled
+      ? `Unscheduled Matchup (no scheduled game) · data as of ${asOf ? day(asOf) : "an unreported date"}`
+      : `${day(d.game.date)} Slate`;
+    const closest = d.player.closest_match_to
+      ? `<div class="sub">Closest match to “${esc(d.player.closest_match_to)}”</div>`
+      : "";
     root.innerHTML = `
       <div class="head">
-        <div class="title">${esc(d.player.name)} <span class="sub">${esc(d.game.label)}</span></div>
+        <div class="title">${esc(d.player.name)} <span class="sub">${esc(label)}</span></div>
         <div class="brand">StatsPlus</div>
       </div>
-      <div class="sub">${esc(day(d.game.date))} Slate · Season Matchup Score by Base</div>
+      ${closest}
+      <div class="sub">${esc(when)} · Season Matchup Score by Base</div>
       <table class="matrix" aria-label="Matchup Score by market and Base"><thead>${head}</thead><tbody>${body}</tbody></table>
       ${d.markets.some((m) => (m.season && m.season.thin) || Object.values(m.components).some((c) => c && c.thin)) ? '<div class="key"><i></i>thin sample</div>' : ""}
       <div class="drivers"><h3>What drives it · opponent's rank in allowing it</h3>${drivers || '<p class="sub">No driving Base.</p>'}</div>

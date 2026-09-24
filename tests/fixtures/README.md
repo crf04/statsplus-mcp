@@ -30,6 +30,8 @@ set on purpose so that tests can pin behavior:
 | `matchup-0022501151.json` | `GET /api/games/matchup?game_id=0022501151` (DET @ CHA, historical mode) |
 | `matchup-0022501152.json` | `GET /api/games/matchup?game_id=0022501152` (BOS @ WAS, historical mode) |
 | `game-logs-cade-cunningham.json` | `GET /api/games/game_logs` (the same body for any player the transport resolves, as the backend does: an exact case-insensitive `players.json` name, else the closest at difflib cutoff 0.8) |
+| `matchup-unscheduled-cade-cunningham-cha.json` | `GET /api/matchups/unscheduled?player_name=Cade Cunningham&opponent=CHA` |
+| `matchup-unscheduled-det-cha.json` | `GET /api/matchups/unscheduled?team=DET&opponent=CHA` |
 | `players.json` | `GET /api/players` |
 | `targets-resolve-2026-04-10.json` | `GET /api/user/targets/resolve?date=2026-04-10` |
 
@@ -52,6 +54,22 @@ Where the documentation left a shape open, the fixtures make these assumptions:
   `AtRimAssists`). This follows `MatchupService._metric_key`.
 - Assist-location Diet keys are the backend's slice keys (`AtRimAssists` and so
   on), as in the Targets `slice_key` table.
+
+The two Unscheduled Matchup fixtures (crf04/statsplus-mcp#8) were built before the
+backend documented the route (crf04/statsplus-backend#315), from the response contract
+in crf04/statsplus#95: the DET @ CHA game Matchup without `game`, `injuries`, the
+`schedule`/`participants`/`injuries` experience sections and the player keys
+`player_source`, `focal_game_line`, `posted_markets` and `injury_badge_ref`, plus
+`experience.mode = "unscheduled"` and an `as_of` block. The player fixture carries
+only the opponent's team, the team fixture both teams and the Pistons' players.
+These are assumptions to reconcile with the backend's "Unscheduled Matchup" section
+once it exists:
+
+- `player_name` (an exact `/players` name) is accepted as well as `player_id`, since
+  `/players` returns names only and no allowlisted route maps a name to an id.
+- `as_of` holds `season`, `season_defense`, `last_15_defense` and `player_diets`,
+  the dates as `YYYY-MM-DD` (null when that window was not used).
+- `experience.participants_basis` is the string `current_season_players_with_diets`.
 
 When a real response turns up, replace the fixture, update this README, and keep
 the tests green.

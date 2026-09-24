@@ -85,6 +85,17 @@ def _team_matches(part: str, team: dict[str, Any]) -> bool:
     return any(wanted == name or f" {wanted}" in f" {name}" for name in names)
 
 
+def resolve_team(query: str) -> str | None:
+    """ "CHA", "Charlotte", "Hornets" -> "CHA"; anything naming no single team -> None."""
+
+    hits = [tricode for tricode in TEAM_NAMES if _team_matches(query, {"tricode": tricode})]
+    return hits[0] if len(hits) == 1 else None
+
+
+def team_list() -> list[str]:
+    return [f"{name} ({tricode})" for tricode, name in sorted(TEAM_NAMES.items(), key=lambda t: t[1])]
+
+
 @dataclass
 class GameMatch:
     game: dict[str, Any] | None

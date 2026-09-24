@@ -5,6 +5,8 @@ Calls the tool `run()` functions directly against `tests/fixtures` (through
 like the real server's `structuredContent` — including the empty and thin
 (<5 games) game-log states, which the fixture `/api` cannot produce on its
 own since it always serves the same 11-row fixture regardless of the query.
+It also writes the Unscheduled Matchup variant of the Matchup card, which the
+stdio smoke run (a dated game Matchup) does not produce.
 
 Run: `.venv/bin/python harness/build_fixtures.py`. Writes harness/fixtures/*.json.
 """
@@ -65,6 +67,11 @@ async def build() -> None:
 
     _write("slate.json", await slate.run(api, DATE, sheet_filters=False))
     _write("matchup.json", await matchup.run(api, GAME, DATE, PLAYER, sheet_filters=False))
+    # The Unscheduled Matchup variant (crf04/statsplus-mcp#8), with a typo so the closest-match line shows.
+    _write(
+        "matchup-unscheduled.json",
+        await matchup.run(api, None, None, "Cade Cuningham", opponent="Charlotte", sheet_filters=False),
+    )
 
     common = {
         "player": PLAYER,

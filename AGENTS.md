@@ -56,7 +56,7 @@ simpler; ask for one only when a number would otherwise be wrong.
 ## Rules every change keeps
 
 - **Allowlist.** Only `/games/slate`, `/games/matchup`, `/games/game_logs`,
-  `/players` and `/user/targets/resolve` may be called. `StatsPlusAPI.get`
+  `/matchups/unscheduled`, `/players` and `/user/targets/resolve` may be called. `StatsPlusAPI.get`
   refuses anything else before it sends a request.
 - **One rank direction.** Ranks run 1-30, where 1 = allows the most. The backend's
   Matchup ranks (1 = allows the fewest) are flipped to `31 - rank`. Every game-log
@@ -120,7 +120,8 @@ and `get_matchup` without a player stay text-only, by design.
   message:
   1. `.venv/bin/python harness/build_fixtures.py` — builds real, tool-shaped
      `structuredContent` fixtures for the empty and thin (<5 games) game-log
-     states, which the fixture `/api` cannot produce on its own.
+     states, which the fixture `/api` cannot produce on its own, and for the
+     Unscheduled Matchup variant of the Matchup card.
   2. `.venv/bin/python harness/smoke_stdio.py` — drives the real server over
      real stdio and saves each served card (`harness/out/`, gitignored).
   3. `cd harness && npm install && npm run render` — renders every card at

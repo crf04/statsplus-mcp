@@ -44,11 +44,12 @@ async def test_allowlist_refuses_other_paths_before_any_request(path):
     assert transport.requests == []
 
 
-async def test_allowlist_is_exactly_the_five_read_endpoints():
+async def test_allowlist_is_exactly_the_six_read_endpoints():
     assert ALLOWED_PATHS == {
         "/games/slate",
         "/games/matchup",
         "/games/game_logs",
+        "/matchups/unscheduled",
         "/players",
         "/user/targets/resolve",
     }
