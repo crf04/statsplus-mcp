@@ -1,0 +1,106 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>StatsPlus Matchup card</title>
+<style>
+/*SHARED_CSS*/
+  /* The web app's Score Matrix (SelectionCard): markets down, Bases across,
+     Blend last; each cell washed by its score. The drivers underneath say
+     why the biggest cell is big. */
+  .matrix { width: 100%; border-collapse: separate; border-spacing: 3px; margin-top: 10px; table-layout: fixed; }
+  .matrix th { font-size: 11px; font-weight: var(--font-weight-medium, 500); color: var(--muted); padding: 0 2px 2px; text-align: center; line-height: 1.2; vertical-align: bottom; }
+  .matrix th.mk, .matrix td.mk { width: 44px; text-align: left; }
+  .matrix td { text-align: center; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 13px; font-weight: var(--font-weight-semibold, 600); border-radius: 5px; height: 34px; position: relative; }
+  .matrix td.mk { font-family: inherit; font-size: 13px; font-weight: var(--font-weight-semibold, 600); letter-spacing: 0.02em; }
+  .matrix td.none { color: var(--faint); font-weight: 400; background: var(--tint); }
+  .matrix td.blend { box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+  .matrix th.blend { color: var(--fg); }
+  .matrix td.thin { outline: 1.5px dashed var(--line-strong); outline-offset: -3px; }
+  .key { margin-top: 2px; font-size: 10.5px; color: var(--faint); }
+  .key i { display: inline-block; width: 12px; height: 9px; outline: 1.5px dashed var(--line-strong); outline-offset: -1px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
+  .matrix td .t { position: absolute; right: 3px; top: 1px; font-size: 8px; letter-spacing: 0.04em; text-transform: uppercase; font-family: var(--font-sans, system-ui); font-weight: 500; color: var(--faint); }
+  .matrix td .l15 { display: block; font-size: 10px; font-weight: 400; color: var(--muted); line-height: 1; margin-top: 1px; }
+  .short { display: none; }
+
+  .drivers { margin-top: 12px; }
+  .drivers h3 { margin: 0 0 2px; font-size: 11px; font-weight: var(--font-weight-semibold, 600); letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+  .drv { display: grid; grid-template-columns: 40px 1fr 170px; gap: 2px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+  .drv .mk { font-weight: var(--font-weight-semibold, 600); font-size: 13px; }
+  .drv .base { font-weight: var(--font-weight-medium, 500); }
+  .drv .base .kind { color: var(--muted); font-weight: var(--font-weight-normal, 400); }
+  .drv .facts { color: var(--muted); font-size: var(--font-text-xs-size, 12px); }
+  .drv .facts b { font-family: var(--mono); color: var(--fg); font-weight: var(--font-weight-semibold, 600); }
+
+  /* 1-30 rank track: where the opponent sits. Left = allows the most. */
+  .track { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 5px; font-size: 9.5px; color: var(--faint); padding-top: 13px; }
+  .bar { position: relative; height: 6px; border-radius: 3px; background: var(--tint); box-shadow: inset 0 0 0 1px var(--line); }
+  .ticks { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(100% / 6 - 1px), var(--line) calc(100% / 6 - 1px) calc(100% / 6)); border-radius: 3px; }
+  .dot { position: absolute; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--color-background-primary, #fff); }
+  :root[data-theme="dark"] .dot { box-shadow: 0 0 0 2px var(--color-background-primary, #262624); }
+  .dot span { position: absolute; bottom: 13px; left: 50%; transform: translateX(-50%); font-family: var(--mono); font-size: 10.5px; font-weight: var(--font-weight-semibold, 600); color: var(--fg); white-space: nowrap; }
+
+  @media (max-width: 460px) {
+    .long { display: none; } .short { display: inline; }
+    .matrix td .t { display: none; }
+    .matrix { border-spacing: 2px; }
+    .matrix th.mk, .matrix td.mk { width: 36px; }
+    .matrix td { font-size: 12px; height: 32px; }
+    .drv { grid-template-columns: 40px 1fr; }
+    .drv .track { grid-column: 1 / -1; }
+  }
+</style>
+</head>
+<body>
+<div id="root" class="empty">Loading matchup…</div>
+<script>
+  const SHORT = { "Shot types": "Shot", "Shot zones": "Zone", "Play types": "Play", "Assist locations": "Assist", "Traditional": "Trad" };
+  window.renderCard = function (d) {
+    const { esc, minus, pct, day, wash, ordinal } = window.sp;
+    const root = document.getElementById("root");
+    if (!d || !d.markets) { root.className = "empty"; root.textContent = "No matchup data."; return; }
+    root.className = "card";
+    const opp = esc(d.player.opponent || "opponent n/a");
+    const cell = (c, cls = "") => c
+      ? `<td class="${cls}${c.thin ? " thin" : ""}" style="${wash(c.value)}">${pct(c.value)}${c.thin ? '<span class="t">thin</span>' : ""}`
+      : `<td class="none ${cls}">—`;
+    const head = `<tr><th class="mk"></th>${d.bases.map((b) => `<th><span class="long">${esc(b)}</span><span class="short">${esc(SHORT[b] || b)}</span></th>`).join("")}<th class="blend">Blend</th></tr>`;
+    const body = d.markets.map((m) => `<tr><td class="mk">${esc(m.market)}</td>
+      ${d.bases.map((b) => `${cell(m.components[b])}</td>`).join("")}
+      ${cell(m.season, "blend")}${m.last15 ? `<span class="l15">L15 ${pct(m.last15.value)}</span>` : ""}</td></tr>`).join("");
+    const drivers = d.markets.filter((m) => m.drivers && m.drivers[0]).map((m) => {
+      const b = m.drivers[0];
+      const vsLeague = b.vs_league ? esc(minus(b.vs_league)) : "n/a";
+      const diet = b.diet_share
+        ? `<b>${esc(b.diet_share)}</b> of his Diet`
+        : "no Diet share for this Base";
+      const pos = ((b.opponent_rank - 0.5) / 30) * 100;
+      return `<div class="drv">
+        <div class="mk">${esc(m.market)}</div>
+        <div><div class="base">${esc(b.slice)} <span class="kind">· ${esc(b.base)}</span></div>
+          <div class="facts">${opp} allows <b>${vsLeague}</b> vs league · ${diet}</div></div>
+        <div class="track" aria-label="${opp} ranks ${ordinal(b.opponent_rank)} of 30 in allowing it">
+          <span>most</span>
+          <div class="bar"><div class="ticks"></div><div class="dot" style="left:${pos.toFixed(1)}%"><span>${opp} ${ordinal(b.opponent_rank)}</span></div></div>
+          <span>least</span>
+        </div>
+      </div>`;
+    }).join("");
+    root.innerHTML = `
+      <div class="head">
+        <div class="title">${esc(d.player.name)} <span class="sub">${esc(d.game.label)}</span></div>
+        <div class="brand">StatsPlus</div>
+      </div>
+      <div class="sub">${esc(day(d.game.date))} Slate · Season Matchup Score by Base</div>
+      <table class="matrix" aria-label="Matchup Score by market and Base"><thead>${head}</thead><tbody>${body}</tbody></table>
+      ${d.markets.some((m) => (m.season && m.season.thin) || Object.values(m.components).some((c) => c && c.thin)) ? '<div class="key"><i></i>thin sample</div>' : ""}
+      <div class="drivers"><h3>What drives it · opponent's rank in allowing it</h3>${drivers || '<p class="sub">No driving Base.</p>'}</div>
+      <div class="foot rule" style="padding-top:8px">${(d.limits || []).map((l) => `<p>${esc(l)}</p>`).join("")}</div>`;
+  };
+</script>
+<script>
+/*BRIDGE_JS*/
+</script>
+</body>
+</html>
