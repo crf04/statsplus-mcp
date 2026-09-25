@@ -15,13 +15,21 @@ from statsplus_mcp.tools.matchup_reading import (
     opponent_of,
     season_window,
 )
-from statsplus_mcp.vocabulary import BASE_LABELS, BASES, RANK_SCALE, chain_text, score_label
+from statsplus_mcp.vocabulary import (
+    BASE_LABELS,
+    BASES,
+    EMPTY_SLATE,
+    RANK_SCALE,
+    chain_text,
+    score_label,
+    tip_text,
+)
 
 _DESCRIPTION = (
     "List a Slate's games and the top Season Matchup Score components across it. Each Base (Shot types, "
     "Shot zones, Play types, Assist locations, Traditional) is ranked on its own across every player and "
     "market, so a player can appear once per strong Base. Each entry names the market, the Base, the "
-    "component score (positive favours the player, e.g. '+9% vs league (favourable)'), the Base's top slice "
+    "component score (positive = more of the stat = favourable, e.g. '+9% vs league (favourable)'), the Base's top slice "
     "for that player, the opponent's Defense Sheet row (its metric) and rank on a 1-30 scale where 1 = "
     "allows the most, and {chain} Thin components are excluded and counted. `date` is the Slate date "
     "(YYYY-MM-DD, US Eastern); omit it for today. Cannot answer: picks, predictions or probabilities; "
@@ -145,7 +153,7 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
 
 def _game(game: dict[str, Any]) -> dict[str, Any]:
     status = game.get("status") or {}
-    out = {"label": game_label(game), "tip": status.get("label"), "state": status.get("state")}
+    out = {"label": game_label(game), "tip": tip_text(status), "state": status.get("state")}
     if game.get("classification"):
         out["classification"] = game["classification"]
     return out
@@ -160,11 +168,12 @@ def _driver(full: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def _lines(d: dict[str, Any]) -> list[str]:
     games = ", ".join(
-        f"{g['label']} {g['tip']} ({g['state']}{', ' + g['classification'] if g.get('classification') else ''})"
+        f"{g['label']}{' ' + g['tip'] if g['tip'] else ''} ({g['state']}{', ' + g['classification'] if g.get('classification') else ''})"
         for g in d["games"]
     )
     lines = [
-        f"{d['date']} Slate: {d['game_count']} games" + (f" ({games})." if d["games"] else "."),
+        f"{d['date']} Slate: {d['game_count']} games"
+        + (f" ({games})." if d["games"] else f". {EMPTY_SLATE}"),
         f"Ranking: {d['ranking']}. Score window: {d['score_window']}. Opponent ranks: {d['rank_scale']}.",
     ]
     if d["top"]:

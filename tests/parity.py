@@ -48,10 +48,18 @@ def _int_found(key: str | None, value: int, text: str) -> bool:
     return any(re.search(pattern.format(v=value), text) for pattern in patterns)
 
 
+def _range_stated(low: int, high: int, text: str) -> bool:
+    """A rank range reads "ranks low-high" or, in words, "ranked low–high of 30" ("rank 8 of 30" for one)."""
+
+    if low == high and re.search(rf"(?<![\d.])rank {low} of ", text):
+        return True
+    return f"ranks {low}-{high}" in text or f"ranked {low}–{high} of " in text
+
+
 def _scalar_found(path: str, value: Any, text: str) -> bool:
     key = path.rpartition(".")[2]
     if isinstance(value, list):  # a rank range
-        return f"ranks {value[0]}-{value[1]}" in text
+        return _range_stated(value[0], value[1], text)
     if isinstance(value, int):
         return _int_found(key, value, text)
     if isinstance(value, float):
@@ -135,8 +143,7 @@ def _missing_anywhere(data: Any, text: str, path: str, key: str | None) -> list[
             missing += _missing_anywhere(value, text, f"{path}.{child_key}", child_key)
     elif isinstance(data, list):
         if key == "ranks" and len(data) == 2 and all(isinstance(v, int) for v in data):
-            # A rank range reads "ranks low-high".
-            if f"ranks {data[0]}-{data[1]}" not in text:
+            if not _range_stated(data[0], data[1], text):
                 missing.append(f"{path}={data}")
             return missing
         for index, value in enumerate(data):

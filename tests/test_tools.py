@@ -12,6 +12,7 @@ import pytest
 from fixture_api import FixtureTransport, load
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
+from statsplus_mcp.tools import matchup
 
 pytestmark = pytest.mark.anyio
 
@@ -174,8 +175,8 @@ async def test_slate_shape_and_parallel_matchups(call, transport):
     data = result.structured_content
     assert set(data) >= {"date", "games", "game_count", "top", "excluded_thin", "limits", "score_window"}
     assert data["games"] == [
-        {"label": "DET @ CHA", "tip": "Final", "state": "final"},
-        {"label": "BOS @ WAS", "tip": "Final", "state": "final"},
+        {"label": "DET @ CHA", "tip": None, "state": "final"},
+        {"label": "BOS @ WAS", "tip": None, "state": "final"},
     ]
     assert transport.paths().count("/api/games/matchup") == 2
     first = data["top"][0]
@@ -590,9 +591,12 @@ async def test_game_logs_display_arithmetic_matches_the_web_app(call):
     averages, season = data["averages"], data["season_averages"]
     assert display["per36"]["PTS"] == round(averages["PTS"] / averages["MIN"] * 36, 1)
     assert display["season_per36"]["PTS"] == round(season["PTS"] / season["MIN"] * 36, 1)
-    over = sum(g["PTS"] > season["PTS"] for g in data["games"])
+    # The web app's default line is the filtered average (ChartComponent `averages[0]`), not the season's.
+    assert any(season["PTS"] < g["PTS"] <= averages["PTS"] for g in data["games"])  # the two lines differ
+    assert display["line"] == averages["PTS"]
+    over = sum(g["PTS"] > averages["PTS"] for g in data["games"])
     assert display["over_line"] == f"{over}/{len(data['games'])}"
-    assert data["line"]["source"] == "season_average"
+    assert data["line"]["source"] == "filtered_average"
 
 
 async def test_game_logs_let_the_backend_resolve_the_name(call, transport):
@@ -872,6 +876,166 @@ async def test_targets_shape(call):
             "shares": [{"slice": "PnR ball handler", "share": "37%", "league_average": "32%"}],
         }
     ]
-    pts = next(m for m in live["context"][0]["metrics"] if m["metric"] == "PRBallHandler PTS")
+    pts = next(
+        m for m in live["context"][0]["metrics"] if m["metric"] == "PnR ball handler points allowed per 48"
+    )
     assert pts["opponent_rank"] == 5  # flipped from the Matchup's 26
     assert idle["status"] == "idle" and idle["game"] is None and idle["fits"] == []
+
+
+# --- shapes met in the live /api (crf04/statsplus-mcp#5 live checks) --------
+
+
+async def test_a_driver_never_names_a_row_the_backend_left_unmeasured(call):
+    # Live: CHA's "Less Than 10 ft" 3PT row had a rank but no % vs league, and the
+    # 3PM driver printed "(None vs league)". A driver comes from a measured row only.
+    matchup = load("matchup-0022501151.json")
+    cha = next(t for t in matchup["teams"] if t["tricode"] == "CHA")
+    for row in cha["defense_sheet"]["shot_types"]:
+        if row["key"] == "Pullups:FG3M":  # his top shot-types slice, the row bearing on 3PM
+            row["season"]["percent_vs_league_average"] = None
+    cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
+    cade["scores"]["3PM"]["season"]["components"]["shot_types"]["value"] = 0.06
+    transport = FixtureTransport()
+    transport.matchups["0022501151"] = matchup
+    result = await call("get_matchup", CALLS["get_matchup"], via=transport)
+    three = next(m for m in result.structured_content["markets"] if m["market"] == "3PM")
+    shot_types = next(d for d in three["drivers"] if d["base"] == "Shot types")
+    assert shot_types["vs_league"] is not None
+    assert shot_types["slice"] != "Pull-ups"
+    assert "None" not in text_of(result)
+    slate = await call("get_slate", CALLS["get_slate"], via=transport)
+    assert "None" not in text_of(slate)
+
+
+async def test_a_defensive_market_is_not_presented_as_a_season_blend(call):
+    # The backend sends no Blend for TOV, STL, BLK and STKS; the web app's Score Matrix shows "—" there.
+    result = await call("get_matchup", CALLS["get_matchup"])
+    data = result.structured_content
+    tov = next(m for m in data["markets"] if m["market"] == "TOV")
+    assert tov["season"]["value"] == 0.04
+    assert tov["season"]["no_blend_component"] == "Traditional"
+    assert "no_blend_component" not in data["markets"][0]["season"]
+    assert "TOV: Season no Blend; Traditional +4% vs league (favourable)." in text_of(result)
+    assert any("no Blend for defensive markets" in limit for limit in data["limits"])
+    game = await call("get_matchup", CALLS["get_matchup_game"])
+    top = [s for t in game.structured_content["teams"] for s in t["top_scores"] if s["market"] == "TOV"]
+    assert top and all(s["season"]["no_blend_component"] == "Traditional" for s in top)
+    assert any("no Blend for defensive markets" in limit for limit in game.structured_content["limits"])
+
+
+def test_a_driver_without_a_percent_says_so_rather_than_none():
+    driver = {
+        "base": "Shot types",
+        "slice": "Pull-ups",
+        "metric": "Pull-ups 3PT makes allowed per 48",
+        "opponent_rank": 6,
+        "vs_league": None,
+        "diet_share": "40%",
+        "filter": "Shot type: Pull-up 3s",
+        "filter_match": "exact",
+    }
+    text = matchup._driver_text(driver, "CHA")
+    assert "(% vs league not reported)" in text and "None" not in text
+
+
+async def test_a_filter_line_states_its_rank_range_once(call):
+    result = await call("query_game_logs", CALLS["query_game_logs"])
+    line = next(x for x in text_of(result).splitlines() if x.startswith("Filter "))
+    assert line.count("1–8") + line.count("1-8") == 1
+
+
+async def test_game_rows_do_not_repeat_the_missing_opponent_rank(call):
+    result = await call("query_game_logs", CALLS["query_game_logs"])
+    assert "opponent rank not reported" not in text_of(result)
+    assert any("opp_rank is null" in x for x in result.structured_content["limits"])
+
+
+async def test_a_final_game_states_its_status_once(call):
+    slate = await call("get_slate", CALLS["get_slate"])
+    assert slate.structured_content["games"][0] == {"label": "DET @ CHA", "tip": None, "state": "final"}
+    assert "DET @ CHA (final)" in text_of(slate) and "Final (final)" not in text_of(slate)
+    targets = await call("get_targets", CALLS["get_targets"])
+    assert "(final)" in text_of(targets) and "final, Final" not in text_of(targets)
+
+
+def _targets_with(threshold: float, share: float):
+    body = load("targets-resolve-2026-04-10.json")
+    live = body["targets"][0]
+    live["target"]["qualifiers"][0]["threshold"] = threshold
+    live["players"][0]["shares"][0]["share"] = share
+    return FixtureTransport({"/user/targets/resolve": lambda request: httpx.Response(200, json=body)})
+
+
+async def test_targets_spell_thresholds_and_shares_as_the_web_app_does(call):
+    # Web: a threshold keeps the decimal it was typed with (formatShare), an observed
+    # share is Math.round to the whole percent (formatObservedShare), halves rounding up.
+    result = await call("get_targets", CALLS["get_targets"], via=_targets_with(0.104, 0.605))
+    live = result.structured_content["targets"][0]
+    assert live["qualifiers"][0]["rule"] == "≥ 10.4%"
+    assert live["fits"][0]["shares"][0]["share"] == "61%"
+    whole = await call("get_targets", CALLS["get_targets"], via=_targets_with(0.3, 0.37))
+    assert whole.structured_content["targets"][0]["qualifiers"][0]["rule"] == "≥ 30%"
+
+
+async def test_targets_name_opponent_metrics_in_words(call):
+    result = await call("get_targets", CALLS["get_targets"])
+    metrics = [m["metric"] for m in result.structured_content["targets"][0]["context"][0]["metrics"]]
+    assert metrics == [
+        "PnR ball handler possessions allowed per 48",
+        "PnR ball handler points allowed per 48",
+    ]
+    assert "PRBallHandler" not in text_of(result)
+
+
+def test_the_server_instructions_say_favourable_tov_means_more_turnovers():
+    from statsplus_mcp.server import instructions
+
+    assert "for TOV, favourable means more turnovers" in instructions(sheet_filters=False)
+
+
+@pytest.mark.parametrize("ranks", [[1, 1], [8, 8], [30, 30]])
+@pytest.mark.parametrize("sheet_filters", [False, True])
+async def test_a_single_rank_filter_keeps_parity(call, ranks, sheet_filters):
+    # A one-team range reads "rank 8 of 30", not "ranked 8–8 of 30".
+    vs = SHEET_CALLS if sheet_filters else CALLS
+    arguments = {**vs["query_game_logs"], "vs": [{**vs["query_game_logs"]["vs"][0], "ranks": ranks}]}
+    result = await call("query_game_logs", arguments, sheet_filters=sheet_filters)
+    assert not result.is_error, text_of(result)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+    # The singular spelling states only a one-team range, and only its own rank.
+    assert missing_from_text({"ranks": [8, 9]}, "rank 8 of 30") == ["$.ranks=[8, 9]"]
+    assert missing_from_text({"ranks": [8, 8]}, "rank 18 of 30") == ["$.ranks=[8, 8]"]
+
+
+async def test_no_description_says_positive_favours_the_player(server_for, transport):
+    # "Favours the player" reads as good for him; a favourable TOV score means more turnovers.
+    for tool in await server_for(transport).list_tools():
+        assert "favours the player" not in tool.description, tool.name
+
+
+# Live Desktop run (2026-09-24): asked about Cade's matchup with no date, Claude guessed
+# get_matchup(date="2026-10-28", game="CHA @ DET"), got an empty Slate and called it the offseason.
+NO_DATE_GUESSING = "Do not guess another date: ask the user which Slate date they mean"
+
+
+def _empty_slate():
+    body = {"slate_date": "2026-10-28", "games": []}
+    return FixtureTransport({"/games/slate": lambda request: httpx.Response(200, json=body)})
+
+
+@pytest.mark.parametrize(
+    "name, arguments",
+    [("get_slate", {"date": "2026-10-28"}), ("get_matchup", {"game": "CHA @ DET", "date": "2026-10-28"})],
+)
+async def test_an_empty_slate_asks_for_a_date_instead_of_inviting_a_guess(call, name, arguments):
+    result = await call(name, arguments, via=_empty_slate())
+    assert not result.is_error
+    assert NO_DATE_GUESSING in text_of(result)
+    assert "past Slates, such as last season's, can be read by date" in text_of(result)
+
+
+async def test_the_date_argument_says_not_to_guess_a_future_game(server_for, transport):
+    for tool in await server_for(transport).list_tools():
+        date = tool.input_schema["properties"]["date"]["description"]
+        assert "ask the user which date" in date and "never guess" in date, tool.name

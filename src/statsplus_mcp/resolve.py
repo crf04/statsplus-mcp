@@ -37,14 +37,52 @@ def game_label(game: dict[str, Any]) -> str:
     return f"{game['away_team']['tricode']} @ {game['home_team']['tricode']}"
 
 
+# Team names by tricode. The live Slate sends `name` as the string "None", so a
+# game named by city or nickname ("Pistons at Hornets") is matched here instead.
+TEAM_NAMES = {
+    "ATL": "Atlanta Hawks",
+    "BKN": "Brooklyn Nets",
+    "BOS": "Boston Celtics",
+    "CHA": "Charlotte Hornets",
+    "CHI": "Chicago Bulls",
+    "CLE": "Cleveland Cavaliers",
+    "DAL": "Dallas Mavericks",
+    "DEN": "Denver Nuggets",
+    "DET": "Detroit Pistons",
+    "GSW": "Golden State Warriors",
+    "HOU": "Houston Rockets",
+    "IND": "Indiana Pacers",
+    "LAC": "LA Clippers",
+    "LAL": "Los Angeles Lakers",
+    "MEM": "Memphis Grizzlies",
+    "MIA": "Miami Heat",
+    "MIL": "Milwaukee Bucks",
+    "MIN": "Minnesota Timberwolves",
+    "NOP": "New Orleans Pelicans",
+    "NYK": "New York Knicks",
+    "OKC": "Oklahoma City Thunder",
+    "ORL": "Orlando Magic",
+    "PHI": "Philadelphia 76ers",
+    "PHX": "Phoenix Suns",
+    "POR": "Portland Trail Blazers",
+    "SAC": "Sacramento Kings",
+    "SAS": "San Antonio Spurs",
+    "TOR": "Toronto Raptors",
+    "UTA": "Utah Jazz",
+    "WAS": "Washington Wizards",
+}
+
+
 def _team_matches(part: str, team: dict[str, Any]) -> bool:
     wanted = normalize(part)
+    tricode = str(team.get("tricode", ""))
     if not wanted:
         return False
-    if wanted == normalize(str(team.get("tricode", ""))):
+    if wanted == normalize(tricode):
         return True
-    name = normalize(str(team.get("name", "")))
-    return bool(name) and (wanted == name or f" {wanted}" in f" {name}")
+    names = {normalize(str(team.get("name") or "")), normalize(TEAM_NAMES.get(tricode.upper(), ""))}
+    names -= {"", "none"}
+    return any(wanted == name or f" {wanted}" in f" {name}" for name in names)
 
 
 @dataclass

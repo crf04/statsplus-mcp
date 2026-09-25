@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 _INSTRUCTIONS = (
     "StatsPlus reports NBA matchup facts from the user's own StatsPlus account; it never predicts. "
-    "{ranks} Matchup Scores are labelled on the value (positive favours the player). Name games by teams "
+    "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
     "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
     "mean. Limits come back as data: say them in the same sentence as the number. The "
     "statsplus://vocabulary resource has the glossary and filter table."
@@ -52,7 +52,14 @@ def instructions(sheet_filters: bool) -> str:
     return _INSTRUCTIONS.format(ranks=RANKS_SHEET if sheet_filters else RANKS_NEAREST)
 
 
-DateArg = Annotated[str | None, Field(description="Slate date, YYYY-MM-DD (US Eastern). Omit for today.")]
+DateArg = Annotated[
+    str | None,
+    Field(
+        description="Slate date, YYYY-MM-DD (US Eastern). Omit for today. If the user names no date and "
+        "that Slate has no games (e.g. the offseason), ask the user which date they mean; never guess a "
+        "future game's date."
+    ),
+]
 READ_ONLY = ToolAnnotations(
     read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )

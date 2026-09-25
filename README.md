@@ -17,8 +17,8 @@ to today.
 | Tool | Answers |
 | --- | --- |
 | `get_slate(date?)` | The Slate's games and its top Season Matchup Score components. Each Base is ranked on its own, and thin components are excluded and counted. |
-| `get_matchup(game, date?, player?)` | For a player: the Season score for each market, the component for each Base, and the 1-2 driving Bases with the game-log filter to use (exact or nearest, or the exact `sheet:` row when enabled). Without a player: each team's top scores and the opponent's softest and toughest slices. |
-| `query_game_logs(player, vs?, last_n?, season?, date?, market?)` | His game logs, optionally against opponents in a rank range on each filter (`{filter, ranks}` or, when enabled, `{row, ranks}`). Includes the backend's filtered and season averages, with games oldest first. |
+| `get_matchup(game, date?, player?)` | For a player: the Season score for each market (a defensive market has no Blend, so it shows its Traditional component), the component for each Base, and the 1-2 driving Bases with the game-log filter to use (exact or nearest, or the exact `sheet:` row when enabled). Without a player: each team's top scores and the opponent's softest and toughest slices. |
+| `query_game_logs(player, vs?, last_n?, season?, date?, market?)` | His game logs, optionally against opponents in a rank range on each filter (`{filter, ranks}` or, when enabled, `{row, ranks}`). Includes the backend's filtered and season averages, with games oldest first, and the games over the filtered average (the web app's default chart line). |
 | `get_targets(date?)` | Your Targets resolved against the Slate, and the players who fit them. |
 
 Resource `statsplus://vocabulary` holds the glossary, the rank scale, the

@@ -8,6 +8,7 @@ formats backend values.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -445,7 +446,7 @@ def percent_text(fraction: float) -> str:
 
 
 def score_label(value: float) -> str:
-    """Label a Matchup Score on the value itself. Positive favours the player; a value shown as 0% is neutral."""
+    """Label a Matchup Score on the value itself. Positive (more of the stat) is favourable; 0% is neutral."""
 
     text = percent_text(value)
     tone = "neutral" if text == "0%" else "favourable" if value > 0 else "unfavourable"
@@ -458,10 +459,31 @@ def vs_league_text(percent: float | None) -> str | None:
     return None if percent is None else _percent(percent)
 
 
+EMPTY_SLATE = (
+    "StatsPlus has no games on that date (for example, in the offseason). Do not guess another date: ask the "
+    "user which Slate date they mean; past Slates, such as last season's, can be read by date."
+)
+
+
 def share_text(share: float | None) -> str | None:
+    """An observed share to the whole percent, halves rounding up like the web app's Math.round."""
+
     if share is None:
         return None
-    return f"{share * 100:.0f}%"
+    return f"{math.floor(share * 100 + 0.5)}%"
+
+
+def threshold_text(share: float) -> str:
+    """A Qualifier threshold as it was typed: 0.4 -> "40%", 0.104 -> "10.4%" (the web app's formatShare)."""
+
+    return f"{share * 100:.1f}".removesuffix(".0") + "%"
+
+
+def tip_text(status: dict[str, Any]) -> str | None:
+    """A game's status label, or None when it only repeats the state ("Final" for final)."""
+
+    label = status.get("label")
+    return None if label and label.casefold() == str(status.get("state") or "").casefold() else label
 
 
 def season_for_date(iso_date: str) -> str:
@@ -491,7 +513,8 @@ def vocabulary_markdown(sheet_filters: bool = False) -> str:
         "- **Matchup**: one game's Defense Sheets, Player Diets and Matchup Scores.",
         "- **Matchup Score**: how a player's scoring profile meets this opponent, as a fraction vs a"
         " league-average matchup: sum over a Base's slices of Diet share x (opponent allowed per 48 /"
-        " league average - 1). Positive favours the player. Shown as e.g. `+9% vs league (favourable)`.",
+        " league average - 1). Positive means more of the stat and is labelled favourable; for TOV, favourable"
+        " means more turnovers. Shown as e.g. `+9% vs league (favourable)`.",
         "- **Base**: one way of slicing offense and defense. The five Bases are Shot types, Shot zones,"
         " Play types, Assist locations and Traditional.",
         "- **Component**: a Matchup Score computed from one Base. **Blend**: the mean of a market's components.",

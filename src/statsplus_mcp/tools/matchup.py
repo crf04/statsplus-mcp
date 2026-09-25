@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from statsplus_mcp.api import StatsPlusAPI
@@ -14,11 +15,17 @@ from statsplus_mcp.tools.matchup_reading import (
     market_sort_key,
     matchup_limits,
     opponent_of,
-    score_cell,
     season_score,
     soft_and_tough,
 )
-from statsplus_mcp.vocabulary import BASE_LABELS, BASE_ORDER, RANK_SCALE, chain_text, percent_text
+from statsplus_mcp.vocabulary import (
+    BASE_LABELS,
+    BASE_ORDER,
+    EMPTY_SLATE,
+    RANK_SCALE,
+    chain_text,
+    percent_text,
+)
 
 _DESCRIPTION = (
     "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', and pass the Slate "
@@ -27,8 +34,8 @@ _DESCRIPTION = (
     "locations, Traditional; null = no component), thin flags, and the 1-2 driving Bases: the opponent's "
     "Defense Sheet row (its metric), the opponent's rank on a 1-30 scale where 1 = allows the most, % vs "
     "league, the player's Diet share and {chain} Without `player`: each team's top scores and the "
-    "opponent's 3 softest and 3 toughest slices. Scores are labelled on the value; positive favours the "
-    "player. An ambiguous player returns `needs_choice` instead of data. Cannot answer: picks, predictions "
+    "opponent's 3 softest and 3 toughest slices. Scores are labelled on the value; positive = more of the "
+    "stat = favourable (for TOV, more turnovers). An ambiguous player returns `needs_choice` instead of data. Cannot answer: picks, predictions "
     "or probabilities; how he actually played (use query_game_logs); injuries or lines the backend lacks."
 )
 CHAIN_SHEET = (
@@ -59,7 +66,7 @@ async def run(
     if match.game is None:
         data = {"game": game, "date": slate_date, "game_candidates": match.candidates}
         if not games:
-            lines = [f"No games on the {slate_date} Slate."]
+            lines = [f"No games on the {slate_date} Slate. {EMPTY_SLATE}"]
         else:
             lines = [
                 f'"{game}" does not name exactly one game on the {slate_date} Slate. Games: '
@@ -100,8 +107,8 @@ def _for_player(
     for market in sorted((row.get("scores") or {}).keys(), key=market_sort_key):
         scores = row["scores"][market]
         season_window = scores.get("season") or {}
-        season = score_cell(season_score(season_window))
-        last15 = score_cell(season_score(scores.get("last_15") or {}))
+        season = season_score(season_window)
+        last15 = season_score(scores.get("last_15") or {})
         if last15 and season and _same_direction(season["value"], last15["value"]):
             last15 = None
         entry: dict[str, Any] = {
@@ -126,9 +133,19 @@ def _for_player(
         "rank_scale": RANK_SCALE,
         "bases": BASE_ORDER,
         "markets": markets,
-        "limits": limits,
+        "limits": limits + _no_blend_limit(m["season"] for m in markets),
     }
     return ToolOutput(data, _player_lines(data))
+
+
+NO_BLEND_LIMIT = (
+    "The backend sends no Blend for defensive markets (TOV, STL, BLK, STKS); their score is the "
+    "Traditional component alone."
+)
+
+
+def _no_blend_limit(cells: Iterable[dict[str, Any] | None]) -> list[str]:
+    return [NO_BLEND_LIMIT] if any(c and c.get("no_blend_component") for c in cells) else []
 
 
 def _same_direction(a: float, b: float) -> bool:
@@ -180,12 +197,13 @@ def _missing_words(item: str) -> str:
 def _cell_text(cell: dict[str, Any] | None) -> str:
     if cell is None:
         return "none"
-    return f"{cell['label']}{' [thin sample]' if cell['thin'] else ''}"
+    text = f"{cell['label']}{' [thin sample]' if cell['thin'] else ''}"
+    return f"no Blend; {cell['no_blend_component']} {text}" if cell.get("no_blend_component") else text
 
 
 def _driver_text(d: dict[str, Any], opponent: str | None) -> str:
     text = f"driven by {d['base']} ({d['slice']}): {opponent} ranks {d['opponent_rank']} in {d['metric']}"
-    text += f" ({d['vs_league']} vs league)"
+    text += f" ({d['vs_league']} vs league)" if d["vs_league"] else " (% vs league not reported)"
     text += (
         f", {d['diet_share']} of his {d['base']} Diet" if d["diet_share"] else ", no Diet share for this Base"
     )
@@ -232,7 +250,7 @@ def _for_game(
             for market, windows in (player.get("scores") or {}).items():
                 if market in COMBO_MARKETS:
                     continue
-                cell = score_cell(season_score((windows or {}).get("season") or {}))
+                cell = season_score((windows or {}).get("season") or {})
                 if cell is None:
                     continue
                 if cell["thin"]:
@@ -251,7 +269,13 @@ def _for_game(
                 "opponent_toughest": toughest,
             }
         )
-    data = {"game": header, "rank_scale": RANK_SCALE, "teams": teams, "limits": limits}
+    cells = (s["season"] for t in teams for s in t["top_scores"])
+    data = {
+        "game": header,
+        "rank_scale": RANK_SCALE,
+        "teams": teams,
+        "limits": limits + _no_blend_limit(cells),
+    }
     return ToolOutput(data, _game_lines(data))
 
 
