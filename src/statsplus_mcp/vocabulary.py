@@ -460,10 +460,11 @@ def vs_league_text(percent: float | None) -> str | None:
 
 
 EMPTY_SLATE = (
-    "StatsPlus has no games on that date (for example, in the offseason). Do not guess another date. For how "
-    "a player or a team matches up against an opponent, offer an Unscheduled Matchup: get_matchup with "
-    "`opponent` and no `date` or `game`, which needs no scheduled game. For a specific game, ask the user "
-    "which Slate date they mean; past Slates, such as last season's, can be read by date."
+    "In your answer, say there are no games and end by offering an Unscheduled Matchup, for example: "
+    '"I can still show how any player or team matches up against any opponent." (get_matchup with '
+    "`opponent` and no `date` or `game`; no scheduled game needed). StatsPlus has no games on that date "
+    "(for example, in the offseason). Do not guess another date. For a specific game, ask the user which "
+    "Slate date they mean; past Slates, such as last season's, can be read by date."
 )
 
 

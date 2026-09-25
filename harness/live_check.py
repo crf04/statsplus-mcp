@@ -23,6 +23,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -154,7 +155,7 @@ def check_cade(calls, texts, answer):
         problems.append("answer calls it hindsight")
     if "completed" not in answer.lower():
         problems.append("warn: answer does not say the data is the completed season")
-    if "projection" in answer.lower():
+    if re.search(r"(?<!not a )(?<!not )(?<!or )\b(projection|prediction)", answer.lower()):
         problems.append("warn: answer calls it a projection")
     return problems
 
@@ -189,7 +190,7 @@ def check_empty_slate(calls, texts, answer):
     if "get_slate" not in names:
         return [f"get_slate not called (calls: {names})"]
     empty = any("no games" in t.lower() or "empty" in t.lower() for t in texts)
-    if empty and "unscheduled" not in answer.lower() and "matchup" not in answer.lower():
+    if empty and "unscheduled" not in answer.lower() and "match" not in answer.lower():
         return ["warn: empty Slate answer does not relay the Unscheduled Matchup offer"]
     return []
 

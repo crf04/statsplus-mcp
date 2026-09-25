@@ -105,6 +105,8 @@ async def run(
                 + ", ".join(match.candidates)
                 + "."
             ]
+        if date is None:
+            lines.append(RETRY_UNSCHEDULED)
         return ToolOutput(data, lines)
 
     matchup = await api.matchup(str(match.game["game_id"]))
@@ -118,6 +120,14 @@ async def run(
 # --- Unscheduled Matchup -------------------------------------------------------
 
 UNSCHEDULED_HEAD = "Unscheduled Matchup (no scheduled game)"
+UNSCHEDULED_WORDING = (
+    "In your answer, call this an Unscheduled Matchup and say its data is {season}; it is not a game, "
+    "a projection or a prediction."
+)
+RETRY_UNSCHEDULED = (
+    "The user named no date, so answer with an Unscheduled Matchup now: call get_matchup again with "
+    "`opponent` and `player` (or `team`), and no `game` or `date`. Do not stop to ask first."
+)
 NOT_APPLICABLE = (
     "Not applicable to an unscheduled matchup (no game): injuries, posted lines, participants and "
     "head-to-head rows."
@@ -191,6 +201,9 @@ async def _unscheduled(
     context["as_of"] = {
         k: raw.get(k) for k in ("season", "season_defense", "last_15_defense", "player_diets")
     }
+    sections = (matchup.get("experience") or {}).get("sections") or {}
+    if (sections.get("season_defense") or {}).get("context") == "completed_season":
+        context["season_reading"] = "completed season"
     limits = [*extra_limits, *matchup_limits(matchup), NOT_APPLICABLE]
     if not player:
         basis = (matchup.get("experience") or {}).get("participants_basis")
@@ -302,7 +315,12 @@ def _heading(d: dict[str, Any], subject: str) -> str:
         return f"{subject}: {d['game']['label']}, {d['game']['date']} Slate."
     as_of = d["as_of"]
     date = as_of.get("season_defense") or as_of.get("player_diets") or "an unreported date"
-    return f"{UNSCHEDULED_HEAD}, data as of {date}: {subject}, {_as_of_words(as_of)}."
+    completed = "completed " if d.get("season_reading") == "completed season" else ""
+    season = f"the {completed}{as_of.get('season') or 'latest'} season"
+    return (
+        f"{UNSCHEDULED_HEAD}, data as of {date}: {subject}, {completed}{_as_of_words(as_of)}. "
+        f"{UNSCHEDULED_WORDING.format(season=season)}"
+    )
 
 
 def _for_player(

@@ -670,11 +670,22 @@ async def test_unscheduled_offseason_is_the_completed_season_not_hindsight(call)
     text = text_of(result)
     assert "Limit: Defense and Diets are the completed 2025-26 season, the latest data." in text
     assert "hindsight" not in text.casefold()
+    # The first line, not only a trailing limit, tells Claude what to say.
+    first = text.splitlines()[0]
+    assert "vs CHA, completed 2025-26 season (Season defense" in first
+    assert (
+        "In your answer, call this an Unscheduled Matchup and say its data is the completed 2025-26 season; "
+        "it is not a game, a projection or a prediction." in first
+    )
 
 
 async def test_unscheduled_latest_windows_are_not_called_a_completed_season(call):
     text = text_of(await call("get_matchup", UNSCHEDULED))
     assert "completed" not in text and "hindsight" not in text.casefold()
+    assert (
+        "say its data is the 2025-26 season; it is not a game, a projection or a prediction."
+        in (text.splitlines()[0])
+    )
 
 
 async def test_unscheduled_heading_states_every_as_of_date(call):
@@ -1447,6 +1458,20 @@ async def test_an_empty_slate_asks_for_a_date_instead_of_inviting_a_guess(call, 
     # The Unscheduled Matchup answers "how does he match up against X" with no date at all.
     assert "Unscheduled Matchup" in text_of(result)
     assert "`opponent` and no `date` or `game`" in text_of(result)
+    assert "In your answer, say there are no games and end by offering an Unscheduled Matchup" in text_of(
+        result
+    )
+
+
+async def test_a_game_with_no_date_off_the_slate_retries_as_unscheduled(call):
+    # "Pistons at Hornets" with no date: today's Slate has no such game, so Claude must retry
+    # as an Unscheduled Matchup rather than stop and offer one.
+    text = text_of(await call("get_matchup", {"game": "Pistons at Hornets"}, via=_empty_slate()))
+    assert "call get_matchup again with `opponent` and `player` (or `team`), and no `game` or `date`" in text
+    dated = text_of(
+        await call("get_matchup", {"game": "CHA @ DET", "date": "2026-10-28"}, via=_empty_slate())
+    )
+    assert "call get_matchup again" not in dated
 
 
 async def test_the_date_argument_says_not_to_guess_a_future_game(server_for, transport):
