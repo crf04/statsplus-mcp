@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "statsplus-mcp"
+version = "0.1.0"
+description = "MCP server that answers StatsPlus Slate, Matchup, game-log and Target questions from the StatsPlus /api."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=2.2,<3",
+    "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+statsplus-mcp = "statsplus_mcp.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/statsplus_mcp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+# E501: `ruff format` owns line length; long user-facing strings stay unbroken.
+# SIM300: flags `CONSTANT == {...}` assertions as Yoda conditions.
+ignore = ["E501", "RUF001", "RUF002", "RUF003", "SIM300"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["statsplus_mcp", "fixture_api", "parity", "conftest"]

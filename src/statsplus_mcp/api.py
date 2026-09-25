@@ -1,0 +1,160 @@
+"""The StatsPlus /api client: allowlisted, read-only, authenticated.
+
+Only the five read endpoints the MCP needs can be called. Any other path raises
+`EndpointNotAllowed` before a request is built, so no tool can reach a write,
+admin or unrelated route even by mistake.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+import httpx
+
+ALLOWED_PATHS = frozenset(
+    {
+        "/games/slate",
+        "/games/matchup",
+        "/games/game_logs",
+        "/players",
+        "/user/targets/resolve",
+    }
+)
+
+Params = Sequence[tuple[str, str]]
+
+
+class TokenProvider(Protocol):
+    async def token(self) -> str: ...
+
+    def invalidate(self, token: str) -> None:
+        """Drop `token` if it is still the cached one; a newer token is kept."""
+
+
+class EndpointNotAllowed(ValueError):
+    """A path outside the allowlist was requested."""
+
+
+class ConfigurationError(RuntimeError):
+    """Required local configuration is missing."""
+
+
+class APIError(RuntimeError):
+    """The backend returned its documented error shape (or an unreadable failure)."""
+
+    def __init__(self, status: int, code: str, message: str) -> None:
+        super().__init__(f"{status} {code}: {message}")
+        self.status = status
+        self.code = code
+        self.message = message
+
+
+def _flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes"}
+
+
+@dataclass(frozen=True)
+class Settings:
+    base_url: str
+    send_date_to: bool = False  # STATSPLUS_GAME_LOGS_DATE_TO: crf04/statsplus-backend#307 is deployed
+    sheet_filters: bool = False  # STATSPLUS_SHEET_FILTERS: crf04/statsplus-backend#308 is deployed
+    timeout_seconds: float = 20.0
+
+    @classmethod
+    def from_env(cls) -> Settings:
+        return cls(
+            base_url=os.environ.get("STATSPLUS_API_BASE_URL", ""),
+            send_date_to=_flag("STATSPLUS_GAME_LOGS_DATE_TO"),
+            sheet_filters=_flag("STATSPLUS_SHEET_FILTERS"),
+        )
+
+
+def api_root(base_url: str) -> str:
+    """`https://host` or `https://host/api` -> `https://host/api`."""
+
+    root = base_url.strip().rstrip("/")
+    if not root:
+        raise ConfigurationError("Set STATSPLUS_API_BASE_URL to the StatsPlus backend URL.")
+    return root if root.endswith("/api") else f"{root}/api"
+
+
+@dataclass
+class StatsPlusAPI:
+    settings: Settings
+    tokens: TokenProvider
+    transport: httpx.AsyncBaseTransport | None = None
+    _client: httpx.AsyncClient | None = field(default=None, init=False, repr=False)
+
+    def _http(self) -> httpx.AsyncClient:
+        if self._client is None:
+            self._client = httpx.AsyncClient(
+                base_url=api_root(self.settings.base_url),
+                timeout=self.settings.timeout_seconds,
+                transport=self.transport,
+            )
+        return self._client
+
+    async def aclose(self) -> None:
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
+
+    async def get(self, path: str, params: Params = ()) -> Any:
+        if path not in ALLOWED_PATHS:
+            raise EndpointNotAllowed(f"{path!r} is not an allowlisted StatsPlus endpoint.")
+        token, response = await self._send(path, params)
+        if response.status_code == 401:
+            # A revoked or expired ID token: refresh once, then give up. Only the
+            # token that was refused is dropped, so parallel 401s share one exchange.
+            self.tokens.invalidate(token)
+            _, response = await self._send(path, params)
+        if response.status_code >= 400:
+            raise _api_error(response)
+        try:
+            return response.json()
+        except ValueError as error:
+            raise APIError(
+                response.status_code, "invalid_response", "StatsPlus returned a response that is not JSON."
+            ) from error
+
+    async def _send(self, path: str, params: Params) -> tuple[str, httpx.Response]:
+        token = await self.tokens.token()
+        try:
+            response = await self._http().get(
+                path, params=list(params), headers={"Authorization": f"Bearer {token}"}
+            )
+        except httpx.HTTPError as error:
+            raise APIError(
+                0, "network_error", f"StatsPlus could not be reached ({type(error).__name__})."
+            ) from error
+        return token, response
+
+    # Typed helpers, one per allowlisted endpoint.
+
+    async def slate(self, date: str | None) -> dict[str, Any]:
+        return await self.get("/games/slate", [("date", date)] if date else [])
+
+    async def matchup(self, game_id: str) -> dict[str, Any]:
+        return await self.get("/games/matchup", [("game_id", game_id)])
+
+    async def game_logs(self, params: Params) -> dict[str, Any]:
+        return await self.get("/games/game_logs", params)
+
+    async def players(self) -> list[str]:
+        return await self.get("/players")
+
+    async def targets_resolve(self, date: str | None) -> dict[str, Any]:
+        return await self.get("/user/targets/resolve", [("date", date)] if date else [])
+
+
+def _api_error(response: httpx.Response) -> APIError:
+    try:
+        error = response.json().get("error")
+    except (ValueError, AttributeError):
+        error = None
+    if isinstance(error, dict):
+        return APIError(response.status_code, str(error.get("code", "error")), str(error.get("message", "")))
+    return APIError(response.status_code, "http_error", "StatsPlus returned an unexpected error.")
