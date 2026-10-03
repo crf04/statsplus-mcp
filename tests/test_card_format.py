@@ -16,7 +16,7 @@ globalThis.window = { parent: { postMessage() {} }, addEventListener() {} };
 globalThis.document = { documentElement: { style: { setProperty() {} }, dataset: {} }, body: {}, addEventListener() {} };
 globalThis.ResizeObserver = class { observe() {} };
 eval(require("fs").readFileSync(process.argv[1], "utf8"));
-console.log(JSON.stringify(JSON.parse(process.argv[2]).map(window.sp.pct)));
+console.log(JSON.stringify(JSON.parse(require("fs").readFileSync(0, "utf8")).map(window.sp.pct)));
 """
 VALUES = [
     -0.0047,
@@ -38,7 +38,7 @@ VALUES = [
 
 def card_pct(values):
     out = subprocess.run(
-        ["node", "-e", RUN, str(BRIDGE), json.dumps(values)], capture_output=True, text=True, check=True
+        ["node", "-e", RUN, str(BRIDGE)], input=json.dumps(values), capture_output=True, text=True, check=True
     ).stdout
     return json.loads(out)
 
