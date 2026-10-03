@@ -207,6 +207,8 @@ def main() -> None:  # pragma: no cover - process entry point; exercised by depl
     import asyncio
 
     logging.basicConfig(level=logging.INFO)
+    # httpx logs every request URL at INFO, and the Firebase token exchange carries the API key in its query.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = RemoteSettings.from_env()
 
     async def run() -> None:

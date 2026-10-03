@@ -38,7 +38,9 @@ const errors = [];
 fs.mkdirSync(new URL("screenshots/", import.meta.url), { recursive: true });
 for (const j of jobs) {
   const page = await browser.newPage({
-    viewport: { width: j.width + 40, height: 1000 },
+    // Taller than the tallest card (phone Matchup ~2300px): a shorter viewport leaves the
+    // iframe below the fold unpainted in the #slot screenshot.
+    viewport: { width: j.width + 40, height: 3200 },
     deviceScaleFactor: 2,
     colorScheme: j.theme,
   });

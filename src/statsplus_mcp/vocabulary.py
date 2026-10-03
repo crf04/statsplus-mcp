@@ -551,7 +551,7 @@ def vocabulary_markdown(sheet_filters: bool = False) -> str:
         " facts and decline the pick.",
         "- Injuries, posted lines or Last 15 defense for past Slates when the backend has none.",
         "- Opponent ranks as of a past date: game-log opponent ranks use the whole season as of today.",
-        "- Each game's opponent rank, and a game count for season averages: the backend reports neither.",
+        "- Each game's opponent rank: the backend does not report it.",
     ]
     return "\n".join(lines) + "\n"
 

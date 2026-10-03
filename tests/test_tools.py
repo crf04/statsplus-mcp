@@ -826,7 +826,8 @@ async def test_game_logs_shape_and_oldest_first(call):
         **{k: backend["averages"][0][k] for k in ("MIN", "PTS", "REB", "AST")},
     }
     assert data["season_averages"] == {
-        k: backend["season_averages"][0][k] for k in ("MIN", "PTS", "REB", "AST")
+        "games": 64,
+        **{k: backend["season_averages"][0][k] for k in ("MIN", "PTS", "REB", "AST")},
     }
     applied = data["applied"]
     assert applied["filters"] == [
@@ -1191,13 +1192,17 @@ async def test_an_invalid_season_is_an_error(call, transport):
 async def test_game_logs_say_what_the_backend_does_not_report(call):
     result = await call("query_game_logs", CALLS["query_game_logs"])
     data = result.structured_content
-    assert "games" not in data["season_averages"]
     assert all(g["opp_rank"] is None for g in data["games"])
-    assert "StatsPlus reports no game count for the season averages." in data["limits"]
     assert any("does not report each game's opponent rank (opp_rank is null)" in x for x in data["limits"])
-    text = text_of(result)
-    assert "Season averages (StatsPlus, no game count reported)" in text
-    assert "None" not in text
+    assert "None" not in text_of(result)
+
+
+async def test_season_averages_carry_the_backend_season_game_count(call):
+    result = await call("query_game_logs", CALLS["query_game_logs"])
+    data = result.structured_content
+    assert data["season_averages"]["games"] == 64
+    assert not any("no game count" in x for x in data["limits"])
+    assert "Season averages (StatsPlus, 64 games): " in text_of(result)
 
 
 async def test_game_logs_row_filters_are_refused_while_off(call, transport):

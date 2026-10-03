@@ -62,7 +62,24 @@
 window.sp = {
   esc: (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])),
   minus: (s) => String(s).replace(/^-/, "−"),
-  pct: (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(Math.round(v * 100))}%`,
+  // Same as the tool text (vocabulary._percent): one decimal below 1% so a small score never reads as "−0%".
+  pct: (v) => {
+    const p = v * 100;
+    if (window.sp.fixed(Math.abs(p), 1) === "0.0") return "0%";
+    return `${p > 0 ? "+" : "−"}${window.sp.fixed(Math.abs(p), Math.abs(p) < 0.95 ? 1 : 0)}%`;
+  },
+  // Python's format(a, f".{d}f") for 0 <= a < 1e21 and d <= 1 (card percents): round the exact binary value
+  // half to even, where toFixed rounds ties up. Below 0.01 it is zero at d <= 1, and toPrecision would go exponential.
+  fixed: (a, d) => {
+    if (a < 0.01) return (0).toFixed(d);
+    const [whole, frac = ""] = a.toPrecision(60).split(".");
+    const rest = frac.slice(d);
+    let n = BigInt(whole + frac.slice(0, d));
+    const tail = rest.slice(1).replace(/0+$/, "");
+    if (rest[0] > "5" || (rest[0] === "5" && (tail !== "" || n % 2n === 1n))) n += 1n;
+    const s = n.toString().padStart(d + 1, "0");
+    return d ? `${s.slice(0, -d)}.${s.slice(-d)}` : s;
+  },
   ordinal: (n) => { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); },
   // The web app's Selection-card wash: greener up, redder down, capped alpha.
   wash: (v) => {
