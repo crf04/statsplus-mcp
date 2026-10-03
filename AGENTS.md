@@ -138,7 +138,6 @@ gate when a card changes.
 These are backend facts, not MCP choices. Never fill them with invented values;
 the text and `limits` state them (card work in crf04/statsplus-mcp#2 must too).
 
-- `season_averages` carries no game count, so the MCP reports none.
 - `games[].opp_rank` is always null: the backend returns no per-game opponent
   rank, and game-log rankings are whole-season as of today. The Slate and Matchup
   Defense Sheet ranks are Season ranks for only the teams on that Slate, taken at
