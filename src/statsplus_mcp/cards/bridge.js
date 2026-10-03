@@ -62,7 +62,12 @@
 window.sp = {
   esc: (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])),
   minus: (s) => String(s).replace(/^-/, "−"),
-  pct: (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(Math.round(v * 100))}%`,
+  // Same as the tool text (vocabulary._percent): one decimal below 1% so a small score never reads as "−0%".
+  pct: (v) => {
+    const p = v * 100;
+    if (Math.round(p * 10) === 0) return "0%";
+    return `${p > 0 ? "+" : "−"}${Math.abs(p).toFixed(Math.abs(p) < 0.95 ? 1 : 0)}%`;
+  },
   ordinal: (n) => { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); },
   // The web app's Selection-card wash: greener up, redder down, capped alpha.
   wash: (v) => {
