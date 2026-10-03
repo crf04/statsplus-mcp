@@ -18,13 +18,32 @@ globalThis.ResizeObserver = class { observe() {} };
 eval(require("fs").readFileSync(process.argv[1], "utf8"));
 console.log(JSON.stringify(JSON.parse(process.argv[2]).map(window.sp.pct)));
 """
-VALUES = [-0.0047, 0.004, -0.001, -0.0004, 0, 0.0613, -0.0935, 0.0096, -0.0094]
+VALUES = [-0.0047, 0.004, -0.001, -0.0004, 0, 0.0613, -0.0935, 0.0096, -0.0094, -0.0005, 0.0025, -0.025]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_card_percent_matches_the_tool_text():
+def card_pct(values):
     out = subprocess.run(
-        ["node", "-e", RUN, str(BRIDGE), json.dumps(VALUES)], capture_output=True, text=True, check=True
+        ["node", "-e", RUN, str(BRIDGE), json.dumps(values)], capture_output=True, text=True, check=True
     ).stdout
-    assert json.loads(out) == ["−0.5%", "+0.4%", "−0.1%", "0%", "0%", "+6%", "−9%", "+1%", "−0.9%"]
-    assert json.loads(out) == [percent_text(v).replace("-", "−") for v in VALUES]
+    return json.loads(out)
+
+
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+
+
+@needs_node
+def test_card_percent_reads_like_the_tool_text():
+    assert card_pct(VALUES) == [
+        "−0.5%", "+0.4%", "−0.1%", "0%", "0%", "+6%", "−9%", "+1%", "−0.9%", "−0.1%", "+0.2%", "−2%",
+    ]  # fmt: skip
+
+
+@needs_node
+def test_card_percent_matches_the_tool_text_on_every_six_decimal_score_near_a_boundary():
+    # Backend scores carry about six decimals; sweep them across 0, the 0.95% switch and the 2.5% tie.
+    values = [
+        k / 1_000_000
+        for r in (range(-12_000, 12_001), range(24_000, 26_001), range(-26_000, -23_999))
+        for k in r
+    ]
+    assert card_pct(values) == [percent_text(v).replace("-", "−") for v in values]
