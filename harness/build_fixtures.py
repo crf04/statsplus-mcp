@@ -1,0 +1,94 @@
+"""Build real, tool-shaped structuredContent fixtures for the card render harness.
+
+Calls the tool `run()` functions directly against `tests/fixtures` (through
+`FixtureTransport`), so the harness renders cards from data shaped exactly
+like the real server's `structuredContent` — including the empty and thin
+(<5 games) game-log states, which the fixture `/api` cannot produce on its
+own since it always serves the same 11-row fixture regardless of the query.
+
+Run: `.venv/bin/python harness/build_fixtures.py`. Writes harness/fixtures/*.json.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+from copy import deepcopy
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+HERE = Path(__file__).parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+from fixture_api import TODAY, FixtureTransport, load, make_api  # noqa: E402
+from statsplus_mcp.results import ToolOutput  # noqa: E402
+from statsplus_mcp.tools import game_logs, matchup, slate  # noqa: E402
+from statsplus_mcp.tools.game_logs import VsFilter  # noqa: E402
+
+OUT = HERE / "fixtures"
+DATE = "2026-04-10"
+GAME = "DET @ CHA"
+PLAYER = "Cade Cunningham"
+FILTER = [VsFilter(filter="Play type: PnR ball handler", ranks=[1, 8])]
+
+
+def _write(name: str, output: ToolOutput) -> None:
+    """The same {structured, text} shape harness/smoke_stdio.py saves to out/*.json."""
+
+    OUT.mkdir(exist_ok=True)
+    (OUT / name).write_text(json.dumps({"structured": output.data, "text": output.text}, indent=2) + "\n")
+
+
+def _average(rows: list[dict[str, Any]], keys: list[str]) -> dict[str, float]:
+    return {k: round(sum(r[k] for r in rows) / len(rows), 2) for k in keys}
+
+
+async def _game_logs_with(handler_body: dict[str, Any] | None, **kwargs: Any) -> ToolOutput:
+    overrides = {}
+    if handler_body is not None:
+
+        def handler(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json=deepcopy(handler_body))
+
+        overrides = {"/games/game_logs": handler}
+    api = make_api(FixtureTransport(overrides))
+    return await game_logs.run(api, today=lambda: TODAY, **kwargs)
+
+
+async def build() -> None:
+    api = make_api(FixtureTransport())
+
+    _write("slate.json", await slate.run(api, DATE, sheet_filters=False))
+    _write("matchup.json", await matchup.run(api, GAME, DATE, PLAYER, sheet_filters=False))
+
+    common = {
+        "player": PLAYER,
+        "last_n": None,
+        "season": None,
+        "market": "PTS",
+        "send_date_to": False,
+        "sheet_filters": False,
+    }
+    _write("game-logs.json", await _game_logs_with(None, vs=FILTER, date=DATE, **common))
+
+    body = load("game-logs-cade-cunningham.json")
+    rows = sorted(body["game_logs"], key=lambda r: r["GAME_DATE"])
+    thin_rows = rows[-3:]
+    thin_body = {
+        **body,
+        "game_logs": thin_rows,
+        "averages": [_average(thin_rows, ["MIN", "PTS", "REB", "AST"])],
+    }
+    _write("game-logs-thin.json", await _game_logs_with(thin_body, vs=None, date=None, **common))
+
+    empty_body = {**body, "game_logs": [], "averages": []}
+    _write("game-logs-empty.json", await _game_logs_with(empty_body, vs=FILTER, date=DATE, **common))
+
+
+if __name__ == "__main__":
+    asyncio.run(build())

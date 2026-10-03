@@ -11,6 +11,6 @@ else
     PYTHON_BIN="${PYTHON:-python3}"
 fi
 
-"$PYTHON_BIN" -m ruff check src tests
-"$PYTHON_BIN" -m ruff format --check src tests
+"$PYTHON_BIN" -m ruff check src tests harness scripts
+"$PYTHON_BIN" -m ruff format --check src tests harness scripts
 "$PYTHON_BIN" -m pytest

@@ -21,6 +21,10 @@ class ToolOutput:
     data: dict[str, Any]
     lines: list[str] = field(default_factory=list)
     error: bool = False  # an invalid argument: returned as a tool error, like an invalid date
+    # A result that answered anyway despite a transient backend problem (e.g. get_slate's per-game
+    # Matchup fetch failing for one game): not a tool error, but ops.cache must never hold onto it,
+    # since the next call might not hit the same problem (crf04/statsplus-mcp review O1).
+    degraded: bool = False
 
     @property
     def text(self) -> str:

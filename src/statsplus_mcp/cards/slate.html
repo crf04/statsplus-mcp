@@ -1,0 +1,105 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>StatsPlus Slate card</title>
+<style>
+/*SHARED_CSS*/
+  /* A leaderboard of Matchup Score components: each Base is ranked on its
+     own, so a player appears once per strong Base. The card shows the top 8;
+     the text answer carries the rest and every game. */
+  .list { margin: 10px 0 0; padding: 0; list-style: none; }
+  .item { display: grid; grid-template-columns: 18px 1fr 44px 58px; gap: 2px 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+  .rank { font-family: var(--mono); font-size: 12px; color: var(--faint); text-align: right; }
+  .who { min-width: 0; }
+  .name { font-weight: var(--font-weight-medium, 500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ctx { color: var(--muted); font-size: var(--font-text-xs-size, 12px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ctx .opp { font-family: var(--mono); color: var(--fg); }
+  .ctx .base { color: var(--fg); font-weight: var(--font-weight-medium, 500); }
+  .mkt { font-size: 12px; font-weight: var(--font-weight-semibold, 600); letter-spacing: 0.03em; text-align: center; border: 1px solid var(--line-strong); border-radius: 4px; line-height: 20px; }
+  .item .pill { line-height: 24px; }
+  /* Desktop: one line per entry (name, then Base · slice · opponent). */
+  @media (min-width: 521px) {
+    .item { padding: 6px 0; }
+    .who { display: flex; align-items: baseline; gap: 10px; }
+    .name { flex: 0 0 auto; max-width: 48%; }
+    .ctx { flex: 1 1 auto; }
+  }
+  .games { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--faint); font-size: 10.5px; font-family: var(--mono); }
+  .short { display: none; }
+  @media (max-width: 420px) {
+    .item { grid-template-columns: 16px 1fr 40px 54px; gap: 2px 8px; }
+    .ctx { white-space: normal; }
+    .long { display: none; } .short { display: inline; }
+  }
+</style>
+</head>
+<body>
+<div id="root" class="empty">Loading Slate…</div>
+<script>
+  // Desktop shows the top 8; below the card's own phone breakpoint (matching
+  // the `min-width: 521px` desktop layout above) a clipped card shows 6.
+  const SHOWN_DESKTOP = 8, SHOWN_PHONE = 6;
+  const isPhoneWidth = () => (document.documentElement.clientWidth || window.innerWidth) < 521;
+  let last = null;
+  const render = function (d) {
+    const { esc, pct, day, wash, ordinal, SHORT } = window.sp;
+    const root = document.getElementById("root");
+    if (!d || !d.games) { root.className = "empty"; root.textContent = "No Slate data."; return; }
+    root.className = "card";
+    const SHOWN = isPhoneWidth() ? SHOWN_PHONE : SHOWN_DESKTOP;
+    if (!d.top.length) {
+      root.innerHTML = `<div class="head"><div class="title">${esc(day(d.date))} Slate</div><div class="brand">StatsPlus</div></div>
+        <p class="sub">${d.games.length ? `${d.games.length} games, but no scores that are not thin.` : "No games on this date."}</p>`;
+      return;
+    }
+    const items = d.top.slice(0, SHOWN).map((t, i) => {
+      const opp = t.game.replace(t.team, "").replace(/[@\s]/g, "");
+      const ctx = t.driver
+        ? `<span class="base"><span class="long">${esc(t.base)}</span><span class="short">${esc(SHORT[t.base] || t.base)}</span></span> · ${esc(t.driver.slice)} · <span class="opp">${esc(opp)} ${ordinal(t.driver.opponent_rank)}</span>`
+        : `<span class="base"><span class="long">${esc(t.base)}</span><span class="short">${esc(SHORT[t.base] || t.base)}</span></span> · <span class="opp">${esc(opp)}</span>`;
+      return `<li class="item">
+        <span class="rank">${i + 1}</span>
+        <div class="who">
+          <div class="name">${esc(t.player)}</div>
+          <div class="ctx">${ctx}</div>
+        </div>
+        <span class="mkt">${esc(t.market)}</span>
+        <span class="pill" style="${wash(t.component.value)}" title="${esc(t.component.label)}">${pct(t.component.value)}</span>
+      </li>`;
+    }).join("");
+    const more = d.top.length - SHOWN;
+    root.innerHTML = `
+      <div class="head">
+        <div class="title">${esc(day(d.date))} Slate <span class="sub">${d.game_count} games</span></div>
+        <div class="brand">StatsPlus</div>
+      </div>
+      <div class="sub">Top ${esc(d.score_window)} Matchup Score components, each Base ranked on its own · opponent rank, 1st = allows most</div>
+      <ol class="list">${items}</ol>
+      <div class="games">${d.games.map((g) => `<span>${esc(g.label)}</span>`).join("")}</div>
+      <div class="foot">
+        <p>${more > 0 ? `${more} more in the answer · ` : ""}${d.excluded_thin} thin components excluded</p>
+        ${(d.limits || []).filter((l) => !/^Thin /.test(l)).map((l) => `<p>${esc(l)}</p>`).join("")}
+      </div>`;
+  };
+  window.renderCard = function (d) {
+    last = d;
+    render(d);
+  };
+  // Re-render on host resize so the 8/6 shown-entry switch (SHOWN_DESKTOP/SHOWN_PHONE)
+  // reacts when the card crosses the phone breakpoint after the initial render.
+  let lastIsPhone = isPhoneWidth();
+  new ResizeObserver(() => {
+    const isPhone = isPhoneWidth();
+    if (isPhone !== lastIsPhone && last) {
+      lastIsPhone = isPhone;
+      render(last);
+    }
+  }).observe(document.body);
+</script>
+<script>
+/*BRIDGE_JS*/
+</script>
+</body>
+</html>

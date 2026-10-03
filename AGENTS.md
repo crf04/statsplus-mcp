@@ -29,16 +29,29 @@ simpler; ask for one only when a number would otherwise be wrong.
 
 | Path | Role |
 | --- | --- |
-| `src/statsplus_mcp/server.py` | Builds the `MCPServer`: the four tools and the `statsplus://vocabulary` resource |
+| `src/statsplus_mcp/server.py` | Builds the `MCPServer`: the four tools and the `statsplus://vocabulary` resource. Its `call()` dispatch owns limits -> cache -> run -> log for every tool call, and passes the OAuth kwargs (`auth_server_provider`/`auth`/`auth_errors`/`auth_error_text`) through to `MCPServer` and the remote server |
 | `src/statsplus_mcp/api.py` | The `/api` client, the endpoint allowlist and the backend error shape |
+| `src/statsplus_mcp/envutil.py` | The env-var parsers (`flag`, `required`, `env_int`, `env_float`) shared by `api.Settings`, `remote.settings.RemoteSettings` and `ops`' settings |
 | `src/statsplus_mcp/auth_local.py` | The owner's Firebase refresh token exchanged for a cached ID token (stdio) |
+| `src/statsplus_mcp/firebase_tokens.py` | The Firebase Secure Token refresh-exchange and its ~55-minute ID-token cache, shared by `auth_local.py` and `remote/token_provider.py` |
+| `src/statsplus_mcp/__main__.py` | `python -m statsplus_mcp` entry point; calls `server.main` |
 | `src/statsplus_mcp/vocabulary.py` | Filter labels, Bases, the 1-30 rank scale, rank encoding, score labels, the resource text |
 | `src/statsplus_mcp/resolve.py` | Game names and player names mapped to backend identities, or `needs_choice` |
 | `src/statsplus_mcp/results.py` | The `CallToolResult` wrapper: text always, `structuredContent` only for MCP Apps clients |
 | `src/statsplus_mcp/tools/` | One module per tool, plus `matchup_reading.py`, shared by Slate and Matchup |
+| `src/statsplus_mcp/cards/` | The Slate, Matchup and Game-log `ui://` cards (crf04/statsplus-mcp#2): `shared.css` and `bridge.js` are inlined into each card at serve time |
+| `src/statsplus_mcp/ops/` | Per-uid limits (`limits.py`), the shared Slate/Matchup cache (`cache.py`) and the structured tool-call log (`call_log.py`), wired into `server.py`'s dispatch (crf04/statsplus-mcp#4) |
+| `src/statsplus_mcp/remote/` | The remote (Streamable HTTP) server (crf04/statsplus-mcp#3): `app.py` builds it over `server.build_server`; `provider.py` is the OAuth authorization server (DCR, `/authorize` -> `/login`, the token endpoint); `login.py` serves the Firebase sign-in page; `firebase.py` verifies ID tokens against Google's JWKS; `grants.py`/`postgres_grants.py` and `clients.py`/`postgres_clients.py` are the grant and DCR-client stores (`GrantStore`/`ClientStore`, each with an in-memory test impl and the Postgres one Railway runs); `token_provider.py` is the per-grant `TokenProvider` for `/api`; `crypto.py` encrypts/hashes what those stores hold at rest; `oauth_models.py`/`tokens.py`/`settings.py` are the SDK model subclasses, random-token generation and env-var configuration |
+| `migrations/` | `*.sql`, applied in filename order by `scripts/migrate.py`; each is idempotent (`CREATE TABLE IF NOT EXISTS`) |
+| `scripts/migrate.py` | Applies `migrations/*.sql` to `DATABASE_URL`; run before every remote deploy (`railway.json`'s `preDeployCommand`) |
+| `railway.json`, `runtime.txt` | Railway's deploy config for `statsplus-mcp-remote` (build, pre-deploy migration, start command, restart policy) and its Python version |
 | `tests/fixtures/` | `/api` responses built from the backend documentation |
 | `tests/fixture_api.py` | An httpx transport that serves those fixtures and records every request |
 | `tests/smoke_server.py` | The real server on stdio over the fixture transport, for the smoke test |
+| `tests/remote/` | Tests for `src/statsplus_mcp/remote/`: `conftest.py`'s `postgres_dsn` fixture is a throwaway local Postgres cluster for `test_postgres_grants.py`/`test_postgres_clients.py`; `*_store_behavior.py` are the behavior suites both the in-memory and Postgres store run; `test_app_http.py`/`test_app_tool_calls.py` exercise the built app end to end over an in-process ASGI transport |
+| `harness/` | Renders the served cards through the official MCP Apps host bridge; see [Cards](#cards) |
+| `harness/host.js` | `window.mountCard`: builds the real `AppBridge` host side (theme/size CSS variables, message log) around an iframe, bundled by esbuild into `host.bundle.js` |
+| `harness/render.mjs` | Drives `host.bundle.js` in headless Chromium for each card x variant, asserts no console errors/horizontal overflow/DOM regressions, and writes `screenshots/*.png` |
 
 ## Rules every change keeps
 
@@ -77,16 +90,54 @@ simpler; ask for one only when a number would otherwise be wrong.
   reasons from the text, and `tests/parity.py` enforces this.
 - **Ids stay server-side.** Game ids and canonical player ids never appear in a
   result.
-- **SDK traps (crf04/statsplus#79).** When the cards arrive (crf04/statsplus-mcp#2),
-  register the `Apps` UI tools first and build `MCPServer(extensions=[apps])` last.
+- **SDK traps (crf04/statsplus#79).** `get_slate`, `get_matchup` and
+  `query_game_logs` are registered on the `Apps` extension with
+  `apps.tool(resource_uri=...)` before `MCPServer(extensions=[apps])` is built;
+  a UI tool registered afterwards would be silently dropped. `get_targets`
+  carries no card, so it is added with `server.add_tool` after construction.
   Never annotate a tool as returning a bare `dict`.
+
+## Cards
+
+Slate, Matchup and Game-log cards (crf04/statsplus-mcp#2, design in
+crf04/statsplus#83) render `structuredContent` only; the tool text states every
+fact a card shows, so a non-Apps client reads the same answer. `get_targets`
+and `get_matchup` without a player stay text-only, by design.
+
+- The cards are self-contained: no CDN, no network, no dependency beyond
+  `cards/shared.css` and `cards/bridge.js`, both inlined at serve time
+  (`server.build_card`).
+- A card renders defensively: a Matchup driver's `vs_league` or `diet_share`
+  can be null, a Slate entry's `driver` can be null, and a game-log's
+  `averages` / `season_averages` / `display` can be null (no games matched).
+  Never assume a field the tool documents as nullable is present.
+- The game-log card shows the tool's own precomputed `display` block (per 36,
+  games over the line) rather than recomputing that arithmetic in JS: the
+  values must match the tool text exactly (crf04/statsplus#91's "no computed
+  statistics" amendment), and a second computation path could drift from it.
+- `harness/` renders the served cards through the official host-side
+  `AppBridge` (`@modelcontextprotocol/ext-apps`), which schema-checks every
+  message:
+  1. `.venv/bin/python harness/build_fixtures.py` — builds real, tool-shaped
+     `structuredContent` fixtures for the empty and thin (<5 games) game-log
+     states, which the fixture `/api` cannot produce on its own.
+  2. `.venv/bin/python harness/smoke_stdio.py` — drives the real server over
+     real stdio and saves each served card (`harness/out/`, gitignored).
+  3. `cd harness && npm install && npm run render` — renders every card at
+     640px and 340px, light and dark, through the real `AppBridge`; fails on
+     any console error or horizontal overflow. Needs Node and a Chromium/Chrome
+     binary; set `CHROMIUM_PATH` if `playwright-core` cannot find one.
+     Screenshots land in `harness/screenshots/` (gitignored).
+
+The harness is not part of `./scripts/check.sh` (it needs Node and a browser
+binary neither the Python venv nor CI necessarily has); run it alongside the
+gate when a card changes.
 
 ## Known gaps
 
 These are backend facts, not MCP choices. Never fill them with invented values;
 the text and `limits` state them (card work in crf04/statsplus-mcp#2 must too).
 
-- `season_averages` carries no game count, so the MCP reports none.
 - `games[].opp_rank` is always null: the backend returns no per-game opponent
   rank, and game-log rankings are whole-season as of today. The Slate and Matchup
   Defense Sheet ranks are Season ranks for only the teams on that Slate, taken at
@@ -116,6 +167,15 @@ the text and `limits` state them (card work in crf04/statsplus-mcp#2 must too).
 - Setup: `python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"` (Python 3.11
   or later).
 - Run on stdio: `.venv/bin/statsplus-mcp`, or `.venv/bin/python -m statsplus_mcp`.
-  The environment variables are listed in [README.md](README.md).
+  Run remote: `.venv/bin/statsplus-mcp-remote` (crf04/statsplus-mcp#3), after
+  `.venv/bin/python scripts/migrate.py` against `DATABASE_URL`. The environment
+  variables for both are listed in [README.md](README.md).
 - Tests never touch the network. The `/api` is served from fixtures, Google's
   token endpoint is mocked, and the stdio smoke test starts `tests/smoke_server.py`.
+  The one exception is `tests/remote/test_postgres_grants.py` and
+  `test_postgres_clients.py`: they start a throwaway local Postgres cluster
+  (`tests/remote/conftest.py`'s `postgres_dsn` fixture, via `initdb`/`pg_ctl` on
+  `PATH`) and run the same behavior suite as the in-memory store against it.
+  Without `initdb`/`pg_ctl`/`psql` on `PATH`, those two tests skip themselves
+  rather than fail; the Postgres-backed stores are then exercised only by their
+  in-memory counterpart's tests for that run.

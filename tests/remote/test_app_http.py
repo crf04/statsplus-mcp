@@ -1,0 +1,428 @@
+"""End-to-end HTTP tests against the Starlette app `build_remote_server` returns:
+discovery, DCR, `/authorize` + PKCE, `/token`, refresh rotation and the audience
+check, all over an in-process ASGI transport (no network, no real Firebase).
+
+Firebase sign-in is exercised for real (a genuine signed JWT verified against a
+`StaticJWKS`) up through `/login` and `/login/callback`; only the browser's
+`signInWithPopup` step is out of reach here and is stubbed by calling the
+callback directly with a token this test mints, exactly as the login page's own
+JS would post what Firebase gave it.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import pytest
+from cryptography.fernet import Fernet
+
+from remote.test_firebase import PROJECT_ID, _jwk, _token, keypair  # noqa: F401
+from statsplus_mcp.remote.app import build_remote_server
+from statsplus_mcp.remote.clients import InMemoryClientStore
+from statsplus_mcp.remote.firebase import StaticJWKS
+from statsplus_mcp.remote.grants import InMemoryGrantStore
+from statsplus_mcp.remote.settings import RemoteSettings
+
+ISSUER = "https://mcp.statsplus.test"
+
+
+def _firebase_handler(request: httpx.Request) -> httpx.Response:
+    """A Firebase exchange that always succeeds, echoing back whatever refresh token was
+    presented (used by both `/login/callback`'s exchange and a `/token` refresh's). `user_id`
+    is derived from the refresh token by this test module's own naming convention
+    (`firebase-refresh-<n>` <-> `uid-<n>`, e.g. every `_sign_in` call here defaults to
+    `firebase-refresh-1`/`uid-1`): `complete_login` requires it to match the signed-in
+    `id_token`'s uid (review round 2, RR5)."""
+
+    body = request.read().decode()
+    refresh_token = dict(pair.split("=") for pair in body.split("&"))["refresh_token"]
+    return httpx.Response(
+        200,
+        json={
+            "id_token": f"id-token-for-{refresh_token}",
+            "refresh_token": refresh_token,
+            "expires_in": "3600",
+            "user_id": "uid-" + refresh_token.removeprefix("firebase-refresh-"),
+        },
+    )
+
+
+@pytest.fixture
+def app_and_key(keypair):  # noqa: F811 (the fixture imported above)
+    private_key, public_key = keypair
+    settings = RemoteSettings(
+        api_base_url="https://statsplus.test",
+        firebase_api_key="web-api-key",
+        firebase_project_id=PROJECT_ID,
+        database_url="postgresql://unused",
+        encryption_key=Fernet.generate_key(),
+        issuer_url=ISSUER,
+    )
+    server = build_remote_server(
+        settings=settings,
+        grant_store=InMemoryGrantStore(),
+        client_store=InMemoryClientStore(),
+        jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
+        firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(_firebase_handler)),
+    )
+    return server.streamable_http_app(), private_key, server
+
+
+@pytest.fixture
+async def client(app_and_key):
+    app, _private_key, _server = app_and_key
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url=ISSUER) as c:
+        yield c
+
+
+def _pkce_pair() -> tuple[str, str]:
+    verifier = "a" * 64
+    digest = hashlib.sha256(verifier.encode()).digest()
+    challenge = base64.urlsafe_b64encode(digest).decode().rstrip("=")
+    return verifier, challenge
+
+
+async def _register_client(client: httpx.AsyncClient, redirect_uri: str) -> dict:
+    response = await client.post(
+        "/register",
+        json={
+            "redirect_uris": [redirect_uri],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+            "token_endpoint_auth_method": "none",
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def _sign_in(
+    client: httpx.AsyncClient, private_key, *, redirect_uri: str, resource: str, uid: str = "uid-1"
+) -> tuple[dict, str, str]:
+    """Registers a client, drives /authorize -> /login -> /login/callback, and returns
+    (client_info, code, code_verifier)."""
+
+    client_info = await _register_client(client, redirect_uri)
+    verifier, challenge = _pkce_pair()
+    authorize = await client.get(
+        "/authorize",
+        params={
+            "client_id": client_info["client_id"],
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "state": "the-state",
+            "resource": resource,
+        },
+        follow_redirects=False,
+    )
+    assert authorize.status_code == 302, authorize.text
+    login_url = authorize.headers["location"]
+    flow_id = login_url.split("flow=")[1]
+
+    login_page = await client.get("/login", params={"flow": flow_id})
+    assert login_page.status_code == 200
+    assert "signInWithPopup" in login_page.text
+
+    id_token = _token(private_key, "key-1", uid=uid)
+    callback = await client.post(
+        "/login/callback", json={"flow": flow_id, "id_token": id_token, "refresh_token": "firebase-refresh-1"}
+    )
+    assert callback.status_code == 200, callback.text
+    redirect_url = callback.json()["redirect"]
+    assert redirect_url.startswith(redirect_uri)
+    assert "state=the-state" in redirect_url
+    code = dict(pair.split("=") for pair in redirect_url.split("?", 1)[1].split("&"))["code"]
+    return client_info, code, verifier
+
+
+@pytest.mark.anyio
+async def test_protected_resource_metadata(client: httpx.AsyncClient) -> None:
+    response = await client.get("/.well-known/oauth-protected-resource/mcp")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["resource"] == f"{ISSUER}/mcp"
+    assert body["authorization_servers"] == [ISSUER + "/"] or body["authorization_servers"] == [ISSUER]
+
+
+@pytest.mark.anyio
+async def test_authorization_server_metadata(client: httpx.AsyncClient) -> None:
+    response = await client.get("/.well-known/oauth-authorization-server")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["authorization_endpoint"] == f"{ISSUER}/authorize"
+    assert body["token_endpoint"] == f"{ISSUER}/token"
+    assert body["registration_endpoint"] == f"{ISSUER}/register"
+    assert body["code_challenge_methods_supported"] == ["S256"]
+    assert "statsplus.read" in body["scopes_supported"]
+
+
+@pytest.mark.anyio
+async def test_calling_a_tool_without_a_token_is_401_with_www_authenticate(client: httpx.AsyncClient) -> None:
+    response = await client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        headers={"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18"},
+    )
+    assert response.status_code == 401
+    www_auth = response.headers["www-authenticate"]
+    assert "resource_metadata=" in www_auth
+    assert "/.well-known/oauth-protected-resource/mcp" in www_auth
+
+
+@pytest.mark.anyio
+async def test_dynamic_client_registration(client: httpx.AsyncClient) -> None:
+    info = await _register_client(client, "https://claude.ai/api/mcp/auth_callback")
+    assert info["client_id"]
+    assert info["redirect_uris"] == ["https://claude.ai/api/mcp/auth_callback"]
+
+
+@pytest.mark.anyio
+async def test_registration_refuses_an_unlisted_redirect_uri(client: httpx.AsyncClient) -> None:
+    response = await client.post(
+        "/register",
+        json={
+            "redirect_uris": ["https://evil.example/callback"],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+        },
+    )
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_redirect_uri"
+
+
+@pytest.mark.anyio
+async def test_authorize_with_pkce_through_login_to_a_token(client: httpx.AsyncClient, app_and_key) -> None:
+    _app, private_key, _server = app_and_key
+    resource = f"{ISSUER}/mcp"
+    redirect_uri = "https://claude.ai/api/mcp/auth_callback"
+    client_info, code, verifier = await _sign_in(
+        client, private_key, redirect_uri=redirect_uri, resource=resource
+    )
+
+    token_response = await client.post(
+        "/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": redirect_uri,
+            "client_id": client_info["client_id"],
+            "code_verifier": verifier,
+        },
+    )
+    assert token_response.status_code == 200, token_response.text
+    body = token_response.json()
+    assert body["token_type"] == "Bearer"
+    assert body["access_token"]
+    assert body["refresh_token"]
+    assert body["scope"] == "statsplus.read"
+    # A mutation that changed `ACCESS_TOKEN_TTL` (review round 2, RR7) still passed every other
+    # test: nothing asserted the number itself.
+    assert body["expires_in"] == 3600
+
+
+@pytest.mark.anyio
+async def test_token_endpoint_refuses_the_wrong_pkce_verifier(client: httpx.AsyncClient, app_and_key) -> None:
+    _app, private_key, _server = app_and_key
+    resource = f"{ISSUER}/mcp"
+    redirect_uri = "https://claude.ai/api/mcp/auth_callback"
+    client_info, code, _verifier = await _sign_in(
+        client, private_key, redirect_uri=redirect_uri, resource=resource
+    )
+
+    token_response = await client.post(
+        "/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": redirect_uri,
+            "client_id": client_info["client_id"],
+            "code_verifier": "wrong-verifier-wrong-verifier-wrong-verifier-00",
+        },
+    )
+    assert token_response.status_code == 400
+    assert token_response.json()["error"] == "invalid_grant"
+
+
+@pytest.mark.anyio
+async def test_refresh_rotation_over_http_refuses_the_old_token(
+    client: httpx.AsyncClient, app_and_key
+) -> None:
+    _app, private_key, _server = app_and_key
+    resource = f"{ISSUER}/mcp"
+    redirect_uri = "https://claude.ai/api/mcp/auth_callback"
+    client_info, code, verifier = await _sign_in(
+        client, private_key, redirect_uri=redirect_uri, resource=resource
+    )
+    tokens = (
+        await client.post(
+            "/token",
+            data={
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": redirect_uri,
+                "client_id": client_info["client_id"],
+                "code_verifier": verifier,
+            },
+        )
+    ).json()
+
+    refreshed = await client.post(
+        "/token",
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": tokens["refresh_token"],
+            "client_id": client_info["client_id"],
+        },
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    new_tokens = refreshed.json()
+    assert new_tokens["refresh_token"] != tokens["refresh_token"]
+
+    reused = await client.post(
+        "/token",
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": tokens["refresh_token"],
+            "client_id": client_info["client_id"],
+        },
+    )
+    assert reused.status_code == 400
+    assert reused.json()["error"] == "invalid_grant"
+
+
+@pytest.mark.anyio
+async def test_audience_mismatch_is_refused_at_authorize(client: httpx.AsyncClient) -> None:
+    client_info = await _register_client(client, "https://claude.ai/api/mcp/auth_callback")
+    _verifier, challenge = _pkce_pair()
+    response = await client.get(
+        "/authorize",
+        params={
+            "client_id": client_info["client_id"],
+            "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+            "response_type": "code",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "resource": "https://not-this-server.example/mcp",
+        },
+        follow_redirects=False,
+    )
+    # invalid_target has a registered client + redirect_uri, so the SDK redirects with the error.
+    assert response.status_code == 302
+    assert "error=invalid_target" in response.headers["location"]
+
+
+@pytest.mark.anyio
+async def test_a_token_issued_for_a_different_resource_is_refused_on_a_tool_call(
+    client: httpx.AsyncClient, app_and_key
+) -> None:
+    """The audience check (RFC 8707): `AuthSettings.validate_token_resource=True` means the
+    bearer middleware refuses a token minted for another resource, exercised here by minting
+    one directly against the provider (an already-obtained real token is always for this
+    resource; a forged/foreign one is what this guards against)."""
+
+    _app, _private_key, server = app_and_key
+    # The running app's own provider, to mint a token for a resource other than this server's.
+    provider = server._auth_server_provider
+    foreign_token = provider._mint_access_token(
+        client_id="someone",
+        uid="uid-1",
+        scopes=["statsplus.read"],
+        resource="https://foreign.example/mcp",
+        grant_id="g1",
+    )
+
+    response = await client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        headers={
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": "2025-06-18",
+            "Authorization": f"Bearer {foreign_token.token}",
+        },
+    )
+    assert response.status_code == 401
+
+
+# --- Review round 1, R6: one test per surviving mutation -------------------------------------
+
+
+@pytest.mark.anyio
+async def test_a_token_without_the_required_scope_is_refused_on_a_tool_call(
+    client: httpx.AsyncClient, app_and_key
+) -> None:
+    """`AuthSettings(required_scopes=[SCOPE])` (`remote/app.py`): a mutation that passed `[]`
+    instead still passed every other test, since every token this server itself issues already
+    carries `statsplus.read`. Minting one without it directly against the provider is what
+    catches that: the bearer middleware must refuse it regardless."""
+
+    _app, _private_key, server = app_and_key
+    provider = server._auth_server_provider
+    scopeless_token = provider._mint_access_token(
+        client_id="someone", uid="uid-1", scopes=[], resource=f"{ISSUER}/mcp", grant_id="g1"
+    )
+
+    response = await client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        headers={
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": "2025-06-18",
+            "Authorization": f"Bearer {scopeless_token.token}",
+        },
+    )
+    # A valid but under-scoped token is 403 (insufficient_scope), not 401 (missing/invalid token).
+    assert response.status_code == 403
+
+
+@pytest.mark.anyio
+async def test_refresh_token_expiry_is_enforced_at_the_token_endpoint(
+    client: httpx.AsyncClient, app_and_key
+) -> None:
+    """The SDK's own `TokenHandler` refuses an expired refresh token (RFC 6749 §10.5) before
+    ever reaching `exchange_refresh_token`; a mutation that dropped that SDK-side check (or
+    stopped wiring `expires_at` through `load_refresh_token`) still passed every other test,
+    since none of them waits out the grant's real 30-day idle expiry. Signing in with the
+    provider's clock already 31 days in the past gives a grant whose `expires_at` is already
+    behind real wall-clock time, without waiting."""
+
+    _app, private_key, server = app_and_key
+    provider = server._auth_server_provider
+    provider._clock = lambda: datetime.now(UTC) - timedelta(days=31)
+    try:
+        resource = f"{ISSUER}/mcp"
+        redirect_uri = "https://claude.ai/api/mcp/auth_callback"
+        client_info, code, verifier = await _sign_in(
+            client, private_key, redirect_uri=redirect_uri, resource=resource
+        )
+    finally:
+        provider._clock = lambda: datetime.now(UTC)
+
+    tokens = (
+        await client.post(
+            "/token",
+            data={
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": redirect_uri,
+                "client_id": client_info["client_id"],
+                "code_verifier": verifier,
+            },
+        )
+    ).json()
+
+    refreshed = await client.post(
+        "/token",
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": tokens["refresh_token"],
+            "client_id": client_info["client_id"],
+        },
+    )
+    assert refreshed.status_code == 400
+    assert refreshed.json()["error"] == "invalid_grant"

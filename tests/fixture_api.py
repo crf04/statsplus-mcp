@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Callable
 from copy import deepcopy
@@ -57,6 +58,11 @@ class FixtureTransport(httpx.AsyncBaseTransport):
         self.resolved: list[str | None] = []  # whom each /games/game_logs request resolved to
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        # A real yield point: without it, concurrent tool calls made via asyncio.gather never
+        # actually interleave (each coroutine runs to completion before the next starts), so a
+        # backend-call counter that leaked between concurrent calls (e.g. a process global instead
+        # of a per-task contextvar) would still pass every existing assertion by accident.
+        await asyncio.sleep(0)
         self.requests.append(request)
         assert request.headers["Authorization"] == "Bearer test-id-token"
         path = request.url.path.removeprefix("/api")

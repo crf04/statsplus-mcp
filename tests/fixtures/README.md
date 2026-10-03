@@ -46,7 +46,8 @@ Where the documentation left a shape open, the fixtures make these assumptions:
   full name in `players.json` (case-insensitive), and otherwise answers
   `404 resource_not_found`, as the backend does for an unknown player.
 - `averages` and `season_averages` carry the `GameService` `average_columns`, and
-  neither includes a game count.
+  neither includes a game count. The game-log body's `season_game_count` (64 here)
+  is the number of games `season_averages` covers.
 - Defense Sheet row keys are `slice:stat` (for example `PRBallHandler:PTS`), or the
   bare slice when the slice and the stat match (for example `OPP_REB` and
   `AtRimAssists`). This follows `MatchupService._metric_key`.

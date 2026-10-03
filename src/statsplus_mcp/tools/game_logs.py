@@ -210,8 +210,6 @@ async def run(
         )
     if through:
         limits.append(f"Season averages cover his whole season, including games after {through}.")
-    if season_averages:
-        limits.append("StatsPlus reports no game count for the season averages.")
 
     summary_parts = [f["words"] for f in filters] or ["all games"]
     if last_n:
@@ -239,7 +237,7 @@ async def run(
         "markets": markets,
         "chart_stat": chart,
         "averages": _averages(averages, markets, len(games)),
-        "season_averages": _averages(season_averages, markets, None),
+        "season_averages": _averages(season_averages, markets, body.get("season_game_count")),
         "games": games,
         "line": {
             "source": "filtered_average",
@@ -406,6 +404,27 @@ def _averages(row: dict[str, Any] | None, markets: list[str], games: int | None)
     return out
 
 
+def _change_pct(current: float | None, previous: float | None) -> float | None:
+    """MetricsDashboardRow's getChange: 0 -> 0/0 = 0%, N -> 0 = undefined (None)."""
+
+    if current is None or previous is None:
+        return None
+    if previous == 0:
+        return 0.0 if current == 0 else None
+    return round((current - previous) / previous * 100, 1)
+
+
+def _direction(current: float | None, previous: float | None) -> str | None:
+    """PerformanceAverages' getStatColor/getComparisonIcon: ratio > 1.05 up, < 0.95 down, else flat."""
+
+    if current is None or previous is None:
+        return None
+    if previous == 0:
+        return "flat" if current == 0 else "up"
+    ratio = current / previous
+    return "up" if ratio > 1.05 else "down" if ratio < 0.95 else "flat"
+
+
 def _display(
     chart: str,
     averages: dict[str, Any] | None,
@@ -416,7 +435,13 @@ def _display(
     """Display arithmetic the web app also does in the browser (per 36, games over a line).
 
     Amendment to "never compute" on crf04/statsplus#91: the card shows these,
-    so the text states the same values.
+    matching the web app's own formulas (MetricsDashboardRow, PerformanceAverages)
+    exactly, so the text can state the same values the card does. The web app
+    computes `getChange`/`getComparisonIcon` from the unrounded per-36 value
+    (ChartComponent's getPer36Value, PerformanceAverages' calculatePer36) and
+    only rounds for display; `per36_change_pct` and `others[*].direction` here
+    do the same — computed from the unrounded per-36 values, not from the
+    1-dp values returned in `per36`/`season_per36`.
     """
 
     if not averages or not season:
@@ -427,22 +452,58 @@ def _display(
         minutes, value = row.get("MIN"), row.get(MARKET_COLUMNS[market])
         if not minutes or value is None:
             return None
-        return round(value / minutes * 36, 1)
+        return value / minutes * 36
 
+    raw, season_raw = averages.get(column), season.get(column)
+    per36_raw_map = {m: per36(averages, m) for m in markets}
+    season_per36_raw_map = {m: per36(season, m) for m in markets}
+    per36_map = {m: (v if v is None else round(v, 1)) for m, v in per36_raw_map.items()}
+    season_per36_map = {m: (v if v is None else round(v, 1)) for m, v in season_per36_raw_map.items()}
     line = averages.get(column)
     recent = list(reversed(games))
 
     def over(sample: list[dict[str, Any]]) -> str:
-        valid = [g for g in sample if g.get(chart) is not None]
-        return f"{sum(g[chart] > line for g in valid)}/{len(valid)}"
+        # ChartComponent's overLineCount/numericOrZero: a missing stat counts as 0 (so it is
+        # "under"), and every game counts in the denominator, not just games with the stat.
+        count = sum((g.get(chart) if g.get(chart) is not None else 0) > line for g in sample)
+        return f"{count}/{len(sample)}"
+
+    over_line = over(games) if line is not None else None
+
+    def over_pct(ratio: str | None) -> float | None:
+        if ratio is None:
+            return None
+        num, den = (int(x) for x in ratio.split("/"))
+        return round(num / den * 100, 1) if den else None
+
+    others = {
+        m: {
+            "current": per36_map[m],
+            "season": season_per36_map[m],
+            "direction": _direction(per36_raw_map[m], season_per36_raw_map[m]),
+        }
+        for m in markets
+        if m != chart
+    }
+    others["MIN"] = {
+        "current": averages.get("MIN"),
+        "season": season.get("MIN"),
+        # PerformanceAverages excludes MIN from its compared stats (allStats filters out 'MIN'),
+        # so the web app never assigns MIN a direction; MIN's value is still shown, unranked.
+        "direction": None,
+    }
 
     return {
-        "per36": {m: per36(averages, m) for m in markets},
-        "season_per36": {m: per36(season, m) for m in markets},
+        "per36": per36_map,
+        "season_per36": season_per36_map,
         "line": line,
-        "over_line": over(games) if line is not None else None,
+        "over_line": over_line,
         "over_line_last5": over(recent[:5]) if line is not None else None,
         "over_line_last10": over(recent[:10]) if line is not None else None,
+        "raw_change_pct": _change_pct(raw, season_raw),
+        "per36_change_pct": _change_pct(per36_raw_map.get(chart), season_per36_raw_map.get(chart)),
+        "over_line_pct": over_pct(over_line),
+        "others": others,
     }
 
 
@@ -493,7 +554,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         lines.append("No games match.")
     if season:
         lines.append(
-            "Season averages (StatsPlus, no game count reported): "
+            f"Season averages (StatsPlus, {season['games']} games): "
             + "; ".join(f"{k} {_fmt(season[k])}" for k in stats)
             + "."
         )
@@ -507,11 +568,25 @@ def _lines(d: dict[str, Any]) -> list[str]:
             )
             + "."
         )
+        lines.append(
+            f"{d['chart_stat']} raw change vs season: {_fmt(disp['raw_change_pct'])}%; "
+            f"per 36 change vs season: {_fmt(disp['per36_change_pct'])}%."
+        )
+        lines.append(
+            "Other stats vs season (display arithmetic; per 36 except MIN; direction of the ratio): "
+            + "; ".join(
+                f"{k} {_fmt(v['current'])} vs {_fmt(v['season'])} ({v['direction'] or 'n/a'})"
+                for k, v in disp["others"].items()
+            )
+            + "."
+        )
         if disp["line"] is not None:
             lines.append(
                 f"Chart stat {d['chart_stat']}; line source {d['line']['source']}: {d['line']['note']} "
-                f"Line {_fmt(disp['line'])}; {d['chart_stat']} over it in {disp['over_line']} games, "
-                f"last 5 {disp['over_line_last5']}, last 10 {disp['over_line_last10']}."
+                f"Line {_fmt(disp['line'])}; {d['chart_stat']} over it in {disp['over_line']} games "
+                f"({_fmt(disp['over_line_pct'])}%), last 5 {disp['over_line_last5']}, "
+                f"last 10 {disp['over_line_last10']} (a game with no reported {d['chart_stat']} counts "
+                f"as under the line and still counts as a game, matching the web app)."
             )
     else:
         lines.append(f"Chart stat {d['chart_stat']}; line source {d['line']['source']}: {d['line']['note']}")

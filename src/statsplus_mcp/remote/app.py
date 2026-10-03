@@ -1,0 +1,232 @@
+"""Builds the remote (Streamable HTTP) `MCPServer` over Firebase-authenticated,
+Postgres-backed OAuth (crf04/statsplus-mcp#3).
+
+Reuses `server.build_server` directly, so the same four tools, cards
+(crf04/statsplus-mcp#2) and ops (limits, the shared Slate/Matchup cache, tool-call
+logs; crf04/statsplus-mcp#4) apply to remote viewers exactly as they do to stdio.
+This module supplies only what differs: a per-caller `StatsPlusAPI` built from the
+calling grant's own Firebase refresh token instead of the process-wide owner token
+(`api_for_caller`, using `remote/token_provider.py`'s `GrantTokenProvider`), the
+OAuth server surface (`auth_server_provider`/`auth`), and the `/login` +
+`/login/callback` routes.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Callable
+from datetime import date as Date
+
+from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions
+from mcp.server.mcpserver import MCPServer
+from pydantic import AnyHttpUrl
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
+
+from statsplus_mcp.api import Settings, StatsPlusAPI
+from statsplus_mcp.ops.cache import SharedCache
+from statsplus_mcp.ops.limits import RateLimiter
+from statsplus_mcp.remote.clients import ClientStore
+from statsplus_mcp.remote.firebase import GoogleJWKS
+from statsplus_mcp.remote.grants import GrantStore
+from statsplus_mcp.remote.login import login_page_html
+from statsplus_mcp.remote.provider import SCOPE, LoginFlowError, StatsPlusAuthProvider
+from statsplus_mcp.remote.settings import RemoteSettings
+from statsplus_mcp.remote.token_provider import GrantTokenProvider, RemoteAuthError
+from statsplus_mcp.server import build_server
+
+logger = logging.getLogger(__name__)
+
+
+def build_remote_server(
+    *,
+    settings: RemoteSettings,
+    grant_store: GrantStore,
+    client_store: ClientStore,
+    jwks=None,
+    today: Callable[[], Date] = Date.today,
+    firebase_http_client=None,
+    api_transport=None,
+    limiter: RateLimiter | None = None,
+    cache: SharedCache | None = None,
+) -> MCPServer:
+    """`firebase_http_client` and `api_transport` are test seams: they inject the
+    transport `GrantTokenProvider`'s Firebase exchange and each grant's `StatsPlusAPI`
+    use, so tests never touch the real network. Both default to `None`, which is a
+    real `httpx.AsyncClient` (production).
+
+    `limiter`/`cache` let tests inject their own `RateLimiter`/`SharedCache` (fake clock,
+    small caps); production leaves them `None` and `build_server` builds one process-wide
+    `RateLimiter`/`SharedCache` for the life of this server, shared by every viewer's calls.
+    """
+
+    jwks = jwks or GoogleJWKS()
+    api_cache: dict[str, StatsPlusAPI] = {}
+
+    async def _evict_grant(grant_id: str) -> None:
+        """Runs once a grant's Firebase credential is confirmed revoked (from either the
+        `/token` refresh path or a tool call's own refresh): drops and closes this grant's
+        cached `StatsPlusAPI` (its httpx client otherwise lived, unused, for the process
+        lifetime) and revokes any access token still minted for it, so a request already
+        holding one gets a real 401 rather than continuing to work."""
+
+        cached = api_cache.pop(grant_id, None)
+        if cached is not None:
+            await cached.aclose()
+        await auth_provider.revoke_access_tokens_for_grant(grant_id)
+
+    def _warm_grant_cache(
+        grant_id: str, encrypted_refresh_token: bytes, id_token: str, expires_in: int
+    ) -> None:
+        """Runs after a `/token` refresh's own Firebase exchange: if this grant already has a
+        cached `StatsPlusAPI` (a viewer who has called a tool before), seed its ID-token cache
+        so the tool call the client makes right after refreshing does not repeat the exchange,
+        and update its cached `GrantTokenProvider`'s own copy of the encrypted refresh token
+        (review round 2, RR3) - otherwise that cached provider would keep decrypting the token
+        it was built with even after Firebase rotated it during this refresh."""
+
+        cached = api_cache.get(grant_id)
+        if cached is not None:
+            cached.tokens.warm(id_token, expires_in)  # type: ignore[attr-defined]
+            cached.tokens.update_encrypted_refresh_token(encrypted_refresh_token)  # type: ignore[attr-defined]
+
+    auth_provider = StatsPlusAuthProvider(
+        resource_url=settings.resource_url,
+        login_base_url=settings.issuer_url,
+        firebase_project_id=settings.firebase_project_id,
+        firebase_api_key=settings.firebase_api_key,
+        grant_store=grant_store,
+        client_store=client_store,
+        jwks=jwks,
+        encryption_key=settings.encryption_key,
+        firebase_http_client=firebase_http_client,
+        on_grant_revoked=_evict_grant,
+        on_refresh_exchanged=_warm_grant_cache,
+    )
+
+    async def api_for_caller() -> StatsPlusAPI:
+        """The per-call `api_factory`: resolves the calling grant from the current request's
+        `AccessToken` and builds (or reuses) that grant's own `StatsPlusAPI`."""
+
+        token = get_access_token()
+        grant_id = (token.claims or {}).get("grant_id") if token else None
+        if token is None or not grant_id:
+            raise RemoteAuthError("No signed-in StatsPlus grant for this request.")
+        cached = api_cache.get(grant_id)
+        if cached is not None:
+            return cached
+        grant = await grant_store.get(grant_id)
+        if grant is None:
+            raise RemoteAuthError("This grant no longer exists; sign in again.")
+        token_provider = GrantTokenProvider(
+            grant_id,
+            grant.encrypted_refresh_token,
+            api_key=settings.firebase_api_key,
+            encryption_key=settings.encryption_key,
+            grant_store=grant_store,
+            client=firebase_http_client,
+            on_revoked=_evict_grant,
+        )
+        api = StatsPlusAPI(
+            Settings(
+                base_url=settings.api_base_url,
+                send_date_to=settings.send_date_to,
+                sheet_filters=settings.sheet_filters,
+            ),
+            token_provider,
+            transport=api_transport,
+        )
+        api_cache[grant_id] = api
+        return api
+
+    server = build_server(
+        api_for_caller,
+        today=today,
+        sheet_filters=settings.sheet_filters,
+        limiter=limiter,
+        cache=cache,
+        auth_server_provider=auth_provider,
+        auth=AuthSettings(
+            issuer_url=AnyHttpUrl(settings.issuer_url),
+            resource_server_url=AnyHttpUrl(settings.resource_url),
+            validate_token_resource=True,
+            required_scopes=[SCOPE],
+            client_registration_options=ClientRegistrationOptions(
+                enabled=True, valid_scopes=[SCOPE], default_scopes=[SCOPE]
+            ),
+        ),
+        # A grant's Firebase credential was refused (or none exists): the caller must sign in
+        # again. Surfaced as a tool error, since Streamable HTTP tool results carry outcomes as
+        # data rather than a fresh HTTP status per call.
+        auth_errors=(RemoteAuthError,),
+        auth_error_text=lambda error: f"StatsPlus sign-in is required or was revoked: {error}",
+    )
+
+    @server.custom_route("/login", methods=["GET"])
+    async def login(request: Request) -> Response:
+        flow_id = request.query_params.get("flow", "")
+        try:
+            auth_provider.pending_authorization(flow_id)
+        except LoginFlowError as error:
+            return PlainTextResponse(str(error), status_code=400)
+        return HTMLResponse(
+            login_page_html(
+                api_key=settings.firebase_api_key,
+                auth_domain=f"{settings.firebase_project_id}.firebaseapp.com",
+                project_id=settings.firebase_project_id,
+                flow_id=flow_id,
+                callback_url=f"{settings.issuer_url.rstrip('/')}/login/callback",
+            )
+        )
+
+    @server.custom_route("/login/callback", methods=["POST"])
+    async def login_callback(request: Request) -> Response:
+        try:
+            body = await request.json()
+        except ValueError:
+            return PlainTextResponse("invalid JSON body", status_code=400)
+        flow_id = body.get("flow", "")
+        id_token = body.get("id_token", "")
+        firebase_refresh_token = body.get("refresh_token", "")
+        if not (flow_id and id_token and firebase_refresh_token):
+            return PlainTextResponse("flow, id_token and refresh_token are required", status_code=400)
+        try:
+            redirect_url = await auth_provider.complete_login(
+                flow_id, id_token=id_token, firebase_refresh_token=firebase_refresh_token
+            )
+        except LoginFlowError as error:
+            return PlainTextResponse(str(error), status_code=400)
+        return JSONResponse({"redirect": redirect_url})
+
+    return server
+
+
+def main() -> None:  # pragma: no cover - process entry point; exercised by deployment, not tests
+    import asyncio
+
+    logging.basicConfig(level=logging.INFO)
+    # httpx logs every request URL at INFO, and the Firebase token exchange carries the API key in its query.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    settings = RemoteSettings.from_env()
+
+    async def run() -> None:
+        from statsplus_mcp.remote.postgres_clients import PostgresClientStore
+        from statsplus_mcp.remote.postgres_grants import PostgresGrantStore
+
+        grant_store = await PostgresGrantStore.connect(settings.database_url)
+        client_store = await PostgresClientStore.connect(settings.database_url)
+        server = build_remote_server(settings=settings, grant_store=grant_store, client_store=client_store)
+        port = int(os.environ.get("PORT", "8000"))
+        try:
+            await server.run_streamable_http_async(host="0.0.0.0", port=port)
+        finally:
+            await grant_store.close()
+            await client_store.close()
+
+    asyncio.run(run())
+
+
+if __name__ == "__main__":  # pragma: no cover
+    main()

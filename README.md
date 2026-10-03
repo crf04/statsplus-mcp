@@ -6,8 +6,12 @@ defenses like that one, and your Targets. It reads the StatsPlus backend `/api`
 and returns short, relabelled results, and it never computes statistics of its own.
 
 Contract: crf04/statsplus#91 (tool shapes from crf04/statsplus#80, as revised
-there). This release is the local, owner-only stdio server (crf04/statsplus-mcp#1).
-Cards, remote sign-in and operations come later.
+there). It runs two ways: the local, owner-only stdio server (crf04/statsplus-mcp#1),
+and a remote Streamable HTTP server with Google sign-in through Firebase
+(crf04/statsplus-mcp#3), so any viewer can add the connector in claude.ai and get
+answers from their own StatsPlus account. Slate, Matchup and Game-log answers
+render as cards (crf04/statsplus-mcp#2), and per-uid limits, a shared cache and
+structured call logs (crf04/statsplus-mcp#4) apply on both surfaces.
 
 ## Tools
 
@@ -23,6 +27,13 @@ to today.
 
 Resource `statsplus://vocabulary` holds the glossary, the rank scale, the
 Base -> filter table and the shot-zone fallbacks.
+
+`get_slate`, `get_matchup` (with a player) and `query_game_logs` each render an
+[MCP Apps](https://modelcontextprotocol.io/specification/draft/extensions/apps)
+card in a client that supports it (Claude Desktop); `get_targets` and
+`get_matchup` without a player stay text-only. Every fact a card shows is also
+stated in the tool's text, so a non-Apps client reads the same answer. See
+[AGENTS.md#cards](AGENTS.md#cards) for how the cards are built and verified.
 
 Every rank runs **1-30, where 1 = allows the most** of the metric. A nearest
 filter ranks a different metric than the Matchup row it came from, so the tools
@@ -49,9 +60,39 @@ python3 -m venv .venv
 | `STATSPLUS_FIREBASE_REFRESH_TOKEN` | Yes | Your own Firebase refresh token. The server exchanges it at `securetoken.googleapis.com` for an ID token, caches that for about 55 minutes, and sends it as `Authorization: Bearer`. Treat it like a password. |
 | `STATSPLUS_GAME_LOGS_DATE_TO` | No | Set to `1` once crf04/statsplus-backend#307 is deployed. `query_game_logs` then sends `date_to` = the day before the Slate date, so the game being asked about is never in its own evidence. While it is off, the result says "no cutoff" and lists the gap under `limits`. |
 | `STATSPLUS_SHEET_FILTERS` | No | Set to `1` once crf04/statsplus-backend#308 is deployed. Matchup and Slate drivers then carry their exact Defense Sheet row reference (`sheet:<base>:<row key>`), and `query_game_logs` accepts it as `vs: [{row, ranks}]`, ranking on exactly the Matchup's metric. While it is off (the default), drivers name a readable filter marked `exact` or `nearest filter`, with the reason when it ranks a different metric. |
+| `STATSPLUS_LIMIT_PER_MINUTE` | No | Default `20`. The per-uid (Firebase uid remote, `owner` stdio) tool-call cap per rolling minute. A capped call returns `limit_reached` as data, not a transport error. In-process only: correct for a single Railway replica. |
+| `STATSPLUS_LIMIT_PER_DAY` | No | Default `300`. The per-uid daily tool-call cap, independent of the per-minute one. |
+| `STATSPLUS_CACHE_TODAY_TTL_SECONDS` | No | Default `60`. How long a `get_slate`/`get_matchup` result for today's Slate date stays in the shared cache. A past Slate date is cached indefinitely, since it never changes; `get_targets` and `query_game_logs` are per-user and are never put in this cache. |
+| `STATSPLUS_CACHE_MAX_ENTRIES` | No | Default `500`. Caps the shared cache's entry count; over the cap, the least recently used entry is evicted first. |
 
 The server starts and lists its tools without these variables. A tool call then
 reports which variable is missing.
+
+### Operations (crf04/statsplus-mcp#4)
+
+Per-uid limits, a shared response cache and structured logs guard the backend
+against fan-out (`get_slate` fetches one Matchup per game) and multiple viewers.
+All of it is in-process state, correct for one Railway replica:
+
+- **Limits.** A per-minute and a daily tool-call cap, keyed by the caller (Firebase
+  uid remotely, `owner` on stdio). A capped call returns `{"limit_reached": {...}}`
+  as ordinary tool-result data, with text Claude can relay; it is never a transport
+  error. `STATSPLUS_LIMIT_PER_MINUTE`/`STATSPLUS_LIMIT_PER_DAY` default to `20`/`300`
+  pending the demo rehearsal's measured call counts (crf04/statsplus#90/#91).
+- **Cache.** Trimmed `get_slate` and `get_matchup` results are shared across every
+  viewer, keyed by date (and game, and player; `date=None` resolves to the current
+  US Eastern date before it becomes a key, and a `get_matchup` game/player key
+  folds case and whitespace only). A past Slate date is held indefinitely; today's
+  date ("today" in US Eastern, the Slate date convention) is held for
+  `STATSPLUS_CACHE_TODAY_TTL_SECONDS` (default 60s). The cache is capped at
+  `STATSPLUS_CACHE_MAX_ENTRIES` (default 500), evicting the least recently used
+  entry first. `get_targets` and `query_game_logs` are per-user and are never
+  cached; a result degraded by a transient backend problem (e.g. one game's
+  Matchup failing on a `get_slate` call) is never cached either.
+- **Logs.** One JSON line per tool call to stdout, with a hashed (never raw) uid,
+  the tool and its arguments, latency, backend calls made, response size, whether
+  the cache was hit, and the outcome (`ok`, `error` or `limit`). No third party, no
+  durable storage.
 
 ### Claude Desktop
 
@@ -92,10 +133,69 @@ Then try:
 3. "Show his game logs against defenses like that."
 4. "Do any of my Targets hit that night?"
 
+## Remote server (crf04/statsplus-mcp#3)
+
+`statsplus-mcp-remote` runs the Streamable HTTP server: it is its own OAuth 2.1
+authorization server (built on the MCP Python SDK's
+`OAuthAuthorizationServerProvider`), with a Google sign-in page it serves itself
+at `/login` (Firebase `signInWithPopup(GoogleAuthProvider)`). A viewer adds the
+connector's public URL (`https://<host>/mcp`) in claude.ai, web, Desktop or
+mobile, signs in with Google, and every tool call after that runs against their
+own StatsPlus account, never the owner's.
+
+Discovery, PKCE and the token endpoint are the SDK's; this server supplies the
+Firebase bridge, the grant store (one row per signed-in viewer,
+`migrations/0001_grants.sql`, holding their Firebase uid, their **encrypted**
+Firebase refresh token, and a **hashed**, rotating MCP refresh token) and the
+Dynamic Client Registration store (one row per registered client,
+`migrations/0002_clients.sql`, so a deploy or restart does not forget a
+`client_id` and break every viewer's next refresh). See
+[AGENTS.md](AGENTS.md#layout) and `src/statsplus_mcp/remote/` for the design
+and crf04/statsplus-mcp#3 for the contract.
+
+### Remote environment
+
+In addition to `STATSPLUS_API_BASE_URL`, `STATSPLUS_GAME_LOGS_DATE_TO` and
+`STATSPLUS_SHEET_FILTERS` above:
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `STATSPLUS_FIREBASE_API_KEY` | Yes | The StatsPlus Firebase web API key (public; same as the web app's). |
+| `STATSPLUS_FIREBASE_PROJECT_ID` | Yes | The Firebase project id, e.g. `statsplus-xxxxx`. Used to verify ID tokens (`aud`/`iss`) and to build the login page's `authDomain` (`<project-id>.firebaseapp.com`). |
+| `STATSPLUS_GRANT_ENCRYPTION_KEY` | Yes | A Fernet key (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`) that encrypts every stored Firebase refresh token. Rotating it signs everyone out (existing grants can no longer be decrypted); treat it like a password. |
+| `DATABASE_URL` | Yes | The MCP's **own** Postgres (`migrations/*.sql`: grants and DCR clients), not the backend's database. A standard `postgresql://` DSN. |
+| `STATSPLUS_ISSUER_URL` | Yes | This server's own public HTTPS URL, e.g. `https://statsplus-mcp.up.railway.app` (no path). The connector URL viewers add is `<this>/mcp`; the login page is `<this>/login`. |
+
+No Firebase Admin service account is used or needed: ID tokens are verified
+against Google's public certs (JWKS), and ID tokens are minted from the stored
+refresh token at `securetoken.googleapis.com`, exactly as the local server does
+for the owner (`auth_local.py`), just once per grant instead of once per process.
+
+### Deploying (Railway)
+
+`railway.json` and `runtime.txt` (matching the backend's own layout) describe
+the always-on service: `railway.json`'s `preDeployCommand` runs
+`scripts/migrate.py` (applies `migrations/*.sql`, idempotently) before every
+deploy, and its `startCommand` runs `statsplus-mcp-remote`, which reads `PORT`
+from the environment.
+
+### Unmet live checks
+
+These are owner console steps outside this repository; no task in this
+codebase has performed them or touched the Railway or Firebase consoles:
+
+- Deploying this service in the backend's Railway project and provisioning its
+  own Postgres (`DATABASE_URL`).
+- Setting the remote-environment secrets above (`STATSPLUS_FIREBASE_API_KEY`,
+  `STATSPLUS_FIREBASE_PROJECT_ID`, `STATSPLUS_GRANT_ENCRYPTION_KEY`,
+  `STATSPLUS_ISSUER_URL`).
+- Adding this service's own domain to Firebase Auth's authorized domains
+  (crf04/statsplus#81), which `signInWithPopup` on `/login` requires
+  (`src/statsplus_mcp/remote/login.py`).
+
 ## Known gaps
 
-The backend reports no game count for season averages and no per-game opponent
-rank, and game-log rows have no win/loss column. It matches a misspelt player name
+The backend reports no per-game opponent rank, and game-log rows have no win/loss column. It matches a misspelt player name
 to the closest name without saying whom it picked, so game logs for a name that is
 not exactly in the StatsPlus player list are shown as the closest match, with
 suggestions. The tools say so rather than fill them in. See [AGENTS.md](AGENTS.md#known-gaps).

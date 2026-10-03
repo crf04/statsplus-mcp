@@ -1,0 +1,52 @@
+"""Remote-server configuration: environment variables, one place.
+
+Distinct from `api.Settings` (the `/api` client's own settings, unchanged by
+this work): this covers the OAuth/Firebase/Postgres configuration the local
+stdio server never needed.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from statsplus_mcp.api import ConfigurationError
+from statsplus_mcp.envutil import flag as _flag
+from statsplus_mcp.envutil import required as _env_required
+from statsplus_mcp.remote.crypto import ENV_VAR as ENCRYPTION_KEY_ENV_VAR
+from statsplus_mcp.remote.crypto import load_encryption_key
+
+
+def _required(name: str) -> str:
+    return _env_required(name, ConfigurationError)
+
+
+@dataclass(frozen=True)
+class RemoteSettings:
+    api_base_url: str
+    firebase_api_key: str
+    firebase_project_id: str
+    database_url: str
+    encryption_key: bytes
+    issuer_url: str  # the MCP's own public HTTPS URL, e.g. https://statsplus-mcp.up.railway.app
+    send_date_to: bool = False
+    sheet_filters: bool = False
+
+    @property
+    def resource_url(self) -> str:
+        return f"{self.issuer_url.rstrip('/')}/mcp"
+
+    @classmethod
+    def from_env(cls) -> RemoteSettings:
+        return cls(
+            api_base_url=_required("STATSPLUS_API_BASE_URL"),
+            firebase_api_key=_required("STATSPLUS_FIREBASE_API_KEY"),
+            firebase_project_id=_required("STATSPLUS_FIREBASE_PROJECT_ID"),
+            database_url=_required("DATABASE_URL"),
+            encryption_key=load_encryption_key(),
+            issuer_url=_required("STATSPLUS_ISSUER_URL"),
+            send_date_to=_flag("STATSPLUS_GAME_LOGS_DATE_TO"),
+            sheet_filters=_flag("STATSPLUS_SHEET_FILTERS"),
+        )
+
+
+__all__ = ["ENCRYPTION_KEY_ENV_VAR", "RemoteSettings"]

@@ -1,0 +1,177 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>StatsPlus Game-log card</title>
+<style>
+/*SHARED_CSS*/
+  /* The web app's game-log view (ChartComponent + MetricsDashboardRow +
+     PerformanceAverages): metrics for the charted stat, the applied filter,
+     one bar per game against a dashed amber line, then the other stats. */
+  .metrics { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 12px; border: 1px solid var(--line); border-radius: var(--border-radius-md, 8px); overflow: hidden; }
+  .metric { padding: 9px 12px; position: relative; }
+  .metric + .metric { border-left: 1px solid var(--line); }
+  .metric .k { font-size: 10.5px; font-weight: var(--font-weight-semibold, 600); letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+  .metric .v { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 21px; font-weight: 700; color: var(--amber); line-height: 1.25; }
+  .metric .from { font-size: 11.5px; color: var(--muted); }
+  .metric .from b { font-family: var(--mono); font-weight: 500; }
+  .metric .chg { position: absolute; top: 8px; right: 9px; font-family: var(--mono); font-size: 10.5px; font-weight: 600; border-radius: 999px; padding: 0 6px; line-height: 17px; }
+  .chg.up { background: rgba(var(--up-rgb), 0.16); }
+  .chg.down { background: rgba(var(--down-rgb), 0.16); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip { font-size: 11.5px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); }
+  .chip.main { border-color: var(--amber); color: var(--fg); }
+  .chip b { font-weight: var(--font-weight-semibold, 600); }
+  .chart { margin-top: 4px; }
+  .chart svg { display: block; width: 100%; overflow: visible; }
+  .chart text { font-family: var(--mono); font-size: 9.5px; fill: var(--faint); }
+  .chart .grid { stroke: var(--line); stroke-width: 1; }
+  .chart .over { fill: rgba(var(--up-rgb), 0.8); }
+  .chart .under { fill: rgba(var(--down-rgb), 0.72); }
+  .chart .line { stroke: var(--amber); stroke-width: 1.5; stroke-dasharray: 6 4; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 11px; color: var(--muted); }
+  .legend i { display: inline-block; vertical-align: middle; margin-right: 5px; }
+  .legend .dash { width: 18px; border-top: 2px dashed var(--amber); }
+  .legend .sw { width: 10px; height: 10px; border-radius: 2px; }
+  .legend b { font-family: var(--mono); color: var(--amber); font-weight: 600; }
+  .others { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
+  .other { background: var(--tint); border-radius: 6px; padding: 6px 10px; display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+  .other .k { font-size: 11px; font-weight: var(--font-weight-semibold, 600); color: var(--muted); letter-spacing: 0.04em; }
+  .other .vs { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+  .other .vs b { font-weight: 700; }
+  .other .vs span { color: var(--faint); font-size: 11px; }
+  .others-note { margin-top: 4px; font-size: 10.5px; color: var(--faint); }
+  @media (max-width: 460px) {
+    .metric { padding: 8px 8px; }
+    .metric .v { font-size: 17px; }
+    .metric .chg { position: static; display: inline-block; margin-top: 3px; }
+    .other { flex-direction: column; align-items: flex-start; gap: 0; padding: 5px 8px; }
+    .others { gap: 4px; }
+    .other .vs { font-size: 11px; }
+    .other .vs .arrow { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="root" class="empty">Loading game logs…</div>
+<script>
+  const fmt = (v) => (v === null || v === undefined ? "n/a" : (typeof v === "number" ? v.toFixed(1) : String(v)));
+  const fmtChg = (c) => c === null || c === undefined ? "" : `<span class="chg ${c >= 0 ? "up" : "down"}"><span class="${c >= 0 ? "up" : "down"}">${c >= 0 ? "↑" : "↓"} ${Math.abs(c).toFixed(1)}%</span></span>`;
+
+  function chart(games, stat, line, el) {
+    const { day } = window.sp;
+    const W = Math.max(280, el.clientWidth || 600), H = 150, L = 26, B = 22, T = 8;
+    const vals = games.map((g) => g[stat]).filter((v) => v != null);
+    const top = Math.max(line || 0, ...vals, 1);
+    const step = top > 20 ? 10 : 5;
+    const ymax = Math.ceil((top * 1.08) / step) * step;
+    const y = (v) => T + (H - T - B) * (1 - v / ymax);
+    const slot = (W - L) / games.length, bw = Math.min(28, slot * 0.66);
+    const every = slot < 30 ? 2 : 1;
+    let s = "";
+    for (let t = 0; t <= ymax; t += step) s += `<line class="grid" x1="${L}" x2="${W}" y1="${y(t)}" y2="${y(t)}"/><text x="${L - 5}" y="${y(t) + 3}" text-anchor="end">${t}</text>`;
+    games.forEach((g, i) => {
+      const x = L + slot * i + (slot - bw) / 2, v = g[stat] ?? 0;
+      const rank = g.opp_rank != null ? `rank ${g.opp_rank}` : "rank not reported";
+      s += `<rect class="${v > (line || 0) ? "over" : "under"}" x="${x.toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(y(0) - y(v)).toFixed(1)}" rx="3"><title>${day(g.date)} ${g.home ? "vs" : "@"} ${g.opp} (${rank}): ${fmt(g[stat])} ${stat}, ${fmt(g.MIN)} MIN</title></rect>`;
+      if (i % every === (games.length - 1) % every) {
+        const [, mo, dd] = g.date.split("-").map(Number);
+        s += `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle">${mo}/${dd}</text>`;
+      }
+    });
+    if (line != null) s += `<line class="line" x1="${L}" x2="${W}" y1="${y(line)}" y2="${y(line)}"/>`;
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${stat} by game against the chart line">${s}</svg>`;
+  }
+
+  const LINE_SOURCE_LABEL = { season_average: "Season avg", filtered_average: "Filtered avg", posted_line: "Line" };
+  const lineSourceLabel = (source) => LINE_SOURCE_LABEL[source] || source.replace(/_/g, " ");
+
+  function filterLabel(f) {
+    if (f.filter) return f.filter.split(/:\s*/)[1] || f.filter;
+    return f.metric;
+  }
+
+  let last = null;
+  window.renderCard = function (d) {
+    const { esc, day } = window.sp;
+    const root = document.getElementById("root");
+    if (!d || !d.applied) { root.className = "empty"; root.textContent = "No game-log data."; return; }
+    last = d;
+    root.className = "card";
+    const a = d.applied, stat = d.chart_stat;
+    const avg = d.averages, season = d.season_averages, disp = d.display;
+    const games = d.games || [], n = games.length;
+    const name = d.player.name || `closest match to "${esc(d.player.closest_match_to)}"`;
+
+    const filterChips = (a.filters.length ? a.filters : [null]).map((f) => f
+      ? `<span class="chip main"><b>${esc(filterLabel(f))}</b> · ranked ${f.ranks[0]}–${f.ranks[1]} of 30</span>`
+      : '<span class="chip main">All games</span>'
+    ).join("");
+    const chips = `<div class="chips">
+        ${filterChips}
+        <span class="chip">${esc(a.season)} · ${esc(a.through_words)}</span>
+        <span class="chip">${n} ${n === 1 ? "game" : "games"}${n && n < 5 ? " · thin" : ""}</span>
+      </div>`;
+    const header = `
+      <div class="head">
+        <div class="title">${esc(name)} <span class="sub">${esc(stat)} game logs</span></div>
+        <div class="brand">StatsPlus</div>
+      </div>`;
+    if (!n) {
+      const seasonLine = season
+        ? `His season: ${[stat, ...d.markets.filter((k) => k !== stat), "MIN"].map((k) => `${k} ${fmt(season[k])}`).join(" · ")}.`
+        : "";
+      root.innerHTML = `${header}${chips}
+        <p class="sub" style="margin:12px 0 0">No games match. ${seasonLine}</p>
+        <div class="foot">${(d.limits || []).map((l) => `<p>${esc(l)}</p>`).join("")}</div>`;
+      return;
+    }
+    const raw = avg ? avg[stat] : null;
+    const sraw = season ? season[stat] : null;
+    const p36 = disp ? disp.per36[stat] : null;
+    const sp36 = disp ? disp.season_per36[stat] : null;
+    const line = disp ? disp.line : sraw;
+    const over = disp ? disp.over_line : null;
+    const overL5 = disp ? disp.over_line_last5 : null;
+    const overL10 = disp ? disp.over_line_last10 : null;
+    const overPct = disp ? disp.over_line_pct : null;
+    const others = disp
+      ? [...d.markets.filter((k) => k !== stat), "MIN"].map((k) => {
+          const isMin = k === "MIN";
+          const o = disp.others[k];
+          const cls = o.direction === "up" ? "up" : o.direction === "down" ? "down" : "";
+          const arrow = o.direction === "up" ? "↗" : o.direction === "down" ? "↘" : "→";
+          return `<div class="other"><span class="k">${k}${isMin ? "" : " /36"}</span><span class="vs"><b class="${cls}">${fmt(o.current)}</b> <span>vs</span> ${fmt(o.season)} <span class="arrow ${cls}">${arrow}</span></span></div>`;
+        }).join("")
+      : "";
+    root.innerHTML = `${header}
+      <div class="metrics">
+        <div class="metric"><div class="k">Raw</div><div class="v">${fmt(raw)}</div><div class="from">from <b>${fmt(sraw)}</b></div>${fmtChg(disp ? disp.raw_change_pct : null)}</div>
+        <div class="metric"><div class="k">Per 36</div><div class="v">${fmt(p36)}</div><div class="from">from <b>${fmt(sp36)}</b></div>${fmtChg(disp ? disp.per36_change_pct : null)}</div>
+        <div class="metric"><div class="k">Over avg</div><div class="v">${over || "n/a"}</div><div class="from">${overPct != null ? fmt(overPct) + "%" : "n/a"} · L5 <b>${overL5 || "n/a"}</b> · L10 <b>${overL10 || "n/a"}</b></div></div>
+      </div>
+      ${chips}
+      <div class="legend"><span><i class="dash"></i>${esc(lineSourceLabel(d.line.source))} <b>${fmt(line)}</b></span><span><i class="sw" style="background:rgba(var(--up-rgb),.8)"></i>over</span><span><i class="sw" style="background:rgba(var(--down-rgb),.72)"></i>under</span></div>
+      <div class="chart" id="chart"></div>
+      ${others ? `<div class="others">${others}</div>` : ""}
+      <div class="others-note">Filtered vs season, per 36 minutes (MIN per game). Teams: ${a.teams_matched.length ? a.teams_matched.map(esc).join(", ") : "none reported"}.</div>
+      <div class="foot">${(d.limits || []).map((l) => `<p>${esc(l)}</p>`).join("")}${d.line ? `<p>${esc(d.line.note)}</p>` : ""}</div>`;
+    chart(games, stat, line, document.getElementById("chart"));
+  };
+  // Redraw the chart when the host resizes the card's width.
+  let lastW = 0;
+  new ResizeObserver(() => {
+    const el = document.getElementById("chart");
+    if (last && el && last.games && last.games.length && el.clientWidth !== lastW) {
+      lastW = el.clientWidth;
+      const s = last.display ? last.display.line : (last.season_averages ? last.season_averages[last.chart_stat] : null);
+      chart(last.games, last.chart_stat, s, el);
+    }
+  }).observe(document.body);
+</script>
+<script>
+/*BRIDGE_JS*/
+</script>
+</body>
+</html>
