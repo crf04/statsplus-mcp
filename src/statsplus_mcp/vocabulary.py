@@ -460,8 +460,11 @@ def vs_league_text(percent: float | None) -> str | None:
 
 
 EMPTY_SLATE = (
-    "StatsPlus has no games on that date (for example, in the offseason). Do not guess another date: ask the "
-    "user which Slate date they mean; past Slates, such as last season's, can be read by date."
+    "In your answer, say there are no games and end by offering an Unscheduled Matchup, for example: "
+    '"I can still show how any player or team matches up against any opponent." (get_matchup with '
+    "`opponent` and no `date` or `game`; no scheduled game needed). StatsPlus has no games on that date "
+    "(for example, in the offseason). Do not guess another date. For a specific game, ask the user which "
+    "Slate date they mean; past Slates, such as last season's, can be read by date."
 )
 
 
@@ -511,6 +514,9 @@ def vocabulary_markdown(sheet_filters: bool = False) -> str:
         "",
         "- **Slate**: every NBA game on one US Eastern date. Every tool takes an optional Slate `date` (YYYY-MM-DD).",
         "- **Matchup**: one game's Defense Sheets, Player Diets and Matchup Scores.",
+        "- **Unscheduled Matchup**: a player, or a team's players, against one opponent's latest Defense"
+        " Sheet with no scheduled game (get_matchup with `opponent` and no `date` or `game`). Same scores,"
+        " no injuries, lines, participants or head-to-head rows.",
         "- **Matchup Score**: how a player's scoring profile meets this opponent, as a fraction vs a"
         " league-average matchup: sum over a Base's slices of Diet share x (opponent allowed per 48 /"
         " league average - 1). Positive means more of the stat and is labelled favourable; for TOV, favourable"

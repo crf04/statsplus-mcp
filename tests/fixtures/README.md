@@ -30,6 +30,8 @@ set on purpose so that tests can pin behavior:
 | `matchup-0022501151.json` | `GET /api/games/matchup?game_id=0022501151` (DET @ CHA, historical mode) |
 | `matchup-0022501152.json` | `GET /api/games/matchup?game_id=0022501152` (BOS @ WAS, historical mode) |
 | `game-logs-cade-cunningham.json` | `GET /api/games/game_logs` (the same body for any player the transport resolves, as the backend does: an exact case-insensitive `players.json` name, else the closest at difflib cutoff 0.8) |
+| `matchup-unscheduled-cade-cunningham-cha.json` | `GET /api/matchups/unscheduled?player_name=Cade Cunningham&opponent=CHA` |
+| `matchup-unscheduled-det-cha.json` | `GET /api/matchups/unscheduled?team=DET&opponent=CHA` |
 | `players.json` | `GET /api/players` |
 | `targets-resolve-2026-04-10.json` | `GET /api/user/targets/resolve?date=2026-04-10` |
 
@@ -53,6 +55,25 @@ Where the documentation left a shape open, the fixtures make these assumptions:
   `AtRimAssists`). This follows `MatchupService._metric_key`.
 - Assist-location Diet keys are the backend's slice keys (`AtRimAssists` and so
   on), as in the Targets `slice_key` table.
+
+The two Unscheduled Matchup fixtures (crf04/statsplus-mcp#8) follow the backend's
+"Get Unscheduled Matchup" section of `docs/API_DOCUMENTATION.md` at
+crf04/statsplus-backend `f7d66e42` (crf04/statsplus-backend#315). Their envelope
+(`experience`, `as_of`, `freshness`, `provenance`, `coverage`, the player keys, and
+`not_stored` Last 15 reasons) was also checked against a response the route served
+from its own route-test database (`tests/routes/test_unscheduled_matchup.py`) at
+`1e09a8b`. The teams, players, Defense Sheets and the six markets the game fixture
+carries come from the DET @ CHA game fixture; the other nine scoreable markets
+(`BLK`, `FG2A`, `FG3A`, `FGA`, `PA`, `PR`, `RA`, `STKS`, `STL`) are invented and all
+score below the pinned top scores. Player mode carries only the opponent's team;
+team mode carries `[DET, CHA]`, the Pistons' players and `participants_basis`.
+
+- `as_of` dates are all `YYYY-MM-DD` or null.
+- An available section's `context` is `latest`; the offseason test changes it to
+  `completed_season`, as the route sends when the season is over.
+- The test transport answers `404 resource_not_found` with `details.reason`
+  (`team_not_found`, `player_not_found`, `no_player_diet`) as documented; the
+  namesake `400 invalid_input` with `details.candidates` is built in the tests.
 
 When a real response turns up, replace the fixture, update this README, and keep
 the tests green.

@@ -248,7 +248,13 @@ def matchup_limits(matchup: dict[str, Any]) -> list[str]:
             reason = section.get("unavailable_reason")
             limits.append(f"{words} unavailable ({_REASON_WORDS.get(reason, reason or status)}).")
         elif key == "season_defense" and section.get("context") == "completed_season":
-            limits.append(
-                "Season defense is the completed season, so it includes games played after this date (hindsight)."
-            )
+            if experience.get("mode") == "unscheduled":
+                # No game date, so nothing is after it: the completed season is simply the latest data.
+                season = (matchup.get("as_of") or {}).get("season") or "latest"
+                limits.append(f"Defense and Diets are the completed {season} season, the latest data.")
+            else:
+                limits.append(
+                    "Season defense is the completed season, so it includes games played after this date "
+                    "(hindsight)."
+                )
     return limits

@@ -102,11 +102,18 @@ class FixtureTransport(httpx.AsyncBaseTransport):
                     },
                 )
             return httpx.Response(200, json=load("game-logs-cade-cunningham.json"))
+        if path == "/matchups/unscheduled":
+            return _unscheduled(request)
         if path == "/players":
             return httpx.Response(200, json=load("players.json"))
         if path == "/user/targets/resolve":
             return httpx.Response(200, json=load("targets-resolve-2026-04-10.json"))
         return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": "unknown"}})
+
+    def unscheduled_params(self) -> list[dict[str, str]]:
+        """The query of every /matchups/unscheduled request, in order."""
+
+        return [dict(r.url.params) for r in self.requests if r.url.path == "/api/matchups/unscheduled"]
 
     def paths(self) -> list[str]:
         return [r.url.path for r in self.requests]
@@ -117,6 +124,38 @@ class FixtureTransport(httpx.AsyncBaseTransport):
         return [
             list(r.url.params.multi_items()) for r in self.requests if r.url.path == "/api/games/game_logs"
         ]
+
+
+def _not_found(message: str, reason: str | None = None) -> httpx.Response:
+    error: dict[str, Any] = {"code": "resource_not_found", "message": message}
+    if reason:
+        error["details"] = {"reason": reason}
+    return httpx.Response(404, json={"error": error})
+
+
+def _unscheduled(request: httpx.Request) -> httpx.Response:
+    """`GET /api/matchups/unscheduled`: exactly one of `player_name` or `team`, plus `opponent`
+    (and an optional `player_team` narrowing `player_name`).
+
+    The fixtures hold Cade Cunningham (DET) and the Pistons, each against Charlotte. A
+    `player_name` is matched to the current-season catalog exactly (case-insensitive), as
+    the backend matches `/players/profile`; any other player or opponent is not found.
+    """
+
+    params = request.url.params
+    subjects = [k for k in ("player_id", "player_name", "team") if k in params]
+    if len(subjects) != 1 or not params.get("opponent"):
+        message = "Pass exactly one of player_id, player_name or team, plus opponent."
+        return httpx.Response(400, json={"error": {"code": "invalid_input", "message": message}})
+    if params["opponent"] != "CHA":
+        return _not_found("No Unscheduled Matchup fixture for that opponent.", "team_not_found")
+    if params.get("team") == "DET":
+        return httpx.Response(200, json=load("matchup-unscheduled-det-cha.json"))
+    if params.get("player_team", "DET") != "DET":
+        return _not_found("The requested player was not found.", "player_not_found")
+    if params.get("player_name", "").casefold() == "cade cunningham":
+        return httpx.Response(200, json=load("matchup-unscheduled-cade-cunningham-cha.json"))
+    return _not_found("The requested player has no current-season Player Diet.", "no_player_diet")
 
 
 def make_api(

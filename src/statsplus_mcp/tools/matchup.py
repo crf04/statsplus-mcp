@@ -1,13 +1,26 @@
-"""get_matchup: one game's Matchup, for one player or for both teams."""
+"""get_matchup: one game's Matchup, or an Unscheduled Matchup, for one player or for a team."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
+from difflib import get_close_matches
 from typing import Any
 
-from statsplus_mcp.api import StatsPlusAPI
-from statsplus_mcp.resolve import Candidate, game_label, needs_choice_lines, resolve_game, resolve_player
+from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.resolve import (
+    Candidate,
+    PlayerMatch,
+    game_label,
+    needs_choice_lines,
+    normalize,
+    resolve_game,
+    resolve_player,
+    resolve_team,
+    split_team_suffix,
+    team_list,
+)
 from statsplus_mcp.results import ToolOutput, limit_lines
+from statsplus_mcp.tools.game_logs import _suggestions
 from statsplus_mcp.tools.matchup_reading import (
     COMBO_MARKETS,
     components_by_base,
@@ -34,7 +47,9 @@ _DESCRIPTION = (
     "locations, Traditional; null = no component), thin flags, and the 1-2 driving Bases: the opponent's "
     "Defense Sheet row (its metric), the opponent's rank on a 1-30 scale where 1 = allows the most, % vs "
     "league, the player's Diet share and {chain} Without `player`: each team's top scores and the "
-    "opponent's 3 softest and 3 toughest slices. Scores are labelled on the value; positive = more of the "
+    "opponent's 3 softest and 3 toughest slices. With `opponent` and no `game` or `date` (a `player` or a "
+    "`team`): an Unscheduled Matchup, the same reading against that opponent's latest Defense Sheet with no "
+    "scheduled game; use it whenever the user names an opponent but no game or date. Scores are labelled on the value; positive = more of the "
     "stat = favourable (for TOV, more turnovers). An ambiguous player returns `needs_choice` instead of data. Cannot answer: picks, predictions "
     "or probabilities; how he actually played (use query_game_logs); injuries or lines the backend lacks."
 )
@@ -57,8 +72,25 @@ TOP_SCORES_PER_TEAM = 5
 
 
 async def run(
-    api: StatsPlusAPI, game: str, date: str | None, player: str | None, *, sheet_filters: bool = False
+    api: StatsPlusAPI,
+    game: str | None,
+    date: str | None,
+    player: str | None,
+    *,
+    opponent: str | None = None,
+    team: str | None = None,
+    sheet_filters: bool = False,
 ) -> ToolOutput:
+    if game is None and date is None and opponent:
+        return await _unscheduled(api, player, team, opponent, sheet_filters)
+    if game is None:
+        game = " vs ".join(t for t in (team, opponent) if t)
+    if not game:
+        message = (
+            "Name the game (e.g. 'DET @ CHA', with its `date` for a past Slate), or pass `opponent` with no "
+            "`date` for an Unscheduled Matchup."
+        )
+        return ToolOutput({}, [message], error=True)
     slate = await api.slate(date)
     slate_date = slate.get("slate_date") or date
     games = slate.get("games") or []
@@ -73,6 +105,8 @@ async def run(
                 + ", ".join(match.candidates)
                 + "."
             ]
+        if date is None:
+            lines.append(RETRY_UNSCHEDULED)
         return ToolOutput(data, lines)
 
     matchup = await api.matchup(str(match.game["game_id"]))
@@ -80,7 +114,213 @@ async def run(
     limits = matchup_limits(matchup)
     if player:
         return _for_player(matchup, header, player, limits, sheet_filters)
-    return _for_game(matchup, header, limits, sheet_filters)
+    return _for_game(matchup, {"game": header}, limits, sheet_filters)
+
+
+# --- Unscheduled Matchup -------------------------------------------------------
+
+UNSCHEDULED_HEAD = "Unscheduled Matchup (no scheduled game)"
+UNSCHEDULED_WORDING = (
+    "In your answer, call this an Unscheduled Matchup and say its data is {season}; it is not a game, "
+    "a projection or a prediction."
+)
+RETRY_UNSCHEDULED = (
+    "The user named no date, so answer with an Unscheduled Matchup now: call get_matchup again with "
+    "`opponent` and `player` (or `team`), and no `game` or `date`. Do not stop to ask first."
+)
+NOT_APPLICABLE = (
+    "Not applicable to an unscheduled matchup (no game): injuries, posted lines, participants and "
+    "head-to-head rows."
+)
+
+
+async def _unscheduled(
+    api: StatsPlusAPI, player: str | None, team: str | None, opponent: str, sheet_filters: bool
+) -> ToolOutput:
+    """A player, or a team's players, against one opponent's latest Defense Sheet, with no Slate game."""
+
+    opp = resolve_team(opponent)
+    if opp is None:
+        return _team_not_found(opponent)
+    closest_to = player_team = subject = None
+    names: list[str] = []
+    context: dict[str, Any] = {"mode": "unscheduled"}
+    extra_limits: list[str] = []
+    if player:
+        query, player_team = split_team_suffix(player)
+        found = await _catalog_player(api, query)
+        if isinstance(found, ToolOutput):
+            return found
+        found, names = found
+        if normalize(found) != normalize(query):
+            # As game logs disclose a fuzzy match: never present it as the name asked for.
+            closest_to = query
+            extra_limits.append(
+                f'"{query}" is not a name in the StatsPlus player list; this is the Matchup of the closest '
+                f'name, {found}. Do not present it as "{query}"\'s Matchup; ask the user which player they '
+                "mean if it matters."
+            )
+            suggestions = _suggestions(query, names)
+            if suggestions:
+                context["suggestions"] = suggestions
+        # A "Name (TEAM)" suffix narrows the backend's own match between namesakes.
+        params = [("player_name", found), *([("player_team", player_team)] if player_team else [])]
+        params.append(("opponent", opp))
+    elif team:
+        subject = resolve_team(team)
+        if subject is None:
+            return _team_not_found(team)
+        params = [("team", subject), ("opponent", opp)]
+    else:
+        return ToolOutput(
+            {}, [f"Name a player or a team to see against {opp} in an Unscheduled Matchup."], error=True
+        )
+
+    try:
+        matchup = await api.unscheduled_matchup(params)
+    except APIError as error:
+        reason = error.details.get("reason") if error.code == "resource_not_found" else None
+        if reason == "team_not_found":
+            return _team_not_found(player_team if player and player_team else opponent)
+        if player and reason in ("player_not_found", "no_player_diet"):
+            return _player_not_scored(player, found, player_team, reason, names)
+        candidates = error.details.get("candidates") if error.code == "invalid_input" else None
+        if not candidates or not player:
+            raise
+        # Namesakes the backend could not tell apart: the user picks one by team.
+        choices = sorted(
+            (
+                {"name": c["name"], "team": c["team"]} if c.get("team") else {"name": c["name"]}
+                for c in candidates
+            ),
+            key=lambda c: (c["name"], c.get("team") or ""),
+        )
+        match = PlayerMatch(None, choices, "identical_names")
+        return ToolOutput({"needs_choice": choices, "reason": match.reason}, needs_choice_lines(query, match))
+    raw = matchup.get("as_of") or {}
+    context["as_of"] = {
+        k: raw.get(k) for k in ("season", "season_defense", "last_15_defense", "player_diets")
+    }
+    sections = (matchup.get("experience") or {}).get("sections") or {}
+    if (sections.get("season_defense") or {}).get("context") == "completed_season":
+        context["season_reading"] = "completed season"
+    limits = [*extra_limits, *matchup_limits(matchup), NOT_APPLICABLE]
+    if not player:
+        basis = (matchup.get("experience") or {}).get("participants_basis")
+        if basis:
+            context["participants_basis"] = _basis_words(basis)
+        return _for_game(matchup, context, limits, sheet_filters, only=subject)
+
+    players = matchup.get("players") or []
+    row = next((p for p in players if normalize(p["name"]) == normalize(found)), None)
+    if row is None and len(players) == 1:
+        row = players[0]
+    if row is None:
+        return ToolOutput({"player_not_found": found}, [f"StatsPlus returned no Matchup row for {found}."])
+    return _player_output(matchup, row, context, limits, sheet_filters, closest_to)
+
+
+_BASIS_WORDS = {
+    ("athlete_catalog", "season_roster_with_player_diet"): (
+        "every current-season roster player with a Diet (Athlete Catalog)"
+    ),
+}
+
+
+def _basis_words(basis: Any) -> str:
+    """How team mode chose its players, in words (`experience.participants_basis`)."""
+
+    if not isinstance(basis, dict):
+        return str(basis).replace("_", " ")
+    key = (basis.get("source"), basis.get("context"))
+    if key in _BASIS_WORDS:
+        return _BASIS_WORDS[key]
+    return " ".join(str(v).replace("_", " ") for v in key if v) or "not stated"
+
+
+def _player_not_scored(query: str, name: str, team: str | None, reason: str, names: list[str]) -> ToolOutput:
+    """The route found no one to score: say so, never as a neutral matchup, and offer close names."""
+
+    if reason == "no_player_diet":
+        line = (
+            f"{name} has no current-season Diet in StatsPlus, so there is nothing to score against this "
+            "opponent (this is not a neutral matchup)."
+        )
+    elif team:
+        line = f"No {name} on {team}'s current-season roster in StatsPlus."
+    else:
+        line = f"StatsPlus has no current-season player named {name}."
+    data: dict[str, Any] = {"player_not_found": query}
+    suggestions = _suggestions(name, names)
+    if suggestions:
+        data["suggestions"] = suggestions
+        line += f" Close names in the StatsPlus player list: {', '.join(suggestions)}."
+    return ToolOutput(data, [line])
+
+
+def _team_not_found(query: str) -> ToolOutput:
+    teams = team_list()
+    return ToolOutput(
+        {"team_not_found": query, "valid_teams": teams},
+        [f'"{query}" does not name one NBA team. Teams: {", ".join(teams)}.'],
+    )
+
+
+async def _catalog_player(api: StatsPlusAPI, name: str) -> tuple[str, list[str]] | ToolOutput:
+    """The exact `/players` name for `name` (with the list), or what to tell the user instead.
+
+    `/players` lists exactly the current-season players with Diets, the ones an
+    Unscheduled Matchup can score. Several matches ask the user to choose; one
+    match, or else the closest name at the backend's own difflib cutoff (0.8), is
+    used and disclosed when it is not the name asked for.
+    """
+
+    names = list(dict.fromkeys(await api.players()))
+    found = resolve_player(name, [Candidate(n) for n in names])
+    if found.player is not None:
+        return found.player.name, names
+    if found.needs_choice:
+        return ToolOutput(
+            {"needs_choice": found.needs_choice, "reason": found.reason}, needs_choice_lines(name, found)
+        )
+    closest = get_close_matches(name, names, n=1, cutoff=0.8)
+    if closest:
+        return closest[0], names
+    suggestions = get_close_matches(name, names, n=3, cutoff=0.6)
+    data: dict[str, Any] = {"player_not_found": name}
+    line = (
+        f'"{name}" is not in the StatsPlus player list (current-season players with a Diet), so there is '
+        "no current-season Diet to score."
+    )
+    if suggestions:
+        data["suggestions"] = suggestions
+        line += f" Close names: {', '.join(suggestions)}."
+    return ToolOutput(data, [line])
+
+
+def _as_of_words(as_of: dict[str, Any]) -> str:
+    def day(key: str) -> str:
+        return as_of.get(key) or "none"
+
+    return (
+        f"{as_of.get('season') or 'season not reported'} season (Season defense {day('season_defense')}, "
+        f"Last 15 defense {day('last_15_defense')}, player Diets {day('player_diets')})"
+    )
+
+
+def _heading(d: dict[str, Any], subject: str) -> str:
+    """The first line's opening: which game, or that there is none, and when the data is from."""
+
+    if "game" in d:
+        return f"{subject}: {d['game']['label']}, {d['game']['date']} Slate."
+    as_of = d["as_of"]
+    date = as_of.get("season_defense") or as_of.get("player_diets") or "an unreported date"
+    completed = "completed " if d.get("season_reading") == "completed season" else ""
+    season = f"the {completed}{as_of.get('season') or 'latest'} season"
+    return (
+        f"{UNSCHEDULED_HEAD}, data as of {date}: {subject}, {completed}{_as_of_words(as_of)}. "
+        f"{UNSCHEDULED_WORDING.format(season=season)}"
+    )
 
 
 def _for_player(
@@ -102,6 +342,17 @@ def _for_player(
     row = next(
         p for p in players if p.get("canonical_id") == found.player.key and p["name"] == found.player.name
     )
+    return _player_output(matchup, row, {"game": header}, limits, sheet_filters)
+
+
+def _player_output(
+    matchup: dict[str, Any],
+    row: dict[str, Any],
+    context: dict[str, Any],
+    limits: list[str],
+    sheet_filters: bool,
+    closest_to: str | None = None,
+) -> ToolOutput:
     opponent = opponent_of(matchup, row.get("tricode"))
     markets = []
     for market in sorted((row.get("scores") or {}).keys(), key=market_sort_key):
@@ -123,13 +374,16 @@ def _for_player(
             entry["missing_inputs"] = [_missing_words(m) for m in missing]
         markets.append(entry)
 
+    player = {
+        "name": row["name"],
+        "team": row.get("tricode"),
+        "opponent": opponent and opponent.get("tricode"),
+    }
+    if closest_to:
+        player["closest_match_to"] = closest_to
     data = {
-        "game": header,
-        "player": {
-            "name": row["name"],
-            "team": row.get("tricode"),
-            "opponent": opponent and opponent.get("tricode"),
-        },
+        **context,
+        "player": player,
         "rank_scale": RANK_SCALE,
         "bases": BASE_ORDER,
         "markets": markets,
@@ -212,10 +466,15 @@ def _driver_text(d: dict[str, Any], opponent: str | None) -> str:
 
 def _player_lines(d: dict[str, Any]) -> list[str]:
     p = d["player"]
+    team = p["team"]
+    if p.get("closest_match_to"):
+        team += f', the closest match to "{p["closest_match_to"]}" in the StatsPlus player list'
+    subject = f"{p['name']} ({team}) vs {p['opponent']}"
     lines = [
-        f"{p['name']} ({p['team']}) vs {p['opponent']}: {d['game']['label']}, {d['game']['date']} Slate. "
-        f"Opponent ranks: {d['rank_scale']}. Bases in order: {', '.join(d['bases'])}.",
+        f"{_heading(d, subject)} Opponent ranks: {d['rank_scale']}. Bases in order: {', '.join(d['bases'])}.",
     ]
+    if d.get("suggestions"):
+        lines.append(f"Close names in the StatsPlus player list: {', '.join(d['suggestions'])}.")
     for m in d["markets"]:
         line = f"{m['market']}: Season {_cell_text(m['season'])}"
         if m["last15"]:
@@ -236,11 +495,18 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
 
 
 def _for_game(
-    matchup: dict[str, Any], header: dict[str, Any], limits: list[str], sheet_filters: bool
+    matchup: dict[str, Any],
+    context: dict[str, Any],
+    limits: list[str],
+    sheet_filters: bool,
+    *,
+    only: str | None = None,
 ) -> ToolOutput:
     teams = []
     for team in matchup.get("teams") or []:
         tricode = team.get("tricode")
+        if only is not None and tricode != only:
+            continue
         opponent = opponent_of(matchup, tricode) or {}
         scores = []
         excluded_thin = 0
@@ -271,7 +537,7 @@ def _for_game(
         )
     cells = (s["season"] for t in teams for s in t["top_scores"])
     data = {
-        "game": header,
+        **context,
         "rank_scale": RANK_SCALE,
         "teams": teams,
         "limits": limits + _no_blend_limit(cells),
@@ -287,7 +553,14 @@ def _slice_text(s: dict[str, Any]) -> str:
 
 
 def _game_lines(d: dict[str, Any]) -> list[str]:
-    lines = [f"{d['game']['label']} Matchup, {d['game']['date']} Slate. Opponent ranks: {d['rank_scale']}."]
+    if "game" in d:
+        head = f"{d['game']['label']} Matchup, {d['game']['date']} Slate."
+    else:
+        subject = " and ".join(f"{t['team']} vs {t['opponent']}" for t in d["teams"]) or "no team"
+        head = _heading(d, subject)
+        if d.get("participants_basis"):
+            head += f" Players: {d['participants_basis']}."
+    lines = [f"{head} Opponent ranks: {d['rank_scale']}."]
     for t in d["teams"]:
         top = (
             "; ".join(f"{s['player']} {s['market']} {_cell_text(s['season'])}" for s in t["top_scores"])

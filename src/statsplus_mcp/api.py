@@ -1,6 +1,6 @@
 """The StatsPlus /api client: allowlisted, read-only, authenticated.
 
-Only the five read endpoints the MCP needs can be called. Any other path raises
+Only the six read endpoints the MCP needs can be called. Any other path raises
 `EndpointNotAllowed` before a request is built, so no tool can reach a write,
 admin or unrelated route even by mistake.
 """
@@ -22,6 +22,7 @@ ALLOWED_PATHS = frozenset(
         "/games/slate",
         "/games/matchup",
         "/games/game_logs",
+        "/matchups/unscheduled",
         "/players",
         "/user/targets/resolve",
     }
@@ -48,11 +49,12 @@ class ConfigurationError(RuntimeError):
 class APIError(RuntimeError):
     """The backend returned its documented error shape (or an unreadable failure)."""
 
-    def __init__(self, status: int, code: str, message: str) -> None:
+    def __init__(self, status: int, code: str, message: str, details: dict[str, Any] | None = None) -> None:
         super().__init__(f"{status} {code}: {message}")
         self.status = status
         self.code = code
         self.message = message
+        self.details = details or {}
 
 
 @dataclass(frozen=True)
@@ -143,6 +145,9 @@ class StatsPlusAPI:
     async def matchup(self, game_id: str) -> dict[str, Any]:
         return await self.get("/games/matchup", [("game_id", game_id)])
 
+    async def unscheduled_matchup(self, params: Params) -> dict[str, Any]:
+        return await self.get("/matchups/unscheduled", params)
+
     async def game_logs(self, params: Params) -> dict[str, Any]:
         return await self.get("/games/game_logs", params)
 
@@ -159,5 +164,11 @@ def _api_error(response: httpx.Response) -> APIError:
     except (ValueError, AttributeError):
         error = None
     if isinstance(error, dict):
-        return APIError(response.status_code, str(error.get("code", "error")), str(error.get("message", "")))
+        details = error.get("details")
+        return APIError(
+            response.status_code,
+            str(error.get("code", "error")),
+            str(error.get("message", "")),
+            details if isinstance(details, dict) else None,
+        )
     return APIError(response.status_code, "http_error", "StatsPlus returned an unexpected error.")
