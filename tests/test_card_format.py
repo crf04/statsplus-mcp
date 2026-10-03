@@ -18,7 +18,22 @@ globalThis.ResizeObserver = class { observe() {} };
 eval(require("fs").readFileSync(process.argv[1], "utf8"));
 console.log(JSON.stringify(JSON.parse(process.argv[2]).map(window.sp.pct)));
 """
-VALUES = [-0.0047, 0.004, -0.001, -0.0004, 0, 0.0613, -0.0935, 0.0096, -0.0094, -0.0005, 0.0025, -0.025]
+VALUES = [
+    -0.0047,
+    0.004,
+    -0.001,
+    -0.0004,
+    0,
+    0.0613,
+    -0.0935,
+    0.0096,
+    -0.0094,
+    -0.0005,
+    0.0025,
+    -0.025,
+    1e-8,
+    -1e-9,
+]
 
 
 def card_pct(values):
@@ -34,7 +49,7 @@ needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 @needs_node
 def test_card_percent_reads_like_the_tool_text():
     assert card_pct(VALUES) == [
-        "−0.5%", "+0.4%", "−0.1%", "0%", "0%", "+6%", "−9%", "+1%", "−0.9%", "−0.1%", "+0.2%", "−2%",
+        "−0.5%", "+0.4%", "−0.1%", "0%", "0%", "+6%", "−9%", "+1%", "−0.9%", "−0.1%", "+0.2%", "−2%", "0%", "0%",
     ]  # fmt: skip
 
 

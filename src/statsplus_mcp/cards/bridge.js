@@ -68,9 +68,10 @@ window.sp = {
     if (window.sp.fixed(Math.abs(p), 1) === "0.0") return "0%";
     return `${p > 0 ? "+" : "−"}${window.sp.fixed(Math.abs(p), Math.abs(p) < 0.95 ? 1 : 0)}%`;
   },
-  // Python's format(a, f".{d}f") for a >= 0: round the exact binary value half to even (toFixed rounds ties up).
+  // Python's format(a, f".{d}f") for 0 <= a < 1e21 and d <= 1 (card percents): round the exact binary value
+  // half to even, where toFixed rounds ties up. Below 0.01 it is zero at d <= 1, and toPrecision would go exponential.
   fixed: (a, d) => {
-    if (a < 1e-6) return (0).toFixed(d);
+    if (a < 0.01) return (0).toFixed(d);
     const [whole, frac = ""] = a.toPrecision(60).split(".");
     const rest = frac.slice(d);
     let n = BigInt(whole + frac.slice(0, d));
