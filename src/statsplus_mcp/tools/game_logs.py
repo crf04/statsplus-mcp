@@ -210,8 +210,6 @@ async def run(
         )
     if through:
         limits.append(f"Season averages cover his whole season, including games after {through}.")
-    if season_averages:
-        limits.append("StatsPlus reports no game count for the season averages.")
 
     summary_parts = [f["words"] for f in filters] or ["all games"]
     if last_n:
@@ -239,7 +237,7 @@ async def run(
         "markets": markets,
         "chart_stat": chart,
         "averages": _averages(averages, markets, len(games)),
-        "season_averages": _averages(season_averages, markets, None),
+        "season_averages": _averages(season_averages, markets, body.get("season_game_count")),
         "games": games,
         "line": {
             "source": "filtered_average",
@@ -556,7 +554,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         lines.append("No games match.")
     if season:
         lines.append(
-            "Season averages (StatsPlus, no game count reported): "
+            f"Season averages (StatsPlus, {season['games']} games): "
             + "; ".join(f"{k} {_fmt(season[k])}" for k in stats)
             + "."
         )
