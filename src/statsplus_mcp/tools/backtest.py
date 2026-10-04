@@ -360,16 +360,29 @@ def _season_shift(season: str | None, years: int) -> str | None:
     return f"{start}-{(start + 1) % 100:02d}"
 
 
-def _season_basis(season: str | None, reason: str | None) -> str:
-    """Which season the numbers are and why, worded to open the sentence that states them."""
+# Per `season_reason`: how the season opens the sentence holding the numbers, and why `today` is null.
+# The backend nulls `today` for an idle opponent and for any past or retained season, and a
+# `published` or `requested` response does not say which, so only a fallback names the cause.
+_NO_TODAY = (
+    "no fit count: {opponent} has no game on the current Slate, or {season} is not the live season, which "
+    "says nothing about today's players"
+)
+_SEASON_WORDS: dict[str | None, tuple[str, str]] = {
+    "fallback_no_games": (
+        "{season} record, because {next_season} has no games yet",
+        "no fit count, because a {season} Backtest says nothing about today's players",
+    ),
+    "published": ("{season} record (the published season)", _NO_TODAY),
+    "requested": ("{season} record, as requested", _NO_TODAY),
+}
 
-    if reason == "fallback_no_games":
-        return f"{season} record, because {_season_shift(season, 1)} has no games yet"
-    if reason == "published":
-        return f"{season} record (the published season)"
-    if reason == "requested":
-        return f"{season} record, as requested"
-    return f"{season} record"
+
+def _season_words(season: str | None, reason: str | None, opponent: str | None) -> tuple[str, str]:
+    """(the season and why, opening the sentence that states the numbers; why there is no fit count)."""
+
+    basis, no_today = _SEASON_WORDS.get(reason, ("{season} record", _NO_TODAY))
+    values = {"season": season, "next_season": _season_shift(season, 1), "opponent": opponent}
+    return basis.format(**values), no_today.format(**values)
 
 
 def _data(
@@ -432,9 +445,10 @@ def _data(
     today = body.get("today")
     reason = body.get("season_reason")
     limits = _limits(season, reason, opponent, kept_played, players)
+    basis, no_today = _season_words(season, reason, opponent)
     data: dict[str, Any] = {
         "season": season,
-        "season_basis": _season_basis(season, reason),
+        "season_basis": basis,
         "draft": {
             "title": target.get("title"),
             "opponent": opponent,
@@ -451,7 +465,7 @@ def _data(
         "games_considered": {"played": kept_played.get("played"), "kept": kept_played.get("kept")},
         "players": players,
         "today": None if today is None else _today(today),
-        "today_missing": None if today is not None else _no_today(season, reason, opponent),
+        "today_missing": None if today is not None else no_today,
         "proxy": body.get("proxy"),
         "limits": limits,
     }
@@ -469,19 +483,6 @@ def _today(today: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _no_today(season: str | None, reason: str | None, opponent: str | None) -> str:
-    """Why there is no fit count for today: a past season, an idle opponent, or (requested) either."""
-
-    if reason == "fallback_no_games":
-        return f"no fit count, because a {season} Backtest says nothing about today's players"
-    if reason == "requested":
-        return (
-            f"no fit count: {opponent} has no game today, or {season} is a past season, which says nothing "
-            "about today's players"
-        )
-    return f"{opponent} has no game on the current Slate"
-
-
 def _limits(
     season: str | None,
     reason: str | None,
@@ -491,14 +492,16 @@ def _limits(
 ) -> list[str]:
     limits = []
     played = considered.get("played")
-    if reason == "published" and played and played < THIN_SEASON_GAMES:
-        limits.append(
-            f"{opponent} has played {_count(played, 'game')} in {season}; the {_season_shift(season, -1)} "
-            "season is available with `season`."
-        )
+    # A published read always has games league-wide (else it falls back), so this opponent's zero is
+    # thin too. A `requested` read may be either season, and the response does not say which.
+    previous = f"the {_season_shift(season, -1)} season is available with `season`."
+    thin = reason == "published" and (played or 0) < THIN_SEASON_GAMES
+    if thin and played:
+        limits.append(f"{opponent} has played {_count(played, 'game')} in {season}; {previous}")
     if not played:
         limits.append(
-            f"{opponent} has played no Regular Season games in {season} yet, so the Backtest is empty."
+            f"{opponent} has played no Regular Season games in {season} yet, so the Backtest is empty"
+            + (f"; {previous}" if thin else ".")
         )
     elif not considered.get("kept"):
         limits.append(f"The Conditions keep none of {opponent}'s {season} games, so the Backtest is empty.")

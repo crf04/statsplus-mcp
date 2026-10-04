@@ -215,7 +215,8 @@ async def test_a_defender_without_logs_for_the_opponent_is_a_limit(call, transpo
         (
             {"kept": 0, "played": 0},
             [],
-            "Limit: OKC has played no Regular Season games in 2025-26 yet, so the Backtest is empty.",
+            "Limit: OKC has played no Regular Season games in 2025-26 yet, so the Backtest is empty; the 2024-25 "
+            "season is available with `season`.",
         ),
         (
             {"kept": 0, "played": 12},
@@ -348,13 +349,6 @@ async def test_an_opponent_naming_no_team_lists_the_teams(call, transport):
     assert transport.requests == []
 
 
-async def test_an_idle_opponent_says_it_has_no_game_today(call):
-    result = await call("backtest_draft_target", DRAFT, via=_preview_with(today=None))
-
-    assert result.structured_content["today"] is None
-    assert "Today: OKC has no game on the current Slate." in text_of(result).splitlines()
-
-
 async def test_the_backends_invalid_input_comes_back_as_a_tool_error(call):
     refusing = FixtureTransport(
         {
@@ -455,8 +449,8 @@ async def test_the_backends_echoed_preferences_win(call):
             "requested",
             None,
             "2025-26 record, as requested: 2 players fit, over 3 games against OKC",
-            "Today: no fit count: OKC has no game today, or 2025-26 is a past season, which says nothing about "
-            "today's players.",
+            "Today: no fit count: OKC has no game on the current Slate, or 2025-26 is not the live season, which "
+            "says nothing about today's players.",
         ),
     ],
 )
@@ -505,16 +499,26 @@ async def test_season_unavailable_is_an_error_never_an_empty_backtest(call):
 
 @pytest.mark.parametrize(
     ("reason", "played", "thin"),
-    [("published", 2, True), ("published", 9, True), ("published", 10, False), ("requested", 2, False)],
+    [
+        ("published", 0, True),
+        ("published", 2, True),
+        ("published", 9, True),
+        ("published", 10, False),
+        ("requested", 2, False),
+    ],
 )
 async def test_a_thin_published_season_points_to_the_previous_one(call, reason, played, thin):
     via = _preview_with(season_reason=reason, games_considered={"kept": played, "played": played})
 
     result = await call("backtest_draft_target", DRAFT, via=via)
 
-    games = "1 game" if played == 1 else f"{played} games"
-    line = f"Limit: OKC has played {games} in 2025-26; the 2024-25 season is available with `season`."
-    assert (line in text_of(result).splitlines()) is thin
+    hint = "the 2024-25 season is available with `season`."
+    lines = text_of(result).splitlines()
+    assert (f"Limit: OKC has played {played} games in 2025-26; {hint}" in lines) is (thin and played > 0)
+    if played == 0:
+        assert (
+            f"Limit: OKC has played no Regular Season games in 2025-26 yet, so the Backtest is empty; {hint}"
+        ) in lines
 
 
 async def test_a_defender_unknown_to_the_published_roster_says_earlier_seasons_cannot_be_named(
@@ -530,3 +534,15 @@ async def test_a_defender_unknown_to_the_published_roster_says_earlier_seasons_c
         "one who played for OKC only in an earlier season cannot be named."
     ]
     assert transport.preview_bodies() == []
+
+
+async def test_a_published_season_without_today_does_not_claim_the_opponent_is_idle(call):
+    # A pinned published season the live pointer has moved past is read from retained data, and the
+    # backend then sends no `today` even when the opponent plays.
+    result = await call("backtest_draft_target", DRAFT, via=_preview_with(today=None))
+
+    assert result.structured_content["today"] is None
+    assert (
+        "Today: no fit count: OKC has no game on the current Slate, or 2025-26 is not the live season, which "
+        "says nothing about today's players."
+    ) in text_of(result).splitlines()
