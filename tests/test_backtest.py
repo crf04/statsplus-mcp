@@ -230,7 +230,9 @@ async def test_a_defender_without_logs_for_the_opponent_is_a_limit(call, transpo
     ],
 )
 async def test_an_empty_backtest_is_a_limit_never_a_silent_empty_table(call, considered, players, limit):
-    summary = {"players": 0, "games": 0, "columns": {}}
+    # The backend's empty summary: every column present, with no mean and no share.
+    empty = {"mean_difference": None, "over_average_share": None}
+    summary = {"players": 0, "games": 0, "columns": dict.fromkeys(["PTS", "PTS/36", "3PA", "3PA/36"], empty)}
     via = _preview_with(games_considered=considered, players=players, summary=summary)
 
     result = await call("backtest_draft_target", DRAFT, via=via)
@@ -240,6 +242,9 @@ async def test_an_empty_backtest_is_a_limit_never_a_silent_empty_table(call, con
     assert result.structured_content["limits"][0] == limit.removeprefix("Limit: ")
     assert lines[1].startswith(
         f"2025-26: 0 players fit, over 0 games against OKC; OKC games: played {considered['played']}"
+    )
+    assert lines[2] == (
+        "2025-26 summary (graded by PTS; columns PTS, PTS/36, 3PA, 3PA/36): no games to compare with own averages."
     )
 
 
@@ -308,6 +313,30 @@ async def test_an_invalid_date_condition_is_refused_before_any_call(call, transp
     assert result.is_error
     assert text_of(result) == "from_date must be YYYY-MM-DD, got 'Jan 1'."
     assert transport.requests == []
+
+
+async def test_a_column_without_games_says_so_beside_columns_with_values(call):
+    columns = {
+        **load("targets-preview-okc.json")["summary"]["columns"],
+        "3PA": {"mean_difference": None, "over_average_share": None},
+    }
+    via = _preview_with(summary={"players": 2, "games": 3, "columns": columns})
+
+    result = await call("backtest_draft_target", DRAFT, via=via)
+
+    assert text_of(result).splitlines()[2] == (
+        "2025-26 summary (graded by PTS; columns PTS, PTS/36, 3PA, 3PA/36): PTS 0.0 vs own average (33% of games "
+        "at or above it); PTS/36 +0.4 vs own average (33% of games at or above it); 3PA has no games to compare "
+        "with own average; 3PA/36 +1.5 vs own average (67% of games at or above it)."
+    )
+
+
+async def test_an_opponent_tricode_is_never_read_as_the_start_of_a_team_name(call, transport):
+    # "ORL" is also the start of "New Orleans"; the exact tricode names Orlando.
+    result = await call("backtest_draft_target", {"opponent": "ORL", "qualifiers": [CORNER_3]})
+
+    assert not result.is_error
+    assert transport.preview_bodies() == [{"opponent": "ORL", "qualifiers": [CORNER_3]}]
 
 
 async def test_an_opponent_naming_no_team_lists_the_teams(call, transport):

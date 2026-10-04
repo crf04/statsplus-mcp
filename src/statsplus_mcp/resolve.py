@@ -80,6 +80,9 @@ def _team_matches(part: str, team: dict[str, Any]) -> bool:
         return False
     if wanted == normalize(tricode):
         return True
+    # An exact tricode names only its own team: "ORL" is not the start of "New Orleans".
+    if wanted.upper() in TEAM_NAMES:
+        return False
     names = {normalize(str(team.get("name") or "")), normalize(TEAM_NAMES.get(tricode.upper(), ""))}
     names -= {"", "none"}
     return any(wanted == name or f" {wanted}" in f" {name}" for name in names)

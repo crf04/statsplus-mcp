@@ -446,6 +446,13 @@ def _count(n: Any, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
+def _summary_stat(c: dict[str, Any]) -> str:
+    if c["mean_difference"] is None:
+        return f"{c['column']} has no games to compare with own average"
+    share = f" ({c['games_at_or_above']} of games at or above it)" if c["games_at_or_above"] else ""
+    return f"{c['column']} {c['mean_difference']} vs own average{share}"
+
+
 def _lines(d: dict[str, Any]) -> list[str]:
     draft, summary, considered = d["draft"], d["summary"], d["games_considered"]
     season, opponent = d["season"], draft["opponent"]
@@ -459,11 +466,10 @@ def _lines(d: dict[str, Any]) -> list[str]:
         f"{opponent} games: played {considered['played']}, kept {considered['kept']} by the Conditions.",
     ]
     if summary["columns"]:
-        stats = "; ".join(
-            f"{c['column']} {c['mean_difference'] or 'no value'} vs own average "
-            f"({c['games_at_or_above'] or 'no'} of games at or above it)"
-            for c in summary["columns"]
-        )
+        if any(c["mean_difference"] is not None for c in summary["columns"]):
+            stats = "; ".join(_summary_stat(c) for c in summary["columns"])
+        else:
+            stats = "no games to compare with own averages"
         lines.append(
             f"{season} summary (graded by {d['graded_by']}; columns {', '.join(d['columns'])}): {stats}."
         )
