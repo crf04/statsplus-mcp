@@ -528,16 +528,20 @@ def _unavailable(season: str, published: str, stream: str = "grouped_shot_types"
     )
 
 
-@pytest.mark.parametrize("path", ["/user/targets/preview", "/teams/OKC/season-minutes"])
-async def test_season_unavailable_is_an_error_never_an_empty_backtest(call, path):
-    via = FixtureTransport({path: lambda request: _unavailable("2025-26", "2026-27")})
+@pytest.mark.parametrize(
+    ("path", "stream"),
+    # The roster reads only player_game_logs, so that is the stream its refusal names.
+    [("/user/targets/preview", "grouped_shot_types"), ("/teams/OKC/season-minutes", "player_game_logs")],
+)
+async def test_season_unavailable_is_an_error_never_an_empty_backtest(call, path, stream):
+    via = FixtureTransport({path: lambda request: _unavailable("2025-26", "2026-27", stream)})
 
     result = await call("backtest_draft_target", {**DRAFT, "season": "2025-26"}, via=via)
 
     assert result.is_error
     assert text_of(result) == (
         "That season's data is unavailable, so there is no Backtest to report: StatsPlus cannot read the "
-        "2025-26 grouped_shot_types data. This is not a finding that nobody fits."
+        f"2025-26 {stream} data. This is not a finding that nobody fits."
     )
 
 
