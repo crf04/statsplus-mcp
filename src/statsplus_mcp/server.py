@@ -216,11 +216,7 @@ def build_server(
             outcome = "error"
             error_text = f"StatsPlus returned an error ({error.status} {error.code}): {error.message}"
             if error.code == "season_unavailable":
-                # Unavailable is not empty (crf04/statsplus#104): never let it read as "nobody fits".
-                error_text = (
-                    f"That season's data is unavailable, so there is no Backtest to report: {error.message} "
-                    "This is not a finding that nobody fits."
-                )
+                error_text = backtest.season_unavailable_text(error)
         except Exception:
             log(response_size=0, cache_hit=cache_hit, outcome="error")
             raise

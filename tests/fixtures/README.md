@@ -101,9 +101,10 @@ The two Draft Target fixtures (crf04/statsplus-mcp#10) follow the backend's
   are built in the tests.
 - The roster's `season_reason` and `published_season`, the roster's optional
   `season` query, and the Backtest body's `published_season` follow the additive
-  contract agreed on crf04/statsplus#104 on 2026-10-04 (the roster takes the
-  Backtest's season rule, validation, retained reads and `503
-  season_unavailable`; its `players` shape is unchanged). They precede the
-  backend implementation; check them against its route and docs once it lands.
+  contract on crf04/statsplus#104 (comment 5976509673), checked against
+  crf04/statsplus-backend `d27715f6` (`app/routes/team_routes.py`,
+  `app/services/target_season_minutes.py`, `target_backtest.py`,
+  `target_preview.py`, `app/errors.py`). `503 season_unavailable` carries
+  `details: {season, published_season, stream}`, built in the tests.
 - The test transport answers the preview only for `POST`, and any other team's
   roster with `404 resource_not_found`.

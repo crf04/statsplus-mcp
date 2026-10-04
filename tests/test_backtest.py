@@ -520,21 +520,52 @@ async def test_a_default_defender_backtest_reads_the_rosters_fallback_season(cal
     assert PAST in lines
 
 
-async def test_season_unavailable_is_an_error_never_an_empty_backtest(call):
-    message = "The 2025-26 season is unavailable: no retained grouped_shot_types Publication can be read."
-    unavailable = httpx.Response(503, json={"error": {"code": "season_unavailable", "message": message}})
-    expected = (
-        "That season's data is unavailable, so there is no Backtest to report: The 2025-26 season is "
-        "unavailable: no retained grouped_shot_types Publication can be read. This is not a finding that "
-        "nobody fits."
+def _unavailable(season: str, published: str, stream: str = "grouped_shot_types") -> httpx.Response:
+    message = f"The {season} season is unavailable: no retained {stream} Publication can be read."
+    details = {"season": season, "published_season": published, "stream": stream}
+    return httpx.Response(
+        503, json={"error": {"code": "season_unavailable", "message": message, "details": details}}
     )
-    for path in ("/user/targets/preview", "/teams/OKC/season-minutes"):
-        via = FixtureTransport({path: lambda request: unavailable})
 
-        result = await call("backtest_draft_target", {**DRAFT, "season": "2025-26"}, via=via)
 
-        assert result.is_error
-        assert text_of(result) == expected, path
+@pytest.mark.parametrize("path", ["/user/targets/preview", "/teams/OKC/season-minutes"])
+async def test_season_unavailable_is_an_error_never_an_empty_backtest(call, path):
+    via = FixtureTransport({path: lambda request: _unavailable("2025-26", "2026-27")})
+
+    result = await call("backtest_draft_target", {**DRAFT, "season": "2025-26"}, via=via)
+
+    assert result.is_error
+    assert text_of(result) == (
+        "That season's data is unavailable, so there is no Backtest to report: StatsPlus cannot read the "
+        "2025-26 grouped_shot_types data. This is not a finding that nobody fits."
+    )
+
+
+async def test_an_unavailable_published_season_points_to_the_previous_one(call):
+    via = FixtureTransport({"/user/targets/preview": lambda request: _unavailable("2026-27", "2026-27")})
+
+    result = await call("backtest_draft_target", NO_DEFENDER, via=via)
+
+    assert result.is_error
+    assert text_of(result) == (
+        "That season's data is unavailable, so there is no Backtest to report: StatsPlus cannot read the "
+        "2026-27 grouped_shot_types data. The 2025-26 season may be requested with `season`. This is not a "
+        "finding that nobody fits."
+    )
+
+
+async def test_season_unavailable_without_details_still_names_the_backend_message(call):
+    message = "The 2025-26 season is unavailable: no retained exact_shot_zones Publication can be read."
+    bare = httpx.Response(503, json={"error": {"code": "season_unavailable", "message": message}})
+
+    result = await call(
+        "backtest_draft_target", NO_DEFENDER, via=FixtureTransport({"/user/targets/preview": lambda r: bare})
+    )
+
+    assert text_of(result) == (
+        f"That season's data is unavailable, so there is no Backtest to report: {message} This is not a "
+        "finding that nobody fits."
+    )
 
 
 async def test_a_season_not_shaped_yyyy_yy_is_refused_before_any_call(call, transport):

@@ -16,7 +16,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
-from statsplus_mcp.api import StatsPlusAPI
+from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import (
     Candidate,
     needs_choice_lines,
@@ -161,6 +161,27 @@ async def run(
         body.setdefault("published_season", roster.get("published_season"))
     data = _data(body, defender_name, columns, graded_by)
     return ToolOutput(data, _lines(data))
+
+
+def season_unavailable_text(error: APIError) -> str:
+    """`503 season_unavailable` in words: unavailable is not empty (crf04/statsplus#104).
+
+    Its `details` name the season, the stream and the published season; when the published season
+    itself is unavailable, the previous one may still be requested.
+    """
+
+    details = error.details
+    season, stream, published = details.get("season"), details.get("stream"), details.get("published_season")
+    if not (season and stream):
+        cause = error.message
+    else:
+        cause = f"StatsPlus cannot read the {season} {stream} data."
+        if published and season == published:
+            cause += f" The {_season_shift(published, -1)} season may be requested with `season`."
+    return (
+        f"That season's data is unavailable, so there is no Backtest to report: {cause} "
+        "This is not a finding that nobody fits."
+    )
 
 
 def _error(message: str, field: str) -> ToolOutput:
