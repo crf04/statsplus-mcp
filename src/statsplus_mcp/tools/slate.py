@@ -6,6 +6,7 @@ import asyncio
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.provenance import block_of, merged
 from statsplus_mcp.resolve import game_label
 from statsplus_mcp.results import ToolOutput, limit_lines
 from statsplus_mcp.tools.matchup_reading import (
@@ -150,7 +151,10 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
         "excluded_thin": excluded_thin,
         "limits": limits,
     }
-    return ToolOutput(data, _lines(data), degraded=degraded)
+    # The Slate's own sources (schedule, player pool) and the Publications its games' Matchups read.
+    matchup_reads = (block_of(m) for m in matchups if not isinstance(m, APIError))
+    provenance = merged([block_of(slate), *({**b, "sources": {}} for b in matchup_reads if b)])
+    return ToolOutput(data, _lines(data), degraded=degraded, provenance=provenance)
 
 
 def _game(game: dict[str, Any]) -> dict[str, Any]:

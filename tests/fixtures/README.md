@@ -34,6 +34,7 @@ set on purpose so that tests can pin behavior:
 | `matchup-unscheduled-det-cha.json` | `GET /api/matchups/unscheduled?team=DET&opponent=CHA` |
 | `players.json` | `GET /api/players` |
 | `targets-resolve-2026-04-10.json` | `GET /api/user/targets/resolve?date=2026-04-10` |
+| `provenance-<scenario>.json` | The `provenance` block each route returns in one scenario (below) |
 
 Where the documentation left a shape open, the fixtures make these assumptions:
 
@@ -74,6 +75,41 @@ team mode carries `[DET, CHA]`, the Pistons' players and `participants_basis`.
 - The test transport answers `404 resource_not_found` with `details.reason`
   (`team_not_found`, `player_not_found`, `no_player_diet`) as documented; the
   namesake `400 invalid_input` with `details.candidates` is built in the tests.
+
+The provenance fixtures (crf04/statsplus#107) follow the additive contract pinned
+for that issue: each route's top-level `provenance` holds `generation` (one
+`PublicationRead.to_dict()` per stream the read used, sorted by `stream_key`,
+with `freshness` one of `fresh`, `stale` or `unavailable`) and `sources` (the
+non-Publication dependencies, `{status, retrieved_at}`). The field list was
+checked against `PublicationRead.to_dict()` in crf04/statsplus-backend
+`app/services/database_first_activation.py` at `c1f40b54`. The Matchup route keeps
+its older stream-keyed entries in the same object, so the `matchup` block carries
+one (`player_per36`) that the MCP must ignore.
+
+Each `provenance-<scenario>.json` maps a route (`slate`, `matchup`, `unscheduled`,
+`game_logs`, `targets`) to its block. `FixtureTransport(provenance="<scenario>")`
+adds that block to every 200 response from that route, merged into any
+`provenance` object the base fixture already carries; the default (no scenario)
+serves the base fixtures with no block, as an older backend did. The values are
+invented, relative to the tests' "now", 2026-09-24 12:00 US Eastern
+(`fixture_api.NOW`):
+
+- Ledger streams (game logs, per-36, Diets, team and assist-location defense) cut
+  off at 2026-09-23 09:00 UTC; the NBA opponent streams at 2026-09-23 03:30 UTC,
+  which is 2026-09-22 in US Eastern. Synergy opponent Last 15 is omitted, as the
+  backend omits a permanently unsupported provider window.
+- `fresh`: every stream and source fresh. Slate sources: schedule retrieved 4
+  hours before now, player pool 2 hours; the Matchup adds injuries at 1 hour.
+  Unscheduled Matchups and game logs have no sources; the Slate reads no
+  Publication (`generation: []`).
+- `stale`: the four Diet streams stale, cut off 2026-09-15 (9 days); in game
+  logs, only the game-log stream is stale, cut off 2026-09-09 (15 days).
+- `unavailable`: both team-defense windows unavailable and Matchup injuries
+  `unavailable`; in game logs, the game-log stream is unavailable.
+- `stale-source` (Slate and Matchup only): the Slate's player pool is stale,
+  retrieved 3 days before now.
+- `past-season` (game logs only): every stream from the 2024-25 season, cut off
+  2025-04-14 and stale.
 
 When a real response turns up, replace the fixture, update this README, and keep
 the tests green.

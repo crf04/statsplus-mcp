@@ -34,8 +34,20 @@ answers an Unscheduled Matchup, which needs no Slate.
 | `query_game_logs(player, vs?, last_n?, season?, date?, market?)` | His game logs, optionally against opponents in a rank range on each filter (`{filter, ranks}` or, when enabled, `{row, ranks}`). Includes the backend's filtered and season averages, with games oldest first, and the games over the filtered average (the web app's default chart line). |
 | `get_targets(date?)` | Your Targets resolved against the Slate, and the players who fit them. |
 
-Resource `statsplus://vocabulary` holds the glossary, the rank scale, the
-Base -> filter table and the shot-zone fallbacks.
+Resource `statsplus://vocabulary` holds the glossary (including the as-of line
+and what "stale" means), the rank scale, the Base -> filter table and the
+shot-zone fallbacks.
+
+Every answer ends with an as-of footer (crf04/statsplus#107), rendered from the
+`provenance` block the backend returns: one line naming the data's cutoff dates
+(US Eastern) by user-facing name ("Data as of the 2026-09-23 game logs and
+Diets."), plus the schedule, player pool and injuries with their own retrieval
+age when the answer used them. A `Stale:` line names each group the backend's
+own freshness rule calls stale, with its age; an `Unavailable:` line names
+missing data. A past season is named. The MCP never computes freshness itself,
+and a backend that sends no block gets no footer. For MCP Apps clients,
+`structuredContent` carries that block unchanged (`provenance`) and the footer
+lines (`data_as_of`), which the Slate, Matchup and Game-log cards show.
 
 `get_slate`, `get_matchup` (with a player) and `query_game_logs` each render an
 [MCP Apps](https://modelcontextprotocol.io/specification/draft/extensions/apps)
@@ -71,7 +83,7 @@ python3 -m venv .venv
 | `STATSPLUS_SHEET_FILTERS` | No | Set to `1` once crf04/statsplus-backend#308 is deployed. Matchup and Slate drivers then carry their exact Defense Sheet row reference (`sheet:<base>:<row key>`), and `query_game_logs` accepts it as `vs: [{row, ranks}]`, ranking on exactly the Matchup's metric. While it is off (the default), drivers name a readable filter marked `exact` or `nearest filter`, with the reason when it ranks a different metric. |
 | `STATSPLUS_LIMIT_PER_MINUTE` | No | Default `20`. The per-uid (Firebase uid remote, `owner` stdio) tool-call cap per rolling minute. A capped call returns `limit_reached` as data, not a transport error. In-process only: correct for a single Railway replica. |
 | `STATSPLUS_LIMIT_PER_DAY` | No | Default `300`. The per-uid daily tool-call cap, independent of the per-minute one. |
-| `STATSPLUS_CACHE_TODAY_TTL_SECONDS` | No | Default `60`. How long a `get_slate`/`get_matchup` result for today's Slate date stays in the shared cache. A past Slate date is cached indefinitely, since it never changes; `get_targets` and `query_game_logs` are per-user and are never put in this cache. |
+| `STATSPLUS_CACHE_TODAY_TTL_SECONDS` | No | Default `60`. How long a `get_slate`/`get_matchup` result for today's Slate date stays in the shared cache. A past Slate date is cached for one hour, so a new Publication or correction reaches it within the hour; `get_targets` and `query_game_logs` are per-user and are never put in this cache. |
 | `STATSPLUS_CACHE_MAX_ENTRIES` | No | Default `500`. Caps the shared cache's entry count; over the cap, the least recently used entry is evicted first. |
 
 The server starts and lists its tools without these variables. A tool call then
@@ -91,13 +103,16 @@ All of it is in-process state, correct for one Railway replica:
 - **Cache.** Trimmed `get_slate` and `get_matchup` results are shared across every
   viewer, keyed by date (and game, and player; `date=None` resolves to the current
   US Eastern date before it becomes a key, and a `get_matchup` game/player key
-  folds case and whitespace only). A past Slate date is held indefinitely; today's
+  folds case and whitespace only). A past Slate date is held for one hour, so a new
+  Generation reaches it within the hour (crf04/statsplus#107); today's
   date ("today" in US Eastern, the Slate date convention) is held for
   `STATSPLUS_CACHE_TODAY_TTL_SECONDS` (default 60s). The cache is capped at
   `STATSPLUS_CACHE_MAX_ENTRIES` (default 500), evicting the least recently used
   entry first. `get_targets` and `query_game_logs` are per-user and are never
   cached; a result degraded by a transient backend problem (e.g. one game's
-  Matchup failing on a `get_slate` call) is never cached either.
+  Matchup failing on a `get_slate` call) is never cached either. Each entry keeps
+  the provenance it was built from, so a cache hit's as-of footer never claims
+  fresher data than the entry used.
 - **Logs.** One JSON line per tool call to stdout, with a hashed (never raw) uid,
   the tool and its arguments, latency, backend calls made, response size, whether
   the cache was hit, and the outcome (`ok`, `error` or `limit`). No third party, no

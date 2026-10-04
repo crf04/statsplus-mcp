@@ -1,0 +1,326 @@
+"""The as-of footer (crf04/statsplus#107): every tool's answer ends with the data it was read from.
+
+Fixture-driven: `FixtureTransport(provenance=...)` serves the backend's `provenance` block from
+tests/fixtures/provenance-<scenario>.json, and each test asserts the exact footer text. "Now" is
+fixture_api.NOW (2026-09-24 12:00 US Eastern).
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from fixture_api import NOW, FixtureTransport, load
+from parity import missing_from_text
+from statsplus_mcp.ops.cache import CacheSettings, SharedCache
+
+pytestmark = pytest.mark.anyio
+
+DATE = "2026-04-10"
+LOGS = {"player": "Cade Cunningham", "date": DATE}
+
+
+def text_of(result) -> str:
+    return result.content[0].text
+
+
+def footer(result) -> list[str]:
+    """The footer the card shows (`data_as_of`), checked to be exactly the text's last lines."""
+
+    lines = (result.structured_content or {}).get("data_as_of", [])
+    text_lines = text_of(result).splitlines()
+    assert text_lines[len(text_lines) - len(lines) :] == lines
+    return lines
+
+
+async def logs(call, scenario: str | None):
+    return await call("query_game_logs", LOGS, via=FixtureTransport(provenance=scenario))
+
+
+async def test_game_logs_all_fresh_is_exactly_one_footer_line(call):
+    result = await logs(call, "fresh")
+    assert footer(result) == [
+        "Data as of the 2026-09-23 game logs and Diets, and the 2026-09-22 play-type defense."
+    ]
+
+
+async def test_game_logs_name_a_stale_group_with_its_age(call):
+    result = await logs(call, "stale")
+    assert footer(result) == [
+        "Data as of the 2026-09-23 Diets, the 2026-09-22 play-type defense, and the 2026-09-09 game logs.",
+        "Stale: game logs (15 days old). State this in the same sentence as any fact drawn from them.",
+    ]
+
+
+async def test_game_logs_say_an_unavailable_stream_is_unavailable_never_stale(call):
+    result = await logs(call, "unavailable")
+    assert footer(result) == [
+        "Data as of the 2026-09-23 Diets, and the 2026-09-22 play-type defense.",
+        "Unavailable: game logs.",
+    ]
+    assert "stale" not in text_of(result).casefold()
+
+
+async def test_game_logs_from_a_past_season_name_that_season(call):
+    result = await logs(call, "past-season")
+    assert footer(result) == [
+        "Data as of the 2024-25 season's 2025-04-14 game logs, Diets and play-type defense.",
+        "Stale: game logs, Diets and play-type defense (528 days old). "
+        "State this in the same sentence as any fact drawn from them.",
+    ]
+
+
+async def test_an_older_backend_without_a_block_gets_no_footer(call):
+    with_block, without = await logs(call, "fresh"), await logs(call, None)
+    assert "Data as of" not in text_of(without)
+    assert "provenance" not in without.structured_content
+    assert "data_as_of" not in without.structured_content
+    assert text_of(with_block).splitlines()[:-1] == text_of(without).splitlines()
+
+
+MATCHUP_FRESH = (
+    "Data as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the "
+    "2026-09-22 play-type defense, shot-zone defense and shot-type defense. Sources outside Publications: "
+    "schedule retrieved 4 hours ago, player pool retrieved 2 hours ago, injuries retrieved 1 hour ago."
+)
+GAME_MATCHUPS = [
+    {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"},
+    {"game": "DET @ CHA", "date": DATE},
+]
+UNSCHEDULED = [
+    {"player": "Cade Cunningham", "opponent": "Charlotte"},
+    {"team": "Pistons", "opponent": "Hornets"},
+]
+
+
+@pytest.mark.parametrize("arguments", GAME_MATCHUPS)
+async def test_matchup_all_fresh_is_exactly_one_footer_line(call, arguments):
+    result = await call("get_matchup", arguments, via=FixtureTransport(provenance="fresh"))
+    assert footer(result) == [MATCHUP_FRESH]
+
+
+@pytest.mark.parametrize("arguments", GAME_MATCHUPS + UNSCHEDULED)
+async def test_matchup_names_stale_diets_with_their_age(call, arguments):
+    result = await call("get_matchup", arguments, via=FixtureTransport(provenance="stale"))
+    assert footer(result)[1:] == [
+        "Stale: Diets (9 days old). State this in the same sentence as any fact drawn from them."
+    ]
+
+
+@pytest.mark.parametrize("arguments", GAME_MATCHUPS)
+async def test_matchup_says_unavailable_streams_and_sources_are_unavailable(call, arguments):
+    result = await call("get_matchup", arguments, via=FixtureTransport(provenance="unavailable"))
+    assert footer(result) == [
+        "Data as of the 2026-09-23 per-36 rates, Diets and assist-location defense, and the 2026-09-22 "
+        "play-type defense, shot-zone defense and shot-type defense. Sources outside Publications: "
+        "schedule retrieved 4 hours ago, player pool retrieved 2 hours ago.",
+        "Unavailable: team defense, injuries.",
+    ]
+    assert "stale" not in "\n".join(footer(result)).casefold()
+
+
+@pytest.mark.parametrize("arguments", UNSCHEDULED)
+async def test_unscheduled_matchup_footer_has_no_sources(call, arguments):
+    result = await call("get_matchup", arguments, via=FixtureTransport(provenance="fresh"))
+    assert footer(result) == [
+        "Data as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the "
+        "2026-09-22 play-type defense, shot-zone defense and shot-type defense."
+    ]
+
+
+async def test_the_matchups_older_stream_keyed_provenance_alone_is_no_block(call):
+    # The Unscheduled fixture's own `provenance: {}` (stream-keyed entries only) predates the block.
+    result = await call("get_matchup", UNSCHEDULED[0])
+    assert "Data as of the" not in text_of(result)
+    assert "data_as_of" not in result.structured_content
+
+
+async def test_structured_content_carries_the_shared_block_unchanged(call):
+    result = await call("get_matchup", GAME_MATCHUPS[0], via=FixtureTransport(provenance="fresh"))
+    sent = load("provenance-fresh.json")["matchup"]
+    assert result.structured_content["provenance"] == {
+        "generation": sent["generation"],
+        "sources": sent["sources"],
+    }
+
+
+SLATE_FRESH = (
+    "Data as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the "
+    "2026-09-22 play-type defense, shot-zone defense and shot-type defense. Sources outside Publications: "
+    "schedule retrieved 4 hours ago, player pool retrieved 2 hours ago."
+)
+
+
+@pytest.mark.parametrize("tool", ["get_slate", "get_targets"])
+async def test_slate_and_targets_all_fresh_is_exactly_one_footer_line(call, tool):
+    # The Slate route reads no Publication; the Slate's drivers come from each game's Matchup.
+    result = await call(tool, {"date": DATE}, via=FixtureTransport(provenance="fresh"))
+    assert footer(result) == [SLATE_FRESH]
+
+
+@pytest.mark.parametrize("tool", ["get_slate", "get_targets"])
+async def test_slate_and_targets_name_stale_diets_with_their_age(call, tool):
+    result = await call(tool, {"date": DATE}, via=FixtureTransport(provenance="stale"))
+    assert footer(result) == [
+        "Data as of the 2026-09-23 per-36 rates, team defense and assist-location defense, the 2026-09-22 "
+        "play-type defense, shot-zone defense and shot-type defense, and the 2026-09-15 Diets. Sources "
+        "outside Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago.",
+        "Stale: Diets (9 days old). State this in the same sentence as any fact drawn from them.",
+    ]
+
+
+@pytest.mark.parametrize("tool", ["get_slate", "get_targets"])
+async def test_slate_and_targets_say_unavailable_team_defense_is_unavailable(call, tool):
+    result = await call(tool, {"date": DATE}, via=FixtureTransport(provenance="unavailable"))
+    assert footer(result)[1:] == ["Unavailable: team defense."]
+    assert "stale" not in "\n".join(footer(result)).casefold()
+
+
+async def test_a_stale_source_is_stated_with_its_own_retrieval_age(call):
+    result = await call("get_slate", {"date": DATE}, via=FixtureTransport(provenance="stale-source"))
+    assert footer(result) == [
+        "Data as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the "
+        "2026-09-22 play-type defense, shot-zone defense and shot-type defense. Sources outside "
+        "Publications: schedule retrieved 4 hours ago.",
+        "Stale: player pool (retrieved 3 days ago). State this in the same sentence as any fact drawn "
+        "from them.",
+    ]
+
+
+# --- the shared cache ---------------------------------------------------------
+
+
+class Clock:
+    """A settable clock, starting at fixture_api.NOW."""
+
+    def __init__(self) -> None:
+        self.now = NOW.timestamp()
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"), [("get_slate", {"date": DATE}), ("get_matchup", GAME_MATCHUPS[0])]
+)
+async def test_a_cache_hit_renders_the_footer_stored_with_its_entry(call, tool, arguments):
+    transport = FixtureTransport(provenance="fresh")
+    cache = SharedCache(clock=Clock())
+    first = await call(tool, arguments, via=transport, cache=cache)
+    transport.provenance = "stale"  # the backend has moved on; the cached entry has not
+    made = len(transport.requests)
+
+    hit = await call(tool, arguments, via=transport, cache=cache)
+    assert len(transport.requests) == made
+    assert footer(hit) == footer(first)
+    assert len(footer(hit)) == 1 and "Stale" not in text_of(hit)
+    assert hit.structured_content["provenance"] == first.structured_content["provenance"]
+
+    uncached = await call(tool, arguments, via=transport)
+    assert footer(uncached)[1].startswith("Stale: Diets (9 days old).")
+
+
+async def test_a_past_date_entry_is_refetched_after_its_one_hour_lifetime(call):
+    transport = FixtureTransport(provenance="fresh")
+    clock = Clock()
+    cache = SharedCache(CacheSettings(today_ttl_seconds=60.0), clock=clock)
+    await call("get_matchup", GAME_MATCHUPS[0], via=transport, cache=cache)
+    transport.provenance = "stale"
+    made = len(transport.requests)
+
+    clock.now += 3599
+    held = await call("get_matchup", GAME_MATCHUPS[0], via=transport, cache=cache)
+    assert len(transport.requests) == made
+    assert footer(held) == [MATCHUP_FRESH]
+
+    clock.now += 1  # one hour after it was cached
+    refetched = await call("get_matchup", GAME_MATCHUPS[0], via=transport, cache=cache)
+    assert len(transport.requests) > made
+    assert footer(refetched)[1] == (
+        "Stale: Diets (9 days old). State this in the same sentence as any fact drawn from them."
+    )
+
+
+async def test_todays_entry_still_lives_sixty_seconds(call):
+    transport = FixtureTransport(provenance="fresh")
+    clock = Clock()
+    cache = SharedCache(CacheSettings(), clock=clock)
+    today = {"date": "2026-09-24"}
+    await call("get_slate", today, via=transport, cache=cache)
+    made = len(transport.requests)
+    clock.now += 59
+    await call("get_slate", today, via=transport, cache=cache)
+    assert len(transport.requests) == made
+    clock.now += 1
+    await call("get_slate", today, via=transport, cache=cache)
+    assert len(transport.requests) > made
+
+
+# --- every tool -----------------------------------------------------------------
+
+EVERY_CALL = [
+    ("get_slate", {"date": DATE}),
+    *(("get_matchup", arguments) for arguments in GAME_MATCHUPS + UNSCHEDULED),
+    ("query_game_logs", LOGS),
+    ("get_targets", {"date": DATE}),
+]
+
+
+@pytest.mark.parametrize("scenario", ["fresh", "stale", "unavailable"])
+@pytest.mark.parametrize(("tool", "arguments"), EVERY_CALL)
+async def test_every_tool_keeps_text_parity_and_ids_server_side_with_a_block(call, tool, arguments, scenario):
+    result = await call(tool, arguments, via=FixtureTransport(provenance=scenario))
+    assert footer(result)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+    blob = text_of(result) + json.dumps(result.structured_content)
+    assert "0022501151" not in blob and "game_id" not in blob
+    assert "1630595" not in blob
+
+
+@pytest.mark.parametrize(("tool", "arguments"), EVERY_CALL)
+async def test_a_client_without_apps_reads_the_same_footer(call, tool, arguments):
+    transport = FixtureTransport(provenance="stale")
+    with_apps = await call(tool, arguments, via=transport)
+    plain = await call(tool, arguments, via=transport, apps=False)
+    assert plain.structured_content is None
+    assert text_of(plain) == text_of(with_apps)
+
+
+async def test_parity_still_catches_a_footer_dropped_from_the_text(call):
+    result = await call("query_game_logs", LOGS, via=FixtureTransport(provenance="stale"))
+    dropped = "\n".join(text_of(result).splitlines()[:-1])
+    assert any(
+        m.startswith("$.data_as_of[1]=") for m in missing_from_text(result.structured_content, dropped)
+    )
+
+
+# --- what Claude is told ----------------------------------------------------------
+
+STALENESS_RULE = (
+    "Answers end with a 'Data as of' line; when it names a stale or unavailable group, say so in the same "
+    "sentence as any fact drawn from that group (e.g. 'these play-type shares are 9 days old')."
+)
+
+
+@pytest.mark.parametrize("sheet_filters", [False, True])
+def test_the_server_instructions_carry_the_same_sentence_staleness_rule(sheet_filters):
+    from statsplus_mcp.server import instructions
+
+    assert STALENESS_RULE in instructions(sheet_filters)
+
+
+@pytest.mark.parametrize("sheet_filters", [False, True])
+async def test_the_vocabulary_resource_explains_the_as_of_line(server_for, transport, sheet_filters):
+    from mcp import Client
+
+    async with Client(server_for(transport, sheet_filters=sheet_filters)) as client:
+        resource = await client.read_resource("statsplus://vocabulary")
+    text = resource.contents[0].text
+    assert (
+        "- **As of / stale**: every answer ends with the date of the data it was read from (its "
+        "Publications' cutoff dates, US Eastern). **Stale** means StatsPlus's own freshness rule says that "
+        "data is older than it should be; the line gives its age. **Unavailable** means the data is missing, "
+        "not old. Schedule, player pool and injuries are not Publications and are stated with their own "
+        "retrieval age."
+    ) in text

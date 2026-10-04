@@ -7,6 +7,7 @@ from difflib import get_close_matches
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.provenance import block_of
 from statsplus_mcp.resolve import (
     Candidate,
     PlayerMatch,
@@ -113,8 +114,8 @@ async def run(
     header = {"label": game_label(match.game), "date": slate_date}
     limits = matchup_limits(matchup)
     if player:
-        return _for_player(matchup, header, player, limits, sheet_filters)
-    return _for_game(matchup, {"game": header}, limits, sheet_filters)
+        return _read_from(matchup, _for_player(matchup, header, player, limits, sheet_filters))
+    return _read_from(matchup, _for_game(matchup, {"game": header}, limits, sheet_filters))
 
 
 # --- Unscheduled Matchup -------------------------------------------------------
@@ -209,15 +210,23 @@ async def _unscheduled(
         basis = (matchup.get("experience") or {}).get("participants_basis")
         if basis:
             context["participants_basis"] = _basis_words(basis)
-        return _for_game(matchup, context, limits, sheet_filters, only=subject)
+        return _read_from(matchup, _for_game(matchup, context, limits, sheet_filters, only=subject))
 
     players = matchup.get("players") or []
     row = next((p for p in players if normalize(p["name"]) == normalize(found)), None)
     if row is None and len(players) == 1:
         row = players[0]
     if row is None:
-        return ToolOutput({"player_not_found": found}, [f"StatsPlus returned no Matchup row for {found}."])
-    return _player_output(matchup, row, context, limits, sheet_filters, closest_to)
+        output = ToolOutput({"player_not_found": found}, [f"StatsPlus returned no Matchup row for {found}."])
+        return _read_from(matchup, output)
+    return _read_from(matchup, _player_output(matchup, row, context, limits, sheet_filters, closest_to))
+
+
+def _read_from(matchup: dict[str, Any], output: ToolOutput) -> ToolOutput:
+    """The answer, carrying the provenance of the Matchup it was read from."""
+
+    output.provenance = block_of(matchup)
+    return output
 
 
 _BASIS_WORDS = {

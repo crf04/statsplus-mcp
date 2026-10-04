@@ -4,7 +4,7 @@ import pytest
 from mcp import Client
 from mcp.client import advertise
 
-from fixture_api import TODAY, FixtureTransport, make_api
+from fixture_api import NOW, TODAY, FixtureTransport, make_api
 from statsplus_mcp.server import build_server
 
 APPS = advertise("io.modelcontextprotocol/ui", {"mimeTypes": ["text/html;profile=mcp-app"]})
@@ -38,6 +38,7 @@ def server_for():
         return build_server(
             lambda: make_api(transport, send_date_to=send_date_to, sheet_filters=sheet_filters),
             today=lambda: TODAY,
+            clock=NOW.timestamp,
             sheet_filters=sheet_filters,
             limiter=limiter,
             cache=cache,

@@ -106,7 +106,8 @@
       <table class="matrix" aria-label="Matchup Score by market and Base"><thead>${head}</thead><tbody>${body}</tbody></table>
       ${d.markets.some((m) => (m.season && m.season.thin) || Object.values(m.components).some((c) => c && c.thin)) ? '<div class="key"><i></i>thin sample</div>' : ""}
       <div class="drivers"><h3>What drives it · opponent's rank in allowing it</h3>${drivers || '<p class="sub">No driving Base.</p>'}</div>
-      <div class="foot rule" style="padding-top:8px">${(d.limits || []).map((l) => `<p>${esc(l)}</p>`).join("")}</div>`;
+      <div class="foot rule" style="padding-top:8px">${(d.limits || []).map((l) => `<p>${esc(l)}</p>`).join("")}</div>
+      ${window.sp.asOf(d)}`;
   };
 </script>
 <script>

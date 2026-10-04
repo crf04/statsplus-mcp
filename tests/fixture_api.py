@@ -6,7 +6,7 @@ import asyncio
 import json
 from collections.abc import Callable
 from copy import deepcopy
-from datetime import date
+from datetime import UTC, date, datetime
 from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
@@ -17,6 +17,16 @@ from statsplus_mcp.api import Settings, StatsPlusAPI
 
 FIXTURES = Path(__file__).parent / "fixtures"
 TODAY = date(2026, 9, 24)
+# "Now" for the as-of footer's retrieval ages: noon US Eastern on TODAY.
+NOW = datetime(2026, 9, 24, 16, 0, tzinfo=UTC)
+# The route each provenance fixture's blocks belong to (tests/fixtures/provenance-*.json).
+PROVENANCE_ROUTES = {
+    "/games/slate": "slate",
+    "/games/matchup": "matchup",
+    "/matchups/unscheduled": "unscheduled",
+    "/games/game_logs": "game_logs",
+    "/user/targets/resolve": "targets",
+}
 
 
 def load(name: str) -> Any:
@@ -49,15 +59,35 @@ Handler = Callable[[httpx.Request], httpx.Response | None]
 
 
 class FixtureTransport(httpx.AsyncBaseTransport):
-    """Routes /api paths to fixture files. `overrides` maps a path (or path?game_id=...) to a handler."""
+    """Routes /api paths to fixture files. `overrides` maps a path (or path?game_id=...) to a handler.
 
-    def __init__(self, overrides: dict[str, Handler] | None = None) -> None:
+    `provenance` names a `tests/fixtures/provenance-<name>.json` scenario: every 200 response from a
+    route that scenario covers gains that route's block under `provenance` (merged into the object
+    an older Matchup fixture already carries, as the backend adds `generation`/`sources` beside its
+    stream-keyed entries). None, the default, serves the fixtures as an older backend did: no block.
+    It may be changed between calls.
+    """
+
+    def __init__(self, overrides: dict[str, Handler] | None = None, *, provenance: str | None = None) -> None:
         self.requests: list[httpx.Request] = []
         self.overrides = overrides or {}
+        self.provenance = provenance
         self.matchups: dict[str, Any] = {}
         self.resolved: list[str | None] = []  # whom each /games/game_logs request resolved to
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        response = await self._handle(request)
+        route = PROVENANCE_ROUTES.get(request.url.path.removeprefix("/api"))
+        if self.provenance is None or route is None or response.status_code != 200:
+            return response
+        block = load(f"provenance-{self.provenance}.json").get(route)
+        if block is None:
+            return response
+        body = json.loads(response.content)
+        body["provenance"] = {**(body.get("provenance") or {}), **block}
+        return httpx.Response(200, json=body)
+
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
         # A real yield point: without it, concurrent tool calls made via asyncio.gather never
         # actually interleave (each coroutine runs to completion before the next starts), so a
         # backend-call counter that leaked between concurrent calls (e.g. a process global instead

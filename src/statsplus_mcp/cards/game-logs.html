@@ -124,7 +124,8 @@
         : "";
       root.innerHTML = `${header}${chips}
         <p class="sub" style="margin:12px 0 0">No games match. ${seasonLine}</p>
-        <div class="foot">${(d.limits || []).map((l) => `<p>${esc(l)}</p>`).join("")}</div>`;
+        <div class="foot">${(d.limits || []).map((l) => `<p>${esc(l)}</p>`).join("")}</div>
+        ${window.sp.asOf(d)}`;
       return;
     }
     const raw = avg ? avg[stat] : null;
@@ -156,7 +157,8 @@
       <div class="chart" id="chart"></div>
       ${others ? `<div class="others">${others}</div>` : ""}
       <div class="others-note">Filtered vs season, per 36 minutes (MIN per game). Teams: ${a.teams_matched.length ? a.teams_matched.map(esc).join(", ") : "none reported"}.</div>
-      <div class="foot">${(d.limits || []).map((l) => `<p>${esc(l)}</p>`).join("")}${d.line ? `<p>${esc(d.line.note)}</p>` : ""}</div>`;
+      <div class="foot">${(d.limits || []).map((l) => `<p>${esc(l)}</p>`).join("")}${d.line ? `<p>${esc(d.line.note)}</p>` : ""}</div>
+      ${window.sp.asOf(d)}`;
     chart(games, stat, line, document.getElementById("chart"));
   };
   // Redraw the chart when the host resizes the card's width.

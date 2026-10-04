@@ -62,3 +62,44 @@ def test_card_percent_matches_the_tool_text_on_every_six_decimal_score_near_a_bo
         for k in r
     ]
     assert card_pct(values) == [percent_text(v).replace("-", "−") for v in values]
+
+
+# The as-of footer (crf04/statsplus#107): every card prints the tool text's footer lines verbatim.
+AS_OF = """
+globalThis.window = { parent: { postMessage() {} }, addEventListener() {} };
+globalThis.document = { documentElement: { style: { setProperty() {} }, dataset: {} }, body: {}, addEventListener() {} };
+globalThis.ResizeObserver = class { observe() {} };
+eval(require("fs").readFileSync(process.argv[1], "utf8"));
+console.log(JSON.stringify(JSON.parse(require("fs").readFileSync(0, "utf8")).map(window.sp.asOf)));
+"""
+
+
+def card_as_of(payloads):
+    out = subprocess.run(
+        ["node", "-e", AS_OF, str(BRIDGE)],
+        input=json.dumps(payloads),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return json.loads(out)
+
+
+@needs_node
+def test_card_as_of_prints_the_footer_lines_and_nothing_without_them():
+    footer = [
+        "Data as of the 2026-09-23 Diets & the 2026-09-22 play-type defense.",
+        "Stale: game logs (15 days old). State this in the same sentence as any fact drawn from them.",
+        "Unavailable: injuries.",
+    ]
+    assert card_as_of([{"data_as_of": footer}, {}, {"data_as_of": None}, None]) == [
+        '<div class="as-of rule">'
+        "<p>Data as of the 2026-09-23 Diets &amp; the 2026-09-22 play-type defense.</p>"
+        '<p class="warn">Stale: game logs (15 days old). State this in the same sentence as any fact drawn '
+        "from them.</p>"
+        '<p class="warn">Unavailable: injuries.</p>'
+        "</div>",
+        "",
+        "",
+        "",
+    ]

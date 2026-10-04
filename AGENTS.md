@@ -37,7 +37,8 @@ simpler; ask for one only when a number would otherwise be wrong.
 | `src/statsplus_mcp/__main__.py` | `python -m statsplus_mcp` entry point; calls `server.main` |
 | `src/statsplus_mcp/vocabulary.py` | Filter labels, Bases, the 1-30 rank scale, rank encoding, score labels, the resource text |
 | `src/statsplus_mcp/resolve.py` | Game names and player names mapped to backend identities, or `needs_choice` |
-| `src/statsplus_mcp/results.py` | The `CallToolResult` wrapper: text always, `structuredContent` only for MCP Apps clients |
+| `src/statsplus_mcp/results.py` | The `CallToolResult` wrapper: text always (with the as-of footer), `structuredContent` only for MCP Apps clients |
+| `src/statsplus_mcp/provenance.py` | The backend `provenance` block read from an `/api` body, and the as-of footer rendered from it (crf04/statsplus#107); freshness labels are the backend's, never computed here |
 | `src/statsplus_mcp/tools/` | One module per tool, plus `matchup_reading.py`, shared by Slate and Matchup |
 | `src/statsplus_mcp/cards/` | The Slate, Matchup and Game-log `ui://` cards (crf04/statsplus-mcp#2): `shared.css` and `bridge.js` are inlined into each card at serve time |
 | `src/statsplus_mcp/ops/` | Per-uid limits (`limits.py`), the shared Slate/Matchup cache (`cache.py`) and the structured tool-call log (`call_log.py`), wired into `server.py`'s dispatch (crf04/statsplus-mcp#4) |
@@ -87,7 +88,9 @@ simpler; ask for one only when a number would otherwise be wrong.
   web app also does in the browser (per 36, games over a line). Whenever the
   structured data carries it, the text must state it too.
 - **Text parity.** A tool's text states every value in its structured data. Claude
-  reasons from the text, and `tests/parity.py` enforces this.
+  reasons from the text, and `tests/parity.py` enforces this. Its one exemption is
+  the top-level `provenance` block, carried unchanged as reproduction metadata; the
+  as-of footer states it in the text, and the footer's `data_as_of` lines are checked.
 - **Ids stay server-side.** Game ids and canonical player ids never appear in a
   result.
 - **SDK traps (crf04/statsplus#79).** `get_slate`, `get_matchup` and

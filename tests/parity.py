@@ -127,9 +127,20 @@ def _entries_missing(data: Any, lines: list[str], path: str, lo: int, hi: int) -
     return missing
 
 
+# The one exemption: the backend's `provenance` block, carried unchanged (crf04/statsplus#107) so
+# a card or Claude can tie a stale stream to the facts it feeds and the owner can reproduce the
+# answer from its Publications. It is reproduction metadata (Publication ids, checksums, fences),
+# not a fact of the answer; the facts it holds reach the text through the as-of footer, whose
+# lines (`data_as_of`) stay checked like any other value. Its ids name Publications, never a game
+# or a player, so "ids stay server-side" still holds.
+EXEMPT_TOP_LEVEL = ("provenance",)
+
+
 def missing_from_text(data: Any, text: str, path: str = "$") -> list[str]:
     """Paths whose values the text does not state. Booleans and nulls are checked by dedicated tests."""
 
+    if isinstance(data, dict) and path == "$":
+        data = {key: value for key, value in data.items() if key not in EXEMPT_TOP_LEVEL}
     lines = text.splitlines()
     return _missing_anywhere(data, text, path, None) + _entries_missing(data, lines, path, 0, len(lines))
 
