@@ -228,22 +228,17 @@ for the owner (`auth_local.py`), just once per grant instead of once per process
 `railway.json` and `runtime.txt` (matching the backend's own layout) describe
 the always-on service: `railway.json`'s `preDeployCommand` runs
 `scripts/migrate.py` (applies `migrations/*.sql`, idempotently) before every
-deploy, and its `startCommand` runs `statsplus-mcp-remote`, which reads `PORT`
-from the environment.
+GitHub-sourced deploy, and its `startCommand` runs `statsplus-mcp-remote`, which
+reads `PORT` from the environment. Railpack starts it from the `Procfile` and
+installs only from `uv.lock`.
 
-### Unmet live checks
-
-These are owner console steps outside this repository; no task in this
-codebase has performed them or touched the Railway or Firebase consoles:
-
-- Deploying this service in the backend's Railway project and provisioning its
-  own Postgres (`DATABASE_URL`).
-- Setting the remote-environment secrets above (`STATSPLUS_FIREBASE_API_KEY`,
-  `STATSPLUS_FIREBASE_PROJECT_ID`, `STATSPLUS_GRANT_ENCRYPTION_KEY`,
-  `STATSPLUS_ISSUER_URL`).
-- Adding this service's own domain to Firebase Auth's authorized domains
-  (crf04/statsplus#81), which `signInWithPopup` on `/login` requires
-  (`src/statsplus_mcp/remote/login.py`).
+The production service runs in the backend's Railway project and is connected to
+`main` on GitHub. Connecting does not deploy; trigger a deploy of a commit from
+Railway. A `railway up` upload ignores `railway.json`'s deploy block, so it skips
+the migration and start command unless they are also set on the service instance.
+`railway logs`, with or without a deployment id, has failed to find those upload
+deployments; read their logs through Railway's GraphQL API (`buildLogs`,
+`deploymentLogs`).
 
 ## Known gaps
 
