@@ -146,7 +146,9 @@ async def test_game_ids_never_reach_the_model(call, key):
     result = await call(tool_name(key), CALLS[key])
     blob = text_of(result) + json.dumps(result.structured_content)
     assert "0022501151" not in blob and "game_id" not in blob
-    assert "1630595" not in blob  # canonical player ids stay server-side
+    # Canonical player ids stay server-side, including the Backtest fixture's players and defender.
+    for player_id in ("1630595", "2544", "1628991", "1631096", "0022500584", "canonical_id", "player_id"):
+        assert player_id not in blob
 
 
 async def test_an_invalid_date_is_refused_before_any_call(call, transport):

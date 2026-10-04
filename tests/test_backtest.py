@@ -99,6 +99,10 @@ async def test_date_and_player_minute_conditions_pass_through_and_read_in_words(
         "OKC games where Chet Holmgren played under 20 minutes",
         "only appearances of more than 10 minutes",
     ]
+    assert (
+        "Conditions: OKC games from 2026-01-01 to 2026-03-31; OKC games where Chet Holmgren played under 20 "
+        "minutes; only appearances of more than 10 minutes). Nothing was saved."
+    ) in text_of(result).splitlines()[0]
 
 
 @pytest.mark.parametrize(
@@ -125,13 +129,36 @@ async def test_the_input_schema_enumerates_each_bases_slices(server_for, transpo
         for definition in defs.values()
         if "slice_key" in definition.get("properties", {})
     }
-    assert {base: len(keys) for base, keys in slices.items()} == {
-        "shot_zones": 5,
-        "play_types": 10,
-        "shot_types": 3,
-        "assist_locations": 5,
+    # statsplus-backend PLAYER_DIET_QUALIFIER_SLICES, Misc excluded: 23 slices.
+    assert slices == {
+        "shot_zones": [
+            "Restricted Area",
+            "In The Paint (Non-RA)",
+            "Mid-Range",
+            "Corner 3",
+            "Above the Break 3",
+        ],
+        "play_types": [
+            "Transition",
+            "Isolation",
+            "PRBallHandler",
+            "PRRollMan",
+            "OffRebound",
+            "Spotup",
+            "Cut",
+            "Handoff",
+            "OffScreen",
+            "Postup",
+        ],
+        "shot_types": ["Catch and Shoot", "Pullups", "Less Than 10 ft"],
+        "assist_locations": [
+            "Arc3Assists",
+            "Corner3Assists",
+            "AtRimAssists",
+            "ShortMidRangeAssists",
+            "LongMidRangeAssists",
+        ],
     }
-    assert "Restricted Area" in slices["shot_zones"] and "Misc" not in slices["play_types"]
 
 
 async def test_an_ambiguous_defender_returns_needs_choice_and_backtests_nothing(call, transport):
@@ -141,11 +168,23 @@ async def test_an_ambiguous_defender_returns_needs_choice_and_backtests_nothing(
 
     assert not result.is_error
     assert result.structured_content == {
-        "needs_choice": [{"name": "Jalen Williams"}, {"name": "Jaylin Williams"}],
+        "needs_choice": [
+            {"name": "Jalen Williams", "team": "OKC"},
+            {"name": "Jaylin Williams", "team": "OKC"},
+        ],
         "reason": "ambiguous",
     }
     assert text_of(result).startswith('"Williams" matches 2 players. Ask the user which one they mean')
     assert transport.preview_bodies() == []
+
+
+async def test_a_defender_named_with_his_team_resolves(call, transport):
+    result = await call(
+        "backtest_draft_target", {**DRAFT, "defender": {**DRAFT["defender"], "name": "Chet Holmgren (OKC)"}}
+    )
+
+    assert not result.is_error
+    assert transport.preview_bodies()[0]["conditions"]["defender"]["player_id"] == 1631096
 
 
 async def test_a_defender_without_logs_for_the_opponent_is_a_limit(call, transport):
@@ -306,8 +345,58 @@ async def test_the_vocabulary_lists_every_qualifier_slice_with_its_label(server_
     async with Client(server) as client:
         resource = await client.read_resource("statsplus://vocabulary")
     text = resource.contents[0].text
-    assert (
-        "- `shot_zones`: `Restricted Area` (Restricted area), `In The Paint (Non-RA)` (Paint (non-RA))"
-        in text
+    assert [line for line in text.splitlines() if line.startswith("- `") and "_" in line.split("`")[1]] == [
+        "- `shot_zones`: `Restricted Area` (Restricted area), `In The Paint (Non-RA)` (Paint (non-RA)), "
+        "`Mid-Range` (Mid-range), `Corner 3` (Corner 3), `Above the Break 3` (Above-break 3)",
+        "- `play_types`: `Transition` (Transition), `Isolation` (Isolation), `PRBallHandler` (PnR ball handler), "
+        "`PRRollMan` (PnR roll man), `OffRebound` (Putback), `Spotup` (Spot up), `Cut` (Cut), `Handoff` "
+        "(Handoff), `OffScreen` (Off screen), `Postup` (Post up)",
+        "- `shot_types`: `Catch and Shoot` (Catch & shoot), `Pullups` (Pull-ups), `Less Than 10 ft` (Less Than "
+        "10 ft)",
+        "- `assist_locations`: `Arc3Assists` (Arc 3), `Corner3Assists` (Corner 3), `AtRimAssists` (Rim), "
+        "`ShortMidRangeAssists` (Short mid-range), `LongMidRangeAssists` (Long mid-range)",
+    ]
+
+
+def _one_game_preview(margin_points: float) -> FixtureTransport:
+    """LeBron alone, one game of 30 PTS against a season average that leaves `margin_points`."""
+
+    body = load("targets-preview-okc.json")
+    lebron = body["players"][0]
+    lebron["games"] = lebron["games"][:1]
+    lebron["season_averages"]["PTS"] = 30.0 - margin_points
+    body["players"] = [lebron]
+    return FixtureTransport({"/user/targets/preview": lambda request: httpx.Response(200, json=body)})
+
+
+@pytest.mark.parametrize(
+    ("margin", "shown"), [(1.25, "+1.3"), (-1.25, "-1.3"), (0.04, "0.0"), (-0.04, "0.0")]
+)
+async def test_margins_round_like_the_labs_to_fixed(call, margin, shown):
+    # 1.25 is exact in binary: JavaScript's toFixed(1) gives 1.3 where Python's round gives 1.2.
+    result = await call("backtest_draft_target", {**DRAFT, "columns": ["PTS"]}, via=_one_game_preview(margin))
+
+    assert result.structured_content["players"][0]["vs_own_average"] == [
+        {"column": "PTS", "mean_difference": shown}
+    ]
+
+
+async def test_duplicate_columns_read_once_as_the_backend_normalizes_them(call, transport):
+    result = await call("backtest_draft_target", {**DRAFT, "columns": ["REB", "PTS", "REB"]})
+
+    assert result.structured_content["columns"] == ["REB", "PTS"]
+
+
+async def test_the_backends_echoed_preferences_win(call):
+    body = load("targets-preview-okc.json")
+    body["target"]["stat_preferences"] = {"columns": ["PTS", "REB"], "graded_by": "PTS"}
+    via = FixtureTransport({"/user/targets/preview": lambda request: httpx.Response(200, json=body)})
+
+    result = await call(
+        "backtest_draft_target", {**DRAFT, "columns": ["REB", "PTS"], "graded_by": "REB"}, via=via
     )
-    assert "`AtRimAssists` (Rim)" in text and "`OffRebound` (Putback)" in text
+
+    assert (result.structured_content["columns"], result.structured_content["graded_by"]) == (
+        ["PTS", "REB"],
+        "PTS",
+    )

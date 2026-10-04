@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 
 import httpx
 import pytest
 
 from fixture_api import FixtureTransport, StaticTokens, make_api
 from statsplus_mcp.api import (
-    ALLOWED_ENDPOINTS,
     APIError,
     ConfigurationError,
     EndpointNotAllowed,
@@ -44,17 +44,27 @@ async def test_allowlist_refuses_other_paths_before_any_request(path):
     assert transport.requests == []
 
 
-async def test_allowlist_is_exactly_the_read_endpoints_each_with_its_method():
-    assert ALLOWED_ENDPOINTS == {
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
         ("GET", "/games/slate"),
         ("GET", "/games/matchup"),
         ("GET", "/games/game_logs"),
         ("GET", "/matchups/unscheduled"),
         ("GET", "/players"),
         ("GET", "/user/targets/resolve"),
-        ("GET", "/teams/<tricode>/season-minutes"),
+        ("GET", "/teams/OKC/season-minutes"),
         ("POST", "/user/targets/preview"),
-    }
+    ],
+)
+async def test_each_allowlisted_endpoint_reaches_the_backend_with_its_method(method, path):
+    transport = FixtureTransport()
+    api = make_api(transport)
+    # The fixture may refuse a parameterless request (400/404); reaching it is what is under test.
+    with contextlib.suppress(APIError):
+        params = [("game_id", "0022501151")] if path == "/games/matchup" else []
+        await api._request(method, path, params=params, body={} if method == "POST" else None)
+    assert [(r.method, r.url.path) for r in transport.requests] == [(method, f"/api{path}")]
 
 
 @pytest.mark.parametrize(

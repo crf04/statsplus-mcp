@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from decimal import ROUND_HALF_UP, Decimal
 from difflib import get_close_matches
 from typing import Annotated, Any, Literal
 
@@ -25,15 +26,13 @@ from statsplus_mcp.resolve import (
     valid_date,
 )
 from statsplus_mcp.results import ToolOutput, limit_lines
+from statsplus_mcp.tools.targets import qualifier_display, share_display
 from statsplus_mcp.vocabulary import (
-    BASE_LABELS,
     AssistLocationSlice,
     PlayTypeSlice,
     ShotTypeSlice,
     ShotZoneSlice,
     share_text,
-    slice_label,
-    threshold_text,
     tip_text,
 )
 
@@ -99,7 +98,6 @@ class Defender(BaseModel):
     minutes: int = Field(ge=0, le=48)
 
 
-_COMPARATOR = {"at_or_above": "≥", "at_or_below": "≤"}
 _DEFENDER_WORDS = {"under": "under", "at_least": "at least"}
 
 
@@ -161,7 +159,7 @@ async def _defender(api: StatsPlusAPI, tricode: str, name: str) -> tuple[int, st
     roster = await api.team_season_minutes(tricode)
     season = roster.get("season") or "this season"
     players = roster.get("players") or []
-    found = resolve_player(name, [Candidate(p["name"], None, p["player_id"]) for p in players])
+    found = resolve_player(name, [Candidate(p["name"], tricode, p["player_id"]) for p in players])
     if found.player is not None:
         return found.player.key, found.player.name
     if found.needs_choice:
@@ -251,8 +249,10 @@ def _line_stat(line: dict[str, Any] | None, key: str) -> float | None:
         values = [_line_stat(line, part) for part in _COMBINATIONS[key]]
         return sum(values) if all(_finite(v) for v in values) else None  # type: ignore[arg-type]
     if key == "FG2A":
-        made, threes = _line_stat(line, "FGA"), _line_stat(line, "3PA")
-        return made - threes if _finite(made) and _finite(threes) else None  # type: ignore[operator]
+        attempts, threes_attempted = _line_stat(line, "FGA"), _line_stat(line, "3PA")
+        if _finite(attempts) and _finite(threes_attempted):
+            return attempts - threes_attempted  # type: ignore[operator]
+        return None
     value = line.get(_BOX_FIELDS.get(key, ""))
     return value if _finite(value) else None
 
@@ -280,12 +280,18 @@ def _margin(player: dict[str, Any], game: dict[str, Any], column: str, defaults:
 
 
 def _signed(value: float | None) -> str | None:
-    """The Lab's one-decimal signed margin: +1.0, -0.3, 0.0 (never -0.0)."""
+    """The Lab's one-decimal signed margin: +1.0, -0.3, 0.0 (never -0.0).
+
+    JavaScript's `toFixed(1)` rounds the float's exact value half away from zero, so 1.25 -> 1.3
+    where Python's `round` gives 1.2; `Decimal(value)` is that exact value.
+    """
 
     if not _finite(value):
         return None
-    display = round(value, 1) + 0.0  # type: ignore[arg-type]
-    return f"{'+' if display > 0 else ''}{display:.1f}"
+    display = Decimal(value).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)  # type: ignore[arg-type]
+    if display == 0:
+        return "0.0"
+    return f"{'+' if display > 0 else ''}{display}"
 
 
 def _mean(values: list[float]) -> float | None:
@@ -295,14 +301,6 @@ def _mean(values: list[float]) -> float | None:
 # ---------------------------------------------------------------------------
 # Data and text
 # ---------------------------------------------------------------------------
-
-
-def _qualifier(q: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "base": BASE_LABELS.get(q["base"], q["base"]),
-        "slice": slice_label(q["base"], q["slice_key"]),
-        "rule": f"{_COMPARATOR.get(q['comparator'], q['comparator'])} {threshold_text(q['threshold'])}",
-    }
 
 
 def _condition_words(
@@ -339,8 +337,10 @@ def _data(
     season = body.get("season")
     opponent = target.get("opponent")
     defaults = list(body.get("stat_columns") or [])
-    shown = list(columns or defaults)
-    graded = graded_by or (shown[0] if shown else None)
+    # The backend's canonical echo (duplicate columns kept at their first occurrence) wins.
+    preferences = target.get("stat_preferences") or {}
+    shown = list(preferences.get("columns") or dict.fromkeys(columns or defaults))
+    graded = preferences.get("graded_by") or graded_by or (shown[0] if shown else None)
     raw_players = body.get("players") or []
 
     players = []
@@ -355,14 +355,7 @@ def _data(
                 "name": player.get("name"),
                 "team": player.get("tricode"),
                 "games": len(games),
-                "shares": [
-                    {
-                        "slice": slice_label(s["base"], s["slice_key"]),
-                        "share": share_text(s.get("share")),
-                        "league_average": share_text(s.get("league_average_share")),
-                    }
-                    for s in player.get("shares") or []
-                ],
+                "shares": [share_display(s) for s in player.get("shares") or []],
                 "vs_own_average": [{"column": c, "mean_difference": _signed(margins[c])} for c in shown],
                 "_graded": margins.get(graded) if graded else None,
             }
@@ -398,7 +391,7 @@ def _data(
         "draft": {
             "title": target.get("title"),
             "opponent": opponent,
-            "qualifiers": [_qualifier(q) for q in target.get("qualifiers") or []],
+            "qualifiers": [qualifier_display(q) for q in target.get("qualifiers") or []],
             "conditions": _condition_words(target.get("conditions"), defender_name, opponent),
         },
         "columns": shown,
