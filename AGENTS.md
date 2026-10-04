@@ -90,9 +90,11 @@ simpler; ask for one only when a number would otherwise be wrong.
   structured data carries it, the text must state it too.
 - **Text parity.** A tool's text states every value in its structured data. Claude
   reasons from the text, and `tests/parity.py` enforces this. Its one exemption is
-  the backend's `provenance` block (top level, and on each `get_slate` game), carried
-  exactly as received as reproduction metadata; the as-of footer states it in the text,
-  and the footer's `data_as_of` lines are checked.
+  the backend's `provenance` block, carried exactly as received as reproduction metadata
+  (top level), and `get_slate`'s compacted Matchup reads (`matchup_generation`, each entry
+  as received, and each game's `matchup_provenance`); the as-of footer states them in the
+  text, and the footer's `data_as_of` lines are checked. Never repeat a full Matchup block
+  per Slate game: fifteen of them overflow the result cap.
 - **Ids stay server-side.** Game ids and canonical player ids never appear in a
   result.
 - **SDK traps (crf04/statsplus#79).** `get_slate`, `get_matchup` and

@@ -120,5 +120,12 @@ invented, relative to the tests' "now", 2026-09-24 12:00 US Eastern
   another did not (its aggregate freshness has no status); the Slate's own pool
   read is stale, retrieved 3 days before now.
 
+- `qa-full-slate` (Slate and Matchup): real blocks the QA backend returned for
+  the 2026-04-10 Slate (crf04/statsplus#107 round 2): the Slate's own block, and
+  one game's full Matchup block (about 22,000 characters, with the stream-keyed
+  entries), served for each game of a 15-game Slate to check the result cap.
+  Its ages are the backend's `age_seconds` as sent; its retrieval times predate
+  the tests' "now".
+
 When a real response turns up, replace the fixture, update this README, and keep
 the tests green.

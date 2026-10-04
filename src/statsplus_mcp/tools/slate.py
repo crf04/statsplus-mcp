@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
@@ -140,32 +141,64 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
         "Thin components are excluded from the ranking.",
         SHEET_LIMIT if sheet_filters else NEAREST_LIMIT,
     ]
+    blocks = [None if isinstance(m, APIError) else block_of(m) for m in matchups]
+    generation, game_reads = _matchup_reads(blocks)
     data = {
         "date": slate_date,
         "score_window": "Season",
         "ranking": "component",
         "rank_scale": RANK_SCALE,
         "game_count": len(games),
-        "games": [_game(g, m) for g, m in zip(games, matchups, strict=True)],
+        "games": [_game(g, r) for g, r in zip(games, game_reads, strict=True)],
         "top": top,
         "excluded_thin": excluded_thin,
         "limits": limits,
     }
-    # The Slate's own block is carried as received, and each game's Matchup block on its game; the
-    # footer renders from all of them: the Publications the Matchups read and every source.
-    reads = [block_of(slate), *(block_of(m) for m in matchups if not isinstance(m, APIError))]
+    if generation is not None:
+        data["matchup_generation"] = generation
+    # The Slate's own block is carried as received; the footer renders from it and every game's
+    # Matchup block: the Publications the Matchups read and every source.
+    reads = [block_of(slate), *blocks]
     return ToolOutput(data, _lines(data), degraded=degraded, provenance=raw_block(slate), as_of=merged(reads))
 
 
-def _game(game: dict[str, Any], matchup: dict[str, Any] | APIError) -> dict[str, Any]:
+def _matchup_reads(
+    blocks: list[dict[str, Any] | None],
+) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any] | None]]:
+    """The games' Matchup blocks, compacted to fit one result: a full Slate's Matchups each send a
+    ~22,000-character block, mostly the same Publication reads (crf04/statsplus#107 round 2). Every
+    distinct `generation` entry, exactly as received, is listed once; each game keeps its Matchup's
+    `sources` as received and the positions of its own entries in that list. The Matchup's older
+    stream-keyed entries are not carried. None (and no per-game reads) when no Matchup sent a block."""
+
+    generation: list[dict[str, Any]] = []
+    position: dict[str, int] = {}
+    per_game: list[dict[str, Any] | None] = []
+    for block in blocks:
+        if block is None:
+            per_game.append(None)
+            continue
+        indices = []
+        for read in block["generation"]:
+            key = json.dumps(read, sort_keys=True)
+            if key not in position:
+                position[key] = len(generation)
+                generation.append(read)
+            indices.append(position[key])
+        per_game.append({"generation": indices, "sources": block["sources"]})
+    if all(reads is None for reads in per_game):
+        return None, per_game
+    return generation, per_game
+
+
+def _game(game: dict[str, Any], reads: dict[str, Any] | None) -> dict[str, Any]:
     status = game.get("status") or {}
     out = {"label": game_label(game), "tip": tip_text(status), "state": status.get("state")}
     if game.get("classification"):
         out["classification"] = game["classification"]
-    # The game's Matchup `provenance` exactly as received; absent when it failed or sent none.
-    provenance = None if isinstance(matchup, APIError) else raw_block(matchup)
-    if provenance is not None:
-        out["provenance"] = provenance
+    # Its Matchup's reads (_matchup_reads); absent when that Matchup failed or sent no block.
+    if reads is not None:
+        out["matchup_provenance"] = reads
     return out
 
 

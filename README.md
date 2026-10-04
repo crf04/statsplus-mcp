@@ -42,16 +42,23 @@ Every answer ends with an as-of footer (crf04/statsplus#107), rendered from the
 `provenance` block the backend returns: one line naming the data's cutoff dates
 (US Eastern) by user-facing name ("Data as of the 2026-09-23 game logs and
 Diets."), plus the schedule, player pool and injuries with their own retrieval
-age when the answer used them. A `Stale:` line names each group the backend's
+age when the answer used them (a source read at a known time but given no
+status, such as a player pool one of whose providers did not answer, is stated
+with its age and "freshness not reported"). A `Stale:` line names each group the backend's
 own freshness rule calls stale, with its age; an `Unavailable:` line names
 missing data. A past season is named. The MCP never computes freshness itself,
 and a backend that sends no block gets no footer. For MCP Apps clients,
 `structuredContent` carries that block exactly as received (`provenance`, the
 Matchup's older stream-keyed entries included) and the footer lines
 (`data_as_of`), which the Slate, Matchup and Game-log cards show. `get_slate`
-carries the Slate's own block at the top level and each game's Matchup block on
-that game; its footer covers all of them, every source taking its least fresh
-read. A `get_matchup` answer read from the Slate alone (no such game, or an
+carries the Slate's own block unchanged at the top level. Its games' Matchup
+blocks (about 22,000 characters each on a full Slate, too large to repeat per
+game) are compacted: `matchup_generation` lists every distinct Publication read
+behind them once, each exactly as received, and each game's
+`matchup_provenance` holds its Matchup's `sources` as received and, under
+`generation`, the positions of its own reads in `matchup_generation`; the
+Matchup's older stream-keyed entries are not carried. Its footer covers all of
+them, every source taking its least fresh read. A `get_matchup` answer read from the Slate alone (no such game, or an
 empty Slate) carries the Slate's block.
 
 `get_slate`, `get_matchup` (with a player) and `query_game_logs` each render an

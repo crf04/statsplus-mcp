@@ -229,12 +229,71 @@ async def test_slate_and_targets_say_unavailable_team_defense_and_matchup_injuri
     assert "stale" not in "\n".join(footer(result)).casefold()
 
 
-async def test_the_slate_carries_its_own_block_and_each_games_matchup_block_unchanged(call):
+async def test_the_slate_carries_its_own_block_and_ties_each_game_to_its_matchups_reads(call):
     result = await call("get_slate", {"date": DATE}, via=FixtureTransport(provenance="unavailable"))
     sent = load("provenance-unavailable.json")
     data = result.structured_content
     assert data["provenance"] == sent["slate"]
-    assert [g["provenance"] for g in data["games"]] == [sent["matchup"], sent["matchup"]]
+    assert data["matchup_generation"] == sent["matchup"]["generation"]
+    every = list(range(len(sent["matchup"]["generation"])))
+    assert [g["matchup_provenance"] for g in data["games"]] == [
+        {"generation": every, "sources": sent["matchup"]["sources"]},
+        {"generation": every, "sources": sent["matchup"]["sources"]},
+    ]
+
+
+# A full Slate, as the QA backend served it (crf04/statsplus#107 round 2): 15 games whose Matchups each
+# return the same ~22,000-character block (stream-keyed entries, `generation` and `sources`).
+FULL_SLATE_FOOTER = [
+    "Data as of the 2026-09-09 play-type Diets, shot-zone Diets and shot-type Diets, the 2026-09-06 "
+    "shot-zone defense, the 2026-08-24 play-type defense and shot-type defense, and the 2026-08-21 game "
+    "logs, per-36 rates, team defense and assist-location defense.",
+    "Stale: game logs, per-36 rates and assist-location defense (42 days old), play-type Diets, shot-zone "
+    "Diets and shot-type Diets (25 days old), team defense (29 days old), play-type defense (41 days old), "
+    "shot-zone defense (27 days old), shot-type defense (40 days old), schedule (retrieved 15 days ago). "
+    "State this in the same sentence as any fact drawn from them.",
+    "Unavailable: assist-location Diets, injuries, player pool.",
+]
+
+
+def full_slate(games: int = 15) -> FixtureTransport:
+    slate = load("slate-2026-04-10.json")
+    first = slate["games"][0]
+    slate["games"] = [{**first, "game_id": f"00225012{i:02d}"} for i in range(games)]
+    matchup = load("matchup-0022501151.json")
+    return FixtureTransport(
+        {
+            "/games/slate": lambda request: httpx.Response(200, json=slate),
+            "/games/matchup": lambda request: httpx.Response(200, json=matchup),
+        },
+        provenance="qa-full-slate",
+    )
+
+
+async def test_a_full_slate_answers_an_apps_client_within_the_result_cap(call):
+    from statsplus_mcp.results import MAX_RESULT_CHARS
+
+    sent = load("provenance-qa-full-slate.json")
+    assert len(json.dumps(sent["matchup"])) > 22_000  # each game's Matchup block, as the backend sent it
+    result = await call("get_slate", {"date": DATE}, via=full_slate())
+    assert not result.is_error
+    data = result.structured_content
+    assert len(data["games"]) == 15
+    assert len(text_of(result)) + len(json.dumps(data)) < MAX_RESULT_CHARS
+    assert footer(result) == FULL_SLATE_FOOTER
+
+
+async def test_the_slate_carries_its_matchups_publication_reads_once_and_each_games_sources(call):
+    sent = load("provenance-qa-full-slate.json")
+    data = (await call("get_slate", {"date": DATE}, via=full_slate(3))).structured_content
+    assert data["provenance"] == sent["slate"]
+    # Every distinct Publication read behind the games' Matchups, each exactly as received, once.
+    assert data["matchup_generation"] == sent["matchup"]["generation"]
+    for game in data["games"]:
+        reads = game["matchup_provenance"]
+        assert [data["matchup_generation"][i] for i in reads["generation"]] == sent["matchup"]["generation"]
+        assert reads["sources"] == sent["matchup"]["sources"]
+        assert "provenance" not in game
 
 
 async def test_a_slate_game_whose_matchup_failed_carries_no_block(call):
@@ -244,9 +303,10 @@ async def test_a_slate_game_whose_matchup_failed_carries_no_block(call):
         )
     }
     result = await call("get_slate", {"date": DATE}, via=FixtureTransport(failed, provenance="fresh"))
+    sent = load("provenance-fresh.json")["matchup"]
     games = result.structured_content["games"]
-    assert games[0]["provenance"] == load("provenance-fresh.json")["matchup"]
-    assert "provenance" not in games[1]
+    assert games[0]["matchup_provenance"]["sources"] == sent["sources"]
+    assert "matchup_provenance" not in games[1]
 
 
 async def test_a_stale_source_is_stated_with_its_own_retrieval_age(call):
