@@ -1,17 +1,25 @@
 # statsplus-mcp
 
-A Python MCP server that answers StatsPlus questions in Claude from your own
-StatsPlus account. It covers a Slate, a player's Matchup, his game logs against
-defenses like that one, and your Targets. It reads the StatsPlus backend `/api`
+A Python MCP server that answers StatsPlus questions in Claude or ChatGPT from
+your own StatsPlus account. It covers a Slate, a player's Matchup, his game logs
+against defenses like that one, and your Targets. It reads the StatsPlus backend `/api`
 and returns short, relabelled results, and it never computes statistics of its own.
 
 Contract: crf04/statsplus#91 (tool shapes from crf04/statsplus#80, as revised
 there). It runs two ways: the local, owner-only stdio server (crf04/statsplus-mcp#1),
 and a remote Streamable HTTP server with Google sign-in through Firebase
-(crf04/statsplus-mcp#3), so any viewer can add the connector in claude.ai and get
-answers from their own StatsPlus account. Slate, Matchup and Game-log answers
+(crf04/statsplus-mcp#3), so any viewer can add the connector in Claude or
+ChatGPT and get answers from their own StatsPlus account. Slate, Matchup and Game-log answers
 render as cards (crf04/statsplus-mcp#2), and per-uid limits, a shared cache and
 structured call logs (crf04/statsplus-mcp#4) apply on both surfaces.
+
+## Use it
+
+Add StatsPlus to Claude or ChatGPT with the connector URL
+`https://statsplus-mcp-production.up.railway.app/mcp` and sign in with Google.
+The [Connect page](https://www.courtai.app/connect) has the setup steps for
+each client and example questions to ask. The rest of this README is for
+developers.
 
 ## Tools
 
@@ -140,9 +148,15 @@ Then try:
 authorization server (built on the MCP Python SDK's
 `OAuthAuthorizationServerProvider`), with a Google sign-in page it serves itself
 at `/login` (Firebase `signInWithPopup(GoogleAuthProvider)`). A viewer adds the
-connector's public URL (`https://<host>/mcp`) in claude.ai, web, Desktop or
-mobile, signs in with Google, and every tool call after that runs against their
-own StatsPlus account, never the owner's.
+connector's public URL (`https://<host>/mcp`) in Claude (web, Desktop or
+mobile) or ChatGPT (Developer mode), signs in with Google, and every tool call
+after that runs against their own StatsPlus account, never the owner's.
+Registration accepts exactly two HTTPS redirect URIs, Claude's
+`https://claude.ai/api/mcp/auth_callback` and ChatGPT's
+`https://chatgpt.com/connector_platform_oauth_redirect`, plus HTTP loopback on
+any port. Discovery advertises RFC 9207 issuer identification and every
+authorization response carries `iss`, which ChatGPT requires before it uses that
+stable callback.
 
 Discovery, PKCE and the token endpoint are the SDK's; this server supplies the
 Firebase bridge, the grant store (one row per signed-in viewer,
