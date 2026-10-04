@@ -66,6 +66,8 @@ async def test_a_draft_with_one_qualifier_and_a_defender_reads_as_its_backtest(c
                 "player_minutes": None,
                 "defender": {"player_id": 1631096, "comparator": "under", "minutes": 20},
             },
+            # The defender was resolved in the roster's season, so the Backtest reads that season.
+            "season": "2025-26",
         }
     ]
     blob = text_of(result) + json.dumps(result.structured_content)
@@ -429,45 +431,110 @@ async def test_the_backends_echoed_preferences_win(call):
 
 # --- seasons (crf04/statsplus-mcp#11) ------------------------------------------------------------
 
+NO_DEFENDER = {"opponent": "OKC", "qualifiers": [CORNER_3]}
+PAST = "Today: no fit count, because a 2025-26 Backtest says nothing about today's players."
+UNSENT = (
+    "Today: StatsPlus sent no fit count (OKC may have no game on the current Slate, or this Backtest read "
+    "retained data, which says nothing about today's players)."
+)
+
+
+def _roster_with(**changes) -> dict:
+    return {**load("teams-season-minutes-okc.json"), **changes}
+
+
+def _transport(preview: dict, roster: dict | None = None) -> FixtureTransport:
+    overrides = {"/user/targets/preview": lambda request: httpx.Response(200, json=preview)}
+    if roster is not None:
+        overrides["/teams/OKC/season-minutes"] = lambda request: httpx.Response(200, json=roster)
+    return FixtureTransport(overrides)
+
+
+def _preview(**changes) -> dict:
+    return {**load("targets-preview-okc.json"), **changes}
+
 
 @pytest.mark.parametrize(
-    ("reason", "today", "basis", "today_line"),
+    ("changes", "basis", "today_line"),
     [
         (
-            "published",
-            "keep",
+            {"season_reason": "published", "published_season": "2025-26"},
             "2025-26 record (the published season): 2 players fit, over 3 games against OKC",
             "Today: OKC plays in LAL @ OKC (scheduled, 7:30 PM ET); 1 opposing player fitting every Qualifier.",
         ),
         (
-            "fallback_no_games",
-            None,
+            {"season_reason": "fallback_no_games", "published_season": "2026-27", "today": None},
             "2025-26 record, because 2026-27 has no games yet: 2 players fit, over 3 games against OKC",
-            "Today: no fit count, because a 2025-26 Backtest says nothing about today's players.",
+            PAST,
         ),
         (
-            "requested",
-            None,
+            {"season_reason": "requested", "published_season": "2026-27", "today": None},
             "2025-26 record, as requested: 2 players fit, over 3 games against OKC",
-            "Today: no fit count: OKC has no game on the current Slate, or 2025-26 is not the live season, which "
-            "says nothing about today's players.",
+            PAST,
+        ),
+        (
+            {"season_reason": "requested", "published_season": "2025-26", "today": None},
+            "2025-26 record, as requested: 2 players fit, over 3 games against OKC",
+            UNSENT,
         ),
     ],
 )
-async def test_each_season_reason_is_worded_with_the_numbers(call, reason, today, basis, today_line):
-    changes = {"season_reason": reason} if today == "keep" else {"season_reason": reason, "today": None}
-
-    result = await call("backtest_draft_target", DRAFT, via=_preview_with(**changes))
+async def test_each_season_reason_is_worded_with_the_numbers(call, changes, basis, today_line):
+    result = await call("backtest_draft_target", NO_DEFENDER, via=_transport(_preview(**changes)))
 
     lines = text_of(result).splitlines()
-    assert lines[1].startswith(basis + "; OKC games: played 12, kept 3 by the Conditions.")
+    assert lines[1] == basis + "; OKC games: played 12, kept 3 by the Conditions."
     assert today_line in lines
 
 
 async def test_an_explicit_season_is_passed_through(call, transport):
-    await call("backtest_draft_target", {"opponent": "OKC", "qualifiers": [CORNER_3], "season": "2025-26"})
+    await call("backtest_draft_target", {**NO_DEFENDER, "season": "2025-26"})
 
-    assert transport.preview_bodies() == [{"opponent": "OKC", "qualifiers": [CORNER_3], "season": "2025-26"}]
+    assert transport.preview_bodies() == [{**NO_DEFENDER, "season": "2025-26"}]
+    assert transport.paths() == ["/api/user/targets/preview"]
+
+
+async def test_a_requested_season_also_selects_the_defender_roster(call, transport):
+    await call("backtest_draft_target", {**DRAFT, "season": "2025-26"})
+
+    rosters = [r for r in transport.requests if r.url.path == "/api/teams/OKC/season-minutes"]
+    assert [dict(r.url.params) for r in rosters] == [{"season": "2025-26"}]
+    assert transport.preview_bodies()[0]["season"] == "2025-26"
+
+
+async def test_a_default_defender_backtest_reads_the_rosters_fallback_season(call):
+    # 2026-27 is published with no games: the roster falls back to 2025-26, where the defender
+    # played; the Backtest is pinned to that season and keeps the roster's reason for it.
+    roster = _roster_with(season="2025-26", season_reason="fallback_no_games", published_season="2026-27")
+    preview = _preview(season_reason="requested", published_season="2026-27", today=None)
+    via = _transport(preview, roster)
+
+    result = await call("backtest_draft_target", DRAFT, via=via)
+
+    rosters = [r for r in via.requests if r.url.path == "/api/teams/OKC/season-minutes"]
+    assert [dict(r.url.params) for r in rosters] == [{}]
+    assert via.preview_bodies()[0]["season"] == "2025-26"
+    assert via.preview_bodies()[0]["conditions"]["defender"]["player_id"] == 1631096
+    lines = text_of(result).splitlines()
+    assert lines[1].startswith("2025-26 record, because 2026-27 has no games yet: 2 players fit")
+    assert PAST in lines
+
+
+async def test_season_unavailable_is_an_error_never_an_empty_backtest(call):
+    message = "The 2025-26 season is unavailable: no retained grouped_shot_types Publication can be read."
+    unavailable = httpx.Response(503, json={"error": {"code": "season_unavailable", "message": message}})
+    expected = (
+        "That season's data is unavailable, so there is no Backtest to report: The 2025-26 season is "
+        "unavailable: no retained grouped_shot_types Publication can be read. This is not a finding that "
+        "nobody fits."
+    )
+    for path in ("/user/targets/preview", "/teams/OKC/season-minutes"):
+        via = FixtureTransport({path: lambda request: unavailable})
+
+        result = await call("backtest_draft_target", {**DRAFT, "season": "2025-26"}, via=via)
+
+        assert result.is_error
+        assert text_of(result) == expected, path
 
 
 async def test_a_season_not_shaped_yyyy_yy_is_refused_before_any_call(call, transport):
@@ -477,40 +544,24 @@ async def test_a_season_not_shaped_yyyy_yy_is_refused_before_any_call(call, tran
     assert transport.requests == []
 
 
-async def test_season_unavailable_is_an_error_never_an_empty_backtest(call):
-    message = "The 2025-26 season is unavailable: no retained grouped_shot_types Publication can be read."
-    via = FixtureTransport(
-        {
-            "/user/targets/preview": lambda request: httpx.Response(
-                503, json={"error": {"code": "season_unavailable", "message": message}}
-            )
-        }
-    )
-
-    result = await call("backtest_draft_target", {**DRAFT, "season": "2025-26"}, via=via)
-
-    assert result.is_error
-    assert text_of(result) == (
-        "That season's data is unavailable, so there is no Backtest to report: The 2025-26 season is "
-        "unavailable: no retained grouped_shot_types Publication can be read. This is not a finding that "
-        "nobody fits."
-    )
-
-
 @pytest.mark.parametrize(
-    ("reason", "played", "thin"),
+    ("changes", "played", "thin"),
     [
-        ("published", 0, True),
-        ("published", 2, True),
-        ("published", 9, True),
-        ("published", 10, False),
-        ("requested", 2, False),
+        ({"season_reason": "published"}, 0, True),
+        ({"season_reason": "published"}, 2, True),
+        ({"season_reason": "published"}, 9, True),
+        ({"season_reason": "published"}, 10, False),
+        # An explicitly requested published season is still the published season.
+        ({"season_reason": "requested", "published_season": "2025-26", "today": None}, 2, True),
+        # A non-null today proves the season is the published one, even without published_season.
+        ({"season_reason": "requested", "published_season": None}, 2, True),
+        ({"season_reason": "requested", "published_season": "2026-27", "today": None}, 2, False),
     ],
 )
-async def test_a_thin_published_season_points_to_the_previous_one(call, reason, played, thin):
-    via = _preview_with(season_reason=reason, games_considered={"kept": played, "played": played})
+async def test_a_thin_published_season_points_to_the_previous_one(call, changes, played, thin):
+    preview = _preview(**changes, games_considered={"kept": played, "played": played})
 
-    result = await call("backtest_draft_target", DRAFT, via=via)
+    result = await call("backtest_draft_target", NO_DEFENDER, via=_transport(preview))
 
     hint = "the 2024-25 season is available with `season`."
     lines = text_of(result).splitlines()
@@ -521,28 +572,15 @@ async def test_a_thin_published_season_points_to_the_previous_one(call, reason, 
         ) in lines
 
 
-async def test_a_defender_unknown_to_the_published_roster_says_earlier_seasons_cannot_be_named(
-    call, transport
-):
+async def test_a_defender_off_the_selected_seasons_roster_is_a_limit_in_that_season(call):
+    roster = _roster_with(season="2024-25", season_reason="requested", published_season="2025-26")
+    via = _transport(_preview(), roster)
     arguments = {**DRAFT, "season": "2024-25", "defender": {**DRAFT["defender"], "name": "Ja Morant"}}
 
-    result = await call("backtest_draft_target", arguments)
+    result = await call("backtest_draft_target", arguments, via=via)
 
     assert text_of(result).splitlines() == [
-        "Limit: Ja Morant has no Regular Season game logs for OKC in 2025-26, so a defender Condition on him "
-        "cannot be applied; nothing was backtested. Defenders are looked up on OKC's 2025-26 roster only, so "
-        "one who played for OKC only in an earlier season cannot be named."
+        "Limit: Ja Morant has no Regular Season game logs for OKC in 2024-25, so a defender Condition on him "
+        "cannot be applied; nothing was backtested."
     ]
-    assert transport.preview_bodies() == []
-
-
-async def test_a_published_season_without_today_does_not_claim_the_opponent_is_idle(call):
-    # A pinned published season the live pointer has moved past is read from retained data, and the
-    # backend then sends no `today` even when the opponent plays.
-    result = await call("backtest_draft_target", DRAFT, via=_preview_with(today=None))
-
-    assert result.structured_content["today"] is None
-    assert (
-        "Today: no fit count: OKC has no game on the current Slate, or 2025-26 is not the live season, which "
-        "says nothing about today's players."
-    ) in text_of(result).splitlines()
+    assert via.preview_bodies() == []

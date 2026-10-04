@@ -99,5 +99,11 @@ The two Draft Target fixtures (crf04/statsplus-mcp#10) follow the backend's
   only the seasons tests add the thin-season limit. A `fallback_no_games` or
   `requested` body, a past-season `today: null`, and `503 season_unavailable`
   are built in the tests.
+- The roster's `season_reason` and `published_season`, the roster's optional
+  `season` query, and the Backtest body's `published_season` follow the additive
+  contract agreed on crf04/statsplus#104 on 2026-10-04 (the roster takes the
+  Backtest's season rule, validation, retained reads and `503
+  season_unavailable`; its `players` shape is unchanged). They precede the
+  backend implementation; check them against its route and docs once it lands.
 - The test transport answers the preview only for `POST`, and any other team's
   roster with `404 resource_not_found`.

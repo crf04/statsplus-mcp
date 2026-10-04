@@ -133,11 +133,12 @@ async def run(
 
     conditions: dict[str, Any] = {"from": from_date, "to": to_date, "player_minutes": player_minutes}
     defender_name = None
+    roster: dict[str, Any] = {}
     if defender is not None:
         found = await _defender(api, tricode, defender.name, season)
         if isinstance(found, ToolOutput):
             return found
-        player_id, defender_name = found
+        player_id, defender_name, roster = found
         conditions["defender"] = {
             "player_id": player_id,
             "comparator": defender.comparator,
@@ -149,9 +150,15 @@ async def run(
         draft["conditions"] = conditions
     if columns:
         draft["stat_preferences"] = {"columns": list(columns), "graded_by": graded_by or columns[0]}
-    if season:
-        draft["season"] = season
+    # The defender was resolved in the roster's selected season, so the Backtest reads that same
+    # season even when the default rule chose it; its reason is then the roster's, not "requested".
+    pinned = season or roster.get("season")
+    if pinned:
+        draft["season"] = pinned
     body = await api.target_preview(draft)
+    if not season and roster.get("season") == body.get("season") and roster.get("season_reason"):
+        body = {**body, "season_reason": roster["season_reason"]}
+        body.setdefault("published_season", roster.get("published_season"))
     data = _data(body, defender_name, columns, graded_by)
     return ToolOutput(data, _lines(data))
 
@@ -162,20 +169,19 @@ def _error(message: str, field: str) -> ToolOutput:
 
 async def _defender(
     api: StatsPlusAPI, tricode: str, name: str, requested: str | None
-) -> tuple[int, str] | ToolOutput:
-    """The defender's canonical id and name on the opponent's season roster, or what to say instead.
+) -> tuple[int, str, dict[str, Any]] | ToolOutput:
+    """The defender's canonical id and name on the opponent's roster, with the roster, or what to say instead.
 
-    The roster route serves only the published season, so a defender who played for the opponent
-    only in an earlier season cannot be named; the backend validates the id in the Backtest's own
-    season (crf04/statsplus#104).
+    The roster takes the Backtest's season rule (crf04/statsplus#104): the requested season, else the
+    published one, else the previous one while the published season has no games.
     """
 
-    roster = await api.team_season_minutes(tricode)
+    roster = await api.team_season_minutes(tricode, requested)
     season = roster.get("season") or "this season"
     players = roster.get("players") or []
     found = resolve_player(name, [Candidate(p["name"], tricode, p["player_id"]) for p in players])
     if found.player is not None:
-        return found.player.key, found.player.name
+        return found.player.key, found.player.name, roster
     if found.needs_choice:
         return ToolOutput(
             {"needs_choice": found.needs_choice, "reason": found.reason}, needs_choice_lines(name, found)
@@ -185,11 +191,6 @@ async def _defender(
         f"{name} has no Regular Season game logs for {tricode} in {season}, so a defender Condition on him "
         "cannot be applied; nothing was backtested."
     )
-    if (requested and requested != season) or not players:
-        limit += (
-            f" Defenders are looked up on {tricode}'s {season} roster only, so one who played for {tricode} "
-            "only in an earlier season cannot be named."
-        )
     data: dict[str, Any] = {"season": season, "defender_not_found": name, "limits": [limit]}
     lines = limit_lines([limit])
     if suggestions:
@@ -361,11 +362,11 @@ def _season_shift(season: str | None, years: int) -> str | None:
 
 
 # Per `season_reason`: how the season opens the sentence holding the numbers, and why `today` is null.
-# The backend nulls `today` for an idle opponent and for any past or retained season, and a
-# `published` or `requested` response does not say which, so only a fallback names the cause.
+# The backend nulls `today` for an idle opponent and for any past or retained read; only a past
+# season (a fallback, or a season other than `published_season`) names the cause.
 _NO_TODAY = (
-    "no fit count: {opponent} has no game on the current Slate, or {season} is not the live season, which "
-    "says nothing about today's players"
+    "StatsPlus sent no fit count ({opponent} may have no game on the current Slate, or this Backtest read "
+    "retained data, which says nothing about today's players)"
 )
 _SEASON_WORDS: dict[str | None, tuple[str, str]] = {
     "fallback_no_games": (
@@ -377,11 +378,15 @@ _SEASON_WORDS: dict[str | None, tuple[str, str]] = {
 }
 
 
-def _season_words(season: str | None, reason: str | None, opponent: str | None) -> tuple[str, str]:
+def _season_words(
+    season: str | None, reason: str | None, published: str | None, opponent: str | None
+) -> tuple[str, str]:
     """(the season and why, opening the sentence that states the numbers; why there is no fit count)."""
 
     basis, no_today = _SEASON_WORDS.get(reason, ("{season} record", _NO_TODAY))
-    values = {"season": season, "next_season": _season_shift(season, 1), "opponent": opponent}
+    if published and season != published:
+        no_today = _SEASON_WORDS["fallback_no_games"][1]  # a past season, whatever chose it
+    values = {"season": season, "next_season": published or _season_shift(season, 1), "opponent": opponent}
     return basis.format(**values), no_today.format(**values)
 
 
@@ -444,8 +449,13 @@ def _data(
     kept_played = body.get("games_considered") or {}
     today = body.get("today")
     reason = body.get("season_reason")
-    limits = _limits(season, reason, opponent, kept_played, players)
-    basis, no_today = _season_words(season, reason, opponent)
+    published = body.get("published_season")
+    # The published season, read by default or by request; older bodies without published_season
+    # can only show it by the reason.
+    # A non-null `today` also proves it: the backend never pairs a past season with today.
+    published_read = (season == published if published else reason == "published") or today is not None
+    limits = _limits(season, published_read, opponent, kept_played, players)
+    basis, no_today = _season_words(season, reason, published, opponent)
     data: dict[str, Any] = {
         "season": season,
         "season_basis": basis,
@@ -485,17 +495,17 @@ def _today(today: dict[str, Any]) -> dict[str, Any]:
 
 def _limits(
     season: str | None,
-    reason: str | None,
+    published_read: bool,
     opponent: str | None,
     considered: dict[str, Any],
     players: list[dict[str, Any]],
 ) -> list[str]:
     limits = []
     played = considered.get("played")
-    # A published read always has games league-wide (else it falls back), so this opponent's zero is
-    # thin too. A `requested` read may be either season, and the response does not say which.
+    # The published season is read only once it has games league-wide (else the default falls back),
+    # so this opponent's zero is thin too.
     previous = f"the {_season_shift(season, -1)} season is available with `season`."
-    thin = reason == "published" and (played or 0) < THIN_SEASON_GAMES
+    thin = published_read and (played or 0) < THIN_SEASON_GAMES
     if thin and played:
         limits.append(f"{opponent} has played {_count(played, 'game')} in {season}; {previous}")
     if not played:
