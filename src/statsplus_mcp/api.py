@@ -1,13 +1,16 @@
 """The StatsPlus /api client: allowlisted, read-only, authenticated.
 
-Only the six read endpoints the MCP needs can be called. Any other path raises
-`EndpointNotAllowed` before a request is built, so no tool can reach a write,
-admin or unrelated route even by mistake.
+Only the read endpoints the MCP needs can be called, each with its own method.
+Any other method or path raises `EndpointNotAllowed` before a request is built,
+so no tool can reach a write, admin or unrelated route even by mistake. The one
+POST, `/user/targets/preview`, backtests a Draft Target and writes nothing
+(crf04/statsplus#103).
 """
 
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -17,16 +20,25 @@ import httpx
 from statsplus_mcp.envutil import flag
 from statsplus_mcp.ops.call_log import note_backend_call
 
-ALLOWED_PATHS = frozenset(
+ALLOWED_ENDPOINTS = frozenset(
     {
-        "/games/slate",
-        "/games/matchup",
-        "/games/game_logs",
-        "/matchups/unscheduled",
-        "/players",
-        "/user/targets/resolve",
+        ("GET", "/games/slate"),
+        ("GET", "/games/matchup"),
+        ("GET", "/games/game_logs"),
+        ("GET", "/matchups/unscheduled"),
+        ("GET", "/players"),
+        ("GET", "/user/targets/resolve"),
+        ("GET", "/teams/<tricode>/season-minutes"),
+        ("POST", "/user/targets/preview"),
     }
 )
+_TEAM_PATH = re.compile(r"/teams/[A-Z]{3}/season-minutes")
+
+
+def endpoint_allowed(method: str, path: str) -> bool:
+    template = "/teams/<tricode>/season-minutes" if _TEAM_PATH.fullmatch(path) else path
+    return "<" not in path and (method, template) in ALLOWED_ENDPOINTS
+
 
 Params = Sequence[tuple[str, str]]
 
@@ -104,18 +116,26 @@ class StatsPlusAPI:
             self._client = None
 
     async def get(self, path: str, params: Params = ()) -> Any:
-        if path not in ALLOWED_PATHS:
-            raise EndpointNotAllowed(f"{path!r} is not an allowlisted StatsPlus endpoint.")
+        return await self._request("GET", path, params=params)
+
+    async def post(self, path: str, body: dict[str, Any]) -> Any:
+        return await self._request("POST", path, body=body)
+
+    async def _request(
+        self, method: str, path: str, *, params: Params = (), body: dict[str, Any] | None = None
+    ) -> Any:
+        if not endpoint_allowed(method, path):
+            raise EndpointNotAllowed(f"{method} {path!r} is not an allowlisted StatsPlus endpoint.")
         # Counted per logical call, not per retry: a 401-triggered re-send below reuses this same
         # count, so ops.call_log's backend_calls reflects work done, not HTTP requests sent
         # (crf04/statsplus-mcp#4's structured tool-call log).
         note_backend_call()
-        token, response = await self._send(path, params)
+        token, response = await self._send(method, path, params, body)
         if response.status_code == 401:
             # A revoked or expired ID token: refresh once, then give up. Only the
             # token that was refused is dropped, so parallel 401s share one exchange.
             self.tokens.invalidate(token)
-            _, response = await self._send(path, params)
+            _, response = await self._send(method, path, params, body)
         if response.status_code >= 400:
             raise _api_error(response)
         try:
@@ -125,11 +145,13 @@ class StatsPlusAPI:
                 response.status_code, "invalid_response", "StatsPlus returned a response that is not JSON."
             ) from error
 
-    async def _send(self, path: str, params: Params) -> tuple[str, httpx.Response]:
+    async def _send(
+        self, method: str, path: str, params: Params, body: dict[str, Any] | None
+    ) -> tuple[str, httpx.Response]:
         token = await self.tokens.token()
         try:
-            response = await self._http().get(
-                path, params=list(params), headers={"Authorization": f"Bearer {token}"}
+            response = await self._http().request(
+                method, path, params=list(params), json=body, headers={"Authorization": f"Bearer {token}"}
             )
         except httpx.HTTPError as error:
             raise APIError(
@@ -156,6 +178,12 @@ class StatsPlusAPI:
 
     async def targets_resolve(self, date: str | None) -> dict[str, Any]:
         return await self.get("/user/targets/resolve", [("date", date)] if date else [])
+
+    async def team_season_minutes(self, tricode: str) -> dict[str, Any]:
+        return await self.get(f"/teams/{tricode}/season-minutes")
+
+    async def target_preview(self, draft: dict[str, Any]) -> dict[str, Any]:
+        return await self.post("/user/targets/preview", draft)
 
 
 def _api_error(response: httpx.Response) -> APIError:

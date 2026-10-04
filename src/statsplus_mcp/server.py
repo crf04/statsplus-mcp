@@ -1,11 +1,12 @@
-"""Builds the StatsPlus `MCPServer`: four read tools and the vocabulary resource.
+"""Builds the StatsPlus `MCPServer`: five read tools and the vocabulary resource.
 
 SDK traps from crf04/statsplus#79:
 - `MCPServer(extensions=[apps])` reads the Apps extension at construction, so a
   UI tool registered afterwards is silently dropped. `apps.tool(...)` is called
   for every UI-bound tool (get_slate, get_matchup, query_game_logs) before the
-  `MCPServer(...)` call; `get_targets` stays text-only and is added afterwards
-  with `server.add_tool`, since it carries no card (crf04/statsplus-mcp#2).
+  `MCPServer(...)` call; `get_targets` and `backtest_draft_target` stay text-only
+  and are added afterwards with `server.add_tool`, since they carry no card
+  (crf04/statsplus-mcp#2).
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
 """
@@ -35,8 +36,8 @@ from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
 from statsplus_mcp.ops.limits import RateLimiter, caller_uid, limit_reached_output
 from statsplus_mcp.resolve import valid_date
 from statsplus_mcp.results import ToolOutput, error_result, to_result
-from statsplus_mcp.tools import game_logs, matchup, slate, targets
-from statsplus_mcp.vocabulary import RANK_SCALE, vocabulary_markdown
+from statsplus_mcp.tools import backtest, game_logs, matchup, slate, targets
+from statsplus_mcp.vocabulary import RANK_SCALE, StatColumn, vocabulary_markdown
 
 logger = logging.getLogger(__name__)
 
@@ -351,6 +352,71 @@ def build_server(
 
         return await call(ctx, date, tool="get_targets", arguments={"date": date}, work=work)
 
+    async def backtest_draft_target(
+        ctx: Context,
+        opponent: Annotated[str, Field(description="The Draft's opponent, e.g. 'OKC' or 'Thunder'.")],
+        qualifiers: Annotated[
+            list[backtest.Qualifier],
+            Field(
+                min_length=1,
+                max_length=10,
+                description="1-10 Qualifiers; a player must meet every one on his season Diet shares.",
+            ),
+        ],
+        defender: Annotated[
+            backtest.Defender | None,
+            Field(description="Condition: keep only the opponent's games by one of its players' minutes."),
+        ] = None,
+        from_date: Annotated[
+            str | None, Field(description="Condition: keep the opponent's games on or after YYYY-MM-DD.")
+        ] = None,
+        to_date: Annotated[
+            str | None, Field(description="Condition: keep the opponent's games on or before YYYY-MM-DD.")
+        ] = None,
+        player_minutes: Annotated[
+            int | None,
+            Field(ge=0, le=48, description="Condition: keep only a player's games of more than N minutes."),
+        ] = None,
+        columns: Annotated[
+            list[StatColumn] | None,
+            Field(min_length=1, description="Stat columns to report. Omit for the Qualifiers' defaults."),
+        ] = None,
+        graded_by: Annotated[
+            StatColumn | None,
+            Field(description="The column players are ordered by; one of `columns`. Default: the first."),
+        ] = None,
+    ) -> CallToolResult:
+        # Per-user and uncached, like the Lab's previews; nothing is saved.
+        async def work() -> ToolOutput:
+            return await backtest.run(
+                await api(),
+                opponent=opponent,
+                qualifiers=qualifiers,
+                defender=defender,
+                from_date=from_date,
+                to_date=to_date,
+                player_minutes=player_minutes,
+                columns=columns,
+                graded_by=graded_by,
+            )
+
+        return await call(
+            ctx,
+            None,
+            tool="backtest_draft_target",
+            arguments={
+                "opponent": opponent,
+                "qualifiers": [q.model_dump() for q in qualifiers],
+                "defender": defender.model_dump() if defender else None,
+                "from_date": from_date,
+                "to_date": to_date,
+                "player_minutes": player_minutes,
+                "columns": columns,
+                "graded_by": graded_by,
+            },
+            work=work,
+        )
+
     apps = Apps()
     for fn, name, title, description, card in (
         (get_slate, "get_slate", "Slate", slate.description(sheet_filters), "slate"),
@@ -386,6 +452,14 @@ def build_server(
         name="get_targets",
         title="Targets",
         description=targets.DESCRIPTION,
+        annotations=READ_ONLY,
+    )
+    # A POST, but a read: the backend backtests the Draft and writes nothing (crf04/statsplus#103).
+    server.add_tool(
+        backtest_draft_target,
+        name="backtest_draft_target",
+        title="Backtest a Draft Target",
+        description=backtest.DESCRIPTION,
         annotations=READ_ONLY,
     )
 

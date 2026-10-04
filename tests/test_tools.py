@@ -1,4 +1,4 @@
-"""The four tools over an in-process MCP client, against the fixture /api."""
+"""The five tools over an in-process MCP client, against the fixture /api."""
 
 from __future__ import annotations
 
@@ -30,6 +30,13 @@ CALLS = {
         "date": DATE,
     },
     "get_targets": {"date": DATE},
+    "backtest_draft_target": {
+        "opponent": "OKC",
+        "qualifiers": [
+            {"base": "shot_zones", "slice_key": "Corner 3", "comparator": "at_or_above", "threshold": 0.4}
+        ],
+        "defender": {"name": "Chet Holmgren", "comparator": "under", "minutes": 20},
+    },
 }
 
 
@@ -163,12 +170,19 @@ async def test_backend_errors_come_back_as_tool_errors(call):
 
 async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_for, transport):
     tools = await server_for(transport).list_tools()
-    assert {t.name for t in tools} == {"get_slate", "get_matchup", "query_game_logs", "get_targets"}
+    assert {t.name for t in tools} == {
+        "get_slate",
+        "get_matchup",
+        "query_game_logs",
+        "get_targets",
+        "backtest_draft_target",
+    }
     for tool in tools:
         assert "Cannot answer" in tool.description
         assert "picks" in tool.description and "probabilities" in tool.description
         assert tool.annotations.read_only_hint is True
-        assert "date" in tool.input_schema["properties"]
+        # A Backtest covers a season, not a Slate date (crf04/statsplus#103: no `date` argument).
+        assert ("date" in tool.input_schema["properties"]) is (tool.name != "backtest_draft_target")
 
 
 # --- get_slate --------------------------------------------------------------
@@ -1481,6 +1495,8 @@ async def test_a_game_with_no_date_off_the_slate_retries_as_unscheduled(call):
 
 async def test_the_date_argument_says_not_to_guess_a_future_game(server_for, transport):
     for tool in await server_for(transport).list_tools():
+        if tool.name == "backtest_draft_target":
+            continue
         date = tool.input_schema["properties"]["date"]["description"]
         assert "ask the user which date" in date and "never guess" in date, tool.name
 

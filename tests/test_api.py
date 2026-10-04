@@ -7,7 +7,7 @@ import pytest
 
 from fixture_api import FixtureTransport, StaticTokens, make_api
 from statsplus_mcp.api import (
-    ALLOWED_PATHS,
+    ALLOWED_ENDPOINTS,
     APIError,
     ConfigurationError,
     EndpointNotAllowed,
@@ -44,15 +44,71 @@ async def test_allowlist_refuses_other_paths_before_any_request(path):
     assert transport.requests == []
 
 
-async def test_allowlist_is_exactly_the_six_read_endpoints():
-    assert ALLOWED_PATHS == {
-        "/games/slate",
-        "/games/matchup",
-        "/games/game_logs",
-        "/matchups/unscheduled",
-        "/players",
-        "/user/targets/resolve",
+async def test_allowlist_is_exactly_the_read_endpoints_each_with_its_method():
+    assert ALLOWED_ENDPOINTS == {
+        ("GET", "/games/slate"),
+        ("GET", "/games/matchup"),
+        ("GET", "/games/game_logs"),
+        ("GET", "/matchups/unscheduled"),
+        ("GET", "/players"),
+        ("GET", "/user/targets/resolve"),
+        ("GET", "/teams/<tricode>/season-minutes"),
+        ("POST", "/user/targets/preview"),
     }
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/user/targets",
+        "/user/targets/7",
+        "/user/targets/7/backtest",
+        "/user/targets/preview/",
+        "/user/targets/resolve",
+        "/games/slate",
+        "/players",
+        "/teams/OKC/season-minutes",
+        "/data/refresh",
+        "/user/targets/../targets",
+    ],
+)
+async def test_allowlist_refuses_any_other_post_before_any_request(path):
+    transport = FixtureTransport()
+    api = make_api(transport)
+    with pytest.raises(EndpointNotAllowed):
+        await api.post(path, {"opponent": "OKC"})
+    assert transport.requests == []
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/user/targets/preview"),
+        ("PUT", "/user/targets/preview"),
+        ("DELETE", "/user/targets/preview"),
+        ("GET", "/teams/okc/season-minutes"),
+        ("GET", "/teams/OKC/season-minutes/../../data/refresh"),
+        ("GET", "/teams/OKCX/season-minutes"),
+        ("GET", "/teams/<tricode>/season-minutes"),
+        ("DELETE", "/games/slate"),
+    ],
+)
+async def test_allowlist_checks_the_method_with_the_path(method, path):
+    transport = FixtureTransport()
+    api = make_api(transport)
+    with pytest.raises(EndpointNotAllowed):
+        await api._request(method, path)
+    assert transport.requests == []
+
+
+async def test_the_preview_post_sends_its_json_body_with_the_bearer_token():
+    transport = FixtureTransport()
+    api = make_api(transport)
+    await api.target_preview({"opponent": "OKC", "qualifiers": []})
+    request = transport.requests[0]
+    assert (request.method, str(request.url)) == ("POST", "https://statsplus.test/api/user/targets/preview")
+    assert request.headers["Authorization"] == "Bearer test-id-token"
+    assert transport.preview_bodies() == [{"opponent": "OKC", "qualifiers": []}]
 
 
 async def test_allowlisted_calls_send_the_bearer_token_under_api():

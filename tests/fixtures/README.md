@@ -34,6 +34,8 @@ set on purpose so that tests can pin behavior:
 | `matchup-unscheduled-det-cha.json` | `GET /api/matchups/unscheduled?team=DET&opponent=CHA` |
 | `players.json` | `GET /api/players` |
 | `targets-resolve-2026-04-10.json` | `GET /api/user/targets/resolve?date=2026-04-10` |
+| `targets-preview-okc.json` | `POST /api/user/targets/preview` (any body: a Corner 3 ≥ 40% Draft against OKC with a Chet Holmgren `under 20` defender Condition) |
+| `teams-season-minutes-okc.json` | `GET /api/teams/OKC/season-minutes` |
 
 Where the documentation left a shape open, the fixtures make these assumptions:
 
@@ -77,3 +79,19 @@ team mode carries `[DET, CHA]`, the Pistons' players and `participants_basis`.
 
 When a real response turns up, replace the fixture, update this README, and keep
 the tests green.
+
+The two Draft Target fixtures (crf04/statsplus-mcp#10) follow the backend's
+"Preview a Draft Target", "Target Conditions and Opponent Roster Minutes" and
+"Target Stat Preferences and Complete Box Lines" sections of
+`docs/API_DOCUMENTATION.md` at crf04/statsplus-backend `c1f40b54`.
+
+- The preview body is the documented example widened to two players, with each
+  game's `line`, each player's `season_totals` and `season_games`, the echoed
+  `conditions` and `stat_preferences`, and `games_considered`. Its `summary` is
+  computed from its own `stats` and `season_averages` by the documented rule, so
+  the per-player rows agree with it; the other numbers are still invented.
+- The roster holds Jalen Williams and Jaylin Williams, so a defender named
+  "Williams" is ambiguous. Chet Holmgren's `player_id` (1631096) is the one the
+  preview body's defender carries.
+- The test transport answers the preview only for `POST`, and any other team's
+  roster with `404 resource_not_found`.

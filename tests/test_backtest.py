@@ -1,0 +1,313 @@
+"""backtest_draft_target over an in-process MCP client, against the fixture /api (crf04/statsplus-mcp#10)."""
+
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+
+from fixture_api import FixtureTransport, load
+
+pytestmark = pytest.mark.anyio
+
+CORNER_3 = {"base": "shot_zones", "slice_key": "Corner 3", "comparator": "at_or_above", "threshold": 0.4}
+DRAFT = {
+    "opponent": "OKC",
+    "qualifiers": [CORNER_3],
+    "defender": {"name": "Chet Holmgren", "comparator": "under", "minutes": 20},
+}
+
+
+def text_of(result) -> str:
+    return result.content[0].text
+
+
+def _preview_with(**changes) -> FixtureTransport:
+    body = {**load("targets-preview-okc.json"), **changes}
+    return FixtureTransport({"/user/targets/preview": lambda request: httpx.Response(200, json=body)})
+
+
+async def test_a_draft_with_one_qualifier_and_a_defender_reads_as_its_backtest(call, transport):
+    result = await call("backtest_draft_target", DRAFT)
+
+    assert not result.is_error
+    assert text_of(result).splitlines() == [
+        "2025-26 Backtest of the Draft Target 'OKC vs Corner 3 ≥ 40%' (opponent OKC; Qualifiers: Shot zones "
+        "Corner 3 ≥ 40%; Conditions: OKC games where Chet Holmgren played under 20 minutes). Nothing was saved.",
+        "2025-26: 2 players fit, over 3 games against OKC; OKC games: played 5, kept 3 by the Conditions.",
+        "2025-26 summary (graded by PTS; columns PTS, PTS/36, 3PA, 3PA/36): PTS 0.0 vs own average (33% of games "
+        "at or above it); PTS/36 +0.4 vs own average (33% of games at or above it); 3PA +1.1 vs own average (67% "
+        "of games at or above it); 3PA/36 +1.5 vs own average (67% of games at or above it).",
+        "  LeBron James (LAL): 2 games vs OKC in 2025-26; Corner 3 42% (league 20%); vs own 2025-26 average: "
+        "PTS +1.0, PTS/36 +1.1, 3PA +0.5, 3PA/36 +0.5.",
+        "  Desmond Bane (MEM): 1 game vs OKC in 2025-26; Corner 3 40% (league 20%); vs own 2025-26 average: "
+        "PTS -2.0, PTS/36 -1.1, 3PA +2.4, 3PA/36 +3.4.",
+        "Today: OKC plays in LAL @ OKC (scheduled, 7:30 PM ET); 1 opposing player fitting every Qualifier.",
+        "Proxy: Outcomes are box-score proxies for the Qualifier slices, not slice-level results. Base columns are "
+        "whole-game box-score stats, and /36 columns are derived from minutes. A Corner 3 Qualifier therefore "
+        "reads as points and three-point attempts rather than as corner threes.",
+        "Per-game rows are not listed: use query_game_logs for a player's games.",
+        "Limit: Players fit on their season Diet shares; players whose Diet is thin are left out, as in the Lab.",
+    ]
+    # The defender name became the opponent's canonical id, and the one write-free POST is the only POST.
+    assert [(r.method, r.url.path) for r in transport.requests] == [
+        ("GET", "/api/teams/OKC/season-minutes"),
+        ("POST", "/api/user/targets/preview"),
+    ]
+    assert transport.preview_bodies() == [
+        {
+            "opponent": "OKC",
+            "qualifiers": [CORNER_3],
+            "conditions": {
+                "from": None,
+                "to": None,
+                "player_minutes": None,
+                "defender": {"player_id": 1631096, "comparator": "under", "minutes": 20},
+            },
+        }
+    ]
+    blob = text_of(result) + json.dumps(result.structured_content)
+    for player_id in ("1631096", "2544", "1628991", "0022500584"):
+        assert player_id not in blob
+
+
+async def test_a_draft_without_conditions_sends_none_and_reads_no_roster(call, transport):
+    result = await call("backtest_draft_target", {"opponent": "Thunder", "qualifiers": [CORNER_3]})
+
+    assert not result.is_error
+    assert transport.preview_bodies() == [{"opponent": "OKC", "qualifiers": [CORNER_3]}]
+    assert transport.paths() == ["/api/user/targets/preview"]
+
+
+async def test_date_and_player_minute_conditions_pass_through_and_read_in_words(call, transport):
+    arguments = {**DRAFT, "from_date": "2026-01-01", "to_date": "2026-03-31", "player_minutes": 10}
+    body = load("targets-preview-okc.json")
+    body["target"]["conditions"].update({"from": "2026-01-01", "to": "2026-03-31", "player_minutes": 10})
+    via = FixtureTransport({"/user/targets/preview": lambda request: httpx.Response(200, json=body)})
+
+    result = await call("backtest_draft_target", arguments, via=via)
+
+    assert via.preview_bodies()[0]["conditions"] == {
+        "from": "2026-01-01",
+        "to": "2026-03-31",
+        "player_minutes": 10,
+        "defender": {"player_id": 1631096, "comparator": "under", "minutes": 20},
+    }
+    assert result.structured_content["draft"]["conditions"] == [
+        "OKC games from 2026-01-01 to 2026-03-31",
+        "OKC games where Chet Holmgren played under 20 minutes",
+        "only appearances of more than 10 minutes",
+    ]
+
+
+@pytest.mark.parametrize(
+    "qualifier",
+    [
+        {**CORNER_3, "slice_key": "Transition"},  # a play type under shot_zones
+        {**CORNER_3, "slice_key": "Misc"},  # published but never a Qualifier
+        {**CORNER_3, "base": "traditional", "slice_key": "OPP_REB"},
+        {**CORNER_3, "threshold": 40},
+    ],
+)
+async def test_a_bad_qualifier_is_refused_by_the_input_schema(call, transport, qualifier):
+    result = await call("backtest_draft_target", {"opponent": "OKC", "qualifiers": [qualifier]})
+
+    assert result.is_error
+    assert transport.requests == []
+
+
+async def test_the_input_schema_enumerates_each_bases_slices(server_for, transport):
+    tools = {t.name: t for t in await server_for(transport).list_tools()}
+    defs = tools["backtest_draft_target"].input_schema["$defs"]
+    slices = {
+        definition["properties"]["base"]["const"]: definition["properties"]["slice_key"]["enum"]
+        for definition in defs.values()
+        if "slice_key" in definition.get("properties", {})
+    }
+    assert {base: len(keys) for base, keys in slices.items()} == {
+        "shot_zones": 5,
+        "play_types": 10,
+        "shot_types": 3,
+        "assist_locations": 5,
+    }
+    assert "Restricted Area" in slices["shot_zones"] and "Misc" not in slices["play_types"]
+
+
+async def test_an_ambiguous_defender_returns_needs_choice_and_backtests_nothing(call, transport):
+    result = await call(
+        "backtest_draft_target", {**DRAFT, "defender": {**DRAFT["defender"], "name": "Williams"}}
+    )
+
+    assert not result.is_error
+    assert result.structured_content == {
+        "needs_choice": [{"name": "Jalen Williams"}, {"name": "Jaylin Williams"}],
+        "reason": "ambiguous",
+    }
+    assert text_of(result).startswith('"Williams" matches 2 players. Ask the user which one they mean')
+    assert transport.preview_bodies() == []
+
+
+async def test_a_defender_without_logs_for_the_opponent_is_a_limit(call, transport):
+    result = await call(
+        "backtest_draft_target", {**DRAFT, "defender": {**DRAFT["defender"], "name": "Chet Holmgrem"}}
+    )
+    assert result.structured_content["defender_not_found"] == "Chet Holmgrem"
+    stranger = await call(
+        "backtest_draft_target", {**DRAFT, "defender": {**DRAFT["defender"], "name": "Ja Morant"}}
+    )
+
+    assert text_of(result).splitlines() == [
+        "Limit: Chet Holmgrem has no Regular Season game logs for OKC in 2025-26, so a defender Condition on him "
+        "cannot be applied; nothing was backtested.",
+        "OKC players with close names in 2025-26: Chet Holmgren.",
+    ]
+    assert text_of(stranger).splitlines() == [
+        "Limit: Ja Morant has no Regular Season game logs for OKC in 2025-26, so a defender Condition on him "
+        "cannot be applied; nothing was backtested."
+    ]
+    assert transport.preview_bodies() == []
+
+
+@pytest.mark.parametrize(
+    ("considered", "players", "limit"),
+    [
+        (
+            {"kept": 0, "played": 0},
+            [],
+            "Limit: OKC has played no Regular Season games in 2025-26 yet, so the Backtest is empty.",
+        ),
+        (
+            {"kept": 0, "played": 5},
+            [],
+            "Limit: The Conditions keep none of OKC's 2025-26 games, so the Backtest is empty.",
+        ),
+        (
+            {"kept": 3, "played": 5},
+            [],
+            "Limit: No player who faced OKC in 2025-26 fits every Qualifier in the games kept, so the Backtest "
+            "is empty.",
+        ),
+    ],
+)
+async def test_an_empty_backtest_is_a_limit_never_a_silent_empty_table(call, considered, players, limit):
+    summary = {"players": 0, "games": 0, "columns": {}}
+    via = _preview_with(games_considered=considered, players=players, summary=summary)
+
+    result = await call("backtest_draft_target", DRAFT, via=via)
+
+    lines = text_of(result).splitlines()
+    assert limit in lines
+    assert result.structured_content["limits"][0] == limit.removeprefix("Limit: ")
+    assert lines[1].startswith(
+        f"2025-26: 0 players fit, over 0 games against OKC; OKC games: played {considered['played']}"
+    )
+
+
+async def test_requested_columns_are_sent_and_read_the_labs_way(call, transport):
+    result = await call("backtest_draft_target", {**DRAFT, "columns": ["REB", "PTS"], "graded_by": "REB"})
+
+    assert transport.preview_bodies()[0]["stat_preferences"] == {
+        "columns": ["REB", "PTS"],
+        "graded_by": "REB",
+    }
+    data = result.structured_content
+    # REB is not a backend default column: game rebounds minus season totals / season games, as the Lab does.
+    # LeBron 8 and 6 against 450/60 = 7.5 -> -0.5; Bane 4 against 220/50 = 4.4 -> -0.4; graded by REB.
+    assert [(p["name"], p["vs_own_average"]) for p in data["players"]] == [
+        (
+            "Desmond Bane",
+            [{"column": "REB", "mean_difference": "-0.4"}, {"column": "PTS", "mean_difference": "-2.0"}],
+        ),
+        (
+            "LeBron James",
+            [{"column": "REB", "mean_difference": "-0.5"}, {"column": "PTS", "mean_difference": "+1.0"}],
+        ),
+    ]
+    # Over all three games (+0.5, -1.5, -0.4): mean -0.47, one at or above; PTS is the backend's own.
+    assert data["summary"]["columns"] == [
+        {"column": "REB", "mean_difference": "-0.5", "games_at_or_above": "33%"},
+        {"column": "PTS", "mean_difference": "0.0", "games_at_or_above": "33%"},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("column", "expected"),
+    [
+        # LeBron: 11/20 = 55% and 8/18 = 44.4% against 570/1140 = 50%: +5.0 and -5.6.
+        ("FG%", "-0.3"),
+        # 30 / (2 x (20 + 0.44 x 6)) = 66.3% and 22 / (2 x (18 + 0.44 x 4)) = 55.7% against
+        # 1500 / (2 x (1140 + 0.44 x 300)) = 59.0%: +7.3 and -3.3.
+        ("TS%", "+2.0"),
+        # PRA 47 and 35 against (1500 + 450 + 480) / 60 = 40.5.
+        ("PRA", "+0.5"),
+        # FGA - 3PA: 12 and 13 against (1140 - 360) / 60 = 13.
+        ("FG2A", "-0.5"),
+        # REB per 36: 8 and 6 over 34 minutes against 450 / 2040 x 36 = 7.94.
+        ("REB/36", "-0.5"),
+    ],
+)
+async def test_derived_columns_follow_the_labs_arithmetic(call, column, expected):
+    result = await call("backtest_draft_target", {**DRAFT, "columns": [column]})
+
+    lebron = next(p for p in result.structured_content["players"] if p["name"] == "LeBron James")
+    assert lebron["vs_own_average"] == [{"column": column, "mean_difference": expected}]
+
+
+async def test_graded_by_must_be_one_of_the_columns(call, transport):
+    result = await call("backtest_draft_target", {**DRAFT, "columns": ["PTS"], "graded_by": "REB"})
+    alone = await call("backtest_draft_target", {**DRAFT, "graded_by": "REB"})
+
+    assert result.is_error and alone.is_error
+    assert text_of(result) == "graded_by must be one of the `columns` given with it."
+    assert transport.requests == []
+
+
+async def test_an_invalid_date_condition_is_refused_before_any_call(call, transport):
+    result = await call("backtest_draft_target", {**DRAFT, "from_date": "Jan 1"})
+
+    assert result.is_error
+    assert text_of(result) == "from_date must be YYYY-MM-DD, got 'Jan 1'."
+    assert transport.requests == []
+
+
+async def test_an_opponent_naming_no_team_lists_the_teams(call, transport):
+    result = await call("backtest_draft_target", {**DRAFT, "opponent": "Sonics"})
+
+    assert result.structured_content["team_not_found"] == "Sonics"
+    assert transport.requests == []
+
+
+async def test_an_idle_opponent_says_it_has_no_game_today(call):
+    result = await call("backtest_draft_target", DRAFT, via=_preview_with(today=None))
+
+    assert result.structured_content["today"] is None
+    assert "Today: OKC has no game on the current Slate." in text_of(result).splitlines()
+
+
+async def test_the_backends_invalid_input_comes_back_as_a_tool_error(call):
+    refusing = FixtureTransport(
+        {
+            "/user/targets/preview": lambda request: httpx.Response(
+                400, json={"error": {"code": "invalid_input", "message": "Unknown slice."}}
+            )
+        }
+    )
+    result = await call("backtest_draft_target", DRAFT, via=refusing)
+
+    assert result.is_error
+    assert text_of(result) == "StatsPlus returned an error (400 invalid_input): Unknown slice."
+
+
+async def test_the_vocabulary_lists_every_qualifier_slice_with_its_label(server_for, transport):
+    server = server_for(transport)
+    from mcp import Client
+
+    async with Client(server) as client:
+        resource = await client.read_resource("statsplus://vocabulary")
+    text = resource.contents[0].text
+    assert (
+        "- `shot_zones`: `Restricted Area` (Restricted area), `In The Paint (Non-RA)` (Paint (non-RA))"
+        in text
+    )
+    assert "`AtRimAssists` (Rim)" in text and "`OffRebound` (Putback)" in text
