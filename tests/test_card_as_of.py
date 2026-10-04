@@ -21,6 +21,20 @@ def empty(path: str, body: dict) -> dict:
     return {path: lambda request: httpx.Response(200, json=body)}
 
 
+SLATE_ONLY = (
+    '<div class="as-of rule">'
+    "<p>Data as of: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago, injuries retrieved 1 hour "
+    "ago.</p>"
+    "</div>"
+)
+MATCHUP_FRESH = (
+    '<div class="as-of rule">'
+    "<p>Data as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the 2026-09-22 "
+    "play-type defense, shot-zone defense and shot-type defense. Sources outside Publications: schedule retrieved 4 "
+    "hours ago, player pool retrieved 2 hours ago, injuries retrieved 1 hour ago.</p>"
+    "</div>"
+)
+
 CASES = [
     pytest.param(
         "slate",
@@ -62,6 +76,30 @@ CASES = [
         id="matchup-stale",
     ),
     pytest.param(
+        "matchup",
+        "get_matchup",
+        {"game": "CHA @ DET", "date": "2026-10-28", "player": "Cade Cunningham"},
+        FixtureTransport(empty("/games/slate", EMPTY_SLATE), provenance="fresh"),
+        f"No matchup data.{SLATE_ONLY}",
+        id="matchup-empty-slate",
+    ),
+    pytest.param(
+        "matchup",
+        "get_matchup",
+        {"game": "ZZZ @ YYY", "date": DATE, "player": "Cade Cunningham"},
+        FixtureTransport(provenance="fresh"),
+        f"No matchup data.{SLATE_ONLY}",
+        id="matchup-unmatched-game",
+    ),
+    pytest.param(
+        "matchup",
+        "get_matchup",
+        {"game": "DET @ CHA", "date": DATE},
+        FixtureTransport(provenance="fresh"),
+        f"No matchup data.{MATCHUP_FRESH}",
+        id="matchup-no-player",
+    ),
+    pytest.param(
         "game-logs",
         "query_game_logs",
         LOGS,
@@ -92,3 +130,47 @@ async def test_the_card_shows_the_tool_texts_as_of_footer(call, card, tool, argu
     html = render_card(card, result.structured_content)
     assert html.count('class="as-of') == 1
     assert expected in html
+
+
+@pytest.mark.parametrize("card", ["slate", "matchup", "game-logs"])
+async def test_a_card_shown_an_answer_without_its_data_still_shows_the_footer(call, card):
+    # An empty-Slate get_matchup answer has neither a Slate's games, a Matchup's markets nor game logs.
+    arguments = {"game": "CHA @ DET", "date": "2026-10-28", "player": "Cade Cunningham"}
+    transport = FixtureTransport(empty("/games/slate", EMPTY_SLATE), provenance="fresh")
+    result = await call("get_matchup", arguments, via=transport)
+    html = render_card(card, result.structured_content)
+    assert html.endswith(SLATE_ONLY)
+    assert html.count('class="as-of') == 1
+
+
+@pytest.mark.parametrize(
+    ("card", "tool", "arguments"),
+    [
+        ("slate", "get_slate", {"date": DATE}),
+        ("matchup", "get_matchup", {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"}),
+        ("game-logs", "query_game_logs", LOGS),
+    ],
+)
+async def test_a_card_shows_no_footer_for_an_older_backend(call, card, tool, arguments):
+    result = await call(tool, arguments, via=FixtureTransport())
+    html = render_card(card, result.structured_content)
+    assert "as-of" not in html
+    assert "Data as of" not in html
+
+
+async def test_the_card_escapes_the_footer_it_is_given(call):
+    body = {
+        **load("slate-2026-04-10.json"),
+        "provenance": {
+            "generation": [],
+            "sources": {"<b>feed</b>&co": {"status": "unavailable", "retrieved_at": None}},
+        },
+    }
+    transport = FixtureTransport(empty("/games/slate", body))
+    result = await call(
+        "get_matchup", {"game": "ZZZ @ YYY", "date": DATE, "player": "Cade Cunningham"}, via=transport
+    )
+    html = render_card("matchup", result.structured_content)
+    assert html.endswith(
+        '<div class="as-of rule"><p class="warn">Unavailable: &lt;b&gt;feed&lt;/b&gt;&amp;co.</p></div>'
+    )

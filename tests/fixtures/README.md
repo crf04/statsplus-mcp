@@ -114,6 +114,11 @@ invented, relative to the tests' "now", 2026-09-24 12:00 US Eastern
   defense stale, cut off 2026-09-20 (4 days), and its Season window fresh.
 - `past-season` (game logs only): every stream from the 2024-25 season, cut off
   2025-04-14 and stale.
+- `mixed-pool` (Slate, Matchup and Targets): the `fresh` blocks, except that the
+  Matchup and Targets player pool has `status: null` with a `retrieved_at` 2 hours
+  before now, the shape the backend sends when one pool provider answered and
+  another did not (its aggregate freshness has no status); the Slate's own pool
+  read is stale, retrieved 3 days before now.
 
 When a real response turns up, replace the fixture, update this README, and keep
 the tests green.

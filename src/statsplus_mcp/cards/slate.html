@@ -46,7 +46,7 @@
   const render = function (d) {
     const { esc, pct, day, wash, ordinal, SHORT } = window.sp;
     const root = document.getElementById("root");
-    if (!d || !d.games) { root.className = "empty"; root.textContent = "No Slate data."; return; }
+    if (!d || !d.games) { root.className = "empty"; root.innerHTML = `No Slate data.${window.sp.asOf(d)}`; return; }
     root.className = "card";
     const SHOWN = isPhoneWidth() ? SHOWN_PHONE : SHOWN_DESKTOP;
     if (!d.top.length) {

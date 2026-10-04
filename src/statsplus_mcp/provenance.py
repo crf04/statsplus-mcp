@@ -42,6 +42,9 @@ NAME_ORDER = [
 ]
 UNAVAILABLE_SOURCE = ("missing", "unavailable")
 NO_AGE = "age not reported"
+# A source read at a known time with no status: the backend gave no verdict (e.g. one player-pool
+# provider answered and another did not), so its age is stated and no verdict is invented.
+NO_VERDICT = "freshness not reported"
 STALE_ADVICE = "State this in the same sentence as any fact drawn from them."
 
 
@@ -75,7 +78,8 @@ def _less_fresh(source: Any) -> tuple[int, str]:
 
     source = source if isinstance(source, dict) else {}
     status = source.get("status")
-    rank = 3 if status is None else SOURCE_RANK.get(status, 1)
+    # No status but a known retrieval time is no verdict: it sits between, like an unfamiliar status.
+    rank = SOURCE_RANK.get(status, 1) if status is not None else (1 if _retrieved_at(source) else 3)
     retrieved = source.get("retrieved_at")
     try:
         at = datetime.fromisoformat(str(retrieved)).timestamp() if retrieved else float("-inf")
@@ -201,13 +205,18 @@ def _stream_groups(generation: list[dict[str, Any]], current_season: str) -> lis
     return sorted(groups.values(), key=lambda g: _order(g["name"]))
 
 
-def _retrieved(source: dict[str, Any], now: datetime) -> str:
+def _retrieved_at(source: dict[str, Any]) -> datetime | None:
     raw = source.get("retrieved_at")
     try:
         at = datetime.fromisoformat(str(raw)) if raw else None
     except ValueError:
-        at = None
-    if at is None or at.tzinfo is None:
+        return None
+    return at if at is not None and at.tzinfo is not None else None
+
+
+def _retrieved(source: dict[str, Any], now: datetime) -> str:
+    at = _retrieved_at(source)
+    if at is None:
         return "retrieved at an unreported time"
     return f"retrieved {_age_words((now - at).total_seconds())} ago"
 
@@ -237,7 +246,9 @@ def footer_lines(block: dict[str, Any] | None, now: datetime) -> list[str]:
         name = SOURCE_NAMES.get(key, str(key).replace("_", " "))
         source = source if isinstance(source, dict) else {}
         status = source.get("status")
-        if status in UNAVAILABLE_SOURCE or status is None:
+        if status is None and _retrieved_at(source):
+            outside.append(f"{name} {_retrieved(source, now)} ({NO_VERDICT})")
+        elif status in UNAVAILABLE_SOURCE or status is None:
             unavailable.append(name)
         elif status == "stale":
             stale_sources.append(f"{name} ({_retrieved(source, now)})")

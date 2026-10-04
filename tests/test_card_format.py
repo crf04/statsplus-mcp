@@ -1,4 +1,4 @@
-"""The cards' helpers must print what the tool text prints for the same value (#83, crf04/statsplus#107)."""
+"""The cards' percent helper must print what the tool text prints for the same value (#83)."""
 
 from card_js import BRIDGE, needs_node, run_js
 from statsplus_mcp.vocabulary import percent_text
@@ -41,28 +41,3 @@ def test_card_percent_matches_the_tool_text_on_every_six_decimal_score_near_a_bo
         for k in r
     ]
     assert card_pct(values) == [percent_text(v).replace("-", "−") for v in values]
-
-
-# The as-of footer (crf04/statsplus#107): every card prints the tool text's footer lines verbatim.
-def card_as_of(payloads):
-    return run_js([BRIDGE.read_text()], "input.map(window.sp.asOf)", payloads)
-
-
-@needs_node
-def test_card_as_of_prints_the_footer_lines_and_nothing_without_them():
-    footer = [
-        "Data as of the 2026-09-23 Diets & the 2026-09-22 play-type defense.",
-        "Stale: game logs (15 days old). State this in the same sentence as any fact drawn from them.",
-        "Unavailable: injuries.",
-    ]
-    assert card_as_of([{"data_as_of": footer}, {}, {"data_as_of": None}, None]) == [
-        '<div class="as-of rule">'
-        "<p>Data as of the 2026-09-23 Diets &amp; the 2026-09-22 play-type defense.</p>"
-        '<p class="warn">Stale: game logs (15 days old). State this in the same sentence as any fact drawn '
-        "from them.</p>"
-        '<p class="warn">Unavailable: injuries.</p>'
-        "</div>",
-        "",
-        "",
-        "",
-    ]

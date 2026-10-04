@@ -260,6 +260,39 @@ async def test_a_stale_source_is_stated_with_its_own_retrieval_age(call):
     ]
 
 
+# One pool provider answered and another did not: the backend's pool freshness has no status, only a
+# retrieval time. The MCP states that age and gives no verdict of its own (fresh, stale or unavailable).
+MIXED_POOL = (
+    "Data as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the "
+    "2026-09-22 play-type defense, shot-zone defense and shot-type defense. Sources outside Publications: "
+    "schedule retrieved 4 hours ago, player pool retrieved 2 hours ago (freshness not reported), injuries "
+    "retrieved 1 hour ago."
+)
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [*(("get_matchup", arguments) for arguments in GAME_MATCHUPS), ("get_targets", {"date": DATE})],
+)
+async def test_a_source_with_a_retrieval_time_but_no_status_states_its_age_not_unavailable(
+    call, tool, arguments
+):
+    result = await call(tool, arguments, via=FixtureTransport(provenance="mixed-pool"))
+    assert footer(result) == [MIXED_POOL]
+
+
+async def test_a_source_with_no_status_does_not_mask_another_reads_stale_verdict(call):
+    # The Slate's own pool read is stale; its games' Matchups read the pool with no status.
+    result = await call("get_slate", {"date": DATE}, via=FixtureTransport(provenance="mixed-pool"))
+    assert footer(result) == [
+        "Data as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the "
+        "2026-09-22 play-type defense, shot-zone defense and shot-type defense. Sources outside "
+        "Publications: schedule retrieved 4 hours ago, injuries retrieved 1 hour ago.",
+        "Stale: player pool (retrieved 3 days ago). State this in the same sentence as any fact drawn "
+        "from them.",
+    ]
+
+
 # --- the shared cache ---------------------------------------------------------
 
 
@@ -354,12 +387,44 @@ async def test_every_tool_keeps_text_parity_and_ids_server_side_with_a_block(cal
     assert "1630595" not in blob
 
 
-@pytest.mark.parametrize(("tool", "arguments"), EVERY_CALL)
-async def test_a_client_without_apps_reads_the_same_footer(call, tool, arguments):
+STALE_DIETS = "Stale: Diets (9 days old). State this in the same sentence as any fact drawn from them."
+STALE_FOOTERS = {
+    "slate": [
+        "Data as of the 2026-09-23 per-36 rates, team defense and assist-location defense, the 2026-09-22 "
+        "play-type defense, shot-zone defense and shot-type defense, and the 2026-09-15 Diets. Sources "
+        "outside Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago, injuries "
+        "retrieved 1 hour ago.",
+        STALE_DIETS,
+    ],
+    "unscheduled": [
+        "Data as of the 2026-09-23 per-36 rates, team defense and assist-location defense, the 2026-09-22 "
+        "play-type defense, shot-zone defense and shot-type defense, and the 2026-09-15 Diets.",
+        STALE_DIETS,
+    ],
+    "game logs": [
+        "Data as of the 2026-09-23 Diets, the 2026-09-22 play-type defense, and the 2026-09-09 game logs.",
+        "Stale: game logs (15 days old). State this in the same sentence as any fact drawn from them.",
+    ],
+}
+# A game Matchup and Targets read the same sources as the Slate.
+PLAIN_FOOTERS = [
+    STALE_FOOTERS["slate"],
+    *([STALE_FOOTERS["slate"]] * len(GAME_MATCHUPS)),
+    *([STALE_FOOTERS["unscheduled"]] * len(UNSCHEDULED)),
+    STALE_FOOTERS["game logs"],
+    STALE_FOOTERS["slate"],
+]
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "expected"), [(*c, f) for c, f in zip(EVERY_CALL, PLAIN_FOOTERS, strict=True)]
+)
+async def test_a_client_without_apps_reads_the_same_footer(call, tool, arguments, expected):
     transport = FixtureTransport(provenance="stale")
     with_apps = await call(tool, arguments, via=transport)
     plain = await call(tool, arguments, via=transport, apps=False)
     assert plain.structured_content is None
+    assert text_of(plain).splitlines()[-len(expected) :] == expected
     assert text_of(plain) == text_of(with_apps)
 
 
@@ -380,10 +445,14 @@ STALENESS_RULE = (
 
 
 @pytest.mark.parametrize("sheet_filters", [False, True])
-def test_the_server_instructions_carry_the_same_sentence_staleness_rule(sheet_filters):
-    from statsplus_mcp.server import instructions
+async def test_the_server_instructions_carry_the_same_sentence_staleness_rule(
+    server_for, transport, sheet_filters
+):
+    from mcp import Client
 
-    assert STALENESS_RULE in instructions(sheet_filters)
+    async with Client(server_for(transport, sheet_filters=sheet_filters)) as client:
+        told = client.instructions
+    assert STALENESS_RULE in told
 
 
 @pytest.mark.parametrize("sheet_filters", [False, True])
@@ -398,5 +467,6 @@ async def test_the_vocabulary_resource_explains_the_as_of_line(server_for, trans
         "Publications' cutoff dates, US Eastern). **Stale** means StatsPlus's own freshness rule says that "
         "data is older than it should be; the line gives its age. **Unavailable** means the data is missing, "
         "not old. Schedule, player pool and injuries are not Publications and are stated with their own "
-        "retrieval age."
+        "retrieval age; **freshness not reported** after that age means StatsPlus read the source then but gave "
+        "it no fresh or stale verdict (e.g. one player-pool provider answered and another did not)."
     ) in text

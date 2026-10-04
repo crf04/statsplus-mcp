@@ -96,7 +96,7 @@
   window.renderCard = function (d) {
     const { esc, day } = window.sp;
     const root = document.getElementById("root");
-    if (!d || !d.applied) { root.className = "empty"; root.textContent = "No game-log data."; return; }
+    if (!d || !d.applied) { root.className = "empty"; root.innerHTML = `No game-log data.${window.sp.asOf(d)}`; return; }
     last = d;
     root.className = "card";
     const a = d.applied, stat = d.chart_stat;
