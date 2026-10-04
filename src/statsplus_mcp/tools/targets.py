@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from statsplus_mcp.api import StatsPlusAPI
-from statsplus_mcp.results import ToolOutput, limit_lines
+from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.vocabulary import (
     BASE_LABELS,
     RANK_SCALE,
@@ -45,7 +45,7 @@ async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
         "targets": targets,
         "limits": ["Fits use each player's Season Diet share; thin players are flagged, never removed."],
     }
-    return ToolOutput(data, _lines(data))
+    return read_from(body, ToolOutput(data, _lines(data)))
 
 
 def _team_label(game: dict[str, Any]) -> str:

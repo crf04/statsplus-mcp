@@ -37,7 +37,8 @@ simpler; ask for one only when a number would otherwise be wrong.
 | `src/statsplus_mcp/__main__.py` | `python -m statsplus_mcp` entry point; calls `server.main` |
 | `src/statsplus_mcp/vocabulary.py` | Filter labels, Bases, the 1-30 rank scale, rank encoding, score labels, the resource text |
 | `src/statsplus_mcp/resolve.py` | Game names and player names mapped to backend identities, or `needs_choice` |
-| `src/statsplus_mcp/results.py` | The `CallToolResult` wrapper: text always, `structuredContent` only for MCP Apps clients |
+| `src/statsplus_mcp/results.py` | The `CallToolResult` wrapper: text always (with the as-of footer), `structuredContent` only for MCP Apps clients |
+| `src/statsplus_mcp/provenance.py` | The backend `provenance` block read from an `/api` body, and the as-of footer rendered from it (crf04/statsplus#107); freshness labels are the backend's, never computed here |
 | `src/statsplus_mcp/tools/` | One module per tool, plus `matchup_reading.py`, shared by Slate and Matchup |
 | `src/statsplus_mcp/cards/` | The Slate, Matchup and Game-log `ui://` cards (crf04/statsplus-mcp#2): `shared.css` and `bridge.js` are inlined into each card at serve time |
 | `src/statsplus_mcp/ops/` | Per-uid limits (`limits.py`), the shared Slate/Matchup cache (`cache.py`) and the structured tool-call log (`call_log.py`), wired into `server.py`'s dispatch (crf04/statsplus-mcp#4) |
@@ -46,11 +47,12 @@ simpler; ask for one only when a number would otherwise be wrong.
 | `scripts/migrate.py` | Applies `migrations/*.sql` to `DATABASE_URL`; run before every remote deploy (`railway.json`'s `preDeployCommand`) |
 | `railway.json`, `runtime.txt` | Railway's deploy config for `statsplus-mcp-remote` (build, pre-deploy migration, start command, restart policy) and its Python version |
 | `tests/fixtures/` | `/api` responses built from the backend documentation |
-| `tests/fixture_api.py` | An httpx transport that serves those fixtures and records every request |
+| `tests/fixture_api.py` | An httpx transport that serves those fixtures and records every request, and `full_slate`, the 15-game Slate the tests and `harness/build_fixtures.py` share |
 | `tests/smoke_server.py` | The real server on stdio over the fixture transport, for the smoke test |
 | `tests/remote/` | Tests for `src/statsplus_mcp/remote/`: `conftest.py`'s `postgres_dsn` fixture is a throwaway local Postgres cluster for `test_postgres_grants.py`/`test_postgres_clients.py`; `*_store_behavior.py` are the behavior suites both the in-memory and Postgres store run; `test_app_http.py`/`test_app_tool_calls.py` exercise the built app end to end over an in-process ASGI transport |
 | `harness/` | Renders the served cards through the official MCP Apps host bridge; see [Cards](#cards) |
 | `harness/host.js` | `window.mountCard`: builds the real `AppBridge` host side (theme/size CSS variables, message log) around an iframe, bundled by esbuild into `host.bundle.js` |
+| `tests/card_js.py` | Runs a served card's scripts under Node with a stubbed browser, for the card tests (`test_card_format.py`, `test_card_as_of.py`) |
 | `harness/render.mjs` | Drives `host.bundle.js` in headless Chromium for each card x variant, asserts no console errors/horizontal overflow/DOM regressions, and writes `screenshots/*.png` |
 
 ## Rules every change keeps
@@ -87,7 +89,18 @@ simpler; ask for one only when a number would otherwise be wrong.
   web app also does in the browser (per 36, games over a line). Whenever the
   structured data carries it, the text must state it too.
 - **Text parity.** A tool's text states every value in its structured data. Claude
-  reasons from the text, and `tests/parity.py` enforces this.
+  reasons from the text, and `tests/parity.py` enforces this. Its one exemption is
+  the backend's `provenance` block, carried exactly as received as reproduction metadata
+  (top level), and `get_slate`'s compacted Matchup reads (`matchup_generation`, each entry
+  as received, and each game's `matchup_provenance`); the as-of footer states them in the
+  text, and the footer's `data_as_of` lines are checked. Never repeat a full Matchup block
+  per Slate game: fifteen of them overflow the result cap. `matchup_generation` lists each
+  Publication read once (`provenance.read_identity`: everything but the read-time
+  `age_seconds` and `freshness`, available and unavailable kept apart), as its least fresh
+  read (`provenance.least_fresh`), the rule the footer's merge uses too. Never key it on
+  the whole entry (fifteen Matchups read a second apart list every Publication fifteen
+  times) or on `stream_key` alone (a correction between two games would tie the second
+  game to the first game's Publication).
 - **Ids stay server-side.** Game ids and canonical player ids never appear in a
   result.
 - **SDK traps (crf04/statsplus#79).** `get_slate`, `get_matchup` and

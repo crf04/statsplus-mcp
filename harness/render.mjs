@@ -21,12 +21,20 @@ const edges = [
   { ...loadFixture("matchup", "matchup-unscheduled"), name: "matchup-unscheduled" },
   { ...loadFixture("game-logs", "game-logs-empty"), name: "game-logs-empty" },
   { ...loadFixture("game-logs", "game-logs-thin"), name: "game-logs-thin" },
+  ...["slate", "matchup", "game-logs"].flatMap((card) =>
+    ["fresh", "stale", "unavailable"].map((s) => ({ ...loadFixture(card, `${card}-as-of-${s}`), name: `${card}-as-of-${s}` }))
+  ),
+  { ...loadFixture("matchup", "matchup-as-of-empty-slate"), name: "matchup-as-of-empty-slate" },
+  { ...loadFixture("slate", "slate-as-of-full"), name: "slate-as-of-full" },
 ];
+// DESKTOP_WIDTH / PHONE_WIDTH override the card widths (e.g. 1280 and 390 for PR evidence).
+const desktop = Number(process.env.DESKTOP_WIDTH) || 640;
+const phone = Number(process.env.PHONE_WIDTH) || 340;
 const variants = [
-  { name: "desktop-light", theme: "light", width: 640, bg: "#faf9f5" },
-  { name: "desktop-dark", theme: "dark", width: 640, bg: "#262624" },
-  { name: "phone-light", theme: "light", width: 340, bg: "#faf9f5" },
-  { name: "phone-dark", theme: "dark", width: 340, bg: "#262624" },
+  { name: "desktop-light", theme: "light", width: desktop, bg: "#faf9f5" },
+  { name: "desktop-dark", theme: "dark", width: desktop, bg: "#262624" },
+  { name: "phone-light", theme: "light", width: phone, bg: "#faf9f5" },
+  { name: "phone-dark", theme: "dark", width: phone, bg: "#262624" },
 ];
 const jobs = [
   ...base.flatMap((c) => variants.map((v) => ({ ...c, ...v, file: `${c.card}-${v.name}` }))),
@@ -71,6 +79,13 @@ for (const j of jobs) {
       errors.push(`${j.file}: legend missing line-source label "${label}" (got "${legend}")`);
     }
   }
+  // crf04/statsplus#107: the card shows the tool text's as-of footer (`data_as_of`), line for line.
+  const asOf = (j.structured && j.structured.data_as_of) || [];
+  const shownAsOf = await frame.locator(".as-of p").allInnerTexts();
+  if (JSON.stringify(shownAsOf) !== JSON.stringify(asOf)) {
+    errors.push(`${j.file}: as-of footer ${JSON.stringify(shownAsOf)}, expected ${JSON.stringify(asOf)}`);
+  }
+  if (asOf.length && !j.text.endsWith(asOf.join("\n"))) errors.push(`${j.file}: as-of footer is not the text's last lines`);
   const height = (await page.evaluate(() => window.__log.sizes)).at(-1);
   console.log(`${j.file.padEnd(30)} height=${height}px`);
   await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}.png`, import.meta.url).pathname });

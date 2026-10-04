@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import Candidate, needs_choice_lines, normalize, resolve_player, split_team_suffix
-from statsplus_mcp.results import ToolOutput, limit_lines
+from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.vocabulary import (
     FILTER_BY_LABEL,
     RANK_SCALE,
@@ -248,7 +248,7 @@ async def run(
     }
     if found.suggestions:
         data["suggestions"] = found.suggestions
-    return ToolOutput(data, _lines(data))
+    return read_from(body, ToolOutput(data, _lines(data)))
 
 
 async def _game_logs(api: StatsPlusAPI, name: str, params: list[tuple[str, str]]) -> dict[str, Any] | None:

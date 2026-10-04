@@ -6,7 +6,7 @@ import asyncio
 import json
 from collections.abc import Callable
 from copy import deepcopy
-from datetime import date
+from datetime import UTC, date, datetime
 from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
@@ -17,6 +17,16 @@ from statsplus_mcp.api import Settings, StatsPlusAPI
 
 FIXTURES = Path(__file__).parent / "fixtures"
 TODAY = date(2026, 9, 24)
+# "Now" for the as-of footer's retrieval ages: noon US Eastern on TODAY.
+NOW = datetime(2026, 9, 24, 16, 0, tzinfo=UTC)
+# The route each provenance fixture's blocks belong to (tests/fixtures/provenance-*.json).
+PROVENANCE_ROUTES = {
+    "/games/slate": "slate",
+    "/games/matchup": "matchup",
+    "/matchups/unscheduled": "unscheduled",
+    "/games/game_logs": "game_logs",
+    "/user/targets/resolve": "targets",
+}
 
 
 def load(name: str) -> Any:
@@ -49,15 +59,35 @@ Handler = Callable[[httpx.Request], httpx.Response | None]
 
 
 class FixtureTransport(httpx.AsyncBaseTransport):
-    """Routes /api paths to fixture files. `overrides` maps a path (or path?game_id=...) to a handler."""
+    """Routes /api paths to fixture files. `overrides` maps a path (or path?game_id=...) to a handler.
 
-    def __init__(self, overrides: dict[str, Handler] | None = None) -> None:
+    `provenance` names a `tests/fixtures/provenance-<name>.json` scenario: every 200 response from a
+    route that scenario covers gains that route's block under `provenance` (merged into the object
+    an older Matchup fixture already carries, as the backend adds `generation`/`sources` beside its
+    stream-keyed entries). None, the default, serves the fixtures as an older backend did: no block.
+    It may be changed between calls.
+    """
+
+    def __init__(self, overrides: dict[str, Handler] | None = None, *, provenance: str | None = None) -> None:
         self.requests: list[httpx.Request] = []
         self.overrides = overrides or {}
+        self.provenance = provenance
         self.matchups: dict[str, Any] = {}
         self.resolved: list[str | None] = []  # whom each /games/game_logs request resolved to
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        response = await self._handle(request)
+        route = PROVENANCE_ROUTES.get(request.url.path.removeprefix("/api"))
+        if self.provenance is None or route is None or response.status_code != 200:
+            return response
+        block = load(f"provenance-{self.provenance}.json").get(route)
+        if block is None:
+            return response
+        body = json.loads(response.content)
+        body["provenance"] = {**(body.get("provenance") or {}), **block}
+        return httpx.Response(200, json=body)
+
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
         # A real yield point: without it, concurrent tool calls made via asyncio.gather never
         # actually interleave (each coroutine runs to completion before the next starts), so a
         # backend-call counter that leaked between concurrent calls (e.g. a process global instead
@@ -156,6 +186,36 @@ def _unscheduled(request: httpx.Request) -> httpx.Response:
     if params.get("player_name", "").casefold() == "cade cunningham":
         return httpx.Response(200, json=load("matchup-unscheduled-cade-cunningham-cha.json"))
     return _not_found("The requested player has no current-season Player Diet.", "no_player_diet")
+
+
+def full_slate(
+    games: int = 15, *, scenario: str = "qa-full-slate", matchup_blocks: list[dict[str, Any]] | None = None
+) -> FixtureTransport:
+    """A Slate of `games` copies of the fixture Slate's first game, the Slate sending `scenario`'s block
+    and game i's Matchup sending `matchup_blocks[i]`, or else `scenario`'s Matchup block. The default is
+    a full Slate as the QA backend served it (crf04/statsplus#107 round 2): 15 games whose Matchups each
+    return the same ~22,000-character block (stream-keyed entries, `generation` and `sources`)."""
+
+    blocks = load(f"provenance-{scenario}.json")
+    slate = load("slate-2026-04-10.json")
+    slate["games"] = [{**slate["games"][0], "game_id": f"00225012{i:02d}"} for i in range(games)]
+    slate["provenance"] = blocks["slate"]
+    matchup = load("matchup-0022501151.json")
+
+    def game_matchup(request: httpx.Request) -> httpx.Response:
+        index = int(request.url.params["game_id"][-2:])
+        block = matchup_blocks[index] if matchup_blocks is not None else blocks["matchup"]
+        # As the backend adds `generation`/`sources` beside the Matchup's stream-keyed entries.
+        return httpx.Response(
+            200, json={**matchup, "provenance": {**(matchup.get("provenance") or {}), **block}}
+        )
+
+    return FixtureTransport(
+        {
+            "/games/slate": lambda _request: httpx.Response(200, json=slate),
+            "/games/matchup": game_matchup,
+        }
+    )
 
 
 def make_api(

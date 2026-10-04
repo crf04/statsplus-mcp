@@ -3,15 +3,19 @@
 In-process only: correct for a single Railway replica, not for several. Trimmed
 `get_slate`/`get_matchup` results aren't user-specific, so one viewer's call warms
 the cache for everyone, which removes most of `get_slate`'s per-game fan-out
-(crf04/statsplus#90). Past Slate dates never change, so they are held indefinitely;
-today's date can still change during the day, so it is held only briefly (env TTL).
+(crf04/statsplus#90). A past Slate date is held for an hour: a nightly Publication, a
+correction or a revocation reaches it within that hour (crf04/statsplus#107; keying on the
+Generation would cost a backend round trip per hit). Today's date can still change during the
+day, so it is held only briefly (env TTL).
 `get_targets` and `query_game_logs` are per-user and are never put in this cache;
 `server.py` only ever calls `get`/`set` for the two shared tools.
 
 Cached entries are the tool's `ToolOutput` (data + text), not a `CallToolResult`:
 `results.to_result` derives both the text and the (client-conditional)
 structuredContent from it, so a cache hit renders identically to a fresh call for
-every client, as `server.py`'s dispatch (limits -> cache -> run -> log) requires.
+every client, as `server.py`'s dispatch (limits -> cache -> run -> log) requires. The
+`ToolOutput` keeps the `provenance` it was built from, so a hit's as-of footer is rendered from
+that stored block and never claims fresher data than the entry used.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ from statsplus_mcp.results import ToolOutput
 # The Slate date convention (README.md, AGENTS.md): YYYY-MM-DD in US Eastern.
 EASTERN = ZoneInfo("America/New_York")
 DEFAULT_TODAY_TTL_SECONDS = 60.0
+PAST_TTL_SECONDS = 3600.0  # a past date: bounded, so a new Generation reaches it within the hour
 DEFAULT_MAX_ENTRIES = 500  # generous for a Slate's ~15 games x (team + per-player Matchup views)
 
 
@@ -70,7 +75,7 @@ def _is_past(date_value: str | None, clock: Callable[[], float]) -> bool:
 @dataclass
 class _Entry:
     output: ToolOutput
-    expires_at: float | None  # None = held indefinitely (a past Slate date)
+    expires_at: float
 
 
 CacheKey = tuple[object, ...]
@@ -99,14 +104,15 @@ class SharedCache:
             entry = self._entries.get(key)
             if entry is None:
                 return None
-            if entry.expires_at is not None and self._clock() >= entry.expires_at:
+            if self._clock() >= entry.expires_at:
                 del self._entries[key]
                 return None
             self._entries.move_to_end(key)
             return entry.output
 
     def set(self, key: CacheKey, output: ToolOutput, *, date: str | None) -> None:
-        expires_at = None if _is_past(date, self._clock) else self._clock() + self.settings.today_ttl_seconds
+        ttl = PAST_TTL_SECONDS if _is_past(date, self._clock) else self.settings.today_ttl_seconds
+        expires_at = self._clock() + ttl
         with self._lock:
             self._entries[key] = _Entry(output, expires_at)
             self._entries.move_to_end(key)

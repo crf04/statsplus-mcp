@@ -531,6 +531,12 @@ def vocabulary_markdown(sheet_filters: bool = False) -> str:
         "- **Target**: a user's saved opponent plus Qualifiers (Diet share thresholds). A player who meets"
         " every Qualifier is a **Fit**.",
         "- **Market**: a stat category such as PTS, REB, AST, 3PM, or a combo such as PRA.",
+        "- **As of / stale**: every answer ends with the date of the data it was read from (its"
+        " Publications' cutoff dates, US Eastern). **Stale** means StatsPlus's own freshness rule says that"
+        " data is older than it should be; the line gives its age. **Unavailable** means the data is missing,"
+        " not old. Schedule, player pool and injuries are not Publications and are stated with their own"
+        " retrieval age; **freshness not reported** after that age means StatsPlus read the source then but gave"
+        " it no fresh or stale verdict (e.g. one player-pool provider answered and another did not).",
         "",
         "## Rank scale",
         "",
