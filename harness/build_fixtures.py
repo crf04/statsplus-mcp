@@ -6,9 +6,9 @@ like the real server's `structuredContent` — including the empty and thin
 (<5 games) game-log states, which the fixture `/api` cannot produce on its
 own since it always serves the same 11-row fixture regardless of the query.
 It also writes the Unscheduled Matchup variant of the Matchup card, which the
-stdio smoke run (a dated game Matchup) does not produce, and one as-served
-variant per card carrying the as-of footer (`*-as-of.json`) under a non-fresh
-provenance scenario (crf04/statsplus#107).
+stdio smoke run (a dated game Matchup) does not produce, and the as-served
+variants of each card carrying the as-of footer (`<card>-as-of-<scenario>.json`)
+under the fresh, stale and unavailable provenance scenarios (crf04/statsplus#107).
 
 Run: `.venv/bin/python harness/build_fixtures.py`. Writes harness/fixtures/*.json.
 """
@@ -108,18 +108,20 @@ async def build() -> None:
     empty_body = {**body, "game_logs": [], "averages": []}
     _write("game-logs-empty.json", await _game_logs_with(empty_body, vs=FILTER, date=DATE, **common))
 
-    # The as-of footer, one non-fresh scenario per card.
-    stale_source = make_api(FixtureTransport(provenance="stale-source"))
-    _write_as_served("slate-as-of.json", await slate.run(stale_source, DATE, sheet_filters=False))
-    unavailable = make_api(FixtureTransport(provenance="unavailable"))
-    _write_as_served(
-        "matchup-as-of.json", await matchup.run(unavailable, GAME, DATE, PLAYER, sheet_filters=False)
-    )
-    stale = make_api(FixtureTransport(provenance="stale"))
-    _write_as_served(
-        "game-logs-as-of.json",
-        await game_logs.run(stale, today=lambda: TODAY, vs=FILTER, date=DATE, **common),
-    )
+    # The as-of footer on every card: fresh (one line), stale and unavailable.
+    for scenario in ("fresh", "stale", "unavailable"):
+        with_block = make_api(FixtureTransport(provenance=scenario))
+        _write_as_served(
+            f"slate-as-of-{scenario}.json", await slate.run(with_block, DATE, sheet_filters=False)
+        )
+        _write_as_served(
+            f"matchup-as-of-{scenario}.json",
+            await matchup.run(with_block, GAME, DATE, PLAYER, sheet_filters=False),
+        )
+        _write_as_served(
+            f"game-logs-as-of-{scenario}.json",
+            await game_logs.run(with_block, today=lambda: TODAY, vs=FILTER, date=DATE, **common),
+        )
 
 
 if __name__ == "__main__":

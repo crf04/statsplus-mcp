@@ -129,18 +129,30 @@ def _entries_missing(data: Any, lines: list[str], path: str, lo: int, hi: int) -
 
 # The one exemption: the backend's `provenance` block, carried unchanged (crf04/statsplus#107) so
 # a card or Claude can tie a stale stream to the facts it feeds and the owner can reproduce the
-# answer from its Publications. It is reproduction metadata (Publication ids, checksums, fences),
-# not a fact of the answer; the facts it holds reach the text through the as-of footer, whose
-# lines (`data_as_of`) stay checked like any other value. Its ids name Publications, never a game
-# or a player, so "ids stay server-side" still holds.
-EXEMPT_TOP_LEVEL = ("provenance",)
+# answer from its Publications: at the top level, and on each get_slate game (its Matchup's block).
+# It is reproduction metadata (Publication ids, checksums, fences), not a fact of the answer; the
+# facts it holds reach the text through the as-of footer, whose lines (`data_as_of`) stay checked
+# like any other value. Its ids name Publications, never a game or a player, so "ids stay
+# server-side" still holds.
+EXEMPT = "provenance"
+
+
+def _without_provenance(data: Any) -> Any:
+    if not isinstance(data, dict):
+        return data
+    data = {key: value for key, value in data.items() if key != EXEMPT}
+    if isinstance(data.get("games"), list):
+        data["games"] = [
+            {k: v for k, v in g.items() if k != EXEMPT} if isinstance(g, dict) else g for g in data["games"]
+        ]
+    return data
 
 
 def missing_from_text(data: Any, text: str, path: str = "$") -> list[str]:
     """Paths whose values the text does not state. Booleans and nulls are checked by dedicated tests."""
 
-    if isinstance(data, dict) and path == "$":
-        data = {key: value for key, value in data.items() if key not in EXEMPT_TOP_LEVEL}
+    if path == "$":
+        data = _without_provenance(data)
     lines = text.splitlines()
     return _missing_anywhere(data, text, path, None) + _entries_missing(data, lines, path, 0, len(lines))
 

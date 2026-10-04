@@ -14,7 +14,7 @@ from typing import Any
 
 from mcp_types import CallToolResult, TextContent
 
-from statsplus_mcp.provenance import footer_lines
+from statsplus_mcp.provenance import block_of, footer_lines, raw_block
 
 MAX_RESULT_CHARS = 150_000
 
@@ -28,9 +28,13 @@ class ToolOutput:
     # Matchup fetch failing for one game): not a tool error, but ops.cache must never hold onto it,
     # since the next call might not hit the same problem (crf04/statsplus-mcp review O1).
     degraded: bool = False
-    # The backend's `provenance` block the answer was read from (provenance.block_of), or None from
-    # an older backend. Kept on the output, so a cached entry keeps the provenance it was built from.
+    # The backend's `provenance` object the answer was read from, exactly as received
+    # (provenance.raw_block), or None from an older backend; structuredContent carries it unchanged.
     provenance: dict[str, Any] | None = None
+    # The `generation`/`sources` view the as-of footer renders from (provenance.block_of, or
+    # provenance.merged for an answer read from several responses). Both are kept on the output, so
+    # a cached entry keeps the provenance it was built from.
+    as_of: dict[str, Any] | None = None
 
     @property
     def text(self) -> str:
@@ -39,16 +43,18 @@ class ToolOutput:
 
 def to_result(output: ToolOutput, *, structured: bool, now: datetime) -> CallToolResult:
     """The one place every tool's result is built: the text, then the as-of footer rendered from
-    the output's own (possibly cached) provenance. `structuredContent` carries that block unchanged
-    and the footer's lines (`data_as_of`) for the cards."""
+    the output's own (possibly cached) provenance. `structuredContent` carries the backend's block
+    unchanged (`provenance`) and the footer's lines (`data_as_of`) for the cards."""
 
     if output.error:
         return error_result(output.text)
-    footer = footer_lines(output.provenance, now)
+    footer = footer_lines(output.as_of, now)
     text = "\n".join([*output.lines, *footer])
     data = output.data
     if output.provenance is not None:
-        data = {**data, "provenance": output.provenance, "data_as_of": footer}
+        data = {**data, "provenance": output.provenance}
+    if output.as_of is not None:
+        data = {**data, "data_as_of": footer}
     size = len(text) + (len(json.dumps(data)) if structured else 0)
     if size > MAX_RESULT_CHARS:  # pragma: no cover - guarded by trimming; a safety net only
         raise ValueError(f"tool result is {size} chars, over the {MAX_RESULT_CHARS} limit")
@@ -60,6 +66,14 @@ def to_result(output: ToolOutput, *, structured: bool, now: datetime) -> CallToo
 
 def error_result(message: str) -> CallToolResult:
     return CallToolResult(content=[TextContent(type="text", text=message)], is_error=True)
+
+
+def read_from(body: dict[str, Any] | None, output: ToolOutput) -> ToolOutput:
+    """The answer, carrying the provenance of the one /api response it was read from."""
+
+    output.provenance = raw_block(body)
+    output.as_of = block_of(body)
+    return output
 
 
 def limit_lines(limits: list[str]) -> list[str]:

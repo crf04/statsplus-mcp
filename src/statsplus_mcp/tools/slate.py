@@ -6,7 +6,7 @@ import asyncio
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
-from statsplus_mcp.provenance import block_of, merged
+from statsplus_mcp.provenance import block_of, merged, raw_block
 from statsplus_mcp.resolve import game_label
 from statsplus_mcp.results import ToolOutput, limit_lines
 from statsplus_mcp.tools.matchup_reading import (
@@ -146,22 +146,26 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
         "ranking": "component",
         "rank_scale": RANK_SCALE,
         "game_count": len(games),
-        "games": [_game(g) for g in games],
+        "games": [_game(g, m) for g, m in zip(games, matchups, strict=True)],
         "top": top,
         "excluded_thin": excluded_thin,
         "limits": limits,
     }
-    # The Slate's own sources (schedule, player pool) and the Publications its games' Matchups read.
-    matchup_reads = (block_of(m) for m in matchups if not isinstance(m, APIError))
-    provenance = merged([block_of(slate), *({**b, "sources": {}} for b in matchup_reads if b)])
-    return ToolOutput(data, _lines(data), degraded=degraded, provenance=provenance)
+    # The Slate's own block is carried as received, and each game's Matchup block on its game; the
+    # footer renders from all of them: the Publications the Matchups read and every source.
+    reads = [block_of(slate), *(block_of(m) for m in matchups if not isinstance(m, APIError))]
+    return ToolOutput(data, _lines(data), degraded=degraded, provenance=raw_block(slate), as_of=merged(reads))
 
 
-def _game(game: dict[str, Any]) -> dict[str, Any]:
+def _game(game: dict[str, Any], matchup: dict[str, Any] | APIError) -> dict[str, Any]:
     status = game.get("status") or {}
     out = {"label": game_label(game), "tip": tip_text(status), "state": status.get("state")}
     if game.get("classification"):
         out["classification"] = game["classification"]
+    # The game's Matchup `provenance` exactly as received; absent when it failed or sent none.
+    provenance = None if isinstance(matchup, APIError) else raw_block(matchup)
+    if provenance is not None:
+        out["provenance"] = provenance
     return out
 
 

@@ -52,6 +52,7 @@ simpler; ask for one only when a number would otherwise be wrong.
 | `tests/remote/` | Tests for `src/statsplus_mcp/remote/`: `conftest.py`'s `postgres_dsn` fixture is a throwaway local Postgres cluster for `test_postgres_grants.py`/`test_postgres_clients.py`; `*_store_behavior.py` are the behavior suites both the in-memory and Postgres store run; `test_app_http.py`/`test_app_tool_calls.py` exercise the built app end to end over an in-process ASGI transport |
 | `harness/` | Renders the served cards through the official MCP Apps host bridge; see [Cards](#cards) |
 | `harness/host.js` | `window.mountCard`: builds the real `AppBridge` host side (theme/size CSS variables, message log) around an iframe, bundled by esbuild into `host.bundle.js` |
+| `tests/card_js.py` | Runs a served card's scripts under Node with a stubbed browser, for the card tests (`test_card_format.py`, `test_card_as_of.py`) |
 | `harness/render.mjs` | Drives `host.bundle.js` in headless Chromium for each card x variant, asserts no console errors/horizontal overflow/DOM regressions, and writes `screenshots/*.png` |
 
 ## Rules every change keeps
@@ -89,8 +90,9 @@ simpler; ask for one only when a number would otherwise be wrong.
   structured data carries it, the text must state it too.
 - **Text parity.** A tool's text states every value in its structured data. Claude
   reasons from the text, and `tests/parity.py` enforces this. Its one exemption is
-  the top-level `provenance` block, carried unchanged as reproduction metadata; the
-  as-of footer states it in the text, and the footer's `data_as_of` lines are checked.
+  the backend's `provenance` block (top level, and on each `get_slate` game), carried
+  exactly as received as reproduction metadata; the as-of footer states it in the text,
+  and the footer's `data_as_of` lines are checked.
 - **Ids stay server-side.** Game ids and canonical player ids never appear in a
   result.
 - **SDK traps (crf04/statsplus#79).** `get_slate`, `get_matchup` and

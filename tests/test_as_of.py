@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 
+import httpx
 import pytest
 
 from fixture_api import NOW, FixtureTransport, load
@@ -136,19 +137,63 @@ async def test_the_matchups_older_stream_keyed_provenance_alone_is_no_block(call
     assert "data_as_of" not in result.structured_content
 
 
-async def test_structured_content_carries_the_shared_block_unchanged(call):
-    result = await call("get_matchup", GAME_MATCHUPS[0], via=FixtureTransport(provenance="fresh"))
+@pytest.mark.parametrize("arguments", GAME_MATCHUPS)
+async def test_structured_content_carries_the_matchups_block_exactly_as_received(call, arguments):
+    result = await call("get_matchup", arguments, via=FixtureTransport(provenance="fresh"))
     sent = load("provenance-fresh.json")["matchup"]
-    assert result.structured_content["provenance"] == {
-        "generation": sent["generation"],
-        "sources": sent["sources"],
+    assert "player_per36" in sent  # the Matchup's older stream-keyed entry rides in the same object
+    assert result.structured_content["provenance"] == sent
+
+
+async def test_two_windows_of_one_name_in_different_states_are_named_by_window(call):
+    result = await call("get_matchup", GAME_MATCHUPS[0], via=FixtureTransport(provenance="window"))
+    assert footer(result) == [
+        "Data as of the 2026-09-23 per-36 rates, Diets, Season team defense and assist-location defense, the "
+        "2026-09-22 play-type defense, shot-zone defense and shot-type defense, and the 2026-09-20 Last 15 "
+        "team defense. Sources outside Publications: schedule retrieved 4 hours ago, player pool retrieved "
+        "2 hours ago, injuries retrieved 1 hour ago.",
+        "Stale: Last 15 team defense (4 days old). State this in the same sentence as any fact drawn from them.",
+    ]
+
+
+SLATE_ONLY_FRESH = "Data as of: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago, injuries retrieved 1 hour ago."
+
+
+@pytest.mark.parametrize(
+    ("arguments", "slate"),
+    [
+        ({"game": "ZZZ @ YYY", "date": DATE}, None),
+        ({"game": "CHA @ DET", "date": "2026-10-28"}, {"slate_date": "2026-10-28", "games": []}),
+    ],
+    ids=["unmatched-game", "empty-slate"],
+)
+async def test_a_matchup_answer_from_the_slate_alone_carries_the_slates_block(call, arguments, slate):
+    overrides = {"/games/slate": lambda request: httpx.Response(200, json=slate)} if slate else None
+    result = await call("get_matchup", arguments, via=FixtureTransport(overrides, provenance="fresh"))
+    assert footer(result) == [SLATE_ONLY_FRESH]
+    assert result.structured_content["provenance"] == load("provenance-fresh.json")["slate"]
+
+
+async def test_a_source_the_mcp_does_not_know_is_named_from_its_key(call):
+    body = {
+        **load("slate-2026-04-10.json"),
+        "provenance": {
+            "generation": [],
+            "sources": {"lineup_feed": {"status": "stale", "retrieved_at": "2026-09-24T10:00:00+00:00"}},
+        },
     }
+    transport = FixtureTransport({"/games/slate": lambda request: httpx.Response(200, json=body)})
+    result = await call("get_matchup", {"game": "ZZZ @ YYY", "date": DATE}, via=transport)
+    assert footer(result) == [
+        "Stale: lineup feed (retrieved 6 hours ago). State this in the same sentence as any fact drawn from them."
+    ]
 
 
+# The Slate's own sources (schedule, player pool, injuries) and its games' Matchups agree when fresh.
 SLATE_FRESH = (
     "Data as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the "
     "2026-09-22 play-type defense, shot-zone defense and shot-type defense. Sources outside Publications: "
-    "schedule retrieved 4 hours ago, player pool retrieved 2 hours ago."
+    "schedule retrieved 4 hours ago, player pool retrieved 2 hours ago, injuries retrieved 1 hour ago."
 )
 
 
@@ -165,16 +210,43 @@ async def test_slate_and_targets_name_stale_diets_with_their_age(call, tool):
     assert footer(result) == [
         "Data as of the 2026-09-23 per-36 rates, team defense and assist-location defense, the 2026-09-22 "
         "play-type defense, shot-zone defense and shot-type defense, and the 2026-09-15 Diets. Sources "
-        "outside Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago.",
+        "outside Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago, injuries "
+        "retrieved 1 hour ago.",
         "Stale: Diets (9 days old). State this in the same sentence as any fact drawn from them.",
     ]
 
 
 @pytest.mark.parametrize("tool", ["get_slate", "get_targets"])
-async def test_slate_and_targets_say_unavailable_team_defense_is_unavailable(call, tool):
+async def test_slate_and_targets_say_unavailable_team_defense_and_matchup_injuries(call, tool):
+    # The Slate's own injury read is fresh; its games' Matchups read none, and the least fresh wins.
     result = await call(tool, {"date": DATE}, via=FixtureTransport(provenance="unavailable"))
-    assert footer(result)[1:] == ["Unavailable: team defense."]
+    assert footer(result) == [
+        "Data as of the 2026-09-23 per-36 rates, Diets and assist-location defense, and the 2026-09-22 "
+        "play-type defense, shot-zone defense and shot-type defense. Sources outside Publications: "
+        "schedule retrieved 4 hours ago, player pool retrieved 2 hours ago.",
+        "Unavailable: team defense, injuries.",
+    ]
     assert "stale" not in "\n".join(footer(result)).casefold()
+
+
+async def test_the_slate_carries_its_own_block_and_each_games_matchup_block_unchanged(call):
+    result = await call("get_slate", {"date": DATE}, via=FixtureTransport(provenance="unavailable"))
+    sent = load("provenance-unavailable.json")
+    data = result.structured_content
+    assert data["provenance"] == sent["slate"]
+    assert [g["provenance"] for g in data["games"]] == [sent["matchup"], sent["matchup"]]
+
+
+async def test_a_slate_game_whose_matchup_failed_carries_no_block(call):
+    failed = {
+        "/games/matchup?game_id=0022501152": lambda request: httpx.Response(
+            500, json={"error": {"code": "internal_error", "message": "boom"}}
+        )
+    }
+    result = await call("get_slate", {"date": DATE}, via=FixtureTransport(failed, provenance="fresh"))
+    games = result.structured_content["games"]
+    assert games[0]["provenance"] == load("provenance-fresh.json")["matchup"]
+    assert "provenance" not in games[1]
 
 
 async def test_a_stale_source_is_stated_with_its_own_retrieval_age(call):
@@ -182,7 +254,7 @@ async def test_a_stale_source_is_stated_with_its_own_retrieval_age(call):
     assert footer(result) == [
         "Data as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the "
         "2026-09-22 play-type defense, shot-zone defense and shot-type defense. Sources outside "
-        "Publications: schedule retrieved 4 hours ago.",
+        "Publications: schedule retrieved 4 hours ago, injuries retrieved 1 hour ago.",
         "Stale: player pool (retrieved 3 days ago). State this in the same sentence as any fact drawn "
         "from them.",
     ]
@@ -202,9 +274,11 @@ class Clock:
 
 
 @pytest.mark.parametrize(
-    ("tool", "arguments"), [("get_slate", {"date": DATE}), ("get_matchup", GAME_MATCHUPS[0])]
+    ("tool", "arguments", "fresh_footer"),
+    [("get_slate", {"date": DATE}, SLATE_FRESH), ("get_matchup", GAME_MATCHUPS[0], MATCHUP_FRESH)],
+    ids=["get_slate", "get_matchup"],
 )
-async def test_a_cache_hit_renders_the_footer_stored_with_its_entry(call, tool, arguments):
+async def test_a_cache_hit_renders_the_footer_stored_with_its_entry(call, tool, arguments, fresh_footer):
     transport = FixtureTransport(provenance="fresh")
     cache = SharedCache(clock=Clock())
     first = await call(tool, arguments, via=transport, cache=cache)
@@ -213,12 +287,14 @@ async def test_a_cache_hit_renders_the_footer_stored_with_its_entry(call, tool, 
 
     hit = await call(tool, arguments, via=transport, cache=cache)
     assert len(transport.requests) == made
+    assert footer(hit) == [fresh_footer]
     assert footer(hit) == footer(first)
-    assert len(footer(hit)) == 1 and "Stale" not in text_of(hit)
-    assert hit.structured_content["provenance"] == first.structured_content["provenance"]
+    assert hit.structured_content["provenance"] == load("provenance-fresh.json")[tool.removeprefix("get_")]
 
     uncached = await call(tool, arguments, via=transport)
-    assert footer(uncached)[1].startswith("Stale: Diets (9 days old).")
+    assert footer(uncached)[1] == (
+        "Stale: Diets (9 days old). State this in the same sentence as any fact drawn from them."
+    )
 
 
 async def test_a_past_date_entry_is_refetched_after_its_one_hour_lifetime(call):

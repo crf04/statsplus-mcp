@@ -9,6 +9,10 @@
       "pool": {
         "status": "stale",
         "retrieved_at": "2026-09-21T14:00:00+00:00"
+      },
+      "injuries": {
+        "status": "fresh",
+        "retrieved_at": "2026-09-24T15:00:00+00:00"
       }
     }
   },

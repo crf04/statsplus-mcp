@@ -1,23 +1,8 @@
-"""The cards' percent helper must print what the tool text prints for the same value (#83)."""
+"""The cards' helpers must print what the tool text prints for the same value (#83, crf04/statsplus#107)."""
 
-import json
-import shutil
-import subprocess
-from pathlib import Path
-
-import pytest
-
+from card_js import BRIDGE, needs_node, run_js
 from statsplus_mcp.vocabulary import percent_text
 
-BRIDGE = Path(__file__).resolve().parents[1] / "src/statsplus_mcp/cards/bridge.js"
-# Load bridge.js with just enough of a browser stubbed for its handshake to start, then call window.sp.pct.
-RUN = """
-globalThis.window = { parent: { postMessage() {} }, addEventListener() {} };
-globalThis.document = { documentElement: { style: { setProperty() {} }, dataset: {} }, body: {}, addEventListener() {} };
-globalThis.ResizeObserver = class { observe() {} };
-eval(require("fs").readFileSync(process.argv[1], "utf8"));
-console.log(JSON.stringify(JSON.parse(require("fs").readFileSync(0, "utf8")).map(window.sp.pct)));
-"""
 VALUES = [
     -0.0047,
     0.004,
@@ -37,13 +22,7 @@ VALUES = [
 
 
 def card_pct(values):
-    out = subprocess.run(
-        ["node", "-e", RUN, str(BRIDGE)], input=json.dumps(values), capture_output=True, text=True, check=True
-    ).stdout
-    return json.loads(out)
-
-
-needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+    return run_js([BRIDGE.read_text()], "input.map(window.sp.pct)", values)
 
 
 @needs_node
@@ -65,24 +44,8 @@ def test_card_percent_matches_the_tool_text_on_every_six_decimal_score_near_a_bo
 
 
 # The as-of footer (crf04/statsplus#107): every card prints the tool text's footer lines verbatim.
-AS_OF = """
-globalThis.window = { parent: { postMessage() {} }, addEventListener() {} };
-globalThis.document = { documentElement: { style: { setProperty() {} }, dataset: {} }, body: {}, addEventListener() {} };
-globalThis.ResizeObserver = class { observe() {} };
-eval(require("fs").readFileSync(process.argv[1], "utf8"));
-console.log(JSON.stringify(JSON.parse(require("fs").readFileSync(0, "utf8")).map(window.sp.asOf)));
-"""
-
-
 def card_as_of(payloads):
-    out = subprocess.run(
-        ["node", "-e", AS_OF, str(BRIDGE)],
-        input=json.dumps(payloads),
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    return json.loads(out)
+    return run_js([BRIDGE.read_text()], "input.map(window.sp.asOf)", payloads)
 
 
 @needs_node

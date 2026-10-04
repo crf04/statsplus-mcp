@@ -98,16 +98,20 @@ invented, relative to the tests' "now", 2026-09-24 12:00 US Eastern
   off at 2026-09-23 09:00 UTC; the NBA opponent streams at 2026-09-23 03:30 UTC,
   which is 2026-09-22 in US Eastern. Synergy opponent Last 15 is omitted, as the
   backend omits a permanently unsupported provider window.
-- `fresh`: every stream and source fresh. Slate sources: schedule retrieved 4
-  hours before now, player pool 2 hours; the Matchup adds injuries at 1 hour.
+- `fresh`: every stream and source fresh. Sources (Slate, Matchup, Targets):
+  schedule retrieved 4 hours before now, player pool 2 hours, injuries 1 hour.
   Unscheduled Matchups and game logs have no sources; the Slate reads no
-  Publication (`generation: []`).
+  Publication (`generation: []`). The Targets sources are the composed
+  Matchups' own reads, as the backend reports them (crf04/statsplus#107 round 1).
 - `stale`: the four Diet streams stale, cut off 2026-09-15 (9 days); in game
   logs, only the game-log stream is stale, cut off 2026-09-09 (15 days).
-- `unavailable`: both team-defense windows unavailable and Matchup injuries
-  `unavailable`; in game logs, the game-log stream is unavailable.
+- `unavailable`: both team-defense windows unavailable and Matchup (and so
+  Targets) injuries `unavailable`, while the Slate's own injury read is fresh;
+  in game logs, the game-log stream is unavailable.
 - `stale-source` (Slate and Matchup only): the Slate's player pool is stale,
   retrieved 3 days before now.
+- `window` (Matchup only): the `fresh` Matchup block with its Last 15 team
+  defense stale, cut off 2026-09-20 (4 days), and its Season window fresh.
 - `past-season` (game logs only): every stream from the 2024-25 season, cut off
   2025-04-14 and stale.
 

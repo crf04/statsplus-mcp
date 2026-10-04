@@ -45,22 +45,49 @@ NO_AGE = "age not reported"
 STALE_ADVICE = "State this in the same sentence as any fact drawn from them."
 
 
-def block_of(body: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The shared block from an /api body, or None from an older backend that sends none.
-
-    The Matchup routes keep their older stream-keyed entries inside the same object; those are
-    not part of the shared block and are left out.
-    """
+def raw_block(body: dict[str, Any] | None) -> dict[str, Any] | None:
+    """An /api body's `provenance` object exactly as received, for the structured content; None from
+    an older backend that sends no shared block (the Matchup's older stream-keyed entries alone are
+    not one)."""
 
     raw = (body or {}).get("provenance")
     if not isinstance(raw, dict) or ("generation" not in raw and "sources" not in raw):
         return None
+    return raw
+
+
+def block_of(body: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The shared block the footer renders from: `generation` and `sources` only. The Matchup
+    routes keep their older stream-keyed entries in the same object; the footer ignores those."""
+
+    raw = raw_block(body)
+    if raw is None:
+        return None
     return {"generation": raw.get("generation") or [], "sources": raw.get("sources") or {}}
+
+
+# How fresh a source's status is: a status outside these (the backend's own words) sits between.
+SOURCE_RANK = {"fresh": 0, "stale": 2, "missing": 3, "unavailable": 3}
+
+
+def _less_fresh(source: Any) -> tuple[int, str]:
+    """A sort key: higher is less fresh (worse status, then an older or unreported retrieval)."""
+
+    source = source if isinstance(source, dict) else {}
+    status = source.get("status")
+    rank = 3 if status is None else SOURCE_RANK.get(status, 1)
+    retrieved = source.get("retrieved_at")
+    try:
+        at = datetime.fromisoformat(str(retrieved)).timestamp() if retrieved else float("-inf")
+    except ValueError:
+        at = float("-inf")
+    return rank, -at
 
 
 def merged(blocks: Iterable[dict[str, Any] | None]) -> dict[str, Any] | None:
     """One block for an answer read from several responses (get_slate's Slate and its Matchups):
-    every distinct Publication read, in `stream_key` order, and every source (the first read wins)."""
+    every distinct Publication read, in `stream_key` order, and every source by name, the least
+    fresh read of it winning (worst status, then oldest retrieval; the first read on a tie)."""
 
     present = [b for b in blocks if b is not None]
     if not present:
@@ -72,7 +99,8 @@ def merged(blocks: Iterable[dict[str, Any] | None]) -> dict[str, Any] | None:
             key = (read.get("stream_key"), read.get("publication_id"), read.get("freshness"))
             reads.setdefault(key, read)
         for name, source in block["sources"].items():
-            sources.setdefault(name, source)
+            if name not in sources or _less_fresh(source) > _less_fresh(sources[name]):
+                sources[name] = source
     generation = sorted(reads.values(), key=lambda r: str(r.get("stream_key")))
     return {"generation": generation, "sources": sources}
 

@@ -46,8 +46,13 @@ age when the answer used them. A `Stale:` line names each group the backend's
 own freshness rule calls stale, with its age; an `Unavailable:` line names
 missing data. A past season is named. The MCP never computes freshness itself,
 and a backend that sends no block gets no footer. For MCP Apps clients,
-`structuredContent` carries that block unchanged (`provenance`) and the footer
-lines (`data_as_of`), which the Slate, Matchup and Game-log cards show.
+`structuredContent` carries that block exactly as received (`provenance`, the
+Matchup's older stream-keyed entries included) and the footer lines
+(`data_as_of`), which the Slate, Matchup and Game-log cards show. `get_slate`
+carries the Slate's own block at the top level and each game's Matchup block on
+that game; its footer covers all of them, every source taking its least fresh
+read. A `get_matchup` answer read from the Slate alone (no such game, or an
+empty Slate) carries the Slate's block.
 
 `get_slate`, `get_matchup` (with a player) and `query_game_logs` each render an
 [MCP Apps](https://modelcontextprotocol.io/specification/draft/extensions/apps)

@@ -7,7 +7,6 @@ from difflib import get_close_matches
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
-from statsplus_mcp.provenance import block_of
 from statsplus_mcp.resolve import (
     Candidate,
     PlayerMatch,
@@ -20,7 +19,7 @@ from statsplus_mcp.resolve import (
     split_team_suffix,
     team_list,
 )
-from statsplus_mcp.results import ToolOutput, limit_lines
+from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.game_logs import _suggestions
 from statsplus_mcp.tools.matchup_reading import (
     COMBO_MARKETS,
@@ -108,14 +107,14 @@ async def run(
             ]
         if date is None:
             lines.append(RETRY_UNSCHEDULED)
-        return ToolOutput(data, lines)
+        return read_from(slate, ToolOutput(data, lines))
 
     matchup = await api.matchup(str(match.game["game_id"]))
     header = {"label": game_label(match.game), "date": slate_date}
     limits = matchup_limits(matchup)
     if player:
-        return _read_from(matchup, _for_player(matchup, header, player, limits, sheet_filters))
-    return _read_from(matchup, _for_game(matchup, {"game": header}, limits, sheet_filters))
+        return read_from(matchup, _for_player(matchup, header, player, limits, sheet_filters))
+    return read_from(matchup, _for_game(matchup, {"game": header}, limits, sheet_filters))
 
 
 # --- Unscheduled Matchup -------------------------------------------------------
@@ -210,7 +209,7 @@ async def _unscheduled(
         basis = (matchup.get("experience") or {}).get("participants_basis")
         if basis:
             context["participants_basis"] = _basis_words(basis)
-        return _read_from(matchup, _for_game(matchup, context, limits, sheet_filters, only=subject))
+        return read_from(matchup, _for_game(matchup, context, limits, sheet_filters, only=subject))
 
     players = matchup.get("players") or []
     row = next((p for p in players if normalize(p["name"]) == normalize(found)), None)
@@ -218,15 +217,8 @@ async def _unscheduled(
         row = players[0]
     if row is None:
         output = ToolOutput({"player_not_found": found}, [f"StatsPlus returned no Matchup row for {found}."])
-        return _read_from(matchup, output)
-    return _read_from(matchup, _player_output(matchup, row, context, limits, sheet_filters, closest_to))
-
-
-def _read_from(matchup: dict[str, Any], output: ToolOutput) -> ToolOutput:
-    """The answer, carrying the provenance of the Matchup it was read from."""
-
-    output.provenance = block_of(matchup)
-    return output
+        return read_from(matchup, output)
+    return read_from(matchup, _player_output(matchup, row, context, limits, sheet_filters, closest_to))
 
 
 _BASIS_WORDS = {
