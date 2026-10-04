@@ -21,6 +21,9 @@ const edges = [
   { ...loadFixture("matchup", "matchup-unscheduled"), name: "matchup-unscheduled" },
   { ...loadFixture("game-logs", "game-logs-empty"), name: "game-logs-empty" },
   { ...loadFixture("game-logs", "game-logs-thin"), name: "game-logs-thin" },
+  { ...loadFixture("slate", "slate-as-of"), name: "slate-as-of" },
+  { ...loadFixture("matchup", "matchup-as-of"), name: "matchup-as-of" },
+  { ...loadFixture("game-logs", "game-logs-as-of"), name: "game-logs-as-of" },
 ];
 const variants = [
   { name: "desktop-light", theme: "light", width: 640, bg: "#faf9f5" },

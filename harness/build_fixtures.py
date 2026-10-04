@@ -6,7 +6,9 @@ like the real server's `structuredContent` — including the empty and thin
 (<5 games) game-log states, which the fixture `/api` cannot produce on its
 own since it always serves the same 11-row fixture regardless of the query.
 It also writes the Unscheduled Matchup variant of the Matchup card, which the
-stdio smoke run (a dated game Matchup) does not produce.
+stdio smoke run (a dated game Matchup) does not produce, and one as-served
+variant per card carrying the as-of footer (`*-as-of.json`) under a non-fresh
+provenance scenario (crf04/statsplus#107).
 
 Run: `.venv/bin/python harness/build_fixtures.py`. Writes harness/fixtures/*.json.
 """
@@ -27,8 +29,8 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from fixture_api import TODAY, FixtureTransport, load, make_api  # noqa: E402
-from statsplus_mcp.results import ToolOutput  # noqa: E402
+from fixture_api import NOW, TODAY, FixtureTransport, load, make_api  # noqa: E402
+from statsplus_mcp.results import ToolOutput, to_result  # noqa: E402
 from statsplus_mcp.tools import game_logs, matchup, slate  # noqa: E402
 from statsplus_mcp.tools.game_logs import VsFilter  # noqa: E402
 
@@ -44,6 +46,16 @@ def _write(name: str, output: ToolOutput) -> None:
 
     OUT.mkdir(exist_ok=True)
     (OUT / name).write_text(json.dumps({"structured": output.data, "text": output.text}, indent=2) + "\n")
+
+
+def _write_as_served(name: str, output: ToolOutput) -> None:
+    """What the server actually sends: `to_result` adds the as-of footer to the text and
+    `provenance`/`data_as_of` to the structured content."""
+
+    result = to_result(output, structured=True, now=NOW)
+    OUT.mkdir(exist_ok=True)
+    payload = {"structured": result.structured_content, "text": result.content[0].text}
+    (OUT / name).write_text(json.dumps(payload, indent=2) + "\n")
 
 
 def _average(rows: list[dict[str, Any]], keys: list[str]) -> dict[str, float]:
@@ -95,6 +107,19 @@ async def build() -> None:
 
     empty_body = {**body, "game_logs": [], "averages": []}
     _write("game-logs-empty.json", await _game_logs_with(empty_body, vs=FILTER, date=DATE, **common))
+
+    # The as-of footer, one non-fresh scenario per card.
+    stale_source = make_api(FixtureTransport(provenance="stale-source"))
+    _write_as_served("slate-as-of.json", await slate.run(stale_source, DATE, sheet_filters=False))
+    unavailable = make_api(FixtureTransport(provenance="unavailable"))
+    _write_as_served(
+        "matchup-as-of.json", await matchup.run(unavailable, GAME, DATE, PLAYER, sheet_filters=False)
+    )
+    stale = make_api(FixtureTransport(provenance="stale"))
+    _write_as_served(
+        "game-logs-as-of.json",
+        await game_logs.run(stale, today=lambda: TODAY, vs=FILTER, date=DATE, **common),
+    )
 
 
 if __name__ == "__main__":
