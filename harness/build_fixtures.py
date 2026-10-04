@@ -74,6 +74,45 @@ async def _game_logs_with(handler_body: dict[str, Any] | None, **kwargs: Any) ->
     return await game_logs.run(api, today=lambda: TODAY, **kwargs)
 
 
+def _coherent_matchups(scenario: str) -> dict[str, Any]:
+    """The fixture Matchups are a past game with no pregame injury snapshot, so their limits say
+    "Injuries unavailable", while the fresh and stale provenance scenarios report a fresh injury
+    read. Where the scenario has one, give each Matchup an available injury section and that read,
+    so a card's limits and its footer agree."""
+
+    injuries = load(f"provenance-{scenario}.json")["matchup"]["sources"].get("injuries") or {}
+    if injuries.get("status") not in ("fresh", "stale"):
+        return {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = load(f"matchup-{request.url.params['game_id']}.json")
+        body["experience"]["sections"]["injuries"] = {
+            "status": "available",
+            "source": "injury_report",
+            "context": None,
+            "unavailable_reason": None,
+        }
+        body["freshness"]["injuries"] = injuries
+        return httpx.Response(200, json=body)
+
+    return {"/games/matchup": handler}
+
+
+def _full_slate() -> FixtureTransport:
+    """A 15-game Slate whose Matchups each send the QA backend's real ~22,000-character block."""
+
+    body = load("slate-2026-04-10.json")
+    body["games"] = [{**body["games"][0], "game_id": f"00225012{i:02d}"} for i in range(15)]
+    one = load("matchup-0022501151.json")
+    return FixtureTransport(
+        {
+            "/games/slate": lambda _request: httpx.Response(200, json=deepcopy(body)),
+            "/games/matchup": lambda _request: httpx.Response(200, json=deepcopy(one)),
+        },
+        provenance="qa-full-slate",
+    )
+
+
 async def build() -> None:
     api = make_api(FixtureTransport())
 
@@ -110,7 +149,7 @@ async def build() -> None:
 
     # The as-of footer on every card: fresh (one line), stale and unavailable.
     for scenario in ("fresh", "stale", "unavailable"):
-        with_block = make_api(FixtureTransport(provenance=scenario))
+        with_block = make_api(FixtureTransport(_coherent_matchups(scenario), provenance=scenario))
         _write_as_served(
             f"slate-as-of-{scenario}.json", await slate.run(with_block, DATE, sheet_filters=False)
         )
@@ -122,6 +161,20 @@ async def build() -> None:
             f"game-logs-as-of-{scenario}.json",
             await game_logs.run(with_block, today=lambda: TODAY, vs=FILTER, date=DATE, **common),
         )
+
+    # An empty Slate's get_matchup answer: no markets, but the Slate's own as-of footer.
+    empty_slate = {"slate_date": "2026-10-28", "games": []}
+    empty = FixtureTransport(
+        {"/games/slate": lambda _request: httpx.Response(200, json=empty_slate)}, provenance="fresh"
+    )
+    _write_as_served(
+        "matchup-as-of-empty-slate.json",
+        await matchup.run(make_api(empty), "CHA @ DET", "2026-10-28", PLAYER, sheet_filters=False),
+    )
+    # A full 15-game Slate (crf04/statsplus#107 round 2): it must fit the result cap.
+    _write_as_served(
+        "slate-as-of-full.json", await slate.run(make_api(_full_slate()), DATE, sheet_filters=False)
+    )
 
 
 if __name__ == "__main__":

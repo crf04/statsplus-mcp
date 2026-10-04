@@ -24,6 +24,8 @@ const edges = [
   ...["slate", "matchup", "game-logs"].flatMap((card) =>
     ["fresh", "stale", "unavailable"].map((s) => ({ ...loadFixture(card, `${card}-as-of-${s}`), name: `${card}-as-of-${s}` }))
   ),
+  { ...loadFixture("matchup", "matchup-as-of-empty-slate"), name: "matchup-as-of-empty-slate" },
+  { ...loadFixture("slate", "slate-as-of-full"), name: "slate-as-of-full" },
 ];
 // DESKTOP_WIDTH / PHONE_WIDTH override the card widths (e.g. 1280 and 390 for PR evidence).
 const desktop = Number(process.env.DESKTOP_WIDTH) || 640;
