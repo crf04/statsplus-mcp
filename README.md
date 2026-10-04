@@ -154,7 +154,9 @@ after that runs against their own StatsPlus account, never the owner's.
 Registration accepts exactly two HTTPS redirect URIs, Claude's
 `https://claude.ai/api/mcp/auth_callback` and ChatGPT's
 `https://chatgpt.com/connector_platform_oauth_redirect`, plus HTTP loopback on
-any port.
+any port. Discovery advertises RFC 9207 issuer identification and every
+authorization response carries `iss`, which ChatGPT requires before it uses that
+stable callback.
 
 Discovery, PKCE and the token endpoint are the SDK's; this server supplies the
 Firebase bridge, the grant store (one row per signed-in viewer,

@@ -72,6 +72,7 @@ def _build_provider(
         kwargs["clock"] = clock
     p = StatsPlusAuthProvider(
         resource_url=RESOURCE_URL,
+        issuer="https://mcp.statsplus.test/",
         login_base_url="https://mcp.statsplus.test",
         firebase_project_id=PROJECT_ID,
         firebase_api_key="web-api-key",
