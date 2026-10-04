@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
-from statsplus_mcp.provenance import block_of, merged, raw_block
+from statsplus_mcp.provenance import block_of, least_fresh, merged, raw_block, read_identity
 from statsplus_mcp.resolve import game_label
 from statsplus_mcp.results import ToolOutput, limit_lines
 from statsplus_mcp.tools.matchup_reading import (
@@ -167,9 +166,11 @@ def _matchup_reads(
 ) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any] | None]]:
     """The games' Matchup blocks, compacted to fit one result: a full Slate's Matchups each send a
     ~22,000-character block, mostly the same Publication reads (crf04/statsplus#107 round 2). Every
-    distinct `generation` entry, exactly as received, is listed once; each game keeps its Matchup's
-    `sources` as received and the positions of its own entries in that list. The Matchup's older
-    stream-keyed entries are not carried. None (and no per-game reads) when no Matchup sent a block."""
+    distinct Publication read (`read_identity`: the Matchups read a second apart report different
+    ages for one Publication) is listed once, as its least fresh read exactly as received; each game
+    keeps its Matchup's `sources` as received and the positions of its own reads in that list. The
+    Matchup's older stream-keyed entries are not carried. None (and no per-game reads) when no
+    Matchup sent a block."""
 
     generation: list[dict[str, Any]] = []
     position: dict[str, int] = {}
@@ -180,8 +181,10 @@ def _matchup_reads(
             continue
         indices = []
         for read in block["generation"]:
-            key = json.dumps(read, sort_keys=True)
-            if key not in position:
+            key = read_identity(read)
+            if key in position:
+                generation[position[key]] = least_fresh(generation[position[key]], read)
+            else:
                 position[key] = len(generation)
                 generation.append(read)
             indices.append(position[key])

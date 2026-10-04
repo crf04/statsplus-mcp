@@ -8,11 +8,12 @@ fixture_api.NOW (2026-09-24 12:00 US Eastern).
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 
 import httpx
 import pytest
 
-from fixture_api import NOW, FixtureTransport, load
+from fixture_api import NOW, FixtureTransport, full_slate, load
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import CacheSettings, SharedCache
 
@@ -242,8 +243,7 @@ async def test_the_slate_carries_its_own_block_and_ties_each_game_to_its_matchup
     ]
 
 
-# A full Slate, as the QA backend served it (crf04/statsplus#107 round 2): 15 games whose Matchups each
-# return the same ~22,000-character block (stream-keyed entries, `generation` and `sources`).
+# A full Slate as the QA backend served it (fixture_api.full_slate): its footer.
 FULL_SLATE_FOOTER = [
     "Data as of the 2026-09-09 play-type Diets, shot-zone Diets and shot-type Diets, the 2026-09-06 "
     "shot-zone defense, the 2026-08-24 play-type defense and shot-type defense, and the 2026-08-21 game "
@@ -254,20 +254,6 @@ FULL_SLATE_FOOTER = [
     "State this in the same sentence as any fact drawn from them.",
     "Unavailable: assist-location Diets, injuries, player pool.",
 ]
-
-
-def full_slate(games: int = 15) -> FixtureTransport:
-    slate = load("slate-2026-04-10.json")
-    first = slate["games"][0]
-    slate["games"] = [{**first, "game_id": f"00225012{i:02d}"} for i in range(games)]
-    matchup = load("matchup-0022501151.json")
-    return FixtureTransport(
-        {
-            "/games/slate": lambda request: httpx.Response(200, json=slate),
-            "/games/matchup": lambda request: httpx.Response(200, json=matchup),
-        },
-        provenance="qa-full-slate",
-    )
 
 
 async def test_a_full_slate_answers_an_apps_client_within_the_result_cap(call):
@@ -281,6 +267,81 @@ async def test_a_full_slate_answers_an_apps_client_within_the_result_cap(call):
     assert len(data["games"]) == 15
     assert len(text_of(result)) + len(json.dumps(data)) < MAX_RESULT_CHARS
     assert footer(result) == FULL_SLATE_FOOTER
+
+
+def aged(block: dict, seconds: int) -> dict:
+    """A copy of a Matchup block read `seconds` later: every reported age that much greater."""
+
+    copy = deepcopy(block)
+    for read in copy["generation"]:
+        if read["age_seconds"] is not None:
+            read["age_seconds"] += seconds
+    return copy
+
+
+async def test_a_full_slate_read_across_fifteen_seconds_lists_each_publication_once(call):
+    # A slower backend: the 15 Matchups read the same Publications one second apart, so only
+    # `age_seconds` differs between their blocks. The QA block reads 15 Publications.
+    from statsplus_mcp.results import MAX_RESULT_CHARS
+
+    sent = load("provenance-qa-full-slate.json")["matchup"]
+    blocks = [aged(sent, seconds) for seconds in range(15)]
+    result = await call("get_slate", {"date": DATE}, via=full_slate(matchup_blocks=blocks))
+    assert not result.is_error, text_of(result)
+    data = result.structured_content
+    assert len(text_of(result)) + len(json.dumps(data)) < MAX_RESULT_CHARS
+    assert len(data["matchup_generation"]) == 15
+    # Each listed as the least fresh read of it: the last game's, 14 seconds older than the first's.
+    assert data["matchup_generation"] == blocks[14]["generation"]
+    assert [g["matchup_provenance"]["generation"] for g in data["games"]] == [list(range(15))] * 15
+    assert footer(result) == FULL_SLATE_FOOTER
+
+
+# The fresh scenario's Diets, read a second later, just past the backend's freshness rule.
+STALE_A_SECOND_LATER = {
+    "synergy_play_types": 111601,
+    "exact_shot_zones": 111601,
+    "grouped_shot_types": 111601,
+    "player_assist_locations": 111601,
+}
+
+
+@pytest.mark.parametrize("stale_game", [0, 1], ids=["stale-first", "stale-last"])
+async def test_a_publication_one_game_read_stale_is_stale_for_the_whole_slate(call, stale_game):
+    fresh = load("provenance-fresh.json")["matchup"]
+    stale = deepcopy(fresh)
+    for read in stale["generation"]:
+        if read["stream_key"] in STALE_A_SECOND_LATER:
+            read["freshness"], read["age_seconds"] = "stale", STALE_A_SECOND_LATER[read["stream_key"]]
+    blocks = [stale, fresh] if stale_game == 0 else [fresh, stale]
+    result = await call(
+        "get_slate", {"date": DATE}, via=full_slate(2, scenario="fresh", matchup_blocks=blocks)
+    )
+    data = result.structured_content
+    assert data["matchup_generation"] == stale["generation"]
+    assert footer(result) == [
+        SLATE_FRESH,
+        "Stale: Diets (1 day old). State this in the same sentence as any fact drawn from them.",
+    ]
+
+
+async def test_distinct_game_publications_remain_tied_to_the_right_game(call):
+    # A correction between two games' Matchup reads: the second game read new Publications.
+    first = load("provenance-fresh.json")["matchup"]
+    second = deepcopy(first)
+    for read in second["generation"]:
+        read["publication_id"] = f"corrected-{read['publication_id']}"
+    via = full_slate(2, scenario="fresh", matchup_blocks=[first, second])
+    data = (await call("get_slate", {"date": DATE}, via=via)).structured_content
+    entries = data["matchup_generation"]
+    assert len(entries) == 28
+    assert [
+        [entries[i]["publication_id"] for i in g["matchup_provenance"]["generation"]] for g in data["games"]
+    ] == [
+        [read["publication_id"] for read in first["generation"]],
+        [read["publication_id"] for read in second["generation"]],
+    ]
+    assert [entries[i] for i in data["games"][1]["matchup_provenance"]["generation"]] == second["generation"]
 
 
 async def test_the_slate_carries_its_matchups_publication_reads_once_and_each_games_sources(call):
@@ -417,13 +478,18 @@ async def test_todays_entry_still_lives_sixty_seconds(call):
     cache = SharedCache(CacheSettings(), clock=clock)
     today = {"date": "2026-09-24"}
     await call("get_slate", today, via=transport, cache=cache)
+    transport.provenance = "stale"
     made = len(transport.requests)
+
     clock.now += 59
-    await call("get_slate", today, via=transport, cache=cache)
+    held = await call("get_slate", today, via=transport, cache=cache)
     assert len(transport.requests) == made
+    assert footer(held) == [SLATE_FRESH]
+
     clock.now += 1
-    await call("get_slate", today, via=transport, cache=cache)
+    refetched = await call("get_slate", today, via=transport, cache=cache)
     assert len(transport.requests) > made
+    assert footer(refetched) == STALE_FOOTERS["slate"]
 
 
 # --- every tool -----------------------------------------------------------------

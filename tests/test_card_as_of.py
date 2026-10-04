@@ -144,16 +144,37 @@ async def test_a_card_shown_an_answer_without_its_data_still_shows_the_footer(ca
 
 
 @pytest.mark.parametrize(
-    ("card", "tool", "arguments"),
+    ("card", "tool", "arguments", "title", "fact"),
     [
-        ("slate", "get_slate", {"date": DATE}),
-        ("matchup", "get_matchup", {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"}),
-        ("game-logs", "query_game_logs", LOGS),
+        (
+            "slate",
+            "get_slate",
+            {"date": DATE},
+            'Apr 10 Slate <span class="sub">2 games</span>',
+            'title="+12% vs league (favourable)">+12%</span>',
+        ),
+        (
+            "matchup",
+            "get_matchup",
+            {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"},
+            'Cade Cunningham <span class="sub">DET @ CHA</span>',
+            '<td class="mk">PTS</td>',
+        ),
+        (
+            "game-logs",
+            "query_game_logs",
+            LOGS,
+            'Cade Cunningham <span class="sub">PTS game logs</span>',
+            '<div class="k">Raw</div><div class="v">29.4</div>',
+        ),
     ],
 )
-async def test_a_card_shows_no_footer_for_an_older_backend(call, card, tool, arguments):
+async def test_a_card_shows_no_footer_for_an_older_backend(call, card, tool, arguments, title, fact):
     result = await call(tool, arguments, via=FixtureTransport())
     html = render_card(card, result.structured_content)
+    # The card itself still renders, title and data, with no footer under it.
+    assert f'<div class="title">{title}</div>' in html
+    assert fact in html
     assert "as-of" not in html
     assert "Data as of" not in html
 

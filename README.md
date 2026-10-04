@@ -52,13 +52,23 @@ and a backend that sends no block gets no footer. For MCP Apps clients,
 Matchup's older stream-keyed entries included) and the footer lines
 (`data_as_of`), which the Slate, Matchup and Game-log cards show. `get_slate`
 carries the Slate's own block unchanged at the top level. Its games' Matchup
-blocks (about 22,000 characters each on a full Slate, too large to repeat per
-game) are compacted: `matchup_generation` lists every distinct Publication read
-behind them once, each exactly as received, and each game's
-`matchup_provenance` holds its Matchup's `sources` as received and, under
-`generation`, the positions of its own reads in `matchup_generation`; the
-Matchup's older stream-keyed entries are not carried. Its footer covers all of
-them, every source taking its least fresh read. A `get_matchup` answer read from the Slate alone (no such game, or an
+blocks are the one deliberate exception to carrying blocks unchanged: each is
+about 22,000 characters on a full Slate, and fifteen of them made the QA
+backend's 15-game Slate a 346,000-character result, over the 150,000-character
+result cap, so an Apps client got an error with no footer at all. They are
+compacted instead: `matchup_generation` lists every distinct Publication read
+behind them once, and each game's `matchup_provenance` holds its Matchup's
+`sources` as received and, under `generation`, the positions of its own reads
+in `matchup_generation`; the Matchup's older stream-keyed entries are not
+carried. Two reads are one Publication read when they differ only in
+`age_seconds` and `freshness` (Matchups fetched a second apart report different
+ages for the same Publication), and an unavailable read is never merged with an
+available one. The entry listed is the least fresh of those reads (stale over
+fresh, then the oldest), otherwise exactly as received, so the answer never
+claims fresher data than any game used. The same 15-game Slate is about 24,000
+characters of structured content, whether its Matchups were read in one second
+or fifteen. Its footer covers all of them, the same way: every Publication at its
+least fresh read, every source taking its least fresh read. A `get_matchup` answer read from the Slate alone (no such game, or an
 empty Slate) carries the Slate's block.
 
 `get_slate`, `get_matchup` (with a player) and `query_game_logs` each render an

@@ -29,7 +29,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from fixture_api import NOW, TODAY, FixtureTransport, load, make_api  # noqa: E402
+from fixture_api import NOW, TODAY, FixtureTransport, full_slate, load, make_api  # noqa: E402
 from statsplus_mcp.results import ToolOutput, to_result  # noqa: E402
 from statsplus_mcp.tools import game_logs, matchup, slate  # noqa: E402
 from statsplus_mcp.tools.game_logs import VsFilter  # noqa: E402
@@ -98,21 +98,6 @@ def _coherent_matchups(scenario: str) -> dict[str, Any]:
     return {"/games/matchup": handler}
 
 
-def _full_slate() -> FixtureTransport:
-    """A 15-game Slate whose Matchups each send the QA backend's real ~22,000-character block."""
-
-    body = load("slate-2026-04-10.json")
-    body["games"] = [{**body["games"][0], "game_id": f"00225012{i:02d}"} for i in range(15)]
-    one = load("matchup-0022501151.json")
-    return FixtureTransport(
-        {
-            "/games/slate": lambda _request: httpx.Response(200, json=deepcopy(body)),
-            "/games/matchup": lambda _request: httpx.Response(200, json=deepcopy(one)),
-        },
-        provenance="qa-full-slate",
-    )
-
-
 async def build() -> None:
     api = make_api(FixtureTransport())
 
@@ -173,7 +158,7 @@ async def build() -> None:
     )
     # A full 15-game Slate (crf04/statsplus#107 round 2): it must fit the result cap.
     _write_as_served(
-        "slate-as-of-full.json", await slate.run(make_api(_full_slate()), DATE, sheet_filters=False)
+        "slate-as-of-full.json", await slate.run(make_api(full_slate()), DATE, sheet_filters=False)
     )
 
 

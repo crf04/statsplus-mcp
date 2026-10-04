@@ -125,7 +125,11 @@ invented, relative to the tests' "now", 2026-09-24 12:00 US Eastern
   one game's full Matchup block (about 22,000 characters, with the stream-keyed
   entries), served for each game of a 15-game Slate to check the result cap.
   Its ages are the backend's `age_seconds` as sent; its retrieval times predate
-  the tests' "now".
+  the tests' "now". `fixture_api.full_slate` builds that Slate for the tests and
+  the card harness alike; its `matchup_blocks` give each game its own Matchup
+  block, as when the Matchups were read seconds apart (one more second of
+  `age_seconds` per game), a Publication crossed its freshness rule between two
+  games, or a correction gave a later game new Publication ids.
 
 When a real response turns up, replace the fixture, update this README, and keep
 the tests green.

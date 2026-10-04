@@ -188,6 +188,36 @@ def _unscheduled(request: httpx.Request) -> httpx.Response:
     return _not_found("The requested player has no current-season Player Diet.", "no_player_diet")
 
 
+def full_slate(
+    games: int = 15, *, scenario: str = "qa-full-slate", matchup_blocks: list[dict[str, Any]] | None = None
+) -> FixtureTransport:
+    """A Slate of `games` copies of the fixture Slate's first game, the Slate sending `scenario`'s block
+    and game i's Matchup sending `matchup_blocks[i]`, or else `scenario`'s Matchup block. The default is
+    a full Slate as the QA backend served it (crf04/statsplus#107 round 2): 15 games whose Matchups each
+    return the same ~22,000-character block (stream-keyed entries, `generation` and `sources`)."""
+
+    blocks = load(f"provenance-{scenario}.json")
+    slate = load("slate-2026-04-10.json")
+    slate["games"] = [{**slate["games"][0], "game_id": f"00225012{i:02d}"} for i in range(games)]
+    slate["provenance"] = blocks["slate"]
+    matchup = load("matchup-0022501151.json")
+
+    def game_matchup(request: httpx.Request) -> httpx.Response:
+        index = int(request.url.params["game_id"][-2:])
+        block = matchup_blocks[index] if matchup_blocks is not None else blocks["matchup"]
+        # As the backend adds `generation`/`sources` beside the Matchup's stream-keyed entries.
+        return httpx.Response(
+            200, json={**matchup, "provenance": {**(matchup.get("provenance") or {}), **block}}
+        )
+
+    return FixtureTransport(
+        {
+            "/games/slate": lambda _request: httpx.Response(200, json=slate),
+            "/games/matchup": game_matchup,
+        }
+    )
+
+
 def make_api(
     transport: FixtureTransport | None = None, *, send_date_to: bool = False, sheet_filters: bool = False
 ) -> StatsPlusAPI:

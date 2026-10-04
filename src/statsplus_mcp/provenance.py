@@ -9,6 +9,7 @@ It only names the streams for people, groups them by cutoff date in US Eastern, 
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
@@ -69,6 +70,32 @@ def block_of(body: dict[str, Any] | None) -> dict[str, Any] | None:
     return {"generation": raw.get("generation") or [], "sources": raw.get("sources") or {}}
 
 
+# The fields of a Publication read that depend on when it was read, not on the Publication.
+READ_TIME_FIELDS = ("age_seconds", "freshness")
+
+
+def read_identity(read: dict[str, Any]) -> str:
+    """The Publication a read is of: two reads are the same when they differ only in when they were
+    read (`age_seconds`, and the `freshness` that follows from it), and an unavailable read is never
+    the same as an available one. Fifteen Matchups read a second apart read one Publication once."""
+
+    rest = {key: value for key, value in read.items() if key not in READ_TIME_FIELDS}
+    return json.dumps([rest, read.get("freshness") == "unavailable"], sort_keys=True, default=str)
+
+
+def _read_staleness(read: dict[str, Any]) -> tuple[int, float]:
+    age = read.get("age_seconds")
+    reported = isinstance(age, (int, float)) and not isinstance(age, bool)
+    return {"fresh": 0, "stale": 1}.get(read.get("freshness"), 2), age if reported else float("inf")
+
+
+def least_fresh(kept: dict[str, Any], read: dict[str, Any]) -> dict[str, Any]:
+    """Of two reads of one Publication, the less fresh (stale over fresh, then the older or unreported
+    age; `kept` on a tie), exactly as received: an answer never claims fresher data than it used."""
+
+    return read if _read_staleness(read) > _read_staleness(kept) else kept
+
+
 # How fresh a source's status is: a status outside these (the backend's own words) sits between.
 SOURCE_RANK = {"fresh": 0, "stale": 2, "missing": 3, "unavailable": 3}
 
@@ -90,18 +117,19 @@ def _less_fresh(source: Any) -> tuple[int, str]:
 
 def merged(blocks: Iterable[dict[str, Any] | None]) -> dict[str, Any] | None:
     """One block for an answer read from several responses (get_slate's Slate and its Matchups):
-    every distinct Publication read, in `stream_key` order, and every source by name, the least
-    fresh read of it winning (worst status, then oldest retrieval; the first read on a tie)."""
+    every distinct Publication read (`read_identity`), its least fresh read, in `stream_key` order;
+    and every source by name, the least fresh read of it winning (worst status, then oldest
+    retrieval; the first read on a tie)."""
 
     present = [b for b in blocks if b is not None]
     if not present:
         return None
-    reads: dict[tuple[Any, Any, Any], dict[str, Any]] = {}
+    reads: dict[str, dict[str, Any]] = {}
     sources: dict[str, Any] = {}
     for block in present:
         for read in block["generation"]:
-            key = (read.get("stream_key"), read.get("publication_id"), read.get("freshness"))
-            reads.setdefault(key, read)
+            key = read_identity(read)
+            reads[key] = least_fresh(reads[key], read) if key in reads else read
         for name, source in block["sources"].items():
             if name not in sources or _less_fresh(source) > _less_fresh(sources[name]):
                 sources[name] = source
