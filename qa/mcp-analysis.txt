@@ -1,0 +1,13 @@
+mcp-apps-targets-empty#0 get_targets {"date": "2026-04-10"} isError False text 346 structured 619 footer==sc False text ends with data_as_of True
+mcp-apps#0 get_slate {"date": "2026-04-10"} isError False text 6512 structured 24207 footer==sc True text ends with data_as_of True
+   matchup_generation 15 distinct identity 15 distinct (stream,season,pub) 15 games 15 idx/game [15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15] problems [] compared 15
+mcp-apps#1 get_matchup {"game": "NOP @ BOS", "player": "Jaylen Brown", "date": "2026-04-10"} isError False text 8529 structured 34195 footer==sc True text ends with data_as_of True
+mcp-apps#2 get_matchup {"game": "DET @ CHA", "date": "2026-04-10"} isError False text 4810 structured 28718 footer==sc True text ends with data_as_of True
+mcp-apps#3 query_game_logs {"player": "LeBron James", "season": "2025-26", "last_n": 5} isError False text 1884 structured 9073 footer==sc True text ends with data_as_of True
+mcp-apps#4 get_targets {"date": "2026-04-10"} isError False text 1455 structured 12366 footer==sc True text ends with data_as_of True
+mcp-noapps-targets-empty#0 get_targets {"date": "2026-04-10"} isError False text 346 structured None footer==sc None text ends with data_as_of None
+mcp-noapps#0 get_slate {"date": "2026-04-10"} isError False text 6512 structured None footer==sc None text ends with data_as_of None
+mcp-noapps#1 get_matchup {"game": "NOP @ BOS", "player": "Jaylen Brown", "date": "2026-04-10"} isError False text 8529 structured None footer==sc None text ends with data_as_of None
+mcp-noapps#2 get_matchup {"game": "DET @ CHA", "date": "2026-04-10"} isError False text 4810 structured None footer==sc None text ends with data_as_of None
+mcp-noapps#3 query_game_logs {"player": "LeBron James", "season": "2025-26", "last_n": 5} isError False text 1884 structured None footer==sc None text ends with data_as_of None
+mcp-noapps#4 get_targets {"date": "2026-04-10"} isError False text 1455 structured None footer==sc None text ends with data_as_of None
