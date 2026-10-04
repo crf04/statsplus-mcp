@@ -183,6 +183,59 @@ async def test_dynamic_client_registration(client: httpx.AsyncClient) -> None:
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    "redirect_uri",
+    [
+        "https://chatgpt.com/connector_platform_oauth_redirect",
+        "https://claude.ai/api/mcp/auth_callback",
+        "http://127.0.0.1:54123/callback",
+    ],
+)
+async def test_registration_accepts_each_supported_client_callback(
+    client: httpx.AsyncClient, redirect_uri: str
+) -> None:
+    info = await _register_client(client, redirect_uri)
+    assert info["redirect_uris"] == [redirect_uri]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "redirect_uri",
+    [
+        "https://chatgpt.com.evil.example/connector_platform_oauth_redirect",
+        "https://chatgpt.com/connector_platform_oauth_redirect/steal",
+        "https://chatgpt.com/some/other/path",
+    ],
+)
+async def test_registration_refuses_a_chatgpt_lookalike(client: httpx.AsyncClient, redirect_uri: str) -> None:
+    response = await client.post(
+        "/register",
+        json={
+            "redirect_uris": [redirect_uri],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+            "token_endpoint_auth_method": "none",
+        },
+    )
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_redirect_uri"
+
+
+@pytest.mark.anyio
+async def test_a_chatgpt_client_signs_in_and_receives_its_code_at_the_chatgpt_callback(
+    client: httpx.AsyncClient, app_and_key
+) -> None:
+    _, private_key, _ = app_and_key
+    _, code, _ = await _sign_in(
+        client,
+        private_key,
+        redirect_uri="https://chatgpt.com/connector_platform_oauth_redirect",
+        resource=f"{ISSUER}/mcp",
+    )
+    assert code
+
+
+@pytest.mark.anyio
 async def test_registration_refuses_an_unlisted_redirect_uri(client: httpx.AsyncClient) -> None:
     response = await client.post(
         "/register",

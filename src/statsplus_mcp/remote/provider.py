@@ -42,6 +42,9 @@ from statsplus_mcp.remote.oauth_models import (
 from statsplus_mcp.remote.tokens import new_token
 
 CLAUDE_AI_CALLBACK = "https://claude.ai/api/mcp/auth_callback"
+# ChatGPT's stable connector callback (developers.openai.com/plugins/build/auth).
+CHATGPT_CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
+HTTPS_CALLBACKS = frozenset({CLAUDE_AI_CALLBACK, CHATGPT_CALLBACK})
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
 SCOPE = "statsplus.read"
 ACCESS_TOKEN_TTL = timedelta(hours=1)
@@ -69,10 +72,10 @@ class PendingAuthorization:
 
 
 def redirect_allowed(uri: AnyUrl) -> bool:
-    """`https://claude.ai/api/mcp/auth_callback`, plus port-agnostic HTTP loopback
-    (Claude Code picks a fresh local port each run)."""
+    """Claude's and ChatGPT's callbacks, matched exactly, plus port-agnostic HTTP
+    loopback (Claude Code picks a fresh local port each run)."""
 
-    if str(uri) == CLAUDE_AI_CALLBACK:
+    if str(uri) in HTTPS_CALLBACKS:
         return True
     return uri.scheme == "http" and (uri.host or "") in LOOPBACK_HOSTS
 
@@ -138,7 +141,7 @@ class StatsPlusAuthProvider(
                 raise RegistrationError(
                     error="invalid_redirect_uri",
                     error_description=(
-                        f"{uri} is not https://claude.ai/api/mcp/auth_callback or an http loopback redirect"
+                        f"{uri} is not the Claude or ChatGPT connector callback or an http loopback redirect"
                     ),
                 )
         await self.client_store.put(client_info)
