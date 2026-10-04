@@ -93,5 +93,11 @@ The two Draft Target fixtures (crf04/statsplus-mcp#10) follow the backend's
 - The roster holds Jalen Williams and Jaylin Williams, so a defender named
   "Williams" is ambiguous. Chet Holmgren's `player_id` (1631096) is the one the
   preview body's defender carries.
+- `season_reason` (`published`) and the `season` request field follow the same
+  sections at crf04/statsplus-backend `47aabed8` (crf04/statsplus-backend#332);
+  `games_considered.played` (12) is at least the thin-season cut-off of 10, so
+  only the seasons tests add the thin-season limit. A `fallback_no_games` or
+  `requested` body, a past-season `today: null`, and `503 season_unavailable`
+  are built in the tests.
 - The test transport answers the preview only for `POST`, and any other team's
   roster with `404 resource_not_found`.

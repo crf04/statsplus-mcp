@@ -215,6 +215,12 @@ def build_server(
         except APIError as error:
             outcome = "error"
             error_text = f"StatsPlus returned an error ({error.status} {error.code}): {error.message}"
+            if error.code == "season_unavailable":
+                # Unavailable is not empty (crf04/statsplus#104): never let it read as "nobody fits".
+                error_text = (
+                    f"That season's data is unavailable, so there is no Backtest to report: {error.message} "
+                    "This is not a finding that nobody fits."
+                )
         except Exception:
             log(response_size=0, cache_hit=cache_hit, outcome="error")
             raise
@@ -385,6 +391,15 @@ def build_server(
             StatColumn | None,
             Field(description="The column players are ordered by; one of `columns`. Default: the first."),
         ] = None,
+        season: Annotated[
+            str | None,
+            Field(
+                pattern=r"^\d{4}-\d{2}$",
+                description="'YYYY-YY': the published season or the one before it. Omit for the published "
+                "season, or the previous one while the published season has no games. A past season says "
+                "nothing about today's players.",
+            ),
+        ] = None,
     ) -> CallToolResult:
         # Per-user and uncached, like the Lab's previews; nothing is saved.
         async def work() -> ToolOutput:
@@ -398,6 +413,7 @@ def build_server(
                 player_minutes=player_minutes,
                 columns=columns,
                 graded_by=graded_by,
+                season=season,
             )
 
         return await call(
@@ -413,6 +429,7 @@ def build_server(
                 "player_minutes": player_minutes,
                 "columns": columns,
                 "graded_by": graded_by,
+                "season": season,
             },
             work=work,
         )

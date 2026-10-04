@@ -35,7 +35,8 @@ async def test_a_draft_with_one_qualifier_and_a_defender_reads_as_its_backtest(c
     assert text_of(result).splitlines() == [
         "2025-26 Backtest of the Draft Target 'OKC vs Corner 3 ≥ 40%' (opponent OKC; Qualifiers: Shot zones "
         "Corner 3 ≥ 40%; Conditions: OKC games where Chet Holmgren played under 20 minutes). Nothing was saved.",
-        "2025-26: 2 players fit, over 3 games against OKC; OKC games: played 5, kept 3 by the Conditions.",
+        "2025-26 record (the published season): 2 players fit, over 3 games against OKC; OKC games: played 12, "
+        "kept 3 by the Conditions.",
         "2025-26 summary (graded by PTS; columns PTS, PTS/36, 3PA, 3PA/36): PTS 0.0 vs own average (33% of games "
         "at or above it); PTS/36 +0.4 vs own average (33% of games at or above it); 3PA +1.1 vs own average (67% "
         "of games at or above it); 3PA/36 +1.5 vs own average (67% of games at or above it).",
@@ -217,12 +218,12 @@ async def test_a_defender_without_logs_for_the_opponent_is_a_limit(call, transpo
             "Limit: OKC has played no Regular Season games in 2025-26 yet, so the Backtest is empty.",
         ),
         (
-            {"kept": 0, "played": 5},
+            {"kept": 0, "played": 12},
             [],
             "Limit: The Conditions keep none of OKC's 2025-26 games, so the Backtest is empty.",
         ),
         (
-            {"kept": 3, "played": 5},
+            {"kept": 3, "played": 12},
             [],
             "Limit: No player who faced OKC in 2025-26 fits every Qualifier in the games kept, so the Backtest "
             "is empty.",
@@ -241,7 +242,8 @@ async def test_an_empty_backtest_is_a_limit_never_a_silent_empty_table(call, con
     assert limit in lines
     assert result.structured_content["limits"][0] == limit.removeprefix("Limit: ")
     assert lines[1].startswith(
-        f"2025-26: 0 players fit, over 0 games against OKC; OKC games: played {considered['played']}"
+        f"2025-26 record (the published season): 0 players fit, over 0 games against OKC; OKC games: played "
+        f"{considered['played']}"
     )
     assert lines[2] == (
         "2025-26 summary (graded by PTS; columns PTS, PTS/36, 3PA, 3PA/36): no games to compare with own averages."
@@ -429,3 +431,102 @@ async def test_the_backends_echoed_preferences_win(call):
         ["PTS", "REB"],
         "PTS",
     )
+
+
+# --- seasons (crf04/statsplus-mcp#11) ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reason", "today", "basis", "today_line"),
+    [
+        (
+            "published",
+            "keep",
+            "2025-26 record (the published season): 2 players fit, over 3 games against OKC",
+            "Today: OKC plays in LAL @ OKC (scheduled, 7:30 PM ET); 1 opposing player fitting every Qualifier.",
+        ),
+        (
+            "fallback_no_games",
+            None,
+            "2025-26 record, because 2026-27 has no games yet: 2 players fit, over 3 games against OKC",
+            "Today: no fit count, because a 2025-26 Backtest says nothing about today's players.",
+        ),
+        (
+            "requested",
+            None,
+            "2025-26 record, as requested: 2 players fit, over 3 games against OKC",
+            "Today: no fit count: OKC has no game today, or 2025-26 is a past season, which says nothing about "
+            "today's players.",
+        ),
+    ],
+)
+async def test_each_season_reason_is_worded_with_the_numbers(call, reason, today, basis, today_line):
+    changes = {"season_reason": reason} if today == "keep" else {"season_reason": reason, "today": None}
+
+    result = await call("backtest_draft_target", DRAFT, via=_preview_with(**changes))
+
+    lines = text_of(result).splitlines()
+    assert lines[1].startswith(basis + "; OKC games: played 12, kept 3 by the Conditions.")
+    assert today_line in lines
+
+
+async def test_an_explicit_season_is_passed_through(call, transport):
+    await call("backtest_draft_target", {"opponent": "OKC", "qualifiers": [CORNER_3], "season": "2025-26"})
+
+    assert transport.preview_bodies() == [{"opponent": "OKC", "qualifiers": [CORNER_3], "season": "2025-26"}]
+
+
+async def test_a_season_not_shaped_yyyy_yy_is_refused_before_any_call(call, transport):
+    result = await call("backtest_draft_target", {**DRAFT, "season": "2025"})
+
+    assert result.is_error
+    assert transport.requests == []
+
+
+async def test_season_unavailable_is_an_error_never_an_empty_backtest(call):
+    message = "The 2025-26 season is unavailable: no retained grouped_shot_types Publication can be read."
+    via = FixtureTransport(
+        {
+            "/user/targets/preview": lambda request: httpx.Response(
+                503, json={"error": {"code": "season_unavailable", "message": message}}
+            )
+        }
+    )
+
+    result = await call("backtest_draft_target", {**DRAFT, "season": "2025-26"}, via=via)
+
+    assert result.is_error
+    assert text_of(result) == (
+        "That season's data is unavailable, so there is no Backtest to report: The 2025-26 season is "
+        "unavailable: no retained grouped_shot_types Publication can be read. This is not a finding that "
+        "nobody fits."
+    )
+
+
+@pytest.mark.parametrize(
+    ("reason", "played", "thin"),
+    [("published", 2, True), ("published", 9, True), ("published", 10, False), ("requested", 2, False)],
+)
+async def test_a_thin_published_season_points_to_the_previous_one(call, reason, played, thin):
+    via = _preview_with(season_reason=reason, games_considered={"kept": played, "played": played})
+
+    result = await call("backtest_draft_target", DRAFT, via=via)
+
+    games = "1 game" if played == 1 else f"{played} games"
+    line = f"Limit: OKC has played {games} in 2025-26; the 2024-25 season is available with `season`."
+    assert (line in text_of(result).splitlines()) is thin
+
+
+async def test_a_defender_unknown_to_the_published_roster_says_earlier_seasons_cannot_be_named(
+    call, transport
+):
+    arguments = {**DRAFT, "season": "2024-25", "defender": {**DRAFT["defender"], "name": "Ja Morant"}}
+
+    result = await call("backtest_draft_target", arguments)
+
+    assert text_of(result).splitlines() == [
+        "Limit: Ja Morant has no Regular Season game logs for OKC in 2025-26, so a defender Condition on him "
+        "cannot be applied; nothing was backtested. Defenders are looked up on OKC's 2025-26 roster only, so "
+        "one who played for OKC only in an earlier season cannot be named."
+    ]
+    assert transport.preview_bodies() == []

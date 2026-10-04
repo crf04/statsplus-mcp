@@ -43,7 +43,11 @@ DESCRIPTION = (
     "every player who faced the opponent that season and meets every Qualifier on his season Diet shares, "
     "his games against it and his mean difference from his own season average in each stat column, the "
     "summary over all those games, how many of the opponent's games the Conditions kept, and how many "
-    "opposing players fit on today's Slate. To tune a Draft, call again with one thing changed. Per-game "
+    "opposing players fit on today's Slate. `season` ('YYYY-YY') may name the published season or the one "
+    "before it; omitted, the Backtest reads the published season, or the previous one while the published "
+    "season has no games yet, and says which and why. A past-season Backtest uses that season's shares, games "
+    "and averages throughout and says nothing about today's players. To tune a Draft, call again with one "
+    "thing changed. Per-game "
     "rows are not listed; use query_game_logs for them. Cannot answer: picks, predictions or "
     "probabilities; creating, editing or saving Targets; sweeping or ranking many Drafts (one Draft per "
     "call)."
@@ -112,6 +116,7 @@ async def run(
     player_minutes: int | None = None,
     columns: list[str] | None = None,
     graded_by: str | None = None,
+    season: str | None = None,
 ) -> ToolOutput:
     for name, value in (("from_date", from_date), ("to_date", to_date)):
         if not valid_date(value):
@@ -129,7 +134,7 @@ async def run(
     conditions: dict[str, Any] = {"from": from_date, "to": to_date, "player_minutes": player_minutes}
     defender_name = None
     if defender is not None:
-        found = await _defender(api, tricode, defender.name)
+        found = await _defender(api, tricode, defender.name, season)
         if isinstance(found, ToolOutput):
             return found
         player_id, defender_name = found
@@ -144,6 +149,8 @@ async def run(
         draft["conditions"] = conditions
     if columns:
         draft["stat_preferences"] = {"columns": list(columns), "graded_by": graded_by or columns[0]}
+    if season:
+        draft["season"] = season
     body = await api.target_preview(draft)
     data = _data(body, defender_name, columns, graded_by)
     return ToolOutput(data, _lines(data))
@@ -153,8 +160,15 @@ def _error(message: str, field: str) -> ToolOutput:
     return ToolOutput({"error": field}, [message], error=True)
 
 
-async def _defender(api: StatsPlusAPI, tricode: str, name: str) -> tuple[int, str] | ToolOutput:
-    """The defender's canonical id and name on the opponent's season roster, or what to say instead."""
+async def _defender(
+    api: StatsPlusAPI, tricode: str, name: str, requested: str | None
+) -> tuple[int, str] | ToolOutput:
+    """The defender's canonical id and name on the opponent's season roster, or what to say instead.
+
+    The roster route serves only the published season, so a defender who played for the opponent
+    only in an earlier season cannot be named; the backend validates the id in the Backtest's own
+    season (crf04/statsplus#104).
+    """
 
     roster = await api.team_season_minutes(tricode)
     season = roster.get("season") or "this season"
@@ -171,6 +185,11 @@ async def _defender(api: StatsPlusAPI, tricode: str, name: str) -> tuple[int, st
         f"{name} has no Regular Season game logs for {tricode} in {season}, so a defender Condition on him "
         "cannot be applied; nothing was backtested."
     )
+    if (requested and requested != season) or not players:
+        limit += (
+            f" Defenders are looked up on {tricode}'s {season} roster only, so one who played for {tricode} "
+            "only in an earlier season cannot be named."
+        )
     data: dict[str, Any] = {"season": season, "defender_not_found": name, "limits": [limit]}
     lines = limit_lines([limit])
     if suggestions:
@@ -327,6 +346,32 @@ def _condition_words(
     return words
 
 
+# Fewer opponent games than this in the published season is a thin season: the limit line says the
+# previous season can be requested instead (crf04/statsplus#104).
+THIN_SEASON_GAMES = 10
+
+
+def _season_shift(season: str | None, years: int) -> str | None:
+    """`"2025-26"`, +1 -> `"2026-27"`; anything not 'YYYY-YY' -> None."""
+
+    if not season or len(season) != 7 or not season[:4].isdigit():
+        return None
+    start = int(season[:4]) + years
+    return f"{start}-{(start + 1) % 100:02d}"
+
+
+def _season_basis(season: str | None, reason: str | None) -> str:
+    """Which season the numbers are and why, worded to open the sentence that states them."""
+
+    if reason == "fallback_no_games":
+        return f"{season} record, because {_season_shift(season, 1)} has no games yet"
+    if reason == "published":
+        return f"{season} record (the published season)"
+    if reason == "requested":
+        return f"{season} record, as requested"
+    return f"{season} record"
+
+
 def _data(
     body: dict[str, Any],
     defender_name: str | None,
@@ -385,9 +430,11 @@ def _data(
 
     kept_played = body.get("games_considered") or {}
     today = body.get("today")
-    limits = _limits(season, opponent, kept_played, players)
+    reason = body.get("season_reason")
+    limits = _limits(season, reason, opponent, kept_played, players)
     data: dict[str, Any] = {
         "season": season,
+        "season_basis": _season_basis(season, reason),
         "draft": {
             "title": target.get("title"),
             "opponent": opponent,
@@ -404,6 +451,7 @@ def _data(
         "games_considered": {"played": kept_played.get("played"), "kept": kept_played.get("kept")},
         "players": players,
         "today": None if today is None else _today(today),
+        "today_missing": None if today is not None else _no_today(season, reason, opponent),
         "proxy": body.get("proxy"),
         "limits": limits,
     }
@@ -421,11 +469,34 @@ def _today(today: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _no_today(season: str | None, reason: str | None, opponent: str | None) -> str:
+    """Why there is no fit count for today: a past season, an idle opponent, or (requested) either."""
+
+    if reason == "fallback_no_games":
+        return f"no fit count, because a {season} Backtest says nothing about today's players"
+    if reason == "requested":
+        return (
+            f"no fit count: {opponent} has no game today, or {season} is a past season, which says nothing "
+            "about today's players"
+        )
+    return f"{opponent} has no game on the current Slate"
+
+
 def _limits(
-    season: str | None, opponent: str | None, considered: dict[str, Any], players: list[dict[str, Any]]
+    season: str | None,
+    reason: str | None,
+    opponent: str | None,
+    considered: dict[str, Any],
+    players: list[dict[str, Any]],
 ) -> list[str]:
     limits = []
-    if not considered.get("played"):
+    played = considered.get("played")
+    if reason == "published" and played and played < THIN_SEASON_GAMES:
+        limits.append(
+            f"{opponent} has played {_count(played, 'game')} in {season}; the {_season_shift(season, -1)} "
+            "season is available with `season`."
+        )
+    if not played:
         limits.append(
             f"{opponent} has played no Regular Season games in {season} yet, so the Backtest is empty."
         )
@@ -461,7 +532,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
     lines = [
         f"{season} Backtest of the Draft Target '{draft['title']}' (opponent {opponent}; Qualifiers: {rules}; "
         f"Conditions: {conditions}). Nothing was saved.",
-        f"{season}: {_count(summary['players'], 'player')} fit, over {_count(summary['games'], 'game')} against "
+        f"{d['season_basis']}: {_count(summary['players'], 'player')} fit, over {_count(summary['games'], 'game')} against "
         f"{opponent}; "
         f"{opponent} games: played {considered['played']}, kept {considered['kept']} by the Conditions.",
     ]
@@ -484,7 +555,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         )
     today = d["today"]
     if today is None:
-        lines.append(f"Today: {opponent} has no game on the current Slate.")
+        lines.append(f"Today: {d['today_missing']}.")
     else:
         tip = f", {today['tip']}" if today["tip"] else ""
         lines.append(
