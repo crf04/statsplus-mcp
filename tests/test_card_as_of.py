@@ -168,6 +168,7 @@ async def test_a_card_shown_an_answer_without_its_data_still_shows_the_footer(ca
             '<div class="k">Raw</div><div class="v">29.4</div>',
         ),
     ],
+    ids=["slate", "matchup", "game-logs"],
 )
 async def test_a_card_shows_no_footer_for_an_older_backend(call, card, tool, arguments, title, fact):
     result = await call(tool, arguments, via=FixtureTransport())
