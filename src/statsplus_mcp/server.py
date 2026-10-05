@@ -388,12 +388,10 @@ def build_server(
             Field(description="The column players are ordered by; one of `columns`. Default: the first."),
         ] = None,
         season: Annotated[
-            str | None,
+            backtest.Season | None,
             Field(
-                pattern=r"^\d{4}-\d{2}$",
-                description="'YYYY-YY': the published season or the one before it. Omit for the published "
-                "season, or the previous one while the published season has no games. A past season says "
-                "nothing about today's players.",
+                description="'2025-26' or '2026-27'; no other season is available. Omit for the 2025-26 "
+                "default season. A past season says nothing about today's players.",
             ),
         ] = None,
     ) -> CallToolResult:

@@ -12,7 +12,7 @@ import math
 from collections.abc import Callable
 from decimal import ROUND_HALF_UP, Decimal
 from difflib import get_close_matches
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import BaseModel, Field
 
@@ -43,9 +43,9 @@ DESCRIPTION = (
     "every player who faced the opponent that season and meets every Qualifier on his season Diet shares, "
     "his games against it and his mean difference from his own season average in each stat column, the "
     "summary over all those games, how many of the opponent's games the Conditions kept, and how many "
-    "opposing players fit on today's Slate. `season` ('YYYY-YY') may name the published season or the one "
-    "before it; omitted, the Backtest reads the published season, or the previous one while the published "
-    "season has no games yet, and says which and why. A past-season Backtest uses that season's shares, games "
+    "opposing players fit on today's Slate. `season` is '2025-26' or '2026-27' (no other season is "
+    "available); omitted, the Backtest reads the 2025-26 default season, and says which season and why. A "
+    "past-season Backtest uses that season's shares, games "
     "and averages throughout and says nothing about today's players. To tune a Draft, call again with one "
     "thing changed. Per-game "
     "rows are not listed; use query_game_logs for them. Cannot answer: picks, predictions or "
@@ -166,18 +166,18 @@ async def run(
 def season_unavailable_text(error: APIError) -> str:
     """`503 season_unavailable` in words: unavailable is not empty (crf04/statsplus#104).
 
-    Its `details` name the season, the stream and the published season; when the published season
-    itself is unavailable, the previous one may still be requested.
+    Its `details` name the season and the stream; when 2026-27 is unavailable, the 2025-26 default
+    season may still be read. 2025-26 has no earlier season to point to.
     """
 
     details = error.details
-    season, stream, published = details.get("season"), details.get("stream"), details.get("published_season")
+    season, stream = details.get("season"), details.get("stream")
     if not (season and stream):
         cause = error.message
     else:
         cause = f"StatsPlus cannot read the {season} {stream} data."
-        if published and season == published:
-            cause += f" The {_season_shift(published, -1)} season may be requested with `season`."
+        if season != DEFAULT_SEASON and season in SEASONS:
+            cause += f" The {DEFAULT_SEASON} default season may be read by omitting `season`."
     return (
         f"That season's data is unavailable, so there is no Backtest to report: {cause} "
         "This is not a finding that nobody fits."
@@ -194,7 +194,7 @@ async def _defender(
     """The defender's canonical id and name on the opponent's roster, with the roster, or what to say instead.
 
     The roster takes the Backtest's season rule (crf04/statsplus#104): the requested season, else the
-    published one, else the previous one while the published season has no games.
+    2025-26 default season.
     """
 
     roster = await api.team_season_minutes(tricode, requested)
@@ -368,18 +368,15 @@ def _condition_words(
     return words
 
 
-# Fewer opponent games than this in the published season is a thin season: the limit line says the
-# previous season can be requested instead (crf04/statsplus#104).
+# The only seasons a Backtest reads, and the one it reads when none is requested (crf04/statsplus#104,
+# amended by the user's "just have 2025-26 and 26-27 ... default to 25-26 for now").
+Season = Literal["2025-26", "2026-27"]
+SEASONS = get_args(Season)
+DEFAULT_SEASON = "2025-26"
+
+# Fewer opponent games than this in 2026-27 is a thin season: the limit line says the 2025-26 default
+# season can be read instead. A thin 2025-26 has no other season to point to.
 THIN_SEASON_GAMES = 10
-
-
-def _season_shift(season: str | None, years: int) -> str | None:
-    """`"2025-26"`, +1 -> `"2026-27"`; anything not 'YYYY-YY' -> None."""
-
-    if not season or len(season) != 7 or not season[:4].isdigit():
-        return None
-    start = int(season[:4]) + years
-    return f"{start}-{(start + 1) % 100:02d}"
 
 
 # Per `season_reason`: how the season opens the sentence holding the numbers, and why `today` is null.
@@ -389,7 +386,10 @@ _NO_TODAY = (
     "StatsPlus sent no fit count ({opponent} may have no game on the current Slate, or this Backtest read "
     "retained data, which says nothing about today's players)"
 )
+# `published` and `fallback_no_games` are the reasons a backend from before the fixed season pair
+# still sends; they keep their words.
 _SEASON_WORDS: dict[str | None, tuple[str, str]] = {
+    "default": ("{season} default season record", _NO_TODAY),
     "fallback_no_games": (
         "{season} record, because {next_season} has no games yet",
         "no fit count, because a {season} Backtest says nothing about today's players",
@@ -407,7 +407,7 @@ def _season_words(
     basis, no_today = _SEASON_WORDS.get(reason, ("{season} record", _NO_TODAY))
     if published and season != published:
         no_today = _SEASON_WORDS["fallback_no_games"][1]  # a past season, whatever chose it
-    values = {"season": season, "next_season": published or _season_shift(season, 1), "opponent": opponent}
+    values = {"season": season, "next_season": published or "the next season", "opponent": opponent}
     return basis.format(**values), no_today.format(**values)
 
 
@@ -469,14 +469,8 @@ def _data(
 
     kept_played = body.get("games_considered") or {}
     today = body.get("today")
-    reason = body.get("season_reason")
-    published = body.get("published_season")
-    # The published season, read by default or by request; older bodies without published_season
-    # can only show it by the reason.
-    # A non-null `today` also proves it: the backend never pairs a past season with today.
-    published_read = (season == published if published else reason == "published") or today is not None
-    limits = _limits(season, published_read, opponent, kept_played, players)
-    basis, no_today = _season_words(season, reason, published, opponent)
+    limits = _limits(season, opponent, kept_played, players)
+    basis, no_today = _season_words(season, body.get("season_reason"), body.get("published_season"), opponent)
     data: dict[str, Any] = {
         "season": season,
         "season_basis": basis,
@@ -516,17 +510,14 @@ def _today(today: dict[str, Any]) -> dict[str, Any]:
 
 def _limits(
     season: str | None,
-    published_read: bool,
     opponent: str | None,
     considered: dict[str, Any],
     players: list[dict[str, Any]],
 ) -> list[str]:
     limits = []
     played = considered.get("played")
-    # The published season is read only once it has games league-wide (else the default falls back),
-    # so this opponent's zero is thin too.
-    previous = f"the {_season_shift(season, -1)} season is available with `season`."
-    thin = published_read and (played or 0) < THIN_SEASON_GAMES
+    previous = f"the {DEFAULT_SEASON} default season is available by omitting `season`."
+    thin = season in SEASONS and season != DEFAULT_SEASON and (played or 0) < THIN_SEASON_GAMES
     if thin and played:
         limits.append(f"{opponent} has played {_count(played, 'game')} in {season}; {previous}")
     if not played:
