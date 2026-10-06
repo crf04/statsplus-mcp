@@ -90,7 +90,9 @@ one (`player_per36`) that the MCP must ignore.
 
 Each `provenance-<scenario>.json` maps a route (`slate`, `matchup`, `unscheduled`,
 `game_logs`, `targets`) to its block. `FixtureTransport(provenance="<scenario>")`
-adds that block to every 200 response from that route, merged into any
+adds that block to every 200 response from that route (the Draft Target preview,
+`POST /api/user/targets/preview`, takes the `targets` block: the backend composes
+its `today` Matchups the way Resolve does), merged into any
 `provenance` object the base fixture already carries; the default (no scenario)
 serves the base fixtures with no block, as an older backend did. The values are
 invented, relative to the tests' "now", 2026-09-24 12:00 US Eastern

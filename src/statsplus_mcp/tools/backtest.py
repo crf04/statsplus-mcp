@@ -25,7 +25,7 @@ from statsplus_mcp.resolve import (
     team_list,
     valid_date,
 )
-from statsplus_mcp.results import ToolOutput, limit_lines
+from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.targets import qualifier_display, share_display
 from statsplus_mcp.vocabulary import (
     AssistLocationSlice,
@@ -146,7 +146,7 @@ async def run(
         draft["stat_preferences"] = {"columns": list(columns), "graded_by": graded_by or columns[0]}
     body = await api.target_preview(draft)
     data = _data(body, defender_name, columns, graded_by)
-    return ToolOutput(data, _lines(data))
+    return read_from(body, ToolOutput(data, _lines(data)))
 
 
 def _error(message: str, field: str) -> ToolOutput:

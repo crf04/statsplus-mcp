@@ -26,6 +26,8 @@ PROVENANCE_ROUTES = {
     "/matchups/unscheduled": "unscheduled",
     "/games/game_logs": "game_logs",
     "/user/targets/resolve": "targets",
+    # The preview composes today's Matchups the way Resolve does, so it is served the same block.
+    "/user/targets/preview": "targets",
 }
 
 

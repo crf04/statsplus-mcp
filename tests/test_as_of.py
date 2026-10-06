@@ -230,6 +230,32 @@ async def test_slate_and_targets_say_unavailable_team_defense_and_matchup_injuri
     assert "stale" not in "\n".join(footer(result)).casefold()
 
 
+BACKTEST = {
+    "opponent": "OKC",
+    "qualifiers": [
+        {"base": "shot_zones", "slice_key": "Corner 3", "comparator": "at_or_above", "threshold": 0.4}
+    ],
+}
+
+
+async def test_a_backtest_ends_with_the_previews_footer_and_carries_its_block(call):
+    result = await call("backtest_draft_target", BACKTEST, via=FixtureTransport(provenance="stale"))
+    assert footer(result) == [
+        "Data as of the 2026-09-23 per-36 rates, team defense and assist-location defense, the 2026-09-22 "
+        "play-type defense, shot-zone defense and shot-type defense, and the 2026-09-15 Diets. Sources "
+        "outside Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago, injuries "
+        "retrieved 1 hour ago.",
+        "Stale: Diets (9 days old). State this in the same sentence as any fact drawn from them.",
+    ]
+    assert result.structured_content["provenance"] == load("provenance-stale.json")["targets"]
+
+
+async def test_a_backtest_from_an_older_backend_gets_no_footer(call):
+    result = await call("backtest_draft_target", BACKTEST, via=FixtureTransport())
+    assert "Data as of" not in text_of(result)
+    assert "data_as_of" not in result.structured_content
+
+
 async def test_the_slate_carries_its_own_block_and_ties_each_game_to_its_matchups_reads(call):
     result = await call("get_slate", {"date": DATE}, via=FixtureTransport(provenance="unavailable"))
     sent = load("provenance-unavailable.json")
