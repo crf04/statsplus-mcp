@@ -25,7 +25,7 @@ from statsplus_mcp.resolve import (
     team_list,
     valid_date,
 )
-from statsplus_mcp.results import ToolOutput, limit_lines
+from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.targets import qualifier_display, share_display
 from statsplus_mcp.vocabulary import (
     AssistLocationSlice,
@@ -160,7 +160,7 @@ async def run(
         body = {**body, "season_reason": roster["season_reason"]}
         body.setdefault("published_season", roster.get("published_season"))
     data = _data(body, defender_name, columns, graded_by)
-    return ToolOutput(data, _lines(data))
+    return read_from(body, ToolOutput(data, _lines(data)))
 
 
 def season_unavailable_text(error: APIError) -> str:

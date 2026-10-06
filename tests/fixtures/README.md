@@ -36,6 +36,7 @@ set on purpose so that tests can pin behavior:
 | `targets-resolve-2026-04-10.json` | `GET /api/user/targets/resolve?date=2026-04-10` |
 | `targets-preview-okc.json` | `POST /api/user/targets/preview` (any body: a Corner 3 ≥ 40% Draft against OKC with a Chet Holmgren `under 20` defender Condition) |
 | `teams-season-minutes-okc.json` | `GET /api/teams/OKC/season-minutes` |
+| `provenance-<scenario>.json` | The `provenance` block each route returns in one scenario (below) |
 
 Where the documentation left a shape open, the fixtures make these assumptions:
 
@@ -76,6 +77,63 @@ team mode carries `[DET, CHA]`, the Pistons' players and `participants_basis`.
 - The test transport answers `404 resource_not_found` with `details.reason`
   (`team_not_found`, `player_not_found`, `no_player_diet`) as documented; the
   namesake `400 invalid_input` with `details.candidates` is built in the tests.
+
+The provenance fixtures (crf04/statsplus#107) follow the additive contract pinned
+for that issue: each route's top-level `provenance` holds `generation` (one
+`PublicationRead.to_dict()` per stream the read used, sorted by `stream_key`,
+with `freshness` one of `fresh`, `stale` or `unavailable`) and `sources` (the
+non-Publication dependencies, `{status, retrieved_at}`). The field list was
+checked against `PublicationRead.to_dict()` in crf04/statsplus-backend
+`app/services/database_first_activation.py` at `c1f40b54`. The Matchup route keeps
+its older stream-keyed entries in the same object, so the `matchup` block carries
+one (`player_per36`) that the MCP must ignore.
+
+Each `provenance-<scenario>.json` maps a route (`slate`, `matchup`, `unscheduled`,
+`game_logs`, `targets`) to its block. `FixtureTransport(provenance="<scenario>")`
+adds that block to every 200 response from that route (the Draft Target preview,
+`POST /api/user/targets/preview`, takes the `targets` block: the backend composes
+its `today` Matchups the way Resolve does), merged into any
+`provenance` object the base fixture already carries; the default (no scenario)
+serves the base fixtures with no block, as an older backend did. The values are
+invented, relative to the tests' "now", 2026-09-24 12:00 US Eastern
+(`fixture_api.NOW`):
+
+- Ledger streams (game logs, per-36, Diets, team and assist-location defense) cut
+  off at 2026-09-23 09:00 UTC; the NBA opponent streams at 2026-09-23 03:30 UTC,
+  which is 2026-09-22 in US Eastern. Synergy opponent Last 15 is omitted, as the
+  backend omits a permanently unsupported provider window.
+- `fresh`: every stream and source fresh. Sources (Slate, Matchup, Targets):
+  schedule retrieved 4 hours before now, player pool 2 hours, injuries 1 hour.
+  Unscheduled Matchups and game logs have no sources; the Slate reads no
+  Publication (`generation: []`). The Targets sources are the composed
+  Matchups' own reads, as the backend reports them (crf04/statsplus#107 round 1).
+- `stale`: the four Diet streams stale, cut off 2026-09-15 (9 days); in game
+  logs, only the game-log stream is stale, cut off 2026-09-09 (15 days).
+- `unavailable`: both team-defense windows unavailable and Matchup (and so
+  Targets) injuries `unavailable`, while the Slate's own injury read is fresh;
+  in game logs, the game-log stream is unavailable.
+- `stale-source` (Slate and Matchup only): the Slate's player pool is stale,
+  retrieved 3 days before now.
+- `window` (Matchup only): the `fresh` Matchup block with its Last 15 team
+  defense stale, cut off 2026-09-20 (4 days), and its Season window fresh.
+- `past-season` (game logs only): every stream from the 2024-25 season, cut off
+  2025-04-14 and stale.
+- `mixed-pool` (Slate, Matchup and Targets): the `fresh` blocks, except that the
+  Matchup and Targets player pool has `status: null` with a `retrieved_at` 2 hours
+  before now, the shape the backend sends when one pool provider answered and
+  another did not (its aggregate freshness has no status); the Slate's own pool
+  read is stale, retrieved 3 days before now.
+
+- `qa-full-slate` (Slate and Matchup): real blocks the QA backend returned for
+  the 2026-04-10 Slate (crf04/statsplus#107 round 2): the Slate's own block, and
+  one game's full Matchup block (about 22,000 characters, with the stream-keyed
+  entries), served for each game of a 15-game Slate to check the result cap.
+  Its ages are the backend's `age_seconds` as sent; its retrieval times predate
+  the tests' "now". `fixture_api.full_slate` builds that Slate for the tests and
+  the card harness alike; its `matchup_blocks` give each game its own Matchup
+  block, as when the Matchups were read seconds apart (one more second of
+  `age_seconds` per game), a Publication crossed its freshness rule between two
+  games, or a correction gave a later game new Publication ids.
 
 When a real response turns up, replace the fixture, update this README, and keep
 the tests green.

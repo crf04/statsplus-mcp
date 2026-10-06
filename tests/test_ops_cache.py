@@ -1,4 +1,4 @@
-"""ops.cache: keys, TTLs (past held indefinitely, today briefly), and the reproduced ToolOutput."""
+"""ops.cache: keys, TTLs (past held an hour, today briefly), and the reproduced ToolOutput."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ class FakeClock:
         return self.now
 
 
-def test_a_past_date_is_held_indefinitely():
+def test_a_past_date_is_held_for_one_hour():
     clock = FakeClock()
     cache = SharedCache(CacheSettings(today_ttl_seconds=5.0), clock=clock)
     today = eastern_today(clock)
@@ -22,8 +22,10 @@ def test_a_past_date_is_held_indefinitely():
     assert past < today
     output = ToolOutput({"date": past}, ["..."])
     cache.set(("get_slate", past), output, date=past)
-    clock.now += 10_000_000.0  # far past any TTL
+    clock.now += 3599.0  # well past today's TTL, within the hour
     assert cache.get(("get_slate", past)) is output
+    clock.now += 1.0
+    assert cache.get(("get_slate", past)) is None
 
 
 def test_todays_date_expires_after_the_configured_ttl():

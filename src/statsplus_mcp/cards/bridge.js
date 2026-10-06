@@ -88,6 +88,14 @@ window.sp = {
     return `background: rgba(var(${v > 0 ? "--up-rgb" : "--down-rgb"}), ${a})`;
   },
   day: (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+  // The as-of footer: the tool text's own footer lines (`data_as_of`), verbatim; nothing from an
+  // older backend that sends no provenance. Stale and unavailable lines are marked for emphasis.
+  asOf: (d) => {
+    const lines = d && Array.isArray(d.data_as_of) ? d.data_as_of : [];
+    if (!lines.length) return "";
+    const p = (l) => `<p${/^(Stale|Unavailable):/.test(l) ? ' class="warn"' : ""}>${window.sp.esc(l)}</p>`;
+    return `<div class="as-of rule">${lines.map(p).join("")}</div>`;
+  },
   // Short Base labels for narrow cards (Slate and Matchup both show these).
   SHORT: { "Shot types": "Shot", "Shot zones": "Zone", "Play types": "Play", "Assist locations": "Assist", "Traditional": "Trad" },
 };

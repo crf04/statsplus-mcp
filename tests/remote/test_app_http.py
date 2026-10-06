@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import hashlib
 from datetime import UTC, datetime, timedelta
+from urllib.parse import parse_qs, urlsplit, urlunsplit
 
 import httpx
 import pytest
@@ -27,6 +28,8 @@ from statsplus_mcp.remote.grants import InMemoryGrantStore
 from statsplus_mcp.remote.settings import RemoteSettings
 
 ISSUER = "https://mcp.statsplus.test"
+# The issuer exactly as discovery serves it; RFC 9207 `iss` must equal it byte for byte.
+ISSUER_IDENTIFIER = "https://mcp.statsplus.test/"
 
 
 def _firebase_handler(request: httpx.Request) -> httpx.Response:
@@ -134,11 +137,20 @@ async def _sign_in(
         "/login/callback", json={"flow": flow_id, "id_token": id_token, "refresh_token": "firebase-refresh-1"}
     )
     assert callback.status_code == 200, callback.text
-    redirect_url = callback.json()["redirect"]
-    assert redirect_url.startswith(redirect_uri)
-    assert "state=the-state" in redirect_url
-    code = dict(pair.split("=") for pair in redirect_url.split("?", 1)[1].split("&"))["code"]
-    return client_info, code, verifier
+    destination, params = _split_redirect(callback.json()["redirect"])
+    assert destination == redirect_uri
+    code = params.pop("code")
+    assert len(code) == 1 and code[0]
+    assert params == {"state": ["the-state"], "iss": [ISSUER_IDENTIFIER]}
+    return client_info, code[0], verifier
+
+
+def _split_redirect(url: str) -> tuple[str, dict[str, list[str]]]:
+    """The redirect's destination (scheme, authority and path, without the query) and its
+    query parameters."""
+
+    parts = urlsplit(url)
+    return urlunsplit(parts._replace(query="")), parse_qs(parts.query)
 
 
 @pytest.mark.anyio
@@ -180,6 +192,144 @@ async def test_dynamic_client_registration(client: httpx.AsyncClient) -> None:
     info = await _register_client(client, "https://claude.ai/api/mcp/auth_callback")
     assert info["client_id"]
     assert info["redirect_uris"] == ["https://claude.ai/api/mcp/auth_callback"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "redirect_uri",
+    [
+        "https://chatgpt.com/connector_platform_oauth_redirect",
+        "https://claude.ai/api/mcp/auth_callback",
+        "http://127.0.0.1:54123/callback",
+    ],
+)
+async def test_registration_accepts_each_supported_client_callback(
+    client: httpx.AsyncClient, redirect_uri: str
+) -> None:
+    info = await _register_client(client, redirect_uri)
+    assert info["redirect_uris"] == [redirect_uri]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "redirect_uri",
+    [
+        "https://chatgpt.com.evil.example/connector_platform_oauth_redirect",
+        "https://chatgpt.com/connector_platform_oauth_redirect/steal",
+        "https://chatgpt.com/some/other/path",
+    ],
+)
+async def test_registration_refuses_a_chatgpt_lookalike(client: httpx.AsyncClient, redirect_uri: str) -> None:
+    response = await client.post(
+        "/register",
+        json={
+            "redirect_uris": [redirect_uri],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+            "token_endpoint_auth_method": "none",
+        },
+    )
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_redirect_uri"
+
+
+@pytest.mark.anyio
+async def test_authorization_server_metadata_advertises_issuer_identification(
+    client: httpx.AsyncClient,
+) -> None:
+    metadata = (await client.get("/.well-known/oauth-authorization-server")).json()
+    assert metadata["issuer"] == "https://mcp.statsplus.test/"
+    assert metadata["authorization_response_iss_parameter_supported"] is True
+    resource = (await client.get("/.well-known/oauth-protected-resource/mcp")).json()
+    assert resource["authorization_servers"] == ["https://mcp.statsplus.test/"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "redirect_uri",
+    [
+        "https://chatgpt.com/connector_platform_oauth_redirect",
+        "https://claude.ai/api/mcp/auth_callback",
+        "http://127.0.0.1:54123/callback",
+    ],
+)
+async def test_sign_in_returns_code_state_and_issuer_to_the_exact_callback(
+    client: httpx.AsyncClient, app_and_key, redirect_uri: str
+) -> None:
+    _, private_key, _ = app_and_key
+    # `_sign_in` asserts the destination is exactly `redirect_uri` and the query is exactly
+    # code + state + iss.
+    _, code, _ = await _sign_in(client, private_key, redirect_uri=redirect_uri, resource=f"{ISSUER}/mcp")
+    assert code
+
+
+async def _authorize(
+    client: httpx.AsyncClient, client_id: str, redirect_uri: str, **extra: str
+) -> httpx.Response:
+    _verifier, challenge = _pkce_pair()
+    return await client.get(
+        "/authorize",
+        params={
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "state": "the-state",
+            **extra,
+        },
+        follow_redirects=False,
+    )
+
+
+@pytest.mark.anyio
+async def test_an_sdk_authorize_error_reaches_the_exact_callback_with_the_issuer(
+    client: httpx.AsyncClient,
+) -> None:
+    callback = "https://chatgpt.com/connector_platform_oauth_redirect"
+    client_info = await _register_client(client, callback)
+    response = await _authorize(client, client_info["client_id"], callback, scope="not-a-scope")
+    assert response.status_code == 302
+    destination, params = _split_redirect(response.headers["location"])
+    assert destination == "https://chatgpt.com/connector_platform_oauth_redirect"
+    assert params.pop("error_description")
+    assert params == {
+        "error": ["invalid_scope"],
+        "state": ["the-state"],
+        "iss": ["https://mcp.statsplus.test/"],
+    }
+
+
+@pytest.mark.anyio
+async def test_authorize_to_sign_in_does_not_carry_the_issuer(client: httpx.AsyncClient) -> None:
+    callback = "https://chatgpt.com/connector_platform_oauth_redirect"
+    client_info = await _register_client(client, callback)
+    response = await _authorize(client, client_info["client_id"], callback, resource=f"{ISSUER}/mcp")
+    assert response.status_code == 302
+    destination, params = _split_redirect(response.headers["location"])
+    assert destination == "https://mcp.statsplus.test/login"
+    assert list(params) == ["flow"]
+
+
+@pytest.mark.anyio
+async def test_an_unknown_client_gets_a_direct_error_without_a_redirect(client: httpx.AsyncClient) -> None:
+    response = await _authorize(
+        client, "no-such-client", "https://chatgpt.com/connector_platform_oauth_redirect"
+    )
+    assert response.status_code == 400
+    assert "location" not in response.headers
+    assert response.json()["error"] == "invalid_request"
+
+
+@pytest.mark.anyio
+async def test_an_unregistered_redirect_gets_a_direct_error_without_a_redirect(
+    client: httpx.AsyncClient,
+) -> None:
+    client_info = await _register_client(client, "https://chatgpt.com/connector_platform_oauth_redirect")
+    response = await _authorize(client, client_info["client_id"], "https://claude.ai/api/mcp/auth_callback")
+    assert response.status_code == 400
+    assert "location" not in response.headers
+    assert response.json()["error"] == "invalid_request"
 
 
 @pytest.mark.anyio
@@ -314,7 +464,10 @@ async def test_audience_mismatch_is_refused_at_authorize(client: httpx.AsyncClie
     )
     # invalid_target has a registered client + redirect_uri, so the SDK redirects with the error.
     assert response.status_code == 302
-    assert "error=invalid_target" in response.headers["location"]
+    destination, params = _split_redirect(response.headers["location"])
+    assert destination == "https://claude.ai/api/mcp/auth_callback"
+    assert params["error"] == ["invalid_target"]
+    assert params["iss"] == ["https://mcp.statsplus.test/"]
 
 
 @pytest.mark.anyio

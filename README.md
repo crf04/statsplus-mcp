@@ -1,17 +1,25 @@
 # statsplus-mcp
 
-A Python MCP server that answers StatsPlus questions in Claude from your own
-StatsPlus account. It covers a Slate, a player's Matchup, his game logs against
-defenses like that one, and your Targets. It reads the StatsPlus backend `/api`
+A Python MCP server that answers StatsPlus questions in Claude or ChatGPT from
+your own StatsPlus account. It covers a Slate, a player's Matchup, his game logs
+against defenses like that one, and your Targets. It reads the StatsPlus backend `/api`
 and returns short, relabelled results, and it never computes statistics of its own.
 
 Contract: crf04/statsplus#91 (tool shapes from crf04/statsplus#80, as revised
 there). It runs two ways: the local, owner-only stdio server (crf04/statsplus-mcp#1),
 and a remote Streamable HTTP server with Google sign-in through Firebase
-(crf04/statsplus-mcp#3), so any viewer can add the connector in claude.ai and get
-answers from their own StatsPlus account. Slate, Matchup and Game-log answers
+(crf04/statsplus-mcp#3), so any viewer can add the connector in Claude or
+ChatGPT and get answers from their own StatsPlus account. Slate, Matchup and Game-log answers
 render as cards (crf04/statsplus-mcp#2), and per-uid limits, a shared cache and
 structured call logs (crf04/statsplus-mcp#4) apply on both surfaces.
+
+## Use it
+
+Add StatsPlus to Claude or ChatGPT with the connector URL
+`https://statsplus-mcp-production.up.railway.app/mcp` and sign in with Google.
+The [Connect page](https://www.courtai.app/connect) has the setup steps for
+each client and example questions to ask. The rest of this README is for
+developers.
 
 ## Tools
 
@@ -28,9 +36,42 @@ needs no Slate. A Backtest covers a season, so it takes no `date`.
 | `get_targets(date?)` | Your Targets resolved against the Slate, and the players who fit them. |
 | `backtest_draft_target(opponent, qualifiers, defender?, from_date?, to_date?, player_minutes?, columns?, graded_by?, season?)` | The Backtest of one unsaved Draft Target (crf04/statsplus#103), saving nothing: the season and why it was read (`season` is `2025-26` or `2026-27`, the only seasons available; omitted, the 2025-26 default season, crf04/statsplus#104 as amended in its comment 5986481340), the players who faced the opponent and fit every Qualifier, each one's games and mean difference from his own season average per stat column, the summary, the opponent's games kept by the Conditions, and today's fit count. Qualifier slices are a per-Base enum; a defender is named and resolved on the opponent's roster for the Backtest's season, which the Backtest then reads, and an ambiguous name returns `needs_choice`. An empty Backtest, or a thin 2026-27 (pointing to the 2025-26 default season; nothing earlier is ever suggested), is stated as a limit, and a season whose data is unavailable is an error, never an empty Backtest. Per-game rows are left to `query_game_logs`. |
 
-Resource `statsplus://vocabulary` holds the glossary, the rank scale, the
-Base -> filter table, the shot-zone fallbacks and every Qualifier slice key with
-its label.
+Resource `statsplus://vocabulary` holds the glossary (including the as-of line
+and what "stale" means), the rank scale, the Base -> filter table, the
+shot-zone fallbacks and every Qualifier slice key with its label.
+
+Every answer ends with an as-of footer (crf04/statsplus#107), rendered from the
+`provenance` block the backend returns: one line naming the data's cutoff dates
+(US Eastern) by user-facing name ("Data as of the 2026-09-23 game logs and
+Diets."), plus the schedule, player pool and injuries with their own retrieval
+age when the answer used them (a source read at a known time but given no
+status, such as a player pool one of whose providers did not answer, is stated
+with its age and "freshness not reported"). A `Stale:` line names each group the backend's
+own freshness rule calls stale, with its age; an `Unavailable:` line names
+missing data. A past season is named. The MCP never computes freshness itself,
+and a backend that sends no block gets no footer. For MCP Apps clients,
+`structuredContent` carries that block exactly as received (`provenance`, the
+Matchup's older stream-keyed entries included) and the footer lines
+(`data_as_of`), which the Slate, Matchup and Game-log cards show. `get_slate`
+carries the Slate's own block unchanged at the top level. Its games' Matchup
+blocks are the one deliberate exception to carrying blocks unchanged: each is
+about 22,000 characters on a full Slate, and fifteen of them made the QA
+backend's 15-game Slate a 346,000-character result, over the 150,000-character
+result cap, so an Apps client got an error with no footer at all. They are
+compacted instead: `matchup_generation` lists every distinct Publication read
+behind them once, and each game's `matchup_provenance` holds its Matchup's
+`sources` as received and, under `generation`, the positions of its own reads
+in `matchup_generation`; the Matchup's older stream-keyed entries are not
+carried. Two reads are one Publication read when they differ only in
+`age_seconds` and `freshness` (Matchups fetched a second apart report different
+ages for the same Publication), and an unavailable read is never merged with an
+available one. The entry listed is the least fresh of those reads (stale over
+fresh, then the oldest), otherwise exactly as received, so the answer never
+claims fresher data than any game used. The same 15-game Slate is about 24,000
+characters of structured content, whether its Matchups were read in one second
+or fifteen. Its footer covers all of them, the same way: every Publication at its
+least fresh read, every source taking its least fresh read. A `get_matchup` answer read from the Slate alone (no such game, or an
+empty Slate) carries the Slate's block.
 
 `get_slate`, `get_matchup` (with a player) and `query_game_logs` each render an
 [MCP Apps](https://modelcontextprotocol.io/specification/draft/extensions/apps)
@@ -66,7 +107,7 @@ python3 -m venv .venv
 | `STATSPLUS_SHEET_FILTERS` | No | Set to `1` once crf04/statsplus-backend#308 is deployed. Matchup and Slate drivers then carry their exact Defense Sheet row reference (`sheet:<base>:<row key>`), and `query_game_logs` accepts it as `vs: [{row, ranks}]`, ranking on exactly the Matchup's metric. While it is off (the default), drivers name a readable filter marked `exact` or `nearest filter`, with the reason when it ranks a different metric. |
 | `STATSPLUS_LIMIT_PER_MINUTE` | No | Default `20`. The per-uid (Firebase uid remote, `owner` stdio) tool-call cap per rolling minute. A capped call returns `limit_reached` as data, not a transport error. In-process only: correct for a single Railway replica. |
 | `STATSPLUS_LIMIT_PER_DAY` | No | Default `300`. The per-uid daily tool-call cap, independent of the per-minute one. |
-| `STATSPLUS_CACHE_TODAY_TTL_SECONDS` | No | Default `60`. How long a `get_slate`/`get_matchup` result for today's Slate date stays in the shared cache. A past Slate date is cached indefinitely, since it never changes; `get_targets` and `query_game_logs` are per-user and are never put in this cache. |
+| `STATSPLUS_CACHE_TODAY_TTL_SECONDS` | No | Default `60`. How long a `get_slate`/`get_matchup` result for today's Slate date stays in the shared cache. A past Slate date is cached for one hour, so a new Publication or correction reaches it within the hour; `get_targets` and `query_game_logs` are per-user and are never put in this cache. |
 | `STATSPLUS_CACHE_MAX_ENTRIES` | No | Default `500`. Caps the shared cache's entry count; over the cap, the least recently used entry is evicted first. |
 
 The server starts and lists its tools without these variables. A tool call then
@@ -86,13 +127,16 @@ All of it is in-process state, correct for one Railway replica:
 - **Cache.** Trimmed `get_slate` and `get_matchup` results are shared across every
   viewer, keyed by date (and game, and player; `date=None` resolves to the current
   US Eastern date before it becomes a key, and a `get_matchup` game/player key
-  folds case and whitespace only). A past Slate date is held indefinitely; today's
+  folds case and whitespace only). A past Slate date is held for one hour, so a new
+  Generation reaches it within the hour (crf04/statsplus#107); today's
   date ("today" in US Eastern, the Slate date convention) is held for
   `STATSPLUS_CACHE_TODAY_TTL_SECONDS` (default 60s). The cache is capped at
   `STATSPLUS_CACHE_MAX_ENTRIES` (default 500), evicting the least recently used
   entry first. `get_targets` and `query_game_logs` are per-user and are never
   cached; a result degraded by a transient backend problem (e.g. one game's
-  Matchup failing on a `get_slate` call) is never cached either.
+  Matchup failing on a `get_slate` call) is never cached either. Each entry keeps
+  the provenance it was built from, so a cache hit's as-of footer never claims
+  fresher data than the entry used.
 - **Logs.** One JSON line per tool call to stdout, with a hashed (never raw) uid,
   the tool and its arguments, latency, backend calls made, response size, whether
   the cache was hit, and the outcome (`ok`, `error` or `limit`). No third party, no
@@ -143,9 +187,15 @@ Then try:
 authorization server (built on the MCP Python SDK's
 `OAuthAuthorizationServerProvider`), with a Google sign-in page it serves itself
 at `/login` (Firebase `signInWithPopup(GoogleAuthProvider)`). A viewer adds the
-connector's public URL (`https://<host>/mcp`) in claude.ai, web, Desktop or
-mobile, signs in with Google, and every tool call after that runs against their
-own StatsPlus account, never the owner's.
+connector's public URL (`https://<host>/mcp`) in Claude (web, Desktop or
+mobile) or ChatGPT (Developer mode), signs in with Google, and every tool call
+after that runs against their own StatsPlus account, never the owner's.
+Registration accepts exactly two HTTPS redirect URIs, Claude's
+`https://claude.ai/api/mcp/auth_callback` and ChatGPT's
+`https://chatgpt.com/connector_platform_oauth_redirect`, plus HTTP loopback on
+any port. Discovery advertises RFC 9207 issuer identification and every
+authorization response carries `iss`, which ChatGPT requires before it uses that
+stable callback.
 
 Discovery, PKCE and the token endpoint are the SDK's; this server supplies the
 Firebase bridge, the grant store (one row per signed-in viewer,
@@ -180,22 +230,17 @@ for the owner (`auth_local.py`), just once per grant instead of once per process
 `railway.json` and `runtime.txt` (matching the backend's own layout) describe
 the always-on service: `railway.json`'s `preDeployCommand` runs
 `scripts/migrate.py` (applies `migrations/*.sql`, idempotently) before every
-deploy, and its `startCommand` runs `statsplus-mcp-remote`, which reads `PORT`
-from the environment.
+GitHub-sourced deploy, and its `startCommand` runs `statsplus-mcp-remote`, which
+reads `PORT` from the environment. Railpack starts it from the `Procfile` and
+installs only from `uv.lock`.
 
-### Unmet live checks
-
-These are owner console steps outside this repository; no task in this
-codebase has performed them or touched the Railway or Firebase consoles:
-
-- Deploying this service in the backend's Railway project and provisioning its
-  own Postgres (`DATABASE_URL`).
-- Setting the remote-environment secrets above (`STATSPLUS_FIREBASE_API_KEY`,
-  `STATSPLUS_FIREBASE_PROJECT_ID`, `STATSPLUS_GRANT_ENCRYPTION_KEY`,
-  `STATSPLUS_ISSUER_URL`).
-- Adding this service's own domain to Firebase Auth's authorized domains
-  (crf04/statsplus#81), which `signInWithPopup` on `/login` requires
-  (`src/statsplus_mcp/remote/login.py`).
+The production service runs in the backend's Railway project and is connected to
+`main` on GitHub. Connecting does not deploy; trigger a deploy of a commit from
+Railway. A `railway up` upload ignores `railway.json`'s deploy block, so it skips
+the migration and start command unless they are also set on the service instance.
+`railway logs`, with or without a deployment id, has failed to find those upload
+deployments; read their logs through Railway's GraphQL API (`buildLogs`,
+`deploymentLogs`).
 
 ## Known gaps
 

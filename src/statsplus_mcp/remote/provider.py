@@ -42,6 +42,9 @@ from statsplus_mcp.remote.oauth_models import (
 from statsplus_mcp.remote.tokens import new_token
 
 CLAUDE_AI_CALLBACK = "https://claude.ai/api/mcp/auth_callback"
+# ChatGPT's stable connector callback (developers.openai.com/plugins/build/auth).
+CHATGPT_CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
+HTTPS_CALLBACKS = frozenset({CLAUDE_AI_CALLBACK, CHATGPT_CALLBACK})
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
 SCOPE = "statsplus.read"
 ACCESS_TOKEN_TTL = timedelta(hours=1)
@@ -69,10 +72,10 @@ class PendingAuthorization:
 
 
 def redirect_allowed(uri: AnyUrl) -> bool:
-    """`https://claude.ai/api/mcp/auth_callback`, plus port-agnostic HTTP loopback
-    (Claude Code picks a fresh local port each run)."""
+    """Claude's and ChatGPT's callbacks, matched exactly, plus port-agnostic HTTP
+    loopback (Claude Code picks a fresh local port each run)."""
 
-    if str(uri) == CLAUDE_AI_CALLBACK:
+    if str(uri) in HTTPS_CALLBACKS:
         return True
     return uri.scheme == "http" and (uri.host or "") in LOOPBACK_HOSTS
 
@@ -84,6 +87,7 @@ class StatsPlusAuthProvider(
         self,
         *,
         resource_url: str,
+        issuer: str,
         login_base_url: str,
         firebase_project_id: str,
         firebase_api_key: str,
@@ -111,6 +115,7 @@ class StatsPlusAuthProvider(
         """
 
         self.resource_url = resource_url
+        self.issuer = issuer
         self.login_base_url = login_base_url.rstrip("/")
         self.firebase_project_id = firebase_project_id
         self.firebase_api_key = firebase_api_key
@@ -138,7 +143,7 @@ class StatsPlusAuthProvider(
                 raise RegistrationError(
                     error="invalid_redirect_uri",
                     error_description=(
-                        f"{uri} is not https://claude.ai/api/mcp/auth_callback or an http loopback redirect"
+                        f"{uri} is not the Claude or ChatGPT connector callback or an http loopback redirect"
                     ),
                 )
         await self.client_store.put(client_info)
@@ -176,7 +181,8 @@ class StatsPlusAuthProvider(
 
     async def complete_login(self, flow_id: str, *, id_token: str, firebase_refresh_token: str) -> str:
         """Verifies `id_token`, stores a grant for its `firebase_refresh_token`, and returns the
-        `redirect_uri?code=...&state=...` the login page should send the browser to next."""
+        `redirect_uri?code=...&state=...&iss=...` the login page should send the browser to
+        next (`iss` is RFC 9207's authorization-response issuer, see `issuer_identification`)."""
 
         pending = self.pending_authorization(flow_id)
         try:
@@ -233,7 +239,9 @@ class StatsPlusAuthProvider(
             initial_refresh_token=initial_refresh_token,
         )
 
-        return construct_redirect_uri(str(pending.redirect_uri), code=code, state=pending.state)
+        return construct_redirect_uri(
+            str(pending.redirect_uri), code=code, state=pending.state, iss=self.issuer
+        )
 
     # -- /token: authorization_code -------------------------------------
 
