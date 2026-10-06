@@ -47,3 +47,7 @@ body {
 .foot { margin-top: 10px; color: var(--faint); font-size: var(--font-text-xs-size, 12px); }
 .foot p { margin: 0; }
 .rule { border-top: 1px solid var(--line); }
+.as-of { margin-top: 10px; padding-top: 8px; color: var(--muted); font-size: var(--font-text-xs-size, 12px); }
+.as-of p { margin: 0; }
+.as-of p.warn { color: var(--fg); font-weight: var(--font-weight-medium, 500); }
+.as-of p.warn::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-right: 6px; vertical-align: 1px; }

@@ -72,6 +72,7 @@ def _build_provider(
         kwargs["clock"] = clock
     p = StatsPlusAuthProvider(
         resource_url=RESOURCE_URL,
+        issuer="https://mcp.statsplus.test/",
         login_base_url="https://mcp.statsplus.test",
         firebase_project_id=PROJECT_ID,
         firebase_api_key="web-api-key",
@@ -134,6 +135,34 @@ async def test_register_client_accepts_a_port_agnostic_loopback_redirect(
 async def test_register_client_refuses_an_unlisted_redirect(provider: StatsPlusAuthProvider) -> None:
     with pytest.raises(RegistrationError):
         await _client(provider, redirect_uris=["https://evil.example/steal-the-code"])
+
+
+@pytest.mark.anyio
+async def test_register_client_accepts_the_chatgpt_connector_callback(
+    provider: StatsPlusAuthProvider,
+) -> None:
+    info = await _client(provider, redirect_uris=["https://chatgpt.com/connector_platform_oauth_redirect"])
+    assert await provider.get_client(info.client_id) == info
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "https://chatgpt.com.evil.example/connector_platform_oauth_redirect",
+        "https://chatgpt.com/connector_platform_oauth_redirect/steal",
+        "https://chatgpt.com/connector_platform_oauth_redirect.evil",
+        "https://chatgpt.com/connector/oauth/steal-the-code",
+        "http://chatgpt.com/connector_platform_oauth_redirect",
+        "https://claude.ai/api/mcp/auth_callback/steal",
+    ],
+)
+async def test_register_client_refuses_a_lookalike_of_a_listed_callback(
+    provider: StatsPlusAuthProvider, uri: str
+) -> None:
+    with pytest.raises(RegistrationError) as refused:
+        await _client(provider, redirect_uris=[uri])
+    assert refused.value.error == "invalid_redirect_uri"
 
 
 @pytest.mark.anyio

@@ -46,12 +46,13 @@
   const render = function (d) {
     const { esc, pct, day, wash, ordinal, SHORT } = window.sp;
     const root = document.getElementById("root");
-    if (!d || !d.games) { root.className = "empty"; root.textContent = "No Slate data."; return; }
+    if (!d || !d.games) { root.className = "empty"; root.innerHTML = `No Slate data.${window.sp.asOf(d)}`; return; }
     root.className = "card";
     const SHOWN = isPhoneWidth() ? SHOWN_PHONE : SHOWN_DESKTOP;
     if (!d.top.length) {
       root.innerHTML = `<div class="head"><div class="title">${esc(day(d.date))} Slate</div><div class="brand">StatsPlus</div></div>
-        <p class="sub">${d.games.length ? `${d.games.length} games, but no scores that are not thin.` : "No games on this date."}</p>`;
+        <p class="sub">${d.games.length ? `${d.games.length} games, but no scores that are not thin.` : "No games on this date."}</p>
+        ${window.sp.asOf(d)}`;
       return;
     }
     const items = d.top.slice(0, SHOWN).map((t, i) => {
@@ -81,7 +82,8 @@
       <div class="foot">
         <p>${more > 0 ? `${more} more in the answer · ` : ""}${d.excluded_thin} thin components excluded</p>
         ${(d.limits || []).filter((l) => !/^Thin /.test(l)).map((l) => `<p>${esc(l)}</p>`).join("")}
-      </div>`;
+      </div>
+      ${window.sp.asOf(d)}`;
   };
   window.renderCard = function (d) {
     last = d;

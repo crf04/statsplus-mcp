@@ -18,6 +18,7 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from datetime import date as Date
 from pathlib import Path
 from typing import Annotated, Any
@@ -45,7 +46,9 @@ _INSTRUCTIONS = (
     "StatsPlus reports NBA matchup facts from the user's own StatsPlus account; it never predicts. "
     "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
     "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
-    "mean. Limits come back as data: say them in the same sentence as the number. The "
+    "mean. Limits come back as data: say them in the same sentence as the number. Answers end with a "
+    "'Data as of' line; when it names a stale or unavailable group, say so in the same sentence as any fact "
+    "drawn from that group (e.g. 'these play-type shares are 9 days old'). The "
     "statsplus://vocabulary resource has the glossary and filter table."
 )
 RANKS_SHEET = (
@@ -114,6 +117,7 @@ def build_server(
     api_factory: Callable[[], StatsPlusAPI | Awaitable[StatsPlusAPI]] | None = None,
     *,
     today: Callable[[], Date] = Date.today,
+    clock: Callable[[], float] = time.time,
     sheet_filters: bool | None = None,
     limiter: RateLimiter | None = None,
     cache: SharedCache | None = None,
@@ -125,7 +129,8 @@ def build_server(
     """`sheet_filters` defaults to STATSPLUS_SHEET_FILTERS; it shapes the descriptions, so it is fixed here.
 
     `limiter` and `cache` default to one process-wide `RateLimiter`/`SharedCache` (env-configured,
-    real clock); tests inject their own with a fake clock to control caps and TTLs.
+    real clock); tests inject their own with a fake clock to control caps and TTLs. `clock` is "now"
+    for the as-of footer's ages and season (and the default cache's clock).
 
     `api_factory` supplies the `StatsPlusAPI` a tool call uses, called fresh on every dispatch (sync
     or async; either is accepted). It defaults to the memoized owner API (stdio, single caller); the
@@ -144,7 +149,7 @@ def build_server(
     if sheet_filters is None:
         sheet_filters = Settings.from_env().sheet_filters
     limiter = limiter or RateLimiter()
-    cache = cache or SharedCache()
+    cache = cache or SharedCache(clock=clock)
     api_factory = api_factory or _owner_api_factory()
 
     async def api() -> StatsPlusAPI:
@@ -226,7 +231,8 @@ def build_server(
             result = error_result(error_text or "StatsPlus error.")
             response_size = len(error_text or "")
         else:
-            result = to_result(output, structured=client_supports_apps(ctx))
+            now = datetime.fromtimestamp(clock(), tz=UTC)
+            result = to_result(output, structured=client_supports_apps(ctx), now=now)
             response_size = len(output.text) + (len(json.dumps(output.data)) if output.data else 0)
         log(response_size=response_size, cache_hit=cache_hit, outcome=outcome)
         return result

@@ -31,6 +31,7 @@ from statsplus_mcp.ops.limits import RateLimiter
 from statsplus_mcp.remote.clients import ClientStore
 from statsplus_mcp.remote.firebase import GoogleJWKS
 from statsplus_mcp.remote.grants import GrantStore
+from statsplus_mcp.remote.issuer_identification import IssuerIdentification
 from statsplus_mcp.remote.login import login_page_html
 from statsplus_mcp.remote.provider import SCOPE, LoginFlowError, StatsPlusAuthProvider
 from statsplus_mcp.remote.settings import RemoteSettings
@@ -92,8 +93,12 @@ def build_remote_server(
             cached.tokens.warm(id_token, expires_in)  # type: ignore[attr-defined]
             cached.tokens.update_encrypted_refresh_token(encrypted_refresh_token)  # type: ignore[attr-defined]
 
+    # The issuer exactly as discovery serves it (pydantic normalizes it, e.g. adds a trailing
+    # slash); RFC 9207's `iss` must match it byte for byte.
+    issuer = str(AnyHttpUrl(settings.issuer_url))
     auth_provider = StatsPlusAuthProvider(
         resource_url=settings.resource_url,
+        issuer=issuer,
         login_base_url=settings.issuer_url,
         firebase_project_id=settings.firebase_project_id,
         firebase_api_key=settings.firebase_api_key,
@@ -149,7 +154,7 @@ def build_remote_server(
         cache=cache,
         auth_server_provider=auth_provider,
         auth=AuthSettings(
-            issuer_url=AnyHttpUrl(settings.issuer_url),
+            issuer_url=AnyHttpUrl(issuer),
             resource_server_url=AnyHttpUrl(settings.resource_url),
             validate_token_resource=True,
             required_scopes=[SCOPE],
@@ -200,6 +205,21 @@ def build_remote_server(
             return PlainTextResponse(str(error), status_code=400)
         return JSONResponse({"redirect": redirect_url})
 
+    # Every app this server builds, including `run_streamable_http_async`'s, goes through
+    # `streamable_http_app`; wrap it so the SDK's discovery and /authorize routes identify
+    # the issuer (RFC 9207), which they cannot do themselves.
+    build_app = server.streamable_http_app
+
+    def streamable_http_app(**kwargs):  # type: ignore[no-untyped-def]
+        app = build_app(**kwargs)
+        app.add_middleware(
+            IssuerIdentification,
+            issuer=issuer,
+            login_prefix=f"{settings.issuer_url.rstrip('/')}/login?",
+        )
+        return app
+
+    server.streamable_http_app = streamable_http_app  # type: ignore[method-assign]
     return server
 
 
