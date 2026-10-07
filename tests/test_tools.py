@@ -928,7 +928,14 @@ async def test_date_to_on_stops_the_day_before_the_slate(call, transport):
     )
     assert data["applied"]["through_words"] in text_of(result)
     assert not any("No cutoff" in limit for limit in data["limits"])
-    assert any("including games after 2026-04-09" in limit for limit in data["limits"])
+    assert not any(
+        "Season averages cover" in limit or "including games after" in limit for limit in data["limits"]
+    )
+    assert data["line"]["note"] == (
+        "No posted line is used, so the chart line is his season average through 2026-04-09 (inclusive), "
+        "as the web app draws it."
+    )
+    assert data["line"]["note"] in text_of(result)
 
 
 async def test_date_to_crosses_a_month_boundary(call, transport):
@@ -977,12 +984,17 @@ async def test_game_logs_display_arithmetic_matches_the_web_app(call):
     assert display["per36"]["AST"] == 9.6  # 9.55 / 35.73 * 36 = 9.62216... -> 9.6
     assert display["season_per36"]["AST"] == 9.3  # 9.1 / 35.1 * 36 = 9.33333... -> 9.3
 
-    # The web app's default line is the filtered average (ChartComponent `averages[0]`), not the season's.
-    assert any(season["PTS"] < g["PTS"] <= averages["PTS"] for g in data["games"])  # the two lines differ
-    assert display["line"] == averages["PTS"]
-    over = sum(g["PTS"] > averages["PTS"] for g in data["games"])
+    # The chart line is his season average (25.8), not the filtered one (29.36): the two lines differ,
+    # and some games fall between them, so the over count tells them apart.
+    assert any(season["PTS"] < g["PTS"] <= averages["PTS"] for g in data["games"])
+    assert display["line"] == 25.8
+    over = sum(g["PTS"] > 25.8 for g in data["games"])
+    assert over != sum(g["PTS"] > averages["PTS"] for g in data["games"])
     assert display["over_line"] == f"{over}/{len(data['games'])}"
-    assert data["line"]["source"] == "filtered_average"
+    assert data["line"]["source"] == "season_average"
+    assert data["line"]["note"] == (
+        "No posted line is used, so the chart line is his season average, as the web app draws it."
+    )
 
     # Card-only facts (crf04/statsplus#91 amendment): the same arithmetic MetricsDashboardRow and
     # PerformanceAverages do in the browser, computed from the UNROUNDED per-36 value (the web
@@ -1029,14 +1041,15 @@ def test_over_line_counts_a_missing_stat_as_under_and_as_a_game():
     from statsplus_mcp.tools.game_logs import _display
 
     averages = {"MIN": 30.0, "PTS": 20.0, "REB": 5.0, "AST": 5.0}
-    season = {"MIN": 30.0, "PTS": 20.0, "REB": 5.0, "AST": 5.0}
+    season = {"MIN": 30.0, "PTS": 14.0, "REB": 5.0, "AST": 5.0}  # the line is the season's 14, not 20
     games = [
         {"date": "2026-01-01", "PTS": 25},  # over
         {"date": "2026-01-02", "PTS": None},  # missing -> counts as 0 (under), still a game
-        {"date": "2026-01-03", "PTS": 15},  # under
+        {"date": "2026-01-03", "PTS": 15},  # over the season line (14), under the filtered one (20)
     ]
     disp = _display("PTS", averages, season, games, ["PTS", "REB", "AST"])
-    assert disp["over_line"] == "1/3"
+    assert disp["line"] == 14.0
+    assert disp["over_line"] == "2/3"
 
 
 async def test_game_logs_let_the_backend_resolve_the_name(call, transport):
