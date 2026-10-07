@@ -208,8 +208,6 @@ async def run(
             f"No cutoff: games on and after {date} are included, because the StatsPlus date cutoff (date_to) "
             "is not enabled yet."
         )
-    if through:
-        limits.append(f"Season averages cover his whole season, including games after {through}.")
 
     summary_parts = [f["words"] for f in filters] or ["all games"]
     if last_n:
@@ -240,8 +238,10 @@ async def run(
         "season_averages": _averages(season_averages, markets, body.get("season_game_count")),
         "games": games,
         "line": {
-            "source": "filtered_average",
-            "note": "No posted line is used, so the chart line is his filtered average, as the web app draws it.",
+            "source": "season_average",
+            "note": "No posted line is used, so the chart line is his season average"
+            + (f" through {through} (inclusive)" if through else "")
+            + ", as the web app draws it.",
         },
         "display": _display(chart, averages, season_averages, games, markets),
         "limits": limits,
@@ -459,7 +459,7 @@ def _display(
     season_per36_raw_map = {m: per36(season, m) for m in markets}
     per36_map = {m: (v if v is None else round(v, 1)) for m, v in per36_raw_map.items()}
     season_per36_map = {m: (v if v is None else round(v, 1)) for m, v in season_per36_raw_map.items()}
-    line = averages.get(column)
+    line = season_raw  # the chart line is his season average, not the filtered one
     recent = list(reversed(games))
 
     def over(sample: list[dict[str, Any]]) -> str:

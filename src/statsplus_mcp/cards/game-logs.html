@@ -84,7 +84,7 @@
     el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${stat} by game against the chart line">${s}</svg>`;
   }
 
-  const LINE_SOURCE_LABEL = { season_average: "Season avg", filtered_average: "Filtered avg", posted_line: "Line" };
+  const LINE_SOURCE_LABEL = { season_average: "Season avg", posted_line: "Line" };
   const lineSourceLabel = (source) => LINE_SOURCE_LABEL[source] || source.replace(/_/g, " ");
 
   function filterLabel(f) {

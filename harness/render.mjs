@@ -73,7 +73,7 @@ for (const j of jobs) {
     if (shown !== expected) errors.push(`${j.file}: expected ${expected} shown Slate items, got ${shown}`);
   }
   if (j.card === "game-logs" && j.structured && j.structured.line) {
-    const label = { season_average: "Season avg", filtered_average: "Filtered avg", posted_line: "Line" }[j.structured.line.source] || j.structured.line.source;
+    const label = { season_average: "Season avg", posted_line: "Line" }[j.structured.line.source] || j.structured.line.source;
     const legend = await frame.locator(".legend").first().innerText().catch(() => "");
     if (j.structured.games && j.structured.games.length && !legend.includes(label)) {
       errors.push(`${j.file}: legend missing line-source label "${label}" (got "${legend}")`);
