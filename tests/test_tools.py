@@ -233,16 +233,17 @@ async def test_slate_ranks_each_base_on_its_own_and_excludes_thin(call):
     assert all(len(entries) <= 3 for entries in by_base.values())
     assert [e["rank_in_base"] for e in by_base["Shot zones"]] == [1, 2, 3]
     cade = {(e["market"], e["base"]) for e in top if e["player"] == "Cade Cunningham"}
-    assert {("PTS", "Play types"), ("PTS", "Shot zones"), ("AST", "Assist locations")} <= cade
+    assert cade == {("PTS", "Play types"), ("PTS", "Shot zones"), ("PTS", "Shot types")}
     # Sorted by component value across Bases.
     values = [e["component"]["value"] for e in top]
     assert values == sorted(values, reverse=True)
-    # Ron Holland II's components are all thin: excluded, counted, never listed.
-    assert data["excluded_thin"] == 4
+    # Ron Holland II's points components are all thin: excluded, counted, never listed.
+    assert data["excluded_thin"] == 3
     assert all(e["player"] != "Ron Holland II" for e in top)
     assert "Thin components are excluded from the ranking." in data["limits"]
-    # Combos are not ranked.
-    assert all(e["market"] not in {"PRA", "PA", "PR", "RA", "STKS"} for e in top)
+    # Points only: Cade's favourable AST component via Assist locations is not ranked.
+    assert {e["market"] for e in top} == {"PTS"}
+    assert "Assist locations" not in by_base and "Traditional" not in by_base
 
 
 async def test_slate_names_the_nearest_filter_for_a_shot_zone(call):
@@ -258,7 +259,7 @@ async def test_slate_names_the_nearest_filter_for_a_shot_zone(call):
         "nearest_reason": "Less Than 10 ft filter ranks 2PT makes allowed per 48; "
         "the Matchup ranked Restricted area field goals made allowed per 48",
     }
-    exact = next(e for e in top if e["base"] == "Traditional")
+    exact = next(e for e in top if e["base"] == "Shot types")
     assert exact["driver"]["filter_match"] == "exact" and "nearest_reason" not in exact["driver"]
     text = text_of(result)
     assert "nearest filter: Shot type: Less Than 10 ft (" in text
