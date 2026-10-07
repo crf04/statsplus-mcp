@@ -10,7 +10,6 @@ from statsplus_mcp.provenance import block_of, least_fresh, merged, raw_block, r
 from statsplus_mcp.resolve import game_label
 from statsplus_mcp.results import ToolOutput, limit_lines
 from statsplus_mcp.tools.matchup_reading import (
-    COMBO_MARKETS,
     driver_for,
     matchup_limits,
     opponent_of,
@@ -27,9 +26,9 @@ from statsplus_mcp.vocabulary import (
 )
 
 _DESCRIPTION = (
-    "List a Slate's games and the top Season Matchup Score components across it. Each Base (Shot types, "
-    "Shot zones, Play types, Assist locations, Traditional) is ranked on its own across every player and "
-    "market, so a player can appear once per strong Base. Each entry names the market, the Base, the "
+    "List a Slate's games and the top Season points (PTS) Matchup Score components across it; other markets "
+    "are not ranked here (use get_matchup). Each Base (Shot types, "
+    "Shot zones, Play types, Assist locations, Traditional) is ranked on its own across every player, so a player can appear once per strong Base. Each entry names the market, the Base, the "
     "component score (positive = more of the stat = favourable, e.g. '+9% vs league (favourable)'), the Base's top slice "
     "for that player, the opponent's Defense Sheet row (its metric) and rank on a 1-30 scale where 1 = "
     "allows the most, and {chain} Thin components are excluded and counted. `date` is the Slate date "
@@ -49,6 +48,8 @@ def description(sheet_filters: bool) -> str:
 
 
 PER_BASE = 3
+# The Slate ranks points only for now; every other market is read per player through get_matchup.
+SLATE_MARKETS = ("PTS",)
 MAX_CONCURRENCY = 6
 SHEET_LIMIT = "Each driver's row ranks game logs on exactly the Matchup row's Season metric."
 NEAREST_LIMIT = (
@@ -101,7 +102,7 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
         for player in matchup.get("players") or []:
             opponent = opponent_of(matchup, player.get("tricode"))
             for market in player.get("scores") or {}:
-                if market in COMBO_MARKETS:
+                if market not in SLATE_MARKETS:
                     continue
                 components = season_window(player, market).get("components") or {}
                 for base, cell in components.items():
@@ -135,8 +136,8 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
     top.sort(key=lambda e: (-e["component"]["value"], e["base"], e["rank_in_base"]))
 
     limits += [
-        f"Top {PER_BASE} favourable components per Base; combo markets (PRA, PA, PR, RA, STKS) are not ranked"
-        " because they are built from the same Bases.",
+        f"Top {PER_BASE} favourable points (PTS) components per Base; other markets are not ranked on the"
+        " Slate (use get_matchup).",
         "Thin components are excluded from the ranking.",
         SHEET_LIMIT if sheet_filters else NEAREST_LIMIT,
     ]
