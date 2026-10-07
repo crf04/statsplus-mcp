@@ -48,6 +48,26 @@ async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
     return read_from(body, ToolOutput(data, _lines(data)))
 
 
+def qualifier_display(q: dict[str, Any]) -> dict[str, Any]:
+    """A backend Qualifier in words: its Base, slice label and rule ("≥ 40%")."""
+
+    return {
+        "base": BASE_LABELS.get(q["base"], q["base"]),
+        "slice": slice_label(q["base"], q["slice_key"]),
+        "rule": f"{_COMPARATOR.get(q['comparator'], q['comparator'])} {threshold_text(q['threshold'])}",
+    }
+
+
+def share_display(s: dict[str, Any]) -> dict[str, Any]:
+    """A player's Diet share on one Qualifier slice, with the league average share."""
+
+    return {
+        "slice": slice_label(s["base"], s["slice_key"]),
+        "share": share_text(s.get("share")),
+        "league_average": share_text(s.get("league_average_share")),
+    }
+
+
 def _team_label(game: dict[str, Any]) -> str:
     return f"{game['away']['tricode']} @ {game['home']['tricode']}"
 
@@ -57,14 +77,7 @@ def _target(item: dict[str, Any]) -> dict[str, Any]:
     game = item.get("game")
     availability = item.get("availability") or {}
     reason = availability.get("unavailable_reason")
-    qualifiers = [
-        {
-            "base": BASE_LABELS.get(q["base"], q["base"]),
-            "slice": slice_label(q["base"], q["slice_key"]),
-            "rule": f"{_COMPARATOR.get(q['comparator'], q['comparator'])} {threshold_text(q['threshold'])}",
-        }
-        for q in target.get("qualifiers") or []
-    ]
+    qualifiers = [qualifier_display(q) for q in target.get("qualifiers") or []]
     context = []
     for entry in item.get("context") or []:
         metrics = []
@@ -84,14 +97,7 @@ def _target(item: dict[str, Any]) -> dict[str, Any]:
             "team": p.get("tricode"),
             "thin": bool(p.get("thin")),
             "posted_markets": p.get("posted_markets") or [],
-            "shares": [
-                {
-                    "slice": slice_label(s["base"], s["slice_key"]),
-                    "share": share_text(s.get("share")),
-                    "league_average": share_text(s.get("league_average_share")),
-                }
-                for s in p.get("shares") or []
-            ],
+            "shares": [share_display(s) for s in p.get("shares") or []],
         }
         for p in item.get("players") or []
     ]

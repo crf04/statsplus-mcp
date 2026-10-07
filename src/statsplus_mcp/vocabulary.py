@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 RANK_TEAMS = 30
 RANK_SCALE = "1-30, 1 = allows the most of the metric"
@@ -186,6 +186,44 @@ SLICE_LABELS: dict[str, dict[str, str]] = {
         "OPP_BLK": "Blocks",
     },
 }
+
+# The slices a Target Qualifier may name, per Base, in publication order: a copy of
+# statsplus-backend `PLAYER_DIET_QUALIFIER_SLICES` (`app/domain/player_diet_taxonomy.py`,
+# Synergy's `Misc` excluded). The backend's `400 invalid_input` backstops a drifted copy.
+ShotZoneSlice = Literal[
+    "Restricted Area", "In The Paint (Non-RA)", "Mid-Range", "Corner 3", "Above the Break 3"
+]
+PlayTypeSlice = Literal[
+    "Transition",
+    "Isolation",
+    "PRBallHandler",
+    "PRRollMan",
+    "OffRebound",
+    "Spotup",
+    "Cut",
+    "Handoff",
+    "OffScreen",
+    "Postup",
+]
+ShotTypeSlice = Literal["Catch and Shoot", "Pullups", "Less Than 10 ft"]
+AssistLocationSlice = Literal[
+    "Arc3Assists", "Corner3Assists", "AtRimAssists", "ShortMidRangeAssists", "LongMidRangeAssists"
+]
+QUALIFIER_SLICES: dict[str, tuple[str, ...]] = {
+    "shot_zones": get_args(ShotZoneSlice),
+    "play_types": get_args(PlayTypeSlice),
+    "shot_types": get_args(ShotTypeSlice),
+    "assist_locations": get_args(AssistLocationSlice),
+}
+
+# A Backtest's stat columns: a copy of the coordination repository's
+# docs/contracts/target-stat-catalogue.json, in its order.
+StatColumn = Literal[
+    "PTS", "REB", "AST", "3PM", "FG2A", "3PA", "FGM", "FGA", "FTM", "FTA", "STL", "BLK", "TOV", "OREB",
+    "DREB", "PF", "MIN", "PA", "PR", "RA", "PRA", "SB", "PTS/36", "REB/36", "AST/36", "3PM/36",
+    "FG2A/36", "3PA/36", "FGA/36", "FTA/36", "STL/36", "BLK/36", "TOV/36", "PRA/36", "PR/36", "PA/36",
+    "FG%", "3P%", "TS%", "PTS/FGA",
+]  # fmt: skip
 
 # Shot zones have no readable-label game-log filter (crf04/statsplus#78 known
 # gap). Without Defense Sheet row filters these are the nearest filters.
@@ -531,12 +569,28 @@ def vocabulary_markdown(sheet_filters: bool = False) -> str:
         "- **Target**: a user's saved opponent plus Qualifiers (Diet share thresholds). A player who meets"
         " every Qualifier is a **Fit**.",
         "- **Market**: a stat category such as PTS, REB, AST, 3PM, or a combo such as PRA.",
+        "- **Draft Target**: an unsaved Target (opponent, Qualifiers, optional Conditions) whose Backtest"
+        " backtest_draft_target reads; nothing is saved.",
+        "- **Backtest**: a Target's season against its opponent: every player who faced the opponent that"
+        " season and meets every Qualifier on his season Diet shares, his games against it and his mean"
+        " difference from his own season average in each stat column.",
+        "- **Conditions**: optional filters on the opponent's games (a date range, a defender's minutes) and on"
+        " each player's own minutes in them.",
         "- **As of / stale**: every answer ends with the date of the data it was read from (its"
         " Publications' cutoff dates, US Eastern). **Stale** means StatsPlus's own freshness rule says that"
         " data is older than it should be; the line gives its age. **Unavailable** means the data is missing,"
         " not old. Schedule, player pool and injuries are not Publications and are stated with their own"
         " retrieval age; **freshness not reported** after that age means StatsPlus read the source then but gave"
         " it no fresh or stale verdict (e.g. one player-pool provider answered and another did not).",
+        "",
+        "## Qualifier slices",
+        "",
+        "A Qualifier names a Base and one of its slices by `base` / `slice_key` (label in brackets):",
+        "",
+        *(
+            f"- `{base}`: " + ", ".join(f"`{key}` ({slice_label(base, key)})" for key in keys)
+            for base, keys in QUALIFIER_SLICES.items()
+        ),
         "",
         "## Rank scale",
         "",
@@ -558,6 +612,8 @@ def vocabulary_markdown(sheet_filters: bool = False) -> str:
         "- Injuries, posted lines or Last 15 defense for past Slates when the backend has none.",
         "- Opponent ranks as of a past date: game-log opponent ranks use the whole season as of today.",
         "- Each game's opponent rank: the backend does not report it.",
+        "- Creating, editing or saving Targets, or sweeping and ranking many Draft Targets: a Backtest reads one"
+        " Draft per call and saves nothing.",
     ]
     return "\n".join(lines) + "\n"
 

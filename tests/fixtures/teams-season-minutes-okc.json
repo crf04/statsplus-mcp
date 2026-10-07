@@ -1,0 +1,37 @@
+{
+  "season": "2025-26",
+  "season_reason": "default",
+  "published_season": "2025-26",
+  "players": [
+    {
+      "player_id": 1628983,
+      "name": "Shai Gilgeous-Alexander",
+      "games_played": 4,
+      "average_minutes": 34.5
+    },
+    {
+      "player_id": 1631114,
+      "name": "Jalen Williams",
+      "games_played": 4,
+      "average_minutes": 32.0
+    },
+    {
+      "player_id": 1631096,
+      "name": "Chet Holmgren",
+      "games_played": 3,
+      "average_minutes": 29.333333
+    },
+    {
+      "player_id": 1628392,
+      "name": "Isaiah Hartenstein",
+      "games_played": 4,
+      "average_minutes": 25.25
+    },
+    {
+      "player_id": 1631119,
+      "name": "Jaylin Williams",
+      "games_played": 2,
+      "average_minutes": 14.5
+    }
+  ]
+}

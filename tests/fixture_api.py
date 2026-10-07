@@ -26,6 +26,8 @@ PROVENANCE_ROUTES = {
     "/matchups/unscheduled": "unscheduled",
     "/games/game_logs": "game_logs",
     "/user/targets/resolve": "targets",
+    # The preview composes today's Matchups the way Resolve does, so it is served the same block.
+    "/user/targets/preview": "targets",
 }
 
 
@@ -138,12 +140,21 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             return httpx.Response(200, json=load("players.json"))
         if path == "/user/targets/resolve":
             return httpx.Response(200, json=load("targets-resolve-2026-04-10.json"))
+        if path == "/user/targets/preview" and request.method == "POST":
+            return httpx.Response(200, json=load("targets-preview-okc.json"))
+        if path == "/teams/OKC/season-minutes":
+            return httpx.Response(200, json=load("teams-season-minutes-okc.json"))
         return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": "unknown"}})
 
     def unscheduled_params(self) -> list[dict[str, str]]:
         """The query of every /matchups/unscheduled request, in order."""
 
         return [dict(r.url.params) for r in self.requests if r.url.path == "/api/matchups/unscheduled"]
+
+    def preview_bodies(self) -> list[dict[str, Any]]:
+        """The JSON body of every POST /user/targets/preview request, in order."""
+
+        return [json.loads(r.content) for r in self.requests if r.url.path == "/api/user/targets/preview"]
 
     def paths(self) -> list[str]:
         return [r.url.path for r in self.requests]

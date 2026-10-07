@@ -1,4 +1,4 @@
-"""The four tools over an in-process MCP client, against the fixture /api."""
+"""The five tools over an in-process MCP client, against the fixture /api."""
 
 from __future__ import annotations
 
@@ -30,6 +30,13 @@ CALLS = {
         "date": DATE,
     },
     "get_targets": {"date": DATE},
+    "backtest_draft_target": {
+        "opponent": "OKC",
+        "qualifiers": [
+            {"base": "shot_zones", "slice_key": "Corner 3", "comparator": "at_or_above", "threshold": 0.4}
+        ],
+        "defender": {"name": "Chet Holmgren", "comparator": "under", "minutes": 20},
+    },
 }
 
 
@@ -139,7 +146,10 @@ async def test_game_ids_never_reach_the_model(call, key):
     result = await call(tool_name(key), CALLS[key])
     blob = text_of(result) + json.dumps(result.structured_content)
     assert "0022501151" not in blob and "game_id" not in blob
-    assert "1630595" not in blob  # canonical player ids stay server-side
+    # Canonical player ids stay server-side, including the Backtest fixture's players and defender.
+    backtest_ids = ("2544", "1628991", "1631096", "0022500584", "0022500120", "0022500333", "0022500900")
+    for identity in ("1630595", *backtest_ids, "canonical_id", "player_id"):
+        assert identity not in blob
 
 
 async def test_an_invalid_date_is_refused_before_any_call(call, transport):
@@ -163,12 +173,19 @@ async def test_backend_errors_come_back_as_tool_errors(call):
 
 async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_for, transport):
     tools = await server_for(transport).list_tools()
-    assert {t.name for t in tools} == {"get_slate", "get_matchup", "query_game_logs", "get_targets"}
+    assert {t.name for t in tools} == {
+        "get_slate",
+        "get_matchup",
+        "query_game_logs",
+        "get_targets",
+        "backtest_draft_target",
+    }
     for tool in tools:
         assert "Cannot answer" in tool.description
         assert "picks" in tool.description and "probabilities" in tool.description
         assert tool.annotations.read_only_hint is True
-        assert "date" in tool.input_schema["properties"]
+        # A Backtest covers a season, not a Slate date (crf04/statsplus#103: no `date` argument).
+        assert ("date" in tool.input_schema["properties"]) is (tool.name != "backtest_draft_target")
 
 
 # --- get_slate --------------------------------------------------------------
@@ -1481,6 +1498,8 @@ async def test_a_game_with_no_date_off_the_slate_retries_as_unscheduled(call):
 
 async def test_the_date_argument_says_not_to_guess_a_future_game(server_for, transport):
     for tool in await server_for(transport).list_tools():
+        if tool.name == "backtest_draft_target":
+            continue
         date = tool.input_schema["properties"]["date"]["description"]
         assert "ask the user which date" in date and "never guess" in date, tool.name
 

@@ -45,7 +45,13 @@ def params() -> StdioServerParameters:
 async def test_stdio_lists_tools_and_resource_and_calls_a_tool(apps):
     async with Client(params(), extensions=[APPS] if apps else None) as client:
         tools = {t.name for t in (await client.list_tools()).tools}
-        assert tools == {"get_slate", "get_matchup", "query_game_logs", "get_targets"}
+        assert tools == {
+            "get_slate",
+            "get_matchup",
+            "query_game_logs",
+            "get_targets",
+            "backtest_draft_target",
+        }
 
         resources = {str(r.uri) for r in (await client.list_resources()).resources}
         assert "statsplus://vocabulary" in resources
@@ -105,7 +111,7 @@ async def test_the_real_entry_point_starts_without_credentials_and_says_what_is_
     base = params()
     real = StdioServerParameters(command=sys.executable, args=["-m", "statsplus_mcp"], env=base.env)
     async with Client(real) as client:
-        assert len((await client.list_tools()).tools) == 4
+        assert len((await client.list_tools()).tools) == 5
         result = await client.call_tool("get_slate", {"date": "2026-04-10"})
         assert result.is_error
         assert "STATSPLUS_FIREBASE_REFRESH_TOKEN" in result.content[0].text

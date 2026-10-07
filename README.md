@@ -23,9 +23,10 @@ developers.
 
 ## Tools
 
-Every tool takes an optional Slate `date` (`YYYY-MM-DD`, US Eastern) and defaults
-to today, except that `get_matchup` with `opponent` and neither `game` nor `date`
-answers an Unscheduled Matchup, which needs no Slate.
+Every tool except `backtest_draft_target` takes an optional Slate `date`
+(`YYYY-MM-DD`, US Eastern) and defaults to today, except that `get_matchup` with
+`opponent` and neither `game` nor `date` answers an Unscheduled Matchup, which
+needs no Slate. A Backtest covers a season, so it takes no `date`.
 
 | Tool | Answers |
 | --- | --- |
@@ -33,10 +34,11 @@ answers an Unscheduled Matchup, which needs no Slate.
 | `get_matchup(game?, date?, player?, opponent?, team?)` | For a player: the Season score for each market (a defensive market has no Blend, so it shows its Traditional component), the component for each Base, and the 1-2 driving Bases with the game-log filter to use (exact or nearest, or the exact `sheet:` row when enabled). Without a player: each team's top scores and the opponent's softest and toughest slices. With `opponent` and no `game` or `date`, a `player` or a `team` gets an Unscheduled Matchup (crf04/statsplus#95): the same reading against that opponent's latest Defense Sheet with no scheduled game, stating its as-of date and that injuries, lines, participants and head-to-head rows do not apply. |
 | `query_game_logs(player, vs?, last_n?, season?, date?, market?)` | His game logs, optionally against opponents in a rank range on each filter (`{filter, ranks}` or, when enabled, `{row, ranks}`). Includes the backend's filtered and season averages, with games oldest first, and the games over the filtered average (the web app's default chart line). |
 | `get_targets(date?)` | Your Targets resolved against the Slate, and the players who fit them. |
+| `backtest_draft_target(opponent, qualifiers, defender?, from_date?, to_date?, player_minutes?, columns?, graded_by?, season?)` | The Backtest of one unsaved Draft Target (crf04/statsplus#103), saving nothing: the season and why it was read (`season` is `2025-26` or `2026-27`, the only seasons available; omitted, the 2025-26 default season, crf04/statsplus#104 as amended in its comment 5986481340), the players who faced the opponent and fit every Qualifier, each one's games and mean difference from his own season average per stat column, the summary, the opponent's games kept by the Conditions, and today's fit count. Qualifier slices are a per-Base enum; a defender is named and resolved on the opponent's roster for the Backtest's season, which the Backtest then reads, and an ambiguous name returns `needs_choice`. An empty Backtest, or a thin 2026-27 (pointing to the 2025-26 default season; nothing earlier is ever suggested), is stated as a limit, and a season whose data is unavailable is an error, never an empty Backtest. Per-game rows are left to `query_game_logs`. |
 
 Resource `statsplus://vocabulary` holds the glossary (including the as-of line
-and what "stale" means), the rank scale, the Base -> filter table and the
-shot-zone fallbacks.
+and what "stale" means), the rank scale, the Base -> filter table, the
+shot-zone fallbacks and every Qualifier slice key with its label.
 
 Every answer ends with an as-of footer (crf04/statsplus#107), rendered from the
 `provenance` block the backend returns: one line naming the data's cutoff dates
@@ -73,8 +75,8 @@ empty Slate) carries the Slate's block.
 
 `get_slate`, `get_matchup` (with a player) and `query_game_logs` each render an
 [MCP Apps](https://modelcontextprotocol.io/specification/draft/extensions/apps)
-card in a client that supports it (Claude Desktop); `get_targets` and
-`get_matchup` without a player stay text-only. Every fact a card shows is also
+card in a client that supports it (Claude Desktop); `get_targets`,
+`backtest_draft_target` and `get_matchup` without a player stay text-only. Every fact a card shows is also
 stated in the tool's text, so a non-Apps client reads the same answer. See
 [AGENTS.md#cards](AGENTS.md#cards) for how the cards are built and verified.
 
@@ -171,7 +173,7 @@ Add the server under `mcpServers`, using absolute paths:
 }
 ```
 
-Reopen Desktop and check that the four StatsPlus tools appear in the tools menu.
+Reopen Desktop and check that the five StatsPlus tools appear in the tools menu.
 Then try:
 
 1. "What's on the April 10 slate?"

@@ -1,7 +1,8 @@
 # StatsPlus MCP agent guide
 
 This repository is the StatsPlus MCP server. It answers Claude's questions about a
-Slate, a player's Matchup, his game logs and the user's Targets. It reads only the
+Slate, a player's Matchup, his game logs, the user's Targets and Draft Target
+Backtests. It reads only the
 StatsPlus backend `/api` and turns those payloads into short, relabelled tool
 results. The server trims, sorts and relabels; it never computes a statistic.
 
@@ -29,7 +30,7 @@ simpler; ask for one only when a number would otherwise be wrong.
 
 | Path | Role |
 | --- | --- |
-| `src/statsplus_mcp/server.py` | Builds the `MCPServer`: the four tools and the `statsplus://vocabulary` resource. Its `call()` dispatch owns limits -> cache -> run -> log for every tool call, and passes the OAuth kwargs (`auth_server_provider`/`auth`/`auth_errors`/`auth_error_text`) through to `MCPServer` and the remote server |
+| `src/statsplus_mcp/server.py` | Builds the `MCPServer`: the five tools and the `statsplus://vocabulary` resource. Its `call()` dispatch owns limits -> cache -> run -> log for every tool call, and passes the OAuth kwargs (`auth_server_provider`/`auth`/`auth_errors`/`auth_error_text`) through to `MCPServer` and the remote server |
 | `src/statsplus_mcp/api.py` | The `/api` client, the endpoint allowlist and the backend error shape |
 | `src/statsplus_mcp/envutil.py` | The env-var parsers (`flag`, `required`, `env_int`, `env_float`) shared by `api.Settings`, `remote.settings.RemoteSettings` and `ops`' settings |
 | `src/statsplus_mcp/auth_local.py` | The owner's Firebase refresh token exchanged for a cached ID token (stdio) |
@@ -57,9 +58,13 @@ simpler; ask for one only when a number would otherwise be wrong.
 
 ## Rules every change keeps
 
-- **Allowlist.** Only `/games/slate`, `/games/matchup`, `/games/game_logs`,
-  `/matchups/unscheduled`, `/players` and `/user/targets/resolve` may be called. `StatsPlusAPI.get`
-  refuses anything else before it sends a request.
+- **Allowlist.** Only `api.ALLOWED_ENDPOINTS` may be called, each as its own
+  method and path: GET `/games/slate`, `/games/matchup`, `/games/game_logs`,
+  `/matchups/unscheduled`, `/players`, `/user/targets/resolve` and
+  `/teams/<tricode>/season-minutes` (the defender roster), and the one POST,
+  `/user/targets/preview`, which backtests a Draft Target and writes nothing
+  (crf04/statsplus#103). `StatsPlusAPI` refuses any other method or path before
+  it sends a request.
 - **One rank direction.** Ranks run 1-30, where 1 = allows the most. The backend's
   Matchup ranks (1 = allows the fewest) are flipped to `31 - rank`. Every game-log
   range is sent as `rank_filter[]=low,high`, including `[1,N]` as `1,N` (the same
@@ -86,7 +91,9 @@ simpler; ask for one only when a number would otherwise be wrong.
   "the closest match to" it, with the disclosure limit and up to 3 suggestions,
   and never as the player the logs belong to (crf04/statsplus#91, 2026-09-24).
 - **No computed statistics.** The only exception is display arithmetic that the
-  web app also does in the browser (per 36, games over a line). Whenever the
+  web app also does in the browser (per 36, games over a line, and a Backtest's
+  game-vs-own-season-average margins for columns the backend summary lacks,
+  following statsplus-frontend `src/targets/statValues.js`). Whenever the
   structured data carries it, the text must state it too.
 - **Text parity.** A tool's text states every value in its structured data. Claude
   reasons from the text, and `tests/parity.py` enforces this. Its one exemption is
@@ -106,16 +113,18 @@ simpler; ask for one only when a number would otherwise be wrong.
 - **SDK traps (crf04/statsplus#79).** `get_slate`, `get_matchup` and
   `query_game_logs` are registered on the `Apps` extension with
   `apps.tool(resource_uri=...)` before `MCPServer(extensions=[apps])` is built;
-  a UI tool registered afterwards would be silently dropped. `get_targets`
-  carries no card, so it is added with `server.add_tool` after construction.
+  a UI tool registered afterwards would be silently dropped. `get_targets` and
+  `backtest_draft_target` carry no card, so they are added with
+  `server.add_tool` after construction.
   Never annotate a tool as returning a bare `dict`.
 
 ## Cards
 
 Slate, Matchup and Game-log cards (crf04/statsplus-mcp#2, design in
 crf04/statsplus#83) render `structuredContent` only; the tool text states every
-fact a card shows, so a non-Apps client reads the same answer. `get_targets`
-and `get_matchup` without a player stay text-only, by design.
+fact a card shows, so a non-Apps client reads the same answer. `get_targets`,
+`backtest_draft_target` and `get_matchup` without a player stay text-only, by
+design.
 
 - The cards are self-contained: no CDN, no network, no dependency beyond
   `cards/shared.css` and `cards/bridge.js`, both inlined at serve time

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from fixture_api import load
-from statsplus_mcp.resolve import Candidate, resolve_game, resolve_player
+from statsplus_mcp.resolve import Candidate, resolve_game, resolve_player, resolve_team
 
 GAMES = load("slate-2026-04-10.json")["games"]
 
@@ -75,3 +75,39 @@ def test_an_exact_name_beats_a_prefix_match():
 
 def test_no_match_is_not_found():
     assert resolve_player("Wilt", [Candidate("Cade Cunningham")]).reason == "not_found"
+
+
+@pytest.mark.parametrize(
+    ("query", "tricode"),
+    [
+        ("ORL", "ORL"),
+        ("orl", "ORL"),
+        ("NOP", "NOP"),
+        ("Orlando", "ORL"),
+        ("New Orleans", "NOP"),
+        ("Pelicans", "NOP"),
+    ],
+)
+def test_an_exact_tricode_wins_before_any_name_match(query, tricode):
+    # "orl" is also the start of "Orleans": the tricode must not make Orlando ambiguous with New Orleans.
+    assert resolve_team(query) == tricode
+
+
+def test_a_name_shared_by_two_teams_names_no_team():
+    assert resolve_team("New") is None
+
+
+def test_an_exact_tricode_picks_its_game_over_a_name_that_starts_with_it():
+    games = [
+        {
+            "game_id": "1",
+            "away_team": {"tricode": "NOP", "name": "None"},
+            "home_team": {"tricode": "LAL", "name": "None"},
+        },
+        {
+            "game_id": "2",
+            "away_team": {"tricode": "ORL", "name": "None"},
+            "home_team": {"tricode": "BOS", "name": "None"},
+        },
+    ]
+    assert resolve_game("ORL", games).game["game_id"] == "2"

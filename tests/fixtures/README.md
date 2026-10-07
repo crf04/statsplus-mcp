@@ -34,6 +34,8 @@ set on purpose so that tests can pin behavior:
 | `matchup-unscheduled-det-cha.json` | `GET /api/matchups/unscheduled?team=DET&opponent=CHA` |
 | `players.json` | `GET /api/players` |
 | `targets-resolve-2026-04-10.json` | `GET /api/user/targets/resolve?date=2026-04-10` |
+| `targets-preview-okc.json` | `POST /api/user/targets/preview` (any body: a Corner 3 ≥ 40% Draft against OKC with a Chet Holmgren `under 20` defender Condition) |
+| `teams-season-minutes-okc.json` | `GET /api/teams/OKC/season-minutes` |
 | `provenance-<scenario>.json` | The `provenance` block each route returns in one scenario (below) |
 
 Where the documentation left a shape open, the fixtures make these assumptions:
@@ -88,7 +90,9 @@ one (`player_per36`) that the MCP must ignore.
 
 Each `provenance-<scenario>.json` maps a route (`slate`, `matchup`, `unscheduled`,
 `game_logs`, `targets`) to its block. `FixtureTransport(provenance="<scenario>")`
-adds that block to every 200 response from that route, merged into any
+adds that block to every 200 response from that route (the Draft Target preview,
+`POST /api/user/targets/preview`, takes the `targets` block: the backend composes
+its `today` Matchups the way Resolve does), merged into any
 `provenance` object the base fixture already carries; the default (no scenario)
 serves the base fixtures with no block, as an older backend did. The values are
 invented, relative to the tests' "now", 2026-09-24 12:00 US Eastern
@@ -133,3 +137,33 @@ invented, relative to the tests' "now", 2026-09-24 12:00 US Eastern
 
 When a real response turns up, replace the fixture, update this README, and keep
 the tests green.
+
+The two Draft Target fixtures (crf04/statsplus-mcp#10) follow the backend's
+"Preview a Draft Target", "Target Conditions and Opponent Roster Minutes" and
+"Target Stat Preferences and Complete Box Lines" sections of
+`docs/API_DOCUMENTATION.md` at crf04/statsplus-backend `c1f40b54`.
+
+- The preview body is the documented example widened to two players, with each
+  game's `line`, each player's `season_totals` and `season_games`, the echoed
+  `conditions` and `stat_preferences`, and `games_considered`. Its `summary` is
+  computed from its own `stats` and `season_averages` by the documented rule, so
+  the per-player rows agree with it; the other numbers are still invented.
+- The roster holds Jalen Williams and Jaylin Williams, so a defender named
+  "Williams" is ambiguous. Chet Holmgren's `player_id` (1631096) is the one the
+  preview body's defender carries.
+- `season_reason` and the `season` request field follow the same sections at
+  crf04/statsplus-backend `47aabed8` (crf04/statsplus-backend#332). Both bodies
+  carry `default`, the omitted-season reason of the fixed 2025-26/2026-27 pair
+  (crf04/statsplus#104 comment 5986481340); `games_considered.played` (12) is at
+  least the thin-season cut-off of 10. A `requested` body, the legacy
+  `published` and `fallback_no_games` reasons, a past-season `today: null`, a
+  thin 2026-27 and `503 season_unavailable` are built in the tests.
+- The roster's `season_reason` and `published_season`, the roster's optional
+  `season` query, and the Backtest body's `published_season` follow the additive
+  contract on crf04/statsplus#104 (comment 5976509673), checked against
+  crf04/statsplus-backend `d27715f6` (`app/routes/team_routes.py`,
+  `app/services/target_season_minutes.py`, `target_backtest.py`,
+  `target_preview.py`, `app/errors.py`). `503 season_unavailable` carries
+  `details: {season, published_season, stream}`, built in the tests.
+- The test transport answers the preview only for `POST`, and any other team's
+  roster with `404 resource_not_found`.

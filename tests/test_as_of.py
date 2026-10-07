@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -228,6 +229,32 @@ async def test_slate_and_targets_say_unavailable_team_defense_and_matchup_injuri
         "Unavailable: team defense, injuries.",
     ]
     assert "stale" not in "\n".join(footer(result)).casefold()
+
+
+BACKTEST = {
+    "opponent": "OKC",
+    "qualifiers": [
+        {"base": "shot_zones", "slice_key": "Corner 3", "comparator": "at_or_above", "threshold": 0.4}
+    ],
+}
+
+
+async def test_a_backtest_ends_with_the_previews_footer_and_carries_its_block(call):
+    result = await call("backtest_draft_target", BACKTEST, via=FixtureTransport(provenance="stale"))
+    assert footer(result) == [
+        "Data as of the 2026-09-23 per-36 rates, team defense and assist-location defense, the 2026-09-22 "
+        "play-type defense, shot-zone defense and shot-type defense, and the 2026-09-15 Diets. Sources "
+        "outside Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago, injuries "
+        "retrieved 1 hour ago.",
+        "Stale: Diets (9 days old). State this in the same sentence as any fact drawn from them.",
+    ]
+    assert result.structured_content["provenance"] == load("provenance-stale.json")["targets"]
+
+
+async def test_a_backtest_from_an_older_backend_gets_no_footer(call):
+    result = await call("backtest_draft_target", BACKTEST, via=FixtureTransport())
+    assert "Data as of" not in text_of(result)
+    assert "data_as_of" not in result.structured_content
 
 
 async def test_the_slate_carries_its_own_block_and_ties_each_game_to_its_matchups_reads(call):
@@ -596,3 +623,23 @@ async def test_the_vocabulary_resource_explains_the_as_of_line(server_for, trans
         "retrieval age; **freshness not reported** after that age means StatsPlus read the source then but gave "
         "it no fresh or stale verdict (e.g. one player-pool provider answered and another did not)."
     ) in text
+
+
+async def test_a_past_season_backtest_footer_names_its_season(call):
+    # 2026-10-05: 2026-27 is published and the default Backtest reads 2025-26's retained Publications.
+    generation = load("provenance-fresh.json")["targets"]["generation"]
+    body = {
+        **load("targets-preview-okc.json"),
+        "season": "2025-26",
+        "season_reason": "default",
+        "published_season": "2026-27",
+        "today": None,
+        "provenance": {"generation": generation, "sources": {}},
+    }
+    via = FixtureTransport({"/user/targets/preview": lambda request: httpx.Response(200, json=body)})
+    october = datetime(2026, 10, 5, 16, 0, tzinfo=UTC).timestamp
+    result = await call("backtest_draft_target", BACKTEST, via=via, clock=october)
+    assert footer(result) == [
+        "Data as of the 2025-26 season's 2026-09-23 per-36 rates, Diets, team defense and assist-location "
+        "defense, and the 2025-26 season's 2026-09-22 play-type defense, shot-zone defense and shot-type defense."
+    ]

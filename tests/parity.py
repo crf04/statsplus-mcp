@@ -24,9 +24,11 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "opponent_rank": (r"\branks? {v}(?![\d.\-–])",),
     "rank_in_base": (r"\(#{v} in ",),
     "game_count": (r"\b{v} games\b",),
-    "games": (r"(?<![\d.]){v} games\b",),
+    "games": (r"(?<![\d.]){v} games?\b",),
     "excluded_thin": (r"\({v} thin\b",),
     "live_count": (r"\b{v} live\b",),
+    "players": (r"(?<![\d.]){v} players?\b",),
+    "fit_count": (r"(?<![\d.]){v} opposing players?\b",),
     "last_n": (r"\b[Ll]ast {v}\b",),
 }
 
