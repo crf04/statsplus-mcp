@@ -220,6 +220,8 @@ def build_server(
         except APIError as error:
             outcome = "error"
             error_text = f"StatsPlus returned an error ({error.status} {error.code}): {error.message}"
+            if error.code == "season_unavailable":
+                error_text = backtest.season_unavailable_text(error)
         except Exception:
             log(response_size=0, cache_hit=cache_hit, outcome="error")
             raise
@@ -391,6 +393,13 @@ def build_server(
             StatColumn | None,
             Field(description="The column players are ordered by; one of `columns`. Default: the first."),
         ] = None,
+        season: Annotated[
+            backtest.Season | None,
+            Field(
+                description="'2025-26' or '2026-27'; no other season is available. Omit for the 2025-26 "
+                "default season. A past season says nothing about today's players.",
+            ),
+        ] = None,
     ) -> CallToolResult:
         # Per-user and uncached, like the Lab's previews; nothing is saved.
         async def work() -> ToolOutput:
@@ -404,6 +413,7 @@ def build_server(
                 player_minutes=player_minutes,
                 columns=columns,
                 graded_by=graded_by,
+                season=season,
             )
 
         return await call(
@@ -419,6 +429,7 @@ def build_server(
                 "player_minutes": player_minutes,
                 "columns": columns,
                 "graded_by": graded_by,
+                "season": season,
             },
             work=work,
         )

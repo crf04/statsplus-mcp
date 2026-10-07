@@ -1,5 +1,7 @@
 {
   "season": "2025-26",
+  "season_reason": "default",
+  "published_season": "2025-26",
   "players": [
     {
       "player_id": 1628983,

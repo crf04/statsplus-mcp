@@ -151,5 +151,19 @@ The two Draft Target fixtures (crf04/statsplus-mcp#10) follow the backend's
 - The roster holds Jalen Williams and Jaylin Williams, so a defender named
   "Williams" is ambiguous. Chet Holmgren's `player_id` (1631096) is the one the
   preview body's defender carries.
+- `season_reason` and the `season` request field follow the same sections at
+  crf04/statsplus-backend `47aabed8` (crf04/statsplus-backend#332). Both bodies
+  carry `default`, the omitted-season reason of the fixed 2025-26/2026-27 pair
+  (crf04/statsplus#104 comment 5986481340); `games_considered.played` (12) is at
+  least the thin-season cut-off of 10. A `requested` body, the legacy
+  `published` and `fallback_no_games` reasons, a past-season `today: null`, a
+  thin 2026-27 and `503 season_unavailable` are built in the tests.
+- The roster's `season_reason` and `published_season`, the roster's optional
+  `season` query, and the Backtest body's `published_season` follow the additive
+  contract on crf04/statsplus#104 (comment 5976509673), checked against
+  crf04/statsplus-backend `d27715f6` (`app/routes/team_routes.py`,
+  `app/services/target_season_minutes.py`, `target_backtest.py`,
+  `target_preview.py`, `app/errors.py`). `503 season_unavailable` carries
+  `details: {season, published_season, stream}`, built in the tests.
 - The test transport answers the preview only for `POST`, and any other team's
   roster with `404 resource_not_found`.

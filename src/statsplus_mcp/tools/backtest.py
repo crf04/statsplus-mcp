@@ -12,11 +12,11 @@ import math
 from collections.abc import Callable
 from decimal import ROUND_HALF_UP, Decimal
 from difflib import get_close_matches
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import BaseModel, Field
 
-from statsplus_mcp.api import StatsPlusAPI
+from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import (
     Candidate,
     needs_choice_lines,
@@ -43,7 +43,11 @@ DESCRIPTION = (
     "every player who faced the opponent that season and meets every Qualifier on his season Diet shares, "
     "his games against it and his mean difference from his own season average in each stat column, the "
     "summary over all those games, how many of the opponent's games the Conditions kept, and how many "
-    "opposing players fit on today's Slate. To tune a Draft, call again with one thing changed. Per-game "
+    "opposing players fit on today's Slate. `season` is '2025-26' or '2026-27' (no other season is "
+    "available); omitted, the Backtest reads the 2025-26 default season, and says which season and why. A "
+    "past-season Backtest uses that season's shares, games "
+    "and averages throughout and says nothing about today's players. To tune a Draft, call again with one "
+    "thing changed. Per-game "
     "rows are not listed; use query_game_logs for them. Cannot answer: picks, predictions or "
     "probabilities; creating, editing or saving Targets; sweeping or ranking many Drafts (one Draft per "
     "call)."
@@ -112,6 +116,7 @@ async def run(
     player_minutes: int | None = None,
     columns: list[str] | None = None,
     graded_by: str | None = None,
+    season: str | None = None,
 ) -> ToolOutput:
     for name, value in (("from_date", from_date), ("to_date", to_date)):
         if not valid_date(value):
@@ -128,11 +133,12 @@ async def run(
 
     conditions: dict[str, Any] = {"from": from_date, "to": to_date, "player_minutes": player_minutes}
     defender_name = None
+    roster: dict[str, Any] = {}
     if defender is not None:
-        found = await _defender(api, tricode, defender.name)
+        found = await _defender(api, tricode, defender.name, season)
         if isinstance(found, ToolOutput):
             return found
-        player_id, defender_name = found
+        player_id, defender_name, roster = found
         conditions["defender"] = {
             "player_id": player_id,
             "comparator": defender.comparator,
@@ -144,24 +150,59 @@ async def run(
         draft["conditions"] = conditions
     if columns:
         draft["stat_preferences"] = {"columns": list(columns), "graded_by": graded_by or columns[0]}
+    # The defender was resolved in the roster's selected season, so the Backtest reads that same
+    # season even when the default rule chose it; its reason is then the roster's, not "requested".
+    pinned = season or roster.get("season")
+    if pinned:
+        draft["season"] = pinned
     body = await api.target_preview(draft)
+    if not season and roster.get("season") == body.get("season") and roster.get("season_reason"):
+        body = {**body, "season_reason": roster["season_reason"]}
+        body.setdefault("published_season", roster.get("published_season"))
     data = _data(body, defender_name, columns, graded_by)
     return read_from(body, ToolOutput(data, _lines(data)))
+
+
+def season_unavailable_text(error: APIError) -> str:
+    """`503 season_unavailable` in words: unavailable is not empty (crf04/statsplus#104).
+
+    Its `details` name the season and the stream; when 2026-27 is unavailable, the 2025-26 default
+    season may still be read. 2025-26 has no earlier season to point to.
+    """
+
+    details = error.details
+    season, stream = details.get("season"), details.get("stream")
+    if not (season and stream):
+        cause = error.message
+    else:
+        cause = f"StatsPlus cannot read the {season} {stream} data."
+        if season != DEFAULT_SEASON and season in SEASONS:
+            cause += f" The {DEFAULT_SEASON} default season may be read by omitting `season`."
+    return (
+        f"That season's data is unavailable, so there is no Backtest to report: {cause} "
+        "This is not a finding that nobody fits."
+    )
 
 
 def _error(message: str, field: str) -> ToolOutput:
     return ToolOutput({"error": field}, [message], error=True)
 
 
-async def _defender(api: StatsPlusAPI, tricode: str, name: str) -> tuple[int, str] | ToolOutput:
-    """The defender's canonical id and name on the opponent's season roster, or what to say instead."""
+async def _defender(
+    api: StatsPlusAPI, tricode: str, name: str, requested: str | None
+) -> tuple[int, str, dict[str, Any]] | ToolOutput:
+    """The defender's canonical id and name on the opponent's roster, with the roster, or what to say instead.
 
-    roster = await api.team_season_minutes(tricode)
+    The roster takes the Backtest's season rule (crf04/statsplus#104): the requested season, else the
+    2025-26 default season.
+    """
+
+    roster = await api.team_season_minutes(tricode, requested)
     season = roster.get("season") or "this season"
     players = roster.get("players") or []
     found = resolve_player(name, [Candidate(p["name"], tricode, p["player_id"]) for p in players])
     if found.player is not None:
-        return found.player.key, found.player.name
+        return found.player.key, found.player.name, roster
     if found.needs_choice:
         return ToolOutput(
             {"needs_choice": found.needs_choice, "reason": found.reason}, needs_choice_lines(name, found)
@@ -327,6 +368,49 @@ def _condition_words(
     return words
 
 
+# The only seasons a Backtest reads, and the one it reads when none is requested (crf04/statsplus#104,
+# amended by the user's "just have 2025-26 and 26-27 ... default to 25-26 for now").
+Season = Literal["2025-26", "2026-27"]
+SEASONS = get_args(Season)
+DEFAULT_SEASON = "2025-26"
+
+# Fewer opponent games than this in 2026-27 is a thin season: the limit line says the 2025-26 default
+# season can be read instead. A thin 2025-26 has no other season to point to.
+THIN_SEASON_GAMES = 10
+
+
+# Per `season_reason`: how the season opens the sentence holding the numbers, and why `today` is null.
+# The backend nulls `today` for an idle opponent and for any past or retained read; only a past
+# season (a fallback, or a season other than `published_season`) names the cause.
+_NO_TODAY = (
+    "StatsPlus sent no fit count ({opponent} may have no game on the current Slate, or this Backtest read "
+    "retained data, which says nothing about today's players)"
+)
+# `published` and `fallback_no_games` are the reasons a backend from before the fixed season pair
+# still sends; they keep their words.
+_SEASON_WORDS: dict[str | None, tuple[str, str]] = {
+    "default": ("{season} default season record", _NO_TODAY),
+    "fallback_no_games": (
+        "{season} record, because {next_season} has no games yet",
+        "no fit count, because a {season} Backtest says nothing about today's players",
+    ),
+    "published": ("{season} record (the published season)", _NO_TODAY),
+    "requested": ("{season} record, as requested", _NO_TODAY),
+}
+
+
+def _season_words(
+    season: str | None, reason: str | None, published: str | None, opponent: str | None
+) -> tuple[str, str]:
+    """(the season and why, opening the sentence that states the numbers; why there is no fit count)."""
+
+    basis, no_today = _SEASON_WORDS.get(reason, ("{season} record", _NO_TODAY))
+    if published and season != published:
+        no_today = _SEASON_WORDS["fallback_no_games"][1]  # a past season, whatever chose it
+    values = {"season": season, "next_season": published or "the next season", "opponent": opponent}
+    return basis.format(**values), no_today.format(**values)
+
+
 def _data(
     body: dict[str, Any],
     defender_name: str | None,
@@ -386,8 +470,10 @@ def _data(
     kept_played = body.get("games_considered") or {}
     today = body.get("today")
     limits = _limits(season, opponent, kept_played, players)
+    basis, no_today = _season_words(season, body.get("season_reason"), body.get("published_season"), opponent)
     data: dict[str, Any] = {
         "season": season,
+        "season_basis": basis,
         "draft": {
             "title": target.get("title"),
             "opponent": opponent,
@@ -404,6 +490,7 @@ def _data(
         "games_considered": {"played": kept_played.get("played"), "kept": kept_played.get("kept")},
         "players": players,
         "today": None if today is None else _today(today),
+        "today_missing": None if today is not None else no_today,
         "proxy": body.get("proxy"),
         "limits": limits,
     }
@@ -422,12 +509,21 @@ def _today(today: dict[str, Any]) -> dict[str, Any]:
 
 
 def _limits(
-    season: str | None, opponent: str | None, considered: dict[str, Any], players: list[dict[str, Any]]
+    season: str | None,
+    opponent: str | None,
+    considered: dict[str, Any],
+    players: list[dict[str, Any]],
 ) -> list[str]:
     limits = []
-    if not considered.get("played"):
+    played = considered.get("played")
+    previous = f"the {DEFAULT_SEASON} default season is available by omitting `season`."
+    thin = season in SEASONS and season != DEFAULT_SEASON and (played or 0) < THIN_SEASON_GAMES
+    if thin and played:
+        limits.append(f"{opponent} has played {_count(played, 'game')} in {season}; {previous}")
+    if not played:
         limits.append(
-            f"{opponent} has played no Regular Season games in {season} yet, so the Backtest is empty."
+            f"{opponent} has played no Regular Season games in {season} yet, so the Backtest is empty"
+            + (f"; {previous}" if thin else ".")
         )
     elif not considered.get("kept"):
         limits.append(f"The Conditions keep none of {opponent}'s {season} games, so the Backtest is empty.")
@@ -461,7 +557,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
     lines = [
         f"{season} Backtest of the Draft Target '{draft['title']}' (opponent {opponent}; Qualifiers: {rules}; "
         f"Conditions: {conditions}). Nothing was saved.",
-        f"{season}: {_count(summary['players'], 'player')} fit, over {_count(summary['games'], 'game')} against "
+        f"{d['season_basis']}: {_count(summary['players'], 'player')} fit, over {_count(summary['games'], 'game')} against "
         f"{opponent}; "
         f"{opponent} games: played {considered['played']}, kept {considered['kept']} by the Conditions.",
     ]
@@ -484,7 +580,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         )
     today = d["today"]
     if today is None:
-        lines.append(f"Today: {opponent} has no game on the current Slate.")
+        lines.append(f"Today: {d['today_missing']}.")
     else:
         tip = f", {today['tip']}" if today["tip"] else ""
         lines.append(

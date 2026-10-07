@@ -179,8 +179,8 @@ class StatsPlusAPI:
     async def targets_resolve(self, date: str | None) -> dict[str, Any]:
         return await self.get("/user/targets/resolve", [("date", date)] if date else [])
 
-    async def team_season_minutes(self, tricode: str) -> dict[str, Any]:
-        return await self.get(f"/teams/{tricode}/season-minutes")
+    async def team_season_minutes(self, tricode: str, season: str | None = None) -> dict[str, Any]:
+        return await self.get(f"/teams/{tricode}/season-minutes", [("season", season)] if season else [])
 
     async def target_preview(self, draft: dict[str, Any]) -> dict[str, Any]:
         return await self.post("/user/targets/preview", draft)
