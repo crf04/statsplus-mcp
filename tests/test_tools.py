@@ -81,8 +81,14 @@ def test_parity_finds_a_number_only_in_its_labelled_context():
 
 async def test_parity_catches_a_rank_dropped_from_the_text(call):
     result = await call("get_slate", {"date": DATE})
-    text = text_of(result).replace("opponent ranks 5 in", "opponent in")
-    assert "$.top[0].driver.opponent_rank=5" in missing_from_text(result.structured_content, text)
+    text = text_of(result)
+    assert missing_from_text(result.structured_content, text) == []
+    dropped = text.replace("Isolation 14% (CHA ranks 6, +12% vs league)", "Isolation 14%")
+    assert dropped != text
+    assert any(
+        m.startswith("$.top[0].bases[2].slices[1]: no line states all of")
+        for m in missing_from_text(result.structured_content, dropped)
+    )
 
 
 def test_parity_checks_each_entry_on_its_own_line():
@@ -137,8 +143,9 @@ async def test_structured_content_only_for_an_apps_client(call, key):
 async def test_results_stay_well_under_the_size_limit(call, key):
     result = await call(tool_name(key), CALLS[key])
     size = len(text_of(result)) + len(json.dumps(result.structured_content))
-    # An Unscheduled Matchup reads all 15 scoreable markets, as the route sends them (~18k chars).
-    assert size < MAX_RESULT_CHARS / 5
+    # An Unscheduled Matchup reads all 15 scoreable markets, as the route sends them (~18k chars). A Slate
+    # lists each ranked player's whole Diet in three Bases (~5k chars each), so up to ten stay under a third.
+    assert size < MAX_RESULT_CHARS / (3 if key == "get_slate" else 5)
 
 
 @pytest.mark.parametrize("key", list(CALLS))
@@ -191,66 +198,218 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
 # --- get_slate --------------------------------------------------------------
 
 
+def _cade(data):
+    return next(e for e in data["top"] if e["player"] == "Cade Cunningham")
+
+
+def _base(entry, label):
+    return next(b for b in entry["bases"] if b["base"] == label)
+
+
+def _slice(entry, base, label):
+    return next(s for s in _base(entry, base)["slices"] if s["slice"] == label)
+
+
 async def test_slate_shape_and_parallel_matchups(call, transport):
     result = await call("get_slate", {"date": DATE})
     data = result.structured_content
     assert set(data) >= {"date", "games", "game_count", "top", "excluded_thin", "limits", "score_window"}
+    assert data["ranking"] == "player"
     assert data["games"] == [
         {"label": "DET @ CHA", "tip": None, "state": "final"},
         {"label": "BOS @ WAS", "tip": None, "state": "final"},
     ]
     assert transport.paths().count("/api/games/matchup") == 2
     first = data["top"][0]
-    assert set(first) == {"player", "team", "game", "market", "base", "component", "driver", "rank_in_base"}
-    assert first == {
+    assert set(first) == {
+        "player",
+        "team",
+        "opponent",
+        "game",
+        "home",
+        "season_scoring",
+        "score",
+        "bases",
+    }
+    assert {k: v for k, v in first.items() if k != "bases"} == {
         "player": "Cade Cunningham",
         "team": "DET",
+        "opponent": "CHA",
         "game": "DET @ CHA",
-        "market": "PTS",
-        "base": "Play types",
-        "component": {"value": 0.12, "label": "+12% vs league (favourable)"},
-        # CHA ranks 26th (1 = allows the fewest) on PnR ball handler points: 31 - 26 = 5.
-        "driver": {
-            "slice": "PnR ball handler",
-            "metric": "PnR ball handler points allowed per 48",
-            "opponent_rank": 5,
-            "filter": "Play type: PnR ball handler",
-            "filter_match": "nearest",
-            "nearest_reason": "PnR ball handler filter ranks points per possession; "
-            "the Matchup ranked points allowed per 48",
-        },
-        "rank_in_base": 1,
+        "home": False,
+        "season_scoring": 25.8,
+        "score": {"value": 0.08, "label": "+8% vs league (favourable)"},
+    }
+    assert [b["base"] for b in first["bases"]] == ["Shot types", "Shot zones", "Play types"]
+    assert [b["component"] for b in first["bases"]] == [
+        {"value": 0.05, "label": "+5% vs league (favourable)", "thin": False},
+        {"value": 0.07, "label": "+7% vs league (favourable)", "thin": False},
+        {"value": 0.12, "label": "+12% vs league (favourable)", "thin": False},
+    ]
+    assert all(set(b) == {"base", "component", "slices", "driver"} for b in first["bases"])
+    assert _base(first, "Play types")["driver"] == {
+        "slice": "PnR ball handler",
+        "metric": "PnR ball handler points allowed per 48",
+        "opponent_rank": 5,  # CHA ranks 26th (1 = allows the fewest) on PnR ball handler points: 31 - 26 = 5.
+        "filter": "Play type: PnR ball handler",
+        "filter_match": "nearest",
+        "nearest_reason": "PnR ball handler filter ranks points per possession; "
+        "the Matchup ranked points allowed per 48",
+    }
+    text = text_of(result)
+    assert "1. Cade Cunningham (DET away at CHA, DET @ CHA, 25.8 PPG): +8% vs league (favourable)." in text
+    assert "5. Jordan Poole (WAS home vs BOS, BOS @ WAS, 20.5 PPG)" in text
+
+
+async def test_slate_ranks_players_by_their_blend_and_counts_thin(call):
+    data = (await call("get_slate", {"date": DATE})).structured_content
+    top = data["top"]
+    # Each player once, by his Season PTS Blend, highest first.
+    assert [(e["player"], e["score"]["value"]) for e in top] == [
+        ("Cade Cunningham", 0.08),
+        ("Jaylen Brown", 0.0733),
+        ("Jalen Duren", 0.0633),
+        ("Jayson Tatum", 0.04),
+        ("Jordan Poole", 0.02),
+        ("LaMelo Ball", 0.0133),
+    ]
+    # Favourable only: Miles Bridges' Blend is -0.0033. Ron Holland II's is thin: counted, never listed.
+    assert all(e["player"] not in ("Miles Bridges", "Ron Holland II") for e in top)
+    assert data["excluded_thin"] == 1
+    assert "A thin score is excluded from the ranking." in data["limits"]
+    assert "rank_in_base" not in json.dumps(top)
+    # Points only: Cade's favourable AST component via Assist locations is not a strip.
+    assert {b["base"] for e in top for b in e["bases"]} == {"Shot types", "Shot zones", "Play types"}
+
+
+async def test_slate_returns_at_most_the_top_players(call, monkeypatch):
+    from statsplus_mcp.tools import slate
+
+    monkeypatch.setattr(slate, "TOP_PLAYERS", 2)
+    data = (await call("get_slate", {"date": DATE})).structured_content
+    assert [e["player"] for e in data["top"]] == ["Cade Cunningham", "Jaylen Brown"]
+    assert any(limit.startswith("Top 2 players") for limit in data["limits"])
+
+
+async def test_slate_lists_every_diet_slice_largest_share_first(call):
+    cade = _cade((await call("get_slate", {"date": DATE})).structured_content)
+    assert _base(cade, "Shot types")["slices"] == [
+        {"slice": "Pull-ups", "share": "47%", "opponent_rank": 27, "vs_league": "-15%"},
+        {"slice": "Less Than 10 ft", "share": "35%", "opponent_rank": 9, "vs_league": "+8%"},
+        {"slice": "Catch & shoot", "share": "18%", "opponent_rank": 15, "vs_league": "+0.7%"},
+    ]
+    assert [(s["slice"], s["share"]) for s in _base(cade, "Shot zones")["slices"]] == [
+        ("Restricted area", "31%"),
+        ("Above-break 3", "26%"),
+        ("Mid-range", "21%"),
+        ("Paint (non-RA)", "18%"),
+        ("Corner 3", "4%"),
+    ]
+    # All eleven play types of his Diet are present, including the 1% and 2% slices.
+    assert [(s["slice"], s["share"]) for s in _base(cade, "Play types")["slices"]] == [
+        ("PnR ball handler", "37%"),
+        ("Isolation", "14%"),
+        ("Misc", "14%"),
+        ("Transition", "13%"),
+        ("Spot up", "8%"),
+        ("Handoff", "5%"),
+        ("Post up", "3%"),
+        ("Cut", "2%"),
+        ("Off screen", "2%"),
+        ("PnR roll man", "1%"),
+        ("Putback", "1%"),
+    ]
+
+
+async def test_slate_picks_each_slices_row_by_the_driver_rule(call):
+    cade = _cade((await call("get_slate", {"date": DATE})).structured_content)
+    # CHA Misc: the scored PTS row (14th, -1.95%) beats the possessions row (22nd, +8.45%), although the
+    # possessions row is further from league average. Rank 31 - 14 = 17.
+    assert _slice(cade, "Play types", "Misc") == {
+        "slice": "Misc",
+        "share": "14%",
+        "opponent_rank": 17,
+        "vs_league": "-2%",
+    }
+    # CHA Pull-ups bears on PTS in two scored rows (2PT: 4th, -14.95%; 3PT: 11th, -5.85%): the furthest wins.
+    assert _slice(cade, "Shot types", "Pull-ups")["opponent_rank"] == 27
+    # CHA Handoff: possessions 12th (-4.55%), points 30th (+18.85%).
+    assert _slice(cade, "Play types", "Handoff") == {
+        "slice": "Handoff",
+        "share": "5%",
+        "opponent_rank": 1,
+        "vs_league": "+19%",
     }
 
 
-async def test_slate_ranks_each_base_on_its_own_and_excludes_thin(call):
-    data = (await call("get_slate", {"date": DATE})).structured_content
-    top = data["top"]
-    # Each Base keeps its own top three, so a player appears once per strong Base.
-    by_base: dict[str, list] = {}
-    for entry in top:
-        by_base.setdefault(entry["base"], []).append(entry)
-    assert all(len(entries) <= 3 for entries in by_base.values())
-    assert [e["rank_in_base"] for e in by_base["Shot zones"]] == [1, 2, 3]
-    cade = {(e["market"], e["base"]) for e in top if e["player"] == "Cade Cunningham"}
-    assert cade == {("PTS", "Play types"), ("PTS", "Shot zones"), ("PTS", "Shot types")}
-    # Sorted by component value across Bases.
-    values = [e["component"]["value"] for e in top]
-    assert values == sorted(values, reverse=True)
-    # Ron Holland II's points components are all thin: excluded, counted, never listed.
-    assert data["excluded_thin"] == 3
-    assert all(e["player"] != "Ron Holland II" for e in top)
-    assert "Thin components are excluded from the ranking." in data["limits"]
-    # Points only: Cade's favourable AST component via Assist locations is not ranked.
-    assert {e["market"] for e in top} == {"PTS"}
-    assert "Assist locations" not in by_base and "Traditional" not in by_base
+def _cha_play_type_rows(transport, keep):
+    matchup = load("matchup-0022501151.json")
+    cha = next(t for t in matchup["teams"] if t["tricode"] == "CHA")
+    cha["defense_sheet"]["play_types"] = [r for r in cha["defense_sheet"]["play_types"] if keep(r["key"])]
+    transport.matchups["0022501151"] = matchup
+
+
+async def test_slate_slice_without_an_opponent_row_has_no_rank(call):
+    transport = FixtureTransport()
+    # CHA reports nothing for Cut, and only possessions (12th, -4.55%) for Handoff.
+    _cha_play_type_rows(transport, lambda key: key not in ("Cut:POSS", "Cut:PTS", "Handoff:PTS"))
+    result = await call("get_slate", {"date": DATE}, via=transport)
+    cade = _cade(result.structured_content)
+    assert _slice(cade, "Play types", "Cut") == {
+        "slice": "Cut",
+        "share": "2%",
+        "opponent_rank": None,
+        "vs_league": None,
+    }
+    assert _slice(cade, "Play types", "Handoff") == {
+        "slice": "Handoff",
+        "share": "5%",
+        "opponent_rank": 19,
+        "vs_league": "-5%",
+    }
+    text = text_of(result)
+    assert "Cut 2% (no opponent row)" in text and "None" not in text
+    assert missing_from_text(result.structured_content, text) == []
+
+
+async def test_slate_carries_a_thin_component_and_says_so(call):
+    matchup = load("matchup-0022501151.json")
+    cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
+    cade["scores"]["PTS"]["season"]["components"]["shot_zones"]["thin"] = True
+    transport = FixtureTransport()
+    transport.matchups["0022501151"] = matchup
+    result = await call("get_slate", {"date": DATE}, via=transport)
+    entry = _cade(result.structured_content)
+    assert _base(entry, "Shot zones")["component"] == {
+        "value": 0.07,
+        "label": "+7% vs league (favourable)",
+        "thin": True,
+    }
+    assert _base(entry, "Shot types")["component"]["thin"] is False
+    assert "Shot zones +7% vs league (favourable) (thin): Restricted area 31%" in text_of(result)
+
+
+async def test_slate_season_scoring_is_shown_to_one_decimal(call):
+    matchup = load("matchup-0022501151.json")
+    duren = next(p for p in matchup["players"] if p["name"] == "Jalen Duren")
+    duren["season_scoring"] = 12
+    cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
+    cade["season_scoring"] = None
+    transport = FixtureTransport()
+    transport.matchups["0022501151"] = matchup
+    result = await call("get_slate", {"date": DATE}, via=transport)
+    top = {e["player"]: e for e in result.structured_content["top"]}
+    assert top["Jalen Duren"]["season_scoring"] == 12.0 and top["Cade Cunningham"]["season_scoring"] is None
+    text = text_of(result)
+    assert "Jalen Duren (DET away at CHA, DET @ CHA, 12.0 PPG)" in text
+    assert "Cade Cunningham (DET away at CHA, DET @ CHA)" in text
+    assert missing_from_text(result.structured_content, text) == []
 
 
 async def test_slate_names_the_nearest_filter_for_a_shot_zone(call):
     result = await call("get_slate", {"date": DATE})
-    top = result.structured_content["top"]
-    zone = next(e for e in top if e["player"] == "Cade Cunningham" and e["base"] == "Shot zones")
-    assert zone["driver"] == {
+    cade = _cade(result.structured_content)
+    assert _base(cade, "Shot zones")["driver"] == {
         "slice": "Restricted area",
         "metric": "Restricted area field goals made allowed per 48",
         "opponent_rank": 6,
@@ -259,8 +418,14 @@ async def test_slate_names_the_nearest_filter_for_a_shot_zone(call):
         "nearest_reason": "Less Than 10 ft filter ranks 2PT makes allowed per 48; "
         "the Matchup ranked Restricted area field goals made allowed per 48",
     }
-    exact = next(e for e in top if e["base"] == "Shot types")
-    assert exact["driver"]["filter_match"] == "exact" and "nearest_reason" not in exact["driver"]
+    exact = _base(cade, "Shot types")["driver"]
+    assert exact == {
+        "slice": "Pull-ups",
+        "metric": "Pull-ups 2PT makes allowed per 48",
+        "opponent_rank": 27,
+        "filter": "Shot type: Pull-up 2s",
+        "filter_match": "exact",
+    }
     text = text_of(result)
     assert "nearest filter: Shot type: Less Than 10 ft (" in text
     assert "game-log filter" not in text
@@ -269,17 +434,17 @@ async def test_slate_names_the_nearest_filter_for_a_shot_zone(call):
 async def test_slate_with_sheet_filters_carries_the_exact_row(call):
     result = await call("get_slate", {"date": DATE}, sheet_filters=True)
     top = result.structured_content["top"]
-    first = top[0]["driver"]
-    assert first == {
+    cade = top[0]
+    assert _base(cade, "Play types")["driver"] == {
         "slice": "PnR ball handler",
         "metric": "PnR ball handler points allowed per 48",
         "opponent_rank": 5,
         "row": "sheet:play_types:PRBallHandler:PTS",
         "filter_match": "exact",
     }
-    zone = next(e for e in top if e["player"] == "Cade Cunningham" and e["base"] == "Shot zones")
-    assert zone["driver"]["row"] == "sheet:shot_zones:Restricted Area:FGM"
-    assert all("filter" not in e["driver"] and e["driver"]["filter_match"] == "exact" for e in top)
+    assert _base(cade, "Shot zones")["driver"]["row"] == "sheet:shot_zones:Restricted Area:FGM"
+    drivers = [b["driver"] for e in top for b in e["bases"]]
+    assert all("filter" not in d and d["filter_match"] == "exact" for d in drivers)
     assert "nearest" not in text_of(result)
 
 
