@@ -26,13 +26,14 @@ VS = {"filter": "Play type: PnR ball handler", "ranks": [1, 8]}
 
 
 @pytest.mark.parametrize(
-    ("arguments", "send_date_to", "expected"),
+    ("arguments", "send_date_to", "expected", "query"),
     [
-        ({}, False, [("player_name", "Cade Cunningham")]),
+        ({}, False, [("player_name", "Cade Cunningham")], b"player_name=Cade+Cunningham"),
         (
             {"last_n": 10, "season": "2024-25"},
             False,
             [("player_name", "Cade Cunningham"), ("season_filter", "2024-25"), ("game_filter", "10")],
+            b"player_name=Cade+Cunningham&season_filter=2024-25&game_filter=10",
         ),
         (
             {"vs": [VS], "last_n": 10, "date": "2026-04-10"},
@@ -45,14 +46,18 @@ VS = {"filter": "Play type: PnR ball handler", "ranks": [1, 8]}
                 ("teams_against[]", "PRBallHandler"),
                 ("rank_filter[]", "1,8"),
             ],
+            b"player_name=Cade+Cunningham&season_filter=2025-26&game_filter=10&date_to=2026-04-09"
+            b"&teams_against%5B%5D=PRBallHandler&rank_filter%5B%5D=1%2C8",
         ),
     ],
 )
-async def test_no_new_filter_sends_todays_request(call, transport, arguments, send_date_to, expected):
+async def test_no_new_filter_sends_todays_request(call, transport, arguments, send_date_to, expected, query):
     data = (
         await call("query_game_logs", {**PLAYER, **arguments}, send_date_to=send_date_to)
     ).structured_content
     assert sent(transport) == expected
+    request = next(r for r in transport.requests if r.url.path == "/api/games/game_logs")
+    assert request.url.query == query
     assert not {"minutes", "location", "opponent", "with", "without", "teammate_basis"} & set(data["applied"])
     assert not any("do not change the season averages" in limit for limit in data["limits"])
 
@@ -308,3 +313,14 @@ async def test_minutes_must_be_whole_numbers_not_booleans_or_strings(call, trans
     result = await call("query_game_logs", {**PLAYER, "minutes": minutes})
     assert result.is_error
     assert transport.requests == []
+
+
+async def test_a_teammate_the_player_list_has_with_other_case_and_accents_is_not_probed(call):
+    transport = FixtureTransport(
+        {"/games/game_logs": lambda r: httpx.Response(200, json=load("game-logs-cade-cunningham.json"))}
+    )
+    await call("query_game_logs", {**PLAYER, "with": ["nikola jokic"]}, via=transport)
+    assert transport.game_log_params() == [
+        [("player_name", "Cade Cunningham"), ("players_on[]", "nikola jokic")]
+    ]
+    assert transport.paths() == ["/api/games/game_logs", "/api/players"]
