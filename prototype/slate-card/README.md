@@ -13,5 +13,6 @@ Rounds: A-D layouts (ranked board, game board, spotlight + heatmap, Base lanes);
 
 **E, Diet strips.** Players ranked by Season PTS Matchup Score; each Base is one bar of his Diet, cut by
 his share of each slice and coloured by what the opponent allows in it (green = more than league,
-red = less). Big green blocks read as "his volume where they leak". E1-E4 were not chosen. The Matchup
-card (M1-M3, from G) has no verdict yet.
+red = less). Big green blocks read as "his volume where they leak". E1-E4 were not chosen.
+
+**Matchup card: M1, court sheet** (Chris, 2026-10-08). M2 and M3 were not chosen.
