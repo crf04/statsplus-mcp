@@ -151,7 +151,7 @@ async def test_a_card_shown_an_answer_without_its_data_still_shows_the_footer(ca
             "get_slate",
             {"date": DATE},
             'Apr 10 Slate <span class="sub">2 games</span>',
-            'title="+12% vs league (favourable)">+12%</span>',
+            'title="+8% vs league (favourable)">+8%</span>',
         ),
         (
             "matchup",

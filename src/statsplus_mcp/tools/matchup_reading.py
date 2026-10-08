@@ -120,6 +120,18 @@ def diet_shares(player: dict[str, Any], base: str) -> dict[str, float]:
     return shares
 
 
+def _market_rows(opponent: dict[str, Any], base: str, market: str) -> list[dict[str, Any]]:
+    """The opponent's Defense Sheet rows in a Base that bear on a market and carry a rank and a % vs league."""
+
+    return [
+        row
+        for row in (opponent.get("defense_sheet") or {}).get(base) or []
+        if market in (row.get("markets") or [])
+        and (row.get("season") or {}).get("rank") is not None
+        and (row.get("season") or {}).get("percent_vs_league_average") is not None
+    ]
+
+
 def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, market: str) -> Driver | None:
     """The opponent's Defense Sheet row behind one component.
 
@@ -129,13 +141,7 @@ def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, mark
     average. Pure selection over backend values.
     """
 
-    rows = [
-        row
-        for row in (opponent.get("defense_sheet") or {}).get(base) or []
-        if market in (row.get("markets") or [])
-        and (row.get("season") or {}).get("rank") is not None
-        and (row.get("season") or {}).get("percent_vs_league_average") is not None
-    ]
+    rows = _market_rows(opponent, base, market)
     scored_rows = [r for r in rows if split_row_key(r["key"])[1] != "POSS"]
     rows = scored_rows or rows
     if not rows:
@@ -151,6 +157,35 @@ def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, mark
         share = shares[top_slice]
     row = max(rows, key=lambda r: abs(r["season"]["percent_vs_league_average"]))
     return Driver(base, row["key"], row["season"], share)
+
+
+def diet_slices(
+    player: dict[str, Any], opponent: dict[str, Any] | None, base: str, market: str
+) -> list[dict[str, Any]]:
+    """Every slice of the player's Diet in a Base, largest share first, against the opponent's row for it.
+
+    The per-slice opponent row follows `driver_for`'s rule applied to one slice: among the opponent's
+    rows for that slice that bear on the market, scored rows over `POSS`, then the one furthest from
+    league average. A slice with no such row (or no opponent) has no rank and no % vs league.
+    """
+
+    rows = _market_rows(opponent, base, market) if opponent else []
+    slices = []
+    for key, share in diet_shares(player, base).items():
+        mine = [r for r in rows if split_row_key(r["key"])[0] == key]
+        mine = [r for r in mine if split_row_key(r["key"])[1] != "POSS"] or mine
+        row = max(mine, key=lambda r: abs(r["season"]["percent_vs_league_average"])) if mine else None
+        slices.append(
+            {
+                "slice": slice_label(base, key),
+                "share": share_text(share),
+                "opponent_rank": flip_matchup_rank(row["season"]["rank"]) if row else None,
+                "vs_league": vs_league_text(row["season"]["percent_vs_league_average"]) if row else None,
+                "_share": share,
+            }
+        )
+    slices.sort(key=lambda s: -s["_share"])
+    return [{k: v for k, v in s.items() if k != "_share"} for s in slices]
 
 
 def components_by_base(window: dict[str, Any]) -> dict[str, dict[str, Any] | None]:
