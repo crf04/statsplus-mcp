@@ -117,3 +117,11 @@ async def test_unscheduled_header_and_closest_match_are_kept(call):
     assert "Closest match to “Cade Cuningham”" in html
     assert "DET vs <b>CHA</b> · Unscheduled Matchup (no scheduled game) · data as of Apr 14" in html
     assert 'aria-label="Shot zones half court"' in html
+
+
+async def test_pts_is_selected_first_even_when_the_markets_arrive_in_another_order(call):
+    structured = (await call("get_matchup", GAME)).structured_content
+    structured["markets"].reverse()
+    html = render_card("matchup", structured)
+    assert '<button type="button" class="tile mk on" data-market="PTS" aria-pressed="true">' in html
+    assert "PTS Matchup Score" in html
