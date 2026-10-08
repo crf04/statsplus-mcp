@@ -63,15 +63,22 @@ for (const j of jobs) {
   const frame = page.frames()[1];
   const overflow = await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   if (overflow) errors.push(`${j.file}: horizontal overflow`);
-  // RC6: assert the Slate card's 8/6 shown-entry switch actually reacts to width
-  // (SHOWN_DESKTOP/SHOWN_PHONE in slate.html), and the game-log legend derives its
-  // label from display.line.source (LINE_SOURCE_LABEL in game-logs.html) rather
-  // than a hard-coded string.
+  // The Slate card shows every ranked player (the tool returns at most 10) at both widths, with one
+  // strip per Base and one segment per Diet slice.
   if (j.card === "slate" && j.structured && j.structured.top) {
     const shown = await frame.locator(".item").count();
-    const expected = Math.min(j.structured.top.length, j.width < 521 ? 6 : 8);
+    const expected = j.structured.top.length;
     if (shown !== expected) errors.push(`${j.file}: expected ${expected} shown Slate items, got ${shown}`);
+    const strips = await frame.locator(".strip").count();
+    const segments = await frame.locator(".seg > span").count();
+    const bases = j.structured.top.flatMap((t) => t.bases);
+    const slices = bases.reduce((n, b) => n + b.slices.length, 0);
+    if (strips !== bases.length || segments !== slices) {
+      errors.push(`${j.file}: expected ${bases.length} strips / ${slices} segments, got ${strips} / ${segments}`);
+    }
   }
+  // The game-log legend derives its label from display.line.source (LINE_SOURCE_LABEL in game-logs.html)
+  // rather than a hard-coded string.
   if (j.card === "game-logs" && j.structured && j.structured.line) {
     const label = { season_average: "Season avg", posted_line: "Line" }[j.structured.line.source] || j.structured.line.source;
     const legend = await frame.locator(".legend").first().innerText().catch(() => "");
