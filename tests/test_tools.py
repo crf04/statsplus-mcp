@@ -251,6 +251,8 @@ async def test_slate_shape_and_parallel_matchups(call, transport):
         "slice": "PnR ball handler",
         "metric": "PnR ball handler points allowed per 48",
         "opponent_rank": 5,  # CHA ranks 26th (1 = allows the fewest) on PnR ball handler points: 31 - 26 = 5.
+        "vs_league": "+14%",
+        "diet_share": "37%",
         "filter": "Play type: PnR ball handler",
         "filter_match": "nearest",
         "nearest_reason": "PnR ball handler filter ranks points per possession; "
@@ -282,13 +284,34 @@ async def test_slate_ranks_players_by_their_blend_and_counts_thin(call):
     assert {b["base"] for e in top for b in e["bases"]} == {"Shot types", "Shot zones", "Play types"}
 
 
-async def test_slate_returns_at_most_the_top_players(call, monkeypatch):
-    from statsplus_mcp.tools import slate
+def _extra_players(transport, blends):
+    """Copies of Jalen Duren named "Extra NN" with these Season PTS Blends, added to DET @ CHA."""
 
-    monkeypatch.setattr(slate, "TOP_PLAYERS", 2)
-    data = (await call("get_slate", {"date": DATE})).structured_content
-    assert [e["player"] for e in data["top"]] == ["Cade Cunningham", "Jaylen Brown"]
-    assert any(limit.startswith("Top 2 players") for limit in data["limits"])
+    matchup = load("matchup-0022501151.json")
+    duren = next(p for p in matchup["players"] if p["name"] == "Jalen Duren")
+    for n, blend in enumerate(blends):
+        extra = json.loads(json.dumps(duren))
+        extra["name"] = f"Extra {n:02d}"
+        extra["scores"]["PTS"]["season"]["blend"] = {"value": blend, "thin": False}
+        matchup["players"].append(extra)
+    transport.matchups["0022501151"] = matchup
+
+
+async def test_slate_returns_exactly_the_top_ten_players(call):
+    transport = FixtureTransport()
+    # Twelve favourable players above the fixture's six: Extra 00 (+20%) down to Extra 11 (+9%).
+    _extra_players(transport, [round(0.2 - 0.01 * n, 2) for n in range(12)])
+    data = (await call("get_slate", {"date": DATE}, via=transport)).structured_content
+    assert [e["player"] for e in data["top"]] == [f"Extra {n:02d}" for n in range(10)]
+    assert [e["score"]["value"] for e in data["top"]][-1] == 0.11
+
+
+async def test_slate_excludes_a_zero_score_as_not_favourable(call):
+    transport = FixtureTransport()
+    _extra_players(transport, [0.0])
+    data = (await call("get_slate", {"date": DATE}, via=transport)).structured_content
+    assert "Extra 00" not in [e["player"] for e in data["top"]]
+    assert len(data["top"]) == 6 and data["excluded_thin"] == 1
 
 
 async def test_slate_lists_every_diet_slice_largest_share_first(call):
@@ -413,6 +436,8 @@ async def test_slate_names_the_nearest_filter_for_a_shot_zone(call):
         "slice": "Restricted area",
         "metric": "Restricted area field goals made allowed per 48",
         "opponent_rank": 6,
+        "vs_league": "+12%",
+        "diet_share": "31%",
         "filter": "Shot type: Less Than 10 ft",
         "filter_match": "nearest",
         "nearest_reason": "Less Than 10 ft filter ranks 2PT makes allowed per 48; "
@@ -423,11 +448,14 @@ async def test_slate_names_the_nearest_filter_for_a_shot_zone(call):
         "slice": "Pull-ups",
         "metric": "Pull-ups 2PT makes allowed per 48",
         "opponent_rank": 27,
+        "vs_league": "-15%",
+        "diet_share": "47%",
         "filter": "Shot type: Pull-up 2s",
         "filter_match": "exact",
     }
     text = text_of(result)
     assert "nearest filter: Shot type: Less Than 10 ft (" in text
+    assert "Top slice Restricted area (31% of his Diet, +12% vs league), opponent ranks 6 in " in text
     assert "game-log filter" not in text
 
 
@@ -439,13 +467,17 @@ async def test_slate_with_sheet_filters_carries_the_exact_row(call):
         "slice": "PnR ball handler",
         "metric": "PnR ball handler points allowed per 48",
         "opponent_rank": 5,
+        "vs_league": "+14%",
+        "diet_share": "37%",
         "row": "sheet:play_types:PRBallHandler:PTS",
         "filter_match": "exact",
     }
     assert _base(cade, "Shot zones")["driver"]["row"] == "sheet:shot_zones:Restricted Area:FGM"
     drivers = [b["driver"] for e in top for b in e["bases"]]
     assert all("filter" not in d and d["filter_match"] == "exact" for d in drivers)
-    assert "nearest" not in text_of(result)
+    text = text_of(result)
+    assert "nearest" not in text
+    assert "Top slice PnR ball handler (37% of his Diet, +14% vs league), opponent ranks 5 in " in text
 
 
 async def test_slate_fan_out_cancels_siblings_when_auth_fails(call):

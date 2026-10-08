@@ -73,6 +73,25 @@ for (const j of jobs) {
     const segments = await frame.locator(".seg > span").count();
     const bases = j.structured.top.flatMap((t) => t.bases);
     const slices = bases.reduce((n, b) => n + b.slices.length, 0);
+    // Segment width must equal its share of the strip (the strip less its 1px gaps), tiny shares included.
+    const widths = await frame.evaluate(() =>
+      [...document.querySelectorAll(".seg")].map((seg) => ({
+        total: seg.getBoundingClientRect().width,
+        widths: [...seg.children].map((c) => c.getBoundingClientRect().width),
+      }))
+    );
+    const strips2 = j.structured.top.flatMap((t) => t.bases.map((b) => b.slices.map((x) => parseFloat(x.share))));
+    widths.forEach((w, n) => {
+      const shares = strips2[n];
+      const sum = shares.reduce((a, b) => a + b, 0);
+      const room = w.total - (shares.length - 1);
+      shares.forEach((sh, k) => {
+        const want = sum ? (room * sh) / sum : 0;
+        if (Math.abs(w.widths[k] - want) > 1) {
+          errors.push(`${j.file}: strip ${n} segment ${k} is ${w.widths[k].toFixed(1)}px, expected ${want.toFixed(1)}px for share ${sh}%`);
+        }
+      });
+    });
     if (strips !== bases.length || segments !== slices) {
       errors.push(`${j.file}: expected ${bases.length} strips / ${slices} segments, got ${strips} / ${segments}`);
     }

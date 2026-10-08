@@ -237,7 +237,17 @@ def _game(game: dict[str, Any], reads: dict[str, Any] | None) -> dict[str, Any]:
 def _driver(full: dict[str, Any] | None) -> dict[str, Any] | None:
     if full is None:
         return None
-    keep = ("slice", "metric", "opponent_rank", "row", "filter", "filter_match", "nearest_reason")
+    keep = (
+        "slice",
+        "metric",
+        "opponent_rank",
+        "vs_league",
+        "diet_share",
+        "row",
+        "filter",
+        "filter_match",
+        "nearest_reason",
+    )
     return {key: full[key] for key in keep if key in full}
 
 
@@ -277,8 +287,14 @@ def _base_line(b: dict[str, Any], opponent: str | None) -> str:
     line += "; ".join(slices) if slices else "no Diet reported"
     drv = b["driver"]
     if drv:
+        facts = []
+        if drv.get("diet_share"):
+            facts.append(f"{drv['diet_share']} of his Diet")
+        if drv.get("vs_league"):
+            facts.append(f"{drv['vs_league']} vs league")
+        detail = f" ({', '.join(facts)})" if facts else ""
         line += (
-            f". Top slice {drv['slice']}, opponent ranks {drv['opponent_rank']} in {drv['metric']}; "
+            f". Top slice {drv['slice']}{detail}, opponent ranks {drv['opponent_rank']} in {drv['metric']}; "
             f"{chain_text(drv)}"
         )
     return line + "."
