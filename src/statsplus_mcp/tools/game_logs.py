@@ -130,7 +130,7 @@ MIN_MINUTES, MAX_MINUTES = 0, 48
 Location = Literal["home", "away"]
 # A plain array with min/max items, not a tuple (see RankRange).
 MinutesRange = Annotated[
-    list[Annotated[int, Field(ge=MIN_MINUTES, le=MAX_MINUTES)]],
+    list[Annotated[int, Field(strict=True, ge=MIN_MINUTES, le=MAX_MINUTES)]],
     Field(
         min_length=2,
         max_length=2,
@@ -238,6 +238,13 @@ async def run(
     if isinstance(found, ToolOutput):
         return found
     body, limits = found.body, found.limits
+    # The backend stops resolving `players_on[]` names once no games are left, so an unknown teammate
+    # can come back inside a successful empty answer: ask for the logs of every teammate /players does
+    # not list exactly (all of them when /players could not be read).
+    listed = {normalize(n) for n in found.players or []}
+    unlisted = [n for n in [*with_names, *without_names] if normalize(n) not in listed]
+    if missing := await _missing_teammates(api, unlisted, season_value):
+        return _teammate_not_found(missing, found.players or [])
 
     rows = sorted(body.get("game_logs") or [], key=lambda r: str(r.get("GAME_DATE", "")))
     averages = (body.get("averages") or [None])[0]
@@ -288,9 +295,9 @@ async def run(
     if extra:
         used = [k for k in ("minutes", "location", "opponent") if k in extra]
         used += ["teammate"] if "teammate_basis" in extra else []
+        named = used[0] if len(used) == 1 else f"{', '.join(used[:-1])} and {used[-1]}"
         limits.append(
-            f"The season averages are the whole season: the {', '.join(used)} filter"
-            f"{'s do' if len(used) > 1 else ' does'} not change them."
+            f"The {named} filter{'s do' if len(used) > 1 else ' does'} not change the season averages."
         )
     summary_parts = (
         [f["words"] for f in filters]
@@ -693,7 +700,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
             lines.append(f"{label} filter: {a[key]['words']}.")
     for key in ("with", "without"):
         for t in a.get(key, []):
-            line = f"Teammate filter {key}: {t['words']}."
+            line = f"Teammate filter: {t['words']}."
             if not t["name_confirmed"]:
                 line += (
                     f' {NAME_MATCHED_BY_STATSPLUS}, not necessarily "{t["closest_match_to"]}"; do not present'

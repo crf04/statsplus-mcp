@@ -57,6 +57,34 @@ def backend_resolve(player_name: str, catalog: list[str]) -> str | None:
     return closest[0] if closest else None
 
 
+# Players who never shared a game with the fixture player (Cade Cunningham): a `players_on[]` name
+# resolving to one of them leaves no games.
+NEVER_TEAMMATES = {"Jayson Tatum"}
+
+
+def _unknown_teammate(request: httpx.Request, catalog: list[str]) -> bool:
+    """Whether `GameService` fails to resolve a teammate name, as it does an unknown player.
+
+    `get_common_games` resolves `players_on[]` names in order and stops once the intersection is
+    empty, so a name after a `NEVER_TEAMMATES` player is never resolved; `get_games_to_exclude`
+    resolves every `players_off[]` name.
+    """
+
+    for name in request.url.params.get_list("players_on[]"):
+        resolved = backend_resolve(name, catalog)
+        if resolved is None:
+            return True
+        if resolved in NEVER_TEAMMATES:
+            break
+    return any(backend_resolve(n, catalog) is None for n in request.url.params.get_list("players_off[]"))
+
+
+def _no_games_left(request: httpx.Request, catalog: list[str]) -> bool:
+    return any(
+        backend_resolve(n, catalog) in NEVER_TEAMMATES for n in request.url.params.get_list("players_on[]")
+    )
+
+
 Handler = Callable[[httpx.Request], httpx.Response | None]
 
 
@@ -124,13 +152,7 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             catalog = load("players.json")
             resolved = backend_resolve(request.url.params.get("player_name", ""), catalog)
             self.resolved.append(resolved)
-            # Teammates (`players_on[]`/`players_off[]`) resolve the same way, and an unknown one is the
-            # same 404 as an unknown player (`GameService.get_player_id` raising for the name).
-            teammates = [
-                *request.url.params.get_list("players_on[]"),
-                *request.url.params.get_list("players_off[]"),
-            ]
-            if resolved is None or any(backend_resolve(n, catalog) is None for n in teammates):
+            if resolved is None or _unknown_teammate(request, catalog):
                 return httpx.Response(
                     404,
                     json={
@@ -140,7 +162,10 @@ class FixtureTransport(httpx.AsyncBaseTransport):
                         }
                     },
                 )
-            return httpx.Response(200, json=load("game-logs-cade-cunningham.json"))
+            body = load("game-logs-cade-cunningham.json")
+            if _no_games_left(request, catalog):
+                body = {**body, "game_logs": [], "averages": []}
+            return httpx.Response(200, json=body)
         if path == "/matchups/unscheduled":
             return _unscheduled(request)
         if path == "/players":

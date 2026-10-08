@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import httpx
 import pytest
 
-from fixture_api import FixtureTransport
+from fixture_api import FixtureTransport, load
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -21,17 +22,39 @@ def sent(transport: FixtureTransport) -> list[tuple[str, str]]:
     return transport.game_log_params()[0]
 
 
-async def test_no_new_filter_sends_todays_request_and_answer(call, transport):
-    arguments = {**PLAYER, "vs": [{"filter": "Play type: PnR ball handler", "ranks": [1, 8]}], "last_n": 10}
-    data = (await call("query_game_logs", arguments)).structured_content
-    assert [k for k, _ in sent(transport)] == [
-        "player_name",
-        "game_filter",
-        "teams_against[]",
-        "rank_filter[]",
-    ]
+VS = {"filter": "Play type: PnR ball handler", "ranks": [1, 8]}
+
+
+@pytest.mark.parametrize(
+    ("arguments", "send_date_to", "expected"),
+    [
+        ({}, False, [("player_name", "Cade Cunningham")]),
+        (
+            {"last_n": 10, "season": "2024-25"},
+            False,
+            [("player_name", "Cade Cunningham"), ("season_filter", "2024-25"), ("game_filter", "10")],
+        ),
+        (
+            {"vs": [VS], "last_n": 10, "date": "2026-04-10"},
+            True,
+            [
+                ("player_name", "Cade Cunningham"),
+                ("season_filter", "2025-26"),
+                ("game_filter", "10"),
+                ("date_to", "2026-04-09"),
+                ("teams_against[]", "PRBallHandler"),
+                ("rank_filter[]", "1,8"),
+            ],
+        ),
+    ],
+)
+async def test_no_new_filter_sends_todays_request(call, transport, arguments, send_date_to, expected):
+    data = (
+        await call("query_game_logs", {**PLAYER, **arguments}, send_date_to=send_date_to)
+    ).structured_content
+    assert sent(transport) == expected
     assert not {"minutes", "location", "opponent", "with", "without", "teammate_basis"} & set(data["applied"])
-    assert not any("season averages are the whole season" in limit for limit in data["limits"])
+    assert not any("do not change the season averages" in limit for limit in data["limits"])
 
 
 async def test_game_logs_without_any_filter_send_only_the_player(call, transport):
@@ -58,10 +81,7 @@ async def test_minutes_location_and_opponent_map_to_backend_parameters(call, tra
     assert "Minutes filter: played 30-48 minutes (inclusive)." in text
     assert "Location filter: away games only." in text
     assert "Opponent filter: against OKC." in text
-    assert (
-        "The season averages are the whole season: the minutes, location, opponent filters do not change them."
-        in data["limits"]
-    )
+    assert "The minutes, location and opponent filters do not change the season averages." in data["limits"]
     assert missing_from_text(data, text) == []
 
 
@@ -79,26 +99,26 @@ async def test_home_is_sent_as_Home_and_combines_with_vs(call, transport):
 
 async def test_teammates_map_to_players_on_and_off_and_state_what_appearing_means(call, transport):
     result = await call(
-        "query_game_logs", {**PLAYER, "with": ["jalen duren", "Jayson Tatum"], "without": ["Jaylen Brown"]}
+        "query_game_logs", {**PLAYER, "with": ["jalen duren", "Jordan Poole"], "without": ["Jaylen Brown"]}
     )
     data, text = result.structured_content, text_of(result)
     assert sent(transport) == [
         ("player_name", "Cade Cunningham"),
         ("players_on[]", "jalen duren"),
-        ("players_on[]", "Jayson Tatum"),
+        ("players_on[]", "Jordan Poole"),
         ("players_off[]", "Jaylen Brown"),
     ]
     applied = data["applied"]
     assert applied["with"] == [
         {"name": "Jalen Duren", "name_confirmed": True, "words": "with Jalen Duren"},
-        {"name": "Jayson Tatum", "name_confirmed": True, "words": "with Jayson Tatum"},
+        {"name": "Jordan Poole", "name_confirmed": True, "words": "with Jordan Poole"},
     ]
     assert applied["without"] == [
         {"name": "Jaylen Brown", "name_confirmed": True, "words": "without Jaylen Brown"}
     ]
     assert applied["teammate_basis"] == BASIS and BASIS in text
-    assert applied["summary"] == "with Jalen Duren; with Jayson Tatum; without Jaylen Brown"
-    assert "Teammate filter with: with Jalen Duren." in text
+    assert applied["summary"] == "with Jalen Duren; with Jordan Poole; without Jaylen Brown"
+    assert "Teammate filter: with Jalen Duren." in text
     assert missing_from_text(data, text) == []
 
 
@@ -116,7 +136,7 @@ async def test_a_teammate_not_exactly_in_the_player_list_is_the_closest_match(ca
             "suggestions": ["Jalen Duren", "Jaylen Brown", "Jalen Brunson"],
         }
     ]
-    assert 'Teammate filter with: with the closest match to "Jalen Duran".' in text
+    assert 'Teammate filter: with the closest match to "Jalen Duran".' in text
     assert 'not necessarily "Jalen Duran"' in text
     assert "Close names in the StatsPlus player list: Jalen Duren, Jaylen Brown, Jalen Brunson." in text
     assert "with Jalen Duren" not in text
@@ -207,3 +227,84 @@ async def test_a_with_list_sent_as_a_json_string_is_understood(call, transport):
     await call("query_game_logs", {**PLAYER, "with": '["Jalen Duren"]', "minutes": "[20, 40]"})
     assert ("players_on[]", "Jalen Duren") in sent(transport)
     assert ("minutes_filter", "20,40") in sent(transport)
+
+
+async def test_an_unknown_teammate_hidden_by_the_backends_short_circuit_is_still_found(call, transport):
+    # Tatum shares no game with Cade, so the backend stops before resolving the second name and
+    # answers 200 with no games.
+    arguments = {**PLAYER, "season": "2025-26", "with": ["Jayson Tatum", "Jaylin Brun"]}
+    result = await call("query_game_logs", arguments)
+    assert result.structured_content == {
+        "teammate_not_found": ["Jaylin Brun"],
+        "suggestions": {"Jaylin Brun": ["Jaylen Brown", "Jalen Brunson", "Jalen Duren"]},
+    }
+    assert transport.game_log_params() == [
+        [
+            ("player_name", "Cade Cunningham"),
+            ("season_filter", "2025-26"),
+            ("players_on[]", "Jayson Tatum"),
+            ("players_on[]", "Jaylin Brun"),
+        ],
+        [("player_name", "Jaylin Brun"), ("season_filter", "2025-26")],
+    ]
+
+
+async def test_listed_teammates_need_no_probe_even_when_nobody_shared_a_game(call, transport):
+    result = await call("query_game_logs", {**PLAYER, "with": ["Jayson Tatum"]})
+    data = result.structured_content
+    assert data["games"] == [] and data["applied"]["with"][0]["name"] == "Jayson Tatum"
+    assert len(transport.game_log_params()) == 1
+
+
+async def test_unlisted_teammates_are_probed_with_the_requested_season_after_a_success(call, transport):
+    result = await call("query_game_logs", {**PLAYER, "season": "2024-25", "without": ["Jalen Duran"]})
+    assert not result.is_error and result.structured_content["games"]
+    assert transport.game_log_params()[1] == [("player_name", "Jalen Duran"), ("season_filter", "2024-25")]
+
+
+async def test_a_teammate_is_not_confirmed_when_the_player_list_cannot_be_read(call, transport):
+    down = FixtureTransport(
+        {"/players": lambda r: httpx.Response(500, json={"error": {"code": "internal", "message": "down"}})}
+    )
+    result = await call("query_game_logs", {**PLAYER, "with": ["Jalen Duren"]}, via=down)
+    data, text = result.structured_content, text_of(result)
+    assert data["applied"]["with"] == [
+        {
+            "name": None,
+            "closest_match_to": "Jalen Duren",
+            "name_confirmed": False,
+            "words": 'with the closest match to "Jalen Duren"',
+            "checked": False,
+        }
+    ]
+    assert (
+        'Teammate filter: with the closest match to "Jalen Duren". The StatsPlus player list could not be read'
+        in text
+    )
+    assert [dict(p)["player_name"] for p in down.game_log_params()] == ["Cade Cunningham", "Jalen Duren"]
+
+
+async def test_teammate_names_match_the_player_list_without_accents_or_case(call):
+    transport = FixtureTransport(
+        {"/games/game_logs": lambda r: httpx.Response(200, json=load("game-logs-cade-cunningham.json"))}
+    )
+    result = await call("query_game_logs", {**PLAYER, "with": ["nikola jokic"]}, via=transport)
+    assert result.structured_content["applied"]["with"] == [
+        {"name": "Nikola Jokić", "name_confirmed": True, "words": "with Nikola Jokić"}
+    ]
+    assert len(transport.game_log_params()) == 1  # confirmed by /players: nothing to probe
+
+
+async def test_the_season_average_limit_is_true_with_and_without_a_cutoff(call):
+    arguments = {**PLAYER, "minutes": [30, 48], "date": "2026-04-10"}
+    for send_date_to in (False, True):
+        data = (await call("query_game_logs", arguments, send_date_to=send_date_to)).structured_content
+        assert "The minutes filter does not change the season averages." in data["limits"]
+        assert not any("whole season" in limit for limit in data["limits"])
+
+
+@pytest.mark.parametrize("minutes", [[True, 48], [0, True], ["30", 48], [30.5, 40]])
+async def test_minutes_must_be_whole_numbers_not_booleans_or_strings(call, transport, minutes):
+    result = await call("query_game_logs", {**PLAYER, "minutes": minutes})
+    assert result.is_error
+    assert transport.requests == []

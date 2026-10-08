@@ -52,7 +52,10 @@ Where the documentation left a shape open, the fixtures make these assumptions:
   `404 resource_not_found`, as the backend does for an unknown player.
 - The same transport resolves each `players_on[]`/`players_off[]` teammate name against `players.json` the
   same way, and answers `404 resource_not_found` (the unknown-player response) when any of them is unknown,
-  as `GameService.get_player_id` does for a teammate name (crf04/statsplus#113).
+  as `GameService.get_player_id` does for a teammate name (crf04/statsplus#113). Like
+  `get_common_games`, it stops resolving `players_on[]` names once the intersection is empty:
+  a name after Jayson Tatum (`NEVER_TEAMMATES`, who shares no game with Cade) is never resolved, and the
+  answer is a successful empty one.
 - `averages` and `season_averages` carry the `GameService` `average_columns`, and
   neither includes a game count. The game-log body's `season_game_count` (64 here)
   is the number of games `season_averages` covers.
