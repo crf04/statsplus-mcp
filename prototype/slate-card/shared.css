@@ -1,0 +1,53 @@
+/* Shared by every StatsPlus card. Inlined into each card at serve time.
+   Host theme variables (MCP Apps hostContext) come first; the fallbacks only
+   apply outside a host. StatsPlus voice carried from the web app's theme.css:
+   monospace numerals, green/red only for vs-average and W/L, one amber accent. */
+:root {
+  --fg: var(--color-text-primary, #1f1e1d);
+  --muted: var(--color-text-secondary, #5e5d59);
+  --faint: var(--color-text-tertiary, #8a887f);
+  --line: var(--color-border-tertiary, rgba(127, 127, 127, 0.2));
+  --line-strong: var(--color-border-secondary, rgba(127, 127, 127, 0.38));
+  --tint: var(--color-background-secondary, rgba(127, 127, 127, 0.07));
+  --mono: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+  --up-rgb: 46, 150, 98;
+  --down-rgb: 194, 70, 70;
+  --up: rgb(var(--up-rgb));
+  --down: rgb(var(--down-rgb));
+  --amber: #c98a28;
+}
+:root[data-theme="dark"] { --up-rgb: 92, 190, 138; --down-rgb: 226, 110, 110; --amber: #e8a33d; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --up-rgb: 92, 190, 138; --down-rgb: 226, 110, 110; --amber: #e8a33d; }
+}
+html, body { margin: 0; background: transparent; }
+body {
+  font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+  font-size: var(--font-text-sm-size, 14px);
+  line-height: var(--font-text-sm-line-height, 1.45);
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
+}
+.card { padding: 14px 16px 12px; }
+.empty { color: var(--muted); padding: 14px 16px; }
+
+/* Header: title left, brand + context right. */
+.head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
+.title { font-size: var(--font-heading-sm-size, 16px); font-weight: var(--font-weight-semibold, 600); }
+.sub { color: var(--muted); font-size: var(--font-text-xs-size, 12px); }
+.brand { font-size: 11px; font-weight: var(--font-weight-semibold, 600); letter-spacing: 0.02em; color: var(--faint); white-space: nowrap; }
+.brand::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-right: 5px; vertical-align: 1px; }
+.fixture { color: var(--amber); font-size: 10px; letter-spacing: 0.05em; text-transform: uppercase; margin-left: 6px; }
+
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.up { color: var(--up); }
+.down { color: var(--down); }
+.pill { font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: var(--font-weight-semibold, 600); text-align: center; border-radius: var(--border-radius-sm, 6px); padding: 1px 6px; }
+.flag { display: inline-block; font-size: 10px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--faint); border: 1px solid var(--line-strong); border-radius: 4px; padding: 0 4px; line-height: 15px; }
+.foot { margin-top: 10px; color: var(--faint); font-size: var(--font-text-xs-size, 12px); }
+.foot p { margin: 0; }
+.rule { border-top: 1px solid var(--line); }
+.as-of { margin-top: 10px; padding-top: 8px; color: var(--muted); font-size: var(--font-text-xs-size, 12px); }
+.as-of p { margin: 0; }
+.as-of p.warn { color: var(--fg); font-weight: var(--font-weight-medium, 500); }
+.as-of p.warn::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-right: 6px; vertical-align: 1px; }

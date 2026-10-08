@@ -1,0 +1,338 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway. Branch prototype/slate-card-layout, not main.
+  Question: what should the get_slate card show, and how should it look?
+  Four variants of the Slate card (src/statsplus_mcp/cards/slate.html), switchable with ?variant=A..D
+  and the floating bar (← → keys). Captured production data: the 2026-04-10 Slate, every Matchup
+  (capture.py -> build.py -> mock/slate.js). The card sits in a mock Claude chat at desktop or phone width.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE · Slate card variants</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  /* ---------- mock host (not part of the design) ---------- */
+  html { background: var(--page-bg); }
+  body { min-height: 100vh; padding: 28px 16px 120px; box-sizing: border-box; }
+  .chat { margin: 0 auto; max-width: var(--frame-w); }
+  .bubble { color: var(--fg); margin: 0 0 12px; font-size: 15px; }
+  .bubble.user { background: var(--tint); border-radius: 14px; padding: 8px 14px; margin-left: auto; width: fit-content; max-width: 80%; }
+  .toolchip { font-size: 12px; color: var(--muted); margin: 0 0 8px; font-family: var(--mono); }
+  .frame { width: 100%; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; container-type: inline-size; container-name: card; background: var(--card-bg); }
+  .proto-banner { text-align: center; font: 11px var(--mono); color: var(--faint); margin-bottom: 18px; letter-spacing: .04em; }
+  .switcher { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 99; display: flex; align-items: center; gap: 6px;
+    background: #111; color: #fff; border-radius: 999px; padding: 6px 8px; box-shadow: 0 6px 24px rgba(0,0,0,.35); font: 13px system-ui, sans-serif; white-space: nowrap; }
+  .switcher button { all: unset; cursor: pointer; padding: 5px 10px; border-radius: 999px; }
+  .switcher button:hover { background: #333; }
+  .switcher .label { padding: 0 6px; min-width: 150px; text-align: center; font-weight: 600; }
+  .switcher .sep { width: 1px; height: 18px; background: #444; }
+  .switcher .on { background: #fff; color: #111; }
+  .switcher .on:hover { background: #ddd; }
+
+  /* ---------- shared card bits ---------- */
+  button.link { all: unset; cursor: pointer; color: var(--muted); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
+  .tri { font-family: var(--mono); font-size: 11px; letter-spacing: .02em; }
+  .meta { color: var(--muted); font-size: 12px; }
+  .meta b { color: var(--fg); font-weight: 500; }
+  .dim { color: var(--faint); }
+  .score-big { font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 650; letter-spacing: -.02em; }
+  .bar { position: relative; height: 6px; border-radius: 3px; background: var(--tint); overflow: hidden; }
+  .bar > i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 3px; background: var(--up); }
+  .bar.neg > i { background: var(--down); }
+  .bar.thin > i { opacity: .35; }
+  .track { position: relative; display: inline-block; width: 64px; height: 6px; border-radius: 3px; vertical-align: middle;
+    background: linear-gradient(90deg, rgba(var(--up-rgb), .45), var(--tint) 45%, var(--tint) 55%, rgba(var(--down-rgb), .35)); }
+  .track > i { position: absolute; top: -3px; width: 4px; height: 12px; margin-left: -2px; border-radius: 2px; background: var(--fg); }
+  .rk { font-family: var(--mono); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .chip { display: inline-flex; align-items: baseline; gap: 4px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .chip b { color: var(--fg); font-weight: 500; }
+  .foot details summary { cursor: pointer; list-style: none; }
+  .foot details summary::-webkit-details-marker { display: none; }
+  .foot details summary::before { content: "▸ "; }
+  .foot details[open] summary::before { content: "▾ "; }
+
+  /* ---------- A: Ranked board ---------- */
+  .vA .cols, .vA .row { display: grid; grid-template-columns: 22px minmax(0,1fr) 210px 58px; gap: 0 12px; align-items: center; }
+  .vA .cols { margin-top: 12px; padding-bottom: 6px; font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); }
+  .vA .cols .bases { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .vA .cols .r { text-align: right; }
+  .vA .row { padding: 9px 0; border-top: 1px solid var(--line); cursor: pointer; }
+  .vA .row:hover { background: linear-gradient(90deg, transparent, var(--tint) 10%, var(--tint) 90%, transparent); }
+  .vA .n { font-family: var(--mono); font-size: 12px; color: var(--faint); text-align: right; }
+  .vA .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vA .name .tri { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .vA .name .ppg { font-weight: 400; font-size: 11.5px; color: var(--faint); margin-left: 8px; }
+  .vA .who { min-width: 0; }
+  .vA .why { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+  .vA .why b { color: var(--fg); font-weight: 500; }
+  .vA .bases { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .vA .bcell .v { font-family: var(--mono); font-size: 11px; color: var(--muted); display: block; margin-bottom: 3px; }
+  .vA .pill { line-height: 26px; font-size: 13px; }
+  .vA .detail { grid-column: 2 / -1; margin-top: 8px; display: grid; gap: 6px; }
+  .vA .drow { display: grid; grid-template-columns: 74px 1fr auto; gap: 10px; align-items: baseline; font-size: 12px; }
+  .vA .drow .bl { color: var(--faint); text-transform: uppercase; letter-spacing: .04em; font-size: 10.5px; }
+  .vA .more { text-align: center; padding: 10px 0 2px; border-top: 1px solid var(--line); }
+  @container card (max-width: 520px) {
+    .vA .cols { display: none; }
+    .vA .row { grid-template-columns: 18px minmax(0,1fr) 52px; gap: 0 10px; }
+    .vA .row > .n { grid-column: 1; grid-row: 1; }
+    .vA .row > .who { grid-column: 2; grid-row: 1; }
+    .vA .row > .bases { grid-column: 2; grid-row: 2; margin-top: 6px; }
+    .vA .row > .pill { grid-column: 3; grid-row: 1 / span 2; }
+    .vA .row > .detail { grid-row: 3; }
+    .vA .name .ppg { display: block; margin: 0; }
+    .vA .bcell .v { display: inline; margin: 0 4px 0 0; }
+    .vA .bcell .lab { display: inline; font-size: 10px; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+    .vA .why { white-space: normal; }
+    .vA .detail { grid-column: 1 / -1; }
+  }
+  .vA .bcell .lab { display: none; }
+  @container card (max-width: 520px) { .vA .bcell .lab { display: inline; } }
+
+  /* ---------- B: Game board ---------- */
+  .vB .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .vB .game { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 8px; background: var(--tint); }
+  .vB .ghead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+  .vB .gname { font-family: var(--mono); font-weight: 650; font-size: 13.5px; letter-spacing: .01em; }
+  .vB .gname .at { color: var(--faint); font-weight: 400; margin: 0 4px; }
+  .vB .gtime { font-size: 11px; color: var(--faint); }
+  .vB .heat { height: 3px; border-radius: 2px; margin: 0 0 8px; background: var(--line); overflow: hidden; }
+  .vB .heat i { display: block; height: 100%; background: var(--up); }
+  .vB .pl { display: grid; grid-template-columns: 30px minmax(0,1fr) 46px; gap: 0 8px; align-items: center; padding: 4px 0; }
+  .vB .pl + .pl { border-top: 1px dashed var(--line); }
+  .vB .pl .tri { color: var(--faint); }
+  .vB .pl .nm { font-weight: 550; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vB .pl .sl { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vB .pl .pill { font-size: 12px; line-height: 22px; padding: 0 4px; }
+  .vB .gfoot { font-size: 11px; color: var(--faint); margin-top: 4px; }
+  @container card (max-width: 520px) { .vB .grid { grid-template-columns: 1fr; } }
+
+  /* ---------- C: Spotlight + heatmap ---------- */
+  .vC .spot { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+  .vC .sc { border-radius: 12px; padding: 12px 12px 10px; border: 1px solid var(--line); position: relative; overflow: hidden; }
+  .vC .sc::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--up); opacity: .8; }
+  .vC .sc .rnk { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+  .vC .sc .nm { font-weight: 650; font-size: 15px; line-height: 1.2; margin: 2px 0 1px; }
+  .vC .sc .score-big { font-size: 30px; line-height: 1.1; margin: 8px 0 0; color: var(--up); }
+  .vC .sc .cap { font-size: 10.5px; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; }
+  .vC .sc .stats { display: flex; gap: 12px; margin: 8px 0 10px; font-size: 12px; color: var(--muted); }
+  .vC .sc .stats b { font-family: var(--mono); color: var(--fg); font-weight: 500; }
+  .vC .why { display: grid; gap: 7px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .vC .why .w { font-size: 11.5px; }
+  .vC .why .w .top { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
+  .vC .why .w .top span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vC .why .w .sub2 { color: var(--muted); font-size: 11px; margin-top: 3px; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+  .vC .why .w .sub2 .track { width: 48px; margin-left: auto; }
+  .vC h4 { margin: 16px 0 6px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
+  .vC table { width: 100%; border-collapse: separate; border-spacing: 2px; font-size: 12.5px; table-layout: fixed; }
+  .vC th { font-weight: 500; color: var(--faint); font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; text-align: center; padding: 2px; }
+  .vC th:first-child { text-align: left; }
+  .vC td { padding: 5px 6px; border-radius: 5px; }
+  .vC td.p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vC td.p .tri { color: var(--faint); margin-left: 5px; }
+  .vC td.h { text-align: center; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .vC td.h.thin { opacity: .5; font-style: italic; }
+  .vC td.tot { text-align: center; font-family: var(--mono); font-weight: 650; }
+  .vC col.c-p { width: 40%; }
+  @container card (max-width: 520px) {
+    .vC .spot { grid-template-columns: 1fr; }
+    .vC .sc { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; }
+    .vC .sc .why { grid-column: 1 / -1; }
+    .vC .sc .scorebox { grid-column: 2; grid-row: 1 / span 3; text-align: right; }
+    .vC .sc .score-big { margin-top: 0; font-size: 26px; }
+    .vC col.c-p { width: 34%; }
+    .vC td.p .tri { display: none; }
+  }
+
+  /* ---------- D: Base lanes ---------- */
+  .vD .tabs { display: none; }
+  .vD .lanes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 12px; }
+  .vD .lane h4 { margin: 0 0 2px; font-size: 13px; font-weight: 650; display: flex; justify-content: space-between; align-items: baseline; }
+  .vD .lane h4 small { font-weight: 400; font-size: 11px; color: var(--faint); }
+  .vD .lane .desc { font-size: 11px; color: var(--faint); margin-bottom: 6px; }
+  .vD .it { padding: 8px 0; border-top: 1px solid var(--line); }
+  .vD .it .l1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .vD .it .nm { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vD .it .nm .n { font-family: var(--mono); color: var(--faint); font-weight: 400; font-size: 11px; margin-right: 6px; }
+  .vD .it .pill { font-size: 12px; line-height: 22px; flex: none; }
+  .vD .it .gm { font-size: 11px; color: var(--muted); margin: 1px 0 6px; }
+  .vD .it .slice { font-size: 12px; font-weight: 500; margin-bottom: 4px; }
+  .vD .it .kv { display: grid; grid-template-columns: 40px 1fr; gap: 3px 8px; align-items: center; font-size: 11px; color: var(--muted); }
+  .vD .it .kv .bar { height: 5px; }
+  .vD .it .kv .t { display: flex; align-items: center; gap: 6px; }
+  @container card (max-width: 560px) {
+    .vD .tabs { display: flex; gap: 4px; margin-top: 12px; background: var(--tint); padding: 3px; border-radius: 9px; }
+    .vD .tabs button { all: unset; cursor: pointer; flex: 1; text-align: center; padding: 6px 0; border-radius: 7px; font-size: 12.5px; color: var(--muted); }
+    .vD .tabs button.on { background: var(--card-bg); color: var(--fg); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+    .vD .lanes { grid-template-columns: 1fr; margin-top: 6px; }
+    .vD .lane { display: none; }
+    .vD .lane.on { display: block; }
+    .vD .lane h4 { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="proto-banner">PROTOTYPE · get_slate card · captured 2026-04-10 production data · no sign-in</div>
+<div class="chat">
+  <div class="bubble user">What does the Apr 10 slate look like for points?</div>
+  <div class="toolchip">⚙ StatsPlus · get_slate(date: "2026-04-10")</div>
+  <div class="frame"><div id="root"></div></div>
+  <p class="bubble" style="margin-top:14px;color:var(--muted);font-size:14px">(Claude's written answer would follow here.)</p>
+</div>
+<div class="switcher" id="sw"></div>
+<script src="mock/slate.js"></script>
+<script>
+const D = window.SLATE;
+const LIGHT = { "--color-text-primary": "#141413", "--color-text-secondary": "#5e5d59", "--color-text-tertiary": "#87867f",
+  "--color-border-tertiary": "rgba(31,30,29,0.15)", "--color-border-secondary": "rgba(31,30,29,0.3)", "--color-background-secondary": "#f0eee6",
+  "--font-sans": "ui-sans-serif, system-ui, sans-serif", "--page-bg": "#faf9f5", "--card-bg": "#ffffff" };
+const DARK = { "--color-text-primary": "#faf9f5", "--color-text-secondary": "#c2c0b6", "--color-text-tertiary": "#9c9a92",
+  "--color-border-tertiary": "rgba(222,220,209,0.15)", "--color-border-secondary": "rgba(222,220,209,0.3)", "--color-background-secondary": "#30302e",
+  "--font-sans": "ui-sans-serif, system-ui, sans-serif", "--page-bg": "#262624", "--card-bg": "#1f1e1d" };
+
+// ---------- helpers (same formatting as the real card's bridge.js) ----------
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pct = (v) => { const p = v * 100, a = Math.abs(p); if (a < 0.05) return "0%"; return `${p > 0 ? "+" : "−"}${a < 0.95 ? a.toFixed(1) : Math.round(a)}%`; };
+const ord = (n) => { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
+const wash = (v) => { if (Math.round(v * 100) === 0) return ""; const a = Math.min(0.5, 0.12 + Math.abs(v) * 2.5).toFixed(2); return `background: rgba(var(${v > 0 ? "--up-rgb" : "--down-rgb"}), ${a})`; };
+const day = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+const tip = (g) => g.state === "final" ? "Final" : g.scheduled_at ? new Date(g.scheduled_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }) + " ET" : "";
+const BASES = ["Shot types", "Shot zones", "Play types"];
+const SHORT = { "Shot types": "Shot", "Shot zones": "Zone", "Play types": "Play" };
+const best = (p) => BASES.map((b) => p.components[b]).filter((c) => c && c.driver && !c.thin).sort((a, b) => b.value - a.value)[0];
+const SCALE = 0.16; // bar full-scale: +16% vs league
+const bar = (c) => !c ? `<div class="bar"></div>` : `<div class="bar${c.value < 0 ? " neg" : ""}${c.thin ? " thin" : ""}"><i style="width:${Math.min(100, Math.abs(c.value) / SCALE * 100)}%"></i></div>`;
+const track = (rank) => `<span class="track" title="Opponent rank ${rank} of 30 (1st = allows most)"><i style="left:${((rank - 1) / 29) * 100}%"></i></span>`;
+const oppRank = (p, d) => `<b>${esc(p.opp)} ${ord(d.opponent_rank)}</b>`;
+const asOf = () => `<div class="as-of rule">${D.data_as_of.map((l) => `<p${/^(Stale|Unavailable):/.test(l) ? ' class="warn"' : ""}>${esc(l)}</p>`).join("")}</div>`;
+const pastLimits = D.limits.filter((l) => !/^(Top 3|Thin|Each driver)/.test(l));
+const foot = (extra = "") => `<div class="foot"><p>${extra}${D.excluded_thin} thin components excluded · opponent rank 1st = allows the most</p>
+  <details><summary>${pastLimits.length} limits</summary>${pastLimits.map((l) => `<p>${esc(l)}</p>`).join("")}</details></div>${asOf()}`;
+const head = (sub) => `<div class="head"><div class="title">${esc(day(D.date))} Slate <span class="sub">${D.game_count} games · ${D.player_count} players scored</span></div><div class="brand">StatsPlus</div></div><div class="sub">${sub}</div>`;
+const why = (p, d) => `<b>${esc(d.slice)}</b> · ${esc(d.diet_share)} of his ${SHORT[d.base].toLowerCase()} Diet · ${oppRank(p, d)}`;
+const pos = D.players.filter((p) => p.pts.value > 0);
+
+// ---------- A: Ranked board ----------
+let aShown = 10, aOpen = new Set();
+function A() {
+  const rows = pos.slice(0, aShown).map((p, i) => {
+    const b = best(p);
+    const open = aOpen.has(i);
+    return `<div class="row" data-a="${i}">
+      <span class="n">${i + 1}</span>
+      <div class="who"><div class="name">${esc(p.player)}<span class="tri">${esc(p.team)} ${p.home ? "vs" : "@"} ${esc(p.opp)}</span><span class="ppg">${p.season_ppg.toFixed(1)} ppg · ${p.l10_minutes ?? "–"} min</span></div>
+        <div class="why">${b ? why(p, b.driver) : "no driver"}</div></div>
+      <div class="bases">${BASES.map((k) => { const c = p.components[k]; return `<div class="bcell"><span class="lab">${SHORT[k]} </span><span class="v">${c ? pct(c.value) + (c.thin ? " thin" : "") : "–"}</span>${bar(c)}</div>`; }).join("")}</div>
+      <span class="pill" style="${wash(p.pts.value)}" title="${esc(p.pts.label)}">${pct(p.pts.value)}</span>
+      ${open ? `<div class="detail">${BASES.map((k) => { const c = p.components[k]; if (!c) return ""; const d = c.driver;
+        return `<div class="drow"><span class="bl">${k}</span><span>${d ? `${esc(d.slice)} — ${esc(d.diet_share)} of Diet; ${esc(p.opp)} ranks ${ord(d.opponent_rank)} in ${esc(d.metric)} (${esc(d.vs_league)})` : "no driving row"}</span><span class="rk">${pct(c.value)}</span></div>`; }).join("")}</div>` : ""}
+    </div>`;
+  }).join("");
+  return `<div class="card vA">${head("Ranked by Season PTS Matchup Score · bars = each Base's component · tap a row for the drivers")}
+    <div class="cols"><span></span><span>Player · strongest driver</span><div class="bases"><span>Shot type</span><span>Zone</span><span>Play type</span></div><span class="r">PTS</span></div>
+    ${rows}
+    ${aShown < pos.length ? `<div class="more"><button class="link" data-amore>Show 10 more (${pos.length - aShown} favourable left)</button></div>` : ""}
+    ${foot()}</div>`;
+}
+
+// ---------- B: Game board ----------
+function B() {
+  const games = D.games.map((g) => {
+    const ps = D.players.filter((p) => p.game === g.label);
+    const top = (t) => ps.filter((p) => p.team === t).slice(0, 2);
+    const fav = ps.filter((p) => p.pts.value > 0.03).length;
+    return { g, ps, away: top(g.away), home: top(g.home), heat: ps[0] ? ps[0].pts.value : 0, fav };
+  }).sort((a, b) => b.heat - a.heat);
+  const pl = (p) => { const b = best(p); return `<div class="pl"><span class="tri">${esc(p.team)}</span>
+    <div style="min-width:0"><div class="nm">${esc(p.player)}</div><div class="sl">${b ? `${esc(b.driver.slice)} · ${esc(p.opp)} ${ord(b.driver.opponent_rank)}` : "—"}</div></div>
+    <span class="pill" style="${wash(p.pts.value)}">${pct(p.pts.value)}</span></div>`; };
+  const tiles = games.slice(0, bAll ? 99 : 6).map(({ g, away, home, heat, fav }) => `<div class="game">
+    <div class="ghead"><span class="gname">${esc(g.away)}<span class="at">@</span>${esc(g.home)}</span><span class="gtime">${esc(tip(g))}</span></div>
+    <div class="heat" title="Best PTS Matchup Score in this game"><i style="width:${Math.max(0, Math.min(100, heat / 0.11 * 100))}%"></i></div>
+    ${[...away, ...home].map(pl).join("")}
+    <div class="gfoot">${fav} player${fav === 1 ? "" : "s"} above +3%</div></div>`).join("");
+  return `<div class="card vB">${head("Every game, softest first · top 2 per team by Season PTS Matchup Score · slice + opponent rank")}
+    <div class="grid">${tiles}</div>${bAll ? "" : `<div style="text-align:center;padding:10px 0 0"><button class="link" data-ball>Show the other ${games.length - 6} games</button></div>`}${foot()}</div>`;
+}
+
+// ---------- C: Spotlight + heatmap ----------
+function C() {
+  const spot = pos.slice(0, 3).map((p, i) => `<div class="sc">
+    <div><div class="rnk">#${i + 1} · ${esc(p.game)}</div><div class="nm">${esc(p.player)}</div><div class="meta">${esc(p.team)} ${p.home ? "vs" : "at"} ${esc(p.opp)}</div></div>
+    <div class="scorebox"><div class="score-big">${pct(p.pts.value)}</div><div class="cap">PTS Matchup</div></div>
+    <div class="stats"><span><b>${p.season_ppg.toFixed(1)}</b> ppg</span><span><b>${p.l10_minutes ?? "–"}</b> min L10</span></div>
+    <div class="why">${BASES.map((k) => { const c = p.components[k]; if (!c) return ""; const d = c.driver;
+      return `<div class="w"><div class="top"><span>${esc(SHORT[k])} · <b>${d ? esc(d.slice) : "—"}</b></span><span class="rk">${pct(c.value)}</span></div>${bar(c)}
+      ${d ? `<div class="sub2">${esc(d.diet_share)} of Diet · ${esc(p.opp)} ${ord(d.opponent_rank)} ${track(d.opponent_rank)}</div>` : ""}</div>`; }).join("")}</div></div>`).join("");
+  const rows = pos.slice(3, 15).map((p, i) => `<tr><td class="p"><span class="dim rk">${i + 4}</span> ${esc(p.player)}<span class="tri">${esc(p.team)}–${esc(p.opp)}</span></td>
+    ${BASES.map((k) => { const c = p.components[k]; return c ? `<td class="h${c.thin ? " thin" : ""}" style="${wash(c.value)}" title="${esc(c.driver ? c.driver.slice + " · " + p.opp + " " + ord(c.driver.opponent_rank) : "")}">${pct(c.value)}</td>` : `<td class="h dim">–</td>`; }).join("")}
+    <td class="tot">${pct(p.pts.value)}</td></tr>`).join("");
+  return `<div class="card vC">${head("The three softest PTS Matchups, and the next 12 by Base")}
+    <div class="spot">${spot}</div>
+    <h4>Next 12 · component by Base</h4>
+    <table><colgroup><col class="c-p"><col><col><col><col></colgroup>
+      <thead><tr><th>Player</th><th>Shot</th><th>Zone</th><th>Play</th><th>PTS</th></tr></thead><tbody>${rows}</tbody></table>
+    ${foot()}</div>`;
+}
+
+// ---------- D: Base lanes (today's per-Base ranking, richer) ----------
+let dTab = 0, bAll = false;
+const DESC = { "Shot types": "How he shoots vs how they defend it", "Shot zones": "Where he shoots vs where they leak", "Play types": "How he scores vs what they allow" };
+function Dv() {
+  const lane = (k, li) => {
+    const list = D.players.filter((p) => { const c = p.components[k]; return c && !c.thin && c.value > 0 && c.driver; })
+      .sort((a, b) => b.components[k].value - a.components[k].value).slice(0, 5);
+    return `<div class="lane${li === dTab ? " on" : ""}"><h4>${k} <small>top 5</small></h4><div class="desc">${DESC[k]}</div>
+      ${list.map((p, i) => { const c = p.components[k], d = c.driver; return `<div class="it">
+        <div class="l1"><span class="nm"><span class="n">${i + 1}</span>${esc(p.player)}</span><span class="pill" style="${wash(c.value)}">${pct(c.value)}</span></div>
+        <div class="gm">${esc(p.team)} ${p.home ? "vs" : "@"} ${esc(p.opp)} · PTS score ${pct(p.pts.value)}</div>
+        <div class="slice">${esc(d.slice)}</div>
+        <div class="kv"><span>Diet</span><span class="t"><span class="bar" style="flex:1"><i style="width:${parseFloat(d.diet_share)}%;background:var(--amber)"></i></span><span class="rk">${esc(d.diet_share)}</span></span>
+          <span>${esc(p.opp)}</span><span class="t">${track(d.opponent_rank)}<span class="rk">${ord(d.opponent_rank)} · ${esc(d.vs_league)}</span></span></div>
+      </div>`; }).join("")}</div>`;
+  };
+  return `<div class="card vD">${head("Each Base ranked on its own · Diet = his share in that slice · track: opponent rank, 1st (left) = allows most")}
+    <div class="tabs">${BASES.map((k, i) => `<button data-dtab="${i}" class="${i === dTab ? "on" : ""}">${k}</button>`).join("")}</div>
+    <div class="lanes">${BASES.map(lane).join("")}</div>${foot()}</div>`;
+}
+
+// ---------- switcher ----------
+const VARIANTS = [["A", "Ranked board", A], ["B", "Game board", B], ["C", "Spotlight + heatmap", C], ["D", "Base lanes", Dv]];
+const q = new URLSearchParams(location.search);
+const state = { v: q.get("variant") || "A", w: q.get("w") || (innerWidth < 600 ? "phone" : "desktop"),
+  theme: q.get("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") };
+function render() {
+  const i = Math.max(0, VARIANTS.findIndex((x) => x[0] === state.v));
+  const vars = state.theme === "dark" ? DARK : LIGHT, root = document.documentElement;
+  for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+  root.dataset.theme = state.theme;
+  root.style.setProperty("--frame-w", state.w === "phone" ? "360px" : "680px");
+  document.getElementById("root").innerHTML = VARIANTS[i][2]();
+  const sw = document.getElementById("sw");
+  sw.innerHTML = `<button data-step="-1">←</button><span class="label">${VARIANTS[i][0]} · ${VARIANTS[i][1]}</span><button data-step="1">→</button>
+    <span class="sep"></span><button data-w="desktop" class="${state.w === "desktop" ? "on" : ""}">Desktop</button><button data-w="phone" class="${state.w === "phone" ? "on" : ""}">Phone</button>
+    <span class="sep"></span><button data-theme="${state.theme === "dark" ? "light" : "dark"}">${state.theme === "dark" ? "☀" : "☾"}</button>`;
+  const u = new URL(location); u.searchParams.set("variant", state.v); u.searchParams.set("w", state.w); u.searchParams.set("theme", state.theme);
+  history.replaceState(null, "", u);
+}
+const step = (n) => { const i = VARIANTS.findIndex((x) => x[0] === state.v); state.v = VARIANTS[(i + n + VARIANTS.length) % VARIANTS.length][0]; render(); };
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-step],[data-w],[data-theme],[data-a],[data-amore],[data-dtab],[data-ball]"); if (!t) return;
+  if (t.dataset.step) step(+t.dataset.step);
+  else if (t.dataset.w) { state.w = t.dataset.w; render(); }
+  else if (t.dataset.theme) { state.theme = t.dataset.theme; render(); }
+  else if (t.dataset.amore !== undefined) { aShown += 10; render(); }
+  else if (t.dataset.a) { const i = +t.dataset.a; aOpen.has(i) ? aOpen.delete(i) : aOpen.add(i); render(); }
+  else if (t.dataset.ball !== undefined) { bAll = true; render(); }
+  else if (t.dataset.dtab) { dTab = +t.dataset.dtab; render(); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("input,textarea,[contenteditable]")) return;
+  if (e.key === "ArrowLeft") step(-1); if (e.key === "ArrowRight") step(1);
+});
+render();
+</script>
+</body>
+</html>
