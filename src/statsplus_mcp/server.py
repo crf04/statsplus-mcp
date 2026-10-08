@@ -13,6 +13,7 @@ SDK traps from crf04/statsplus#79:
 
 from __future__ import annotations
 
+import functools
 import inspect
 import json
 import logging
@@ -321,6 +322,30 @@ def build_server(
         market: Annotated[
             game_logs.Market, Field(description="The stat the question is about (charted). Default PTS.")
         ] = "PTS",
+        minutes: game_logs.MinutesRange | None = None,
+        location: Annotated[
+            game_logs.Location | None, Field(description="Keep only his 'home' or 'away' games.")
+        ] = None,
+        opponent: Annotated[
+            str | None,
+            Field(description="Keep only games against this one NBA team, by tricode (e.g. 'OKC')."),
+        ] = None,
+        # `with` is a Python keyword, so the parameter is `with_` and the tool's property is `with`.
+        with_: Annotated[
+            list[str] | None,
+            Field(
+                alias="with",
+                description="Teammate names; keep only games where every one of them also appeared in the "
+                "game for his team (game-level, not on-court).",
+            ),
+        ] = None,
+        without: Annotated[
+            list[str] | None,
+            Field(
+                description="Teammate names; drop games where any of them appeared in the game for his "
+                "team (game-level, not on-court)."
+            ),
+        ] = None,
     ) -> CallToolResult:
         # Per-user (game_logs.run resolves the player itself); never put in the shared cache.
         async def work() -> ToolOutput:
@@ -336,6 +361,11 @@ def build_server(
                 send_date_to=resolved_api.settings.send_date_to,
                 sheet_filters=sheet_filters,
                 today=today,
+                minutes=minutes,
+                location=location,
+                opponent=opponent,
+                with_=with_,
+                without=without,
             )
 
         return await call(
@@ -349,9 +379,24 @@ def build_server(
                 "season": season,
                 "date": date,
                 "market": market,
+                "minutes": minutes,
+                "location": location,
+                "opponent": opponent,
+                "with": with_,
+                "without": without,
             },
             work=work,
         )
+
+    # The SDK calls a tool with each argument under its alias, so `with` arrives as a keyword the
+    # implementation cannot name; it still advertises the signature (and so the `with` property).
+    query_game_logs_impl = query_game_logs
+
+    @functools.wraps(query_game_logs_impl)
+    async def query_game_logs(*args: Any, **kwargs: Any) -> CallToolResult:
+        if "with" in kwargs:
+            kwargs["with_"] = kwargs.pop("with")
+        return await query_game_logs_impl(*args, **kwargs)
 
     async def get_targets(ctx: Context, date: DateArg = None) -> CallToolResult:
         # Per-user (the caller's own Targets); never put in the shared cache.
