@@ -96,6 +96,34 @@ def _entry_line(values: dict[str, Any], lines: list[str], lo: int, hi: int) -> i
     )
 
 
+def _anchor(data: list[Any], index: int, lines: list[str], path: str, cursor: int, hi: int) -> int | None:
+    """The line an entry sits on: the first from `cursor` that states its own values.
+
+    An entry that holds nested lists sits on the last such line that still has them stated below
+    it, before the next entry's line. That skips earlier lines that merely name the entry (the
+    opening "Bases in order: Shot types, ..." for a Base) for the line that lists it with its
+    slices. When no candidate line has its nested entries stated, the first one is returned, and
+    the nested entries are reported missing.
+    """
+
+    value = data[index]
+    values = _entry_values(value)
+    first = _entry_line(values, lines, cursor, hi)
+    nested = [v for v in value.values() if isinstance(v, list)]
+    if first is None or not nested:
+        return first
+    following = _entry_values(data[index + 1]) if index + 1 < len(data) else {}
+    chosen = None
+    at: int | None = first
+    while at is not None:
+        later = _entry_line(following, lines, at + 1, hi) if following else None
+        end = hi if later is None else later
+        if all(not _entries_missing(items, lines, path, at, end) for items in nested):
+            chosen = at
+        at = _entry_line(values, lines, at + 1, hi)
+    return first if chosen is None else chosen
+
+
 def _entries_missing(data: Any, lines: list[str], path: str, lo: int, hi: int) -> list[str]:
     """Entries whose own values no single line states, in list order, within the parent's lines.
 
@@ -115,7 +143,7 @@ def _entries_missing(data: Any, lines: list[str], path: str, lo: int, hi: int) -
     cursor = lo
     for index, value in enumerate(data):
         values = _entry_values(value) if isinstance(value, dict) else {}
-        at = _entry_line(values, lines, cursor, hi) if values else None
+        at = _anchor(data, index, lines, f"{path}[{index}]", cursor, hi) if values else None
         if values and at is None:
             missing.append(f"{path}[{index}]: no line states all of {sorted(values)}")
         if at is not None:

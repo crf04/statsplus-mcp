@@ -24,6 +24,8 @@ from statsplus_mcp.tools.game_logs import _suggestions
 from statsplus_mcp.tools.matchup_reading import (
     COMBO_MARKETS,
     components_by_base,
+    diet_of,
+    diet_slices,
     driver_for,
     market_sort_key,
     matchup_limits,
@@ -34,10 +36,15 @@ from statsplus_mcp.tools.matchup_reading import (
 from statsplus_mcp.vocabulary import (
     BASE_LABELS,
     BASE_ORDER,
+    BASES,
     EMPTY_SLATE,
     RANK_SCALE,
     chain_text,
+    flip_matchup_rank,
     percent_text,
+    row_metric,
+    slice_label,
+    vs_league_text,
 )
 
 _DESCRIPTION = (
@@ -46,7 +53,9 @@ _DESCRIPTION = (
     "when it disagrees), the component score for each Base (Shot types, Shot zones, Play types, Assist "
     "locations, Traditional; null = no component), thin flags, and the 1-2 driving Bases: the opponent's "
     "Defense Sheet row (its metric), the opponent's rank on a 1-30 scale where 1 = allows the most, % vs "
-    "league, the player's Diet share and {chain} Without `player`: each team's top scores and the "
+    "league, the player's Diet share and {chain} It also gives his minutes in his last 10 games, his whole "
+    "Diet in each Base (largest share first, with the league-average share) once, and per market the "
+    "opponent's rank and % vs league in every slice of that Diet. Without `player`: each team's top scores and the "
     "opponent's 3 softest and 3 toughest slices. With `opponent` and no `game` or `date` (a `player` or a "
     "`team`): an Unscheduled Matchup, the same reading against that opponent's latest Defense Sheet with no "
     "scheduled game; use it whenever the user names an opponent but no game or date. Scores are labelled on the value; positive = more of the "
@@ -113,7 +122,8 @@ async def run(
     header = {"label": game_label(match.game), "date": slate_date}
     limits = matchup_limits(matchup)
     if player:
-        return read_from(matchup, _for_player(matchup, header, player, limits, sheet_filters))
+        state = (match.game.get("status") or {}).get("state")
+        return read_from(matchup, _for_player(matchup, header, player, limits, sheet_filters, state))
     return read_from(matchup, _for_game(matchup, {"game": header}, limits, sheet_filters))
 
 
@@ -313,7 +323,8 @@ def _heading(d: dict[str, Any], subject: str) -> str:
     """The first line's opening: which game, or that there is none, and when the data is from."""
 
     if "game" in d:
-        return f"{subject}: {d['game']['label']}, {d['game']['date']} Slate."
+        state = f" ({d['game']['state']})" if d["game"].get("state") else ""
+        return f"{subject}: {d['game']['label']}, {d['game']['date']} Slate{state}."
     as_of = d["as_of"]
     date = as_of.get("season_defense") or as_of.get("player_diets") or "an unreported date"
     completed = "completed " if d.get("season_reading") == "completed season" else ""
@@ -325,7 +336,12 @@ def _heading(d: dict[str, Any], subject: str) -> str:
 
 
 def _for_player(
-    matchup: dict[str, Any], header: dict[str, Any], query: str, limits: list[str], sheet_filters: bool
+    matchup: dict[str, Any],
+    header: dict[str, Any],
+    query: str,
+    limits: list[str],
+    sheet_filters: bool,
+    state: str | None = None,
 ) -> ToolOutput:
     players = matchup.get("players") or []
     candidates = [Candidate(p["name"], p.get("tricode"), p.get("canonical_id")) for p in players]
@@ -343,7 +359,9 @@ def _for_player(
     row = next(
         p for p in players if p.get("canonical_id") == found.player.key and p["name"] == found.player.name
     )
-    return _player_output(matchup, row, {"game": header}, limits, sheet_filters)
+    # The game's state ("final", "live", ...) is the Slate's own; the card's header shows it.
+    game = {**header, "state": state} if state else header
+    return _player_output(matchup, row, {"game": game}, limits, sheet_filters)
 
 
 def _player_output(
@@ -369,6 +387,7 @@ def _player_output(
             "last15": last15,
             "components": components_by_base(season_window),
             "drivers": _drivers(row, opponent, market, season_window, season, sheet_filters),
+            "bases": _market_bases(row, opponent, market, season_window),
         }
         missing = season_window.get("missing_inputs") or []
         if missing:
@@ -379,6 +398,7 @@ def _player_output(
         "name": row["name"],
         "team": row.get("tricode"),
         "opponent": opponent and opponent.get("tricode"),
+        "last_10_minutes": [float(m) for m in row.get("last_10_minutes") or [] if m is not None],
     }
     if closest_to:
         player["closest_match_to"] = closest_to
@@ -387,12 +407,17 @@ def _player_output(
         "player": player,
         "rank_scale": RANK_SCALE,
         "bases": BASE_ORDER,
+        "diet": diet_of(row),
         "markets": markets,
-        "limits": limits + _no_blend_limit(m["season"] for m in markets),
+        "limits": [*limits, SLICE_LIMIT, *_no_blend_limit(m["season"] for m in markets)],
     }
     return ToolOutput(data, _player_lines(data))
 
 
+SLICE_LIMIT = (
+    "Each slice's opponent rank and % vs league come from its row for that market (scored rows over "
+    "possessions, then the furthest from league average); a slice with no such row has none."
+)
 NO_BLEND_LIMIT = (
     "The backend sends no Blend for defensive markets (TOV, STL, BLK, STKS); their score is the "
     "Traditional component alone."
@@ -437,6 +462,46 @@ def _drivers(
     return drivers
 
 
+def _market_bases(
+    player: dict[str, Any], opponent: dict[str, Any] | None, market: str, window: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """For each Base with a component in this market, the opponent's rank and % vs league in every slice
+    of his Diet there, in the order `diet` lists them (crf04/statsplus-mcp#28). Traditional has no Diet:
+    it carries its one row for the market (metric, rank, % vs league), whether or not it drives the
+    score, so the card's rank-pill row never depends on the driver choice."""
+
+    components = window.get("components") or {}
+    bases = []
+    for key, label in BASES:
+        cell = components.get(key)
+        if not cell or cell.get("value") is None:
+            continue
+        if key == "traditional":
+            found = driver_for(player, opponent, key, market) if opponent else None
+            if found:
+                bases.append(
+                    {
+                        "base": label,
+                        "slices": [
+                            {
+                                "slice": slice_label(key, found.slice_key),
+                                "metric": row_metric(key, found.row_key),
+                                "opponent_rank": flip_matchup_rank(found.season.get("rank")),
+                                "vs_league": vs_league_text(found.season.get("percent_vs_league_average")),
+                            }
+                        ],
+                    }
+                )
+            continue
+        slices = [
+            {k: s[k] for k in ("slice", "opponent_rank", "vs_league")}
+            for s in diet_slices(player, opponent, key, market)
+        ]
+        if slices:
+            bases.append({"base": label, "slices": slices})
+    return bases
+
+
 def _missing_words(item: str) -> str:
     kind, _, base = item.partition(":")
     label = BASE_LABELS.get(base, base)
@@ -476,6 +541,8 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
     ]
     if d.get("suggestions"):
         lines.append(f"Close names in the StatsPlus player list: {', '.join(d['suggestions'])}.")
+    lines += _minutes_lines(p["last_10_minutes"])
+    lines += _diet_lines(d["diet"])
     for m in d["markets"]:
         line = f"{m['market']}: Season {_cell_text(m['season'])}"
         if m["last15"]:
@@ -492,7 +559,56 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
         lines.append(line + ".")
         # One line per driver, so each driver's filter wording and reason stay with that driver.
         lines += [f"  {m['market']} {_driver_text(drv, p['opponent'])}." for drv in m["drivers"]]
+        lines += [_market_base_line(m["market"], b, p["opponent"]) for b in m["bases"]]
     return lines + limit_lines(d["limits"])
+
+
+def minutes_average(minutes: list[float]) -> str | None:
+    """His last-10 minutes average to one decimal: the web app's StatStrip arithmetic (and the card's)."""
+
+    total = 0.0
+    for value in minutes:  # a plain left-to-right sum, as the card's JavaScript adds them
+        total += value
+    return f"{total / len(minutes):.1f}" if minutes else None
+
+
+def _minutes_lines(minutes: list[float]) -> list[str]:
+    if not minutes:
+        return ["Minutes, last 10 games: none reported."]
+    return [
+        f"Minutes, last 10 games, oldest first: {', '.join(f'{m:g}' for m in minutes)}; "
+        f"average {minutes_average(minutes)}."
+    ]
+
+
+def _diet_lines(diet: list[dict[str, Any]]) -> list[str]:
+    """His Diet once, whatever the market: each Base's slices, largest share first, with the league share."""
+
+    if not diet:
+        return ["His Diet: none reported."]
+    lines = ["His Diet by Base, largest share first (league-average share in brackets):"]
+    for b in diet:
+        slices = [
+            f"{s['slice']} {s['share']} (league {s['league_share'] or 'not reported'})" for s in b["slices"]
+        ]
+        lines.append(f"  {b['base']}: {'; '.join(slices)}.")
+    return lines
+
+
+def _market_base_line(market: str, b: dict[str, Any], opponent: str | None) -> str:
+    if b["base"] == "Traditional":
+        t = b["slices"][0]
+        return (
+            f"  {market} Traditional, {opponent}: {t['slice']} ranks {t['opponent_rank']}, "
+            f"{t['vs_league']} vs league ({t['metric']})."
+        )
+    slices = [
+        f"{s['slice']} no opponent row"
+        if s["opponent_rank"] is None
+        else f"{s['slice']} ranks {s['opponent_rank']}, {s['vs_league']} vs league"
+        for s in b["slices"]
+    ]
+    return f"  {market} {b['base']}, {opponent} by slice of his Diet: {'; '.join(slices)}."
 
 
 def _for_game(

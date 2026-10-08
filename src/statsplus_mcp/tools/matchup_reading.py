@@ -159,6 +159,42 @@ def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, mark
     return Driver(base, row["key"], row["season"], share)
 
 
+def diet_order(player: dict[str, Any], base: str) -> list[str]:
+    """The keys of the player's Diet in a Base, largest share first (ties keep the backend's order)."""
+
+    shares = diet_shares(player, base)
+    return sorted(shares, key=lambda key: -shares[key])
+
+
+def diet_of(player: dict[str, Any]) -> list[dict[str, Any]]:
+    """His whole Diet in every Base that has one, each slice with his share and the league-average share.
+
+    Traditional has no Diet. Bases follow `BASES`; slices run largest share first, the order
+    `diet_slices` uses for the same Base, so a market's per-slice reads line up with these.
+    """
+
+    diet = []
+    for base, label in BASES:
+        if base == "traditional":
+            continue
+        league = {
+            fact["key"]: (fact.get("season") or {}).get("league_average_share")
+            for fact in (player.get("diet_shares") or {}).get(base) or []
+        }
+        shares = diet_shares(player, base)
+        slices = [
+            {
+                "slice": slice_label(base, key),
+                "share": share_text(shares[key]),
+                "league_share": share_text(None if league[key] is None else float(league[key])),
+            }
+            for key in diet_order(player, base)
+        ]
+        if slices:
+            diet.append({"base": label, "slices": slices})
+    return diet
+
+
 def diet_slices(
     player: dict[str, Any], opponent: dict[str, Any] | None, base: str, market: str
 ) -> list[dict[str, Any]]:
@@ -170,22 +206,21 @@ def diet_slices(
     """
 
     rows = _market_rows(opponent, base, market) if opponent else []
+    shares = diet_shares(player, base)
     slices = []
-    for key, share in diet_shares(player, base).items():
+    for key in diet_order(player, base):
         mine = [r for r in rows if split_row_key(r["key"])[0] == key]
         mine = [r for r in mine if split_row_key(r["key"])[1] != "POSS"] or mine
         row = max(mine, key=lambda r: abs(r["season"]["percent_vs_league_average"])) if mine else None
         slices.append(
             {
                 "slice": slice_label(base, key),
-                "share": share_text(share),
+                "share": share_text(shares[key]),
                 "opponent_rank": flip_matchup_rank(row["season"]["rank"]) if row else None,
                 "vs_league": vs_league_text(row["season"]["percent_vs_league_average"]) if row else None,
-                "_share": share,
             }
         )
-    slices.sort(key=lambda s: -s["_share"])
-    return [{k: v for k, v in s.items() if k != "_share"} for s in slices]
+    return slices
 
 
 def components_by_base(window: dict[str, Any]) -> dict[str, dict[str, Any] | None]:
