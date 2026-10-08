@@ -60,6 +60,12 @@ CADE_DIET = [
         ],
     },
 ]
+TRAD_REB = {
+    "base": "Traditional",
+    "slices": [
+        {"slice": "Rebounds", "metric": "rebounds allowed per 48", "opponent_rank": 22, "vs_league": "-8%"}
+    ],
+}
 MINUTES = [35.0, 36.0, 34.0, 37.0, 35.0, 33.0, 36.0, 38.0, 35.0, 34.0]
 
 
@@ -98,7 +104,8 @@ async def test_a_markets_bases_are_the_ones_with_a_component_and_carry_no_diet_s
     data, _ = await _data(call)
     assert [b["base"] for b in _market(data, "PTS")["bases"]] == ["Shot types", "Shot zones", "Play types"]
     assert [b["base"] for b in _market(data, "AST")["bases"]] == ["Assist locations"]
-    assert _market(data, "REB")["bases"] == []  # Traditional has no Diet
+    # Traditional has no Diet: it carries its one row for the market, driver or not.
+    assert _market(data, "REB")["bases"] == [TRAD_REB]
     assert set(_slice(_market(data, "PTS"), "Shot types", "Pull-ups")) == {
         "slice",
         "opponent_rank",
@@ -106,7 +113,7 @@ async def test_a_markets_bases_are_the_ones_with_a_component_and_carry_no_diet_s
     }
     # Aligned to `diet`: the same slices in the same order, per Base.
     for market in data["markets"]:
-        for base in market["bases"]:
+        for base in (b for b in market["bases"] if b["base"] != "Traditional"):
             diet = next(b for b in data["diet"] if b["base"] == base["base"])
             assert [s["slice"] for s in base["slices"]] == [s["slice"] for s in diet["slices"]]
 
@@ -215,3 +222,13 @@ async def test_the_game_state_is_stated_in_the_heading(call):
     data, text = await _data(call)
     assert data["game"]["state"] == "final"
     assert "DET @ CHA, 2026-04-10 Slate (final)." in text.splitlines()[0]
+
+
+async def test_traditional_is_carried_and_stated_whether_or_not_it_drives_the_market(call):
+    data, text = await _data(call)
+    pra = _market(data, "PRA")
+    assert [d["base"] for d in pra["drivers"]] == ["Play types"]  # Traditional does not drive PRA
+    assert pra["bases"][-1] == TRAD_REB
+    assert "  PRA Traditional, CHA: Rebounds ranks 22, -8% vs league (rebounds allowed per 48)." in text
+    assert "  REB Traditional, CHA: Rebounds ranks 22, -8% vs league (rebounds allowed per 48)." in text
+    assert missing_from_text(data, text) == []

@@ -143,10 +143,38 @@ for (const j of jobs) {
           return [box, document.querySelector(".court").getBoundingClientRect().width];
         });
         if (Math.abs(sized[0] - sized[1]) > 1) errors.push(`${where}: court ${sized[1]}px in a ${sized[0]}px box`);
+        // Geometry in court units: each region's shape sits where its name says, and its label sits in it.
+        const geo = await frame.evaluate(() => {
+          const box = document.querySelector(".courtbox").getBoundingClientRect();
+          const out = { shapes: [], labels: {} };
+          for (const el of document.querySelectorAll(".court [data-region]")) {
+            const b = el.getBBox();
+            out.shapes.push([el.dataset.region, Math.round(b.x), Math.round(b.y), Math.round(b.x + b.width), Math.round(b.y + b.height)]);
+          }
+          for (const el of document.querySelectorAll(".rl")) {
+            const r = el.getBoundingClientRect();
+            const key = el.dataset.region + (el.classList.contains("rot") ? (r.left - box.left < box.width / 2 ? "L" : "R") : "");
+            out.labels[key] = [(r.left + r.width / 2 - box.left) / box.width, (r.top + r.height / 2 - box.top) / box.height];
+          }
+          return out;
+        });
+        const want = [["arc", 0, 0, 500, 400], ["corner", 0, 0, 30, 140], ["corner", 470, 0, 500, 140], ["mid", 30, 0, 470, 288], ["paint", 170, 0, 330, 190], ["rim", 210, 0, 290, 93]];
+        // The 3-point arc bottoms out near y=288 in Chromium's bounding box; allow a few units either way.
+        const close = (g, w) => g.length === w.length && g.every((v, i) => (i === 0 ? v === w[0] : Math.abs(v - w[i]) <= 4));
+        if (geo.shapes.length !== want.length || !geo.shapes.every((g, i) => close(g, want[i]))) errors.push(`${where}: court geometry ${JSON.stringify(geo.shapes)}`);
+        const at = (k) => geo.labels[k];
+        const near = (a, b) => Math.abs(a - b) < 0.04;
+        if (!(at("rim") && near(at("rim")[0], 0.5) && at("rim")[1] < 0.3)) errors.push(`${where}: rim label not under the hoop`);
+        if (at("paint") && at("rim") && at("mid") && at("arc") && !(at("rim")[1] < at("paint")[1] && at("paint")[1] < at("mid")[1] && at("mid")[1] < at("arc")[1])) {
+          errors.push(`${where}: labels are not ordered rim, paint, mid, arc down the court`);
+        }
+        if (at("cornerL") && !(at("cornerL")[0] < 0.1 && at("cornerR")[0] > 0.9)) errors.push(`${where}: corner labels are not in the corners`);
         const labels = await frame.locator(".rl").count();
         if (labels < 1) errors.push(`${where}: court has no labels`);
       }
-      const butterflies = (m.bases || []).filter((b) => b !== spatial);
+      const butterflies = (m.bases || []).filter((b) => b !== spatial && b.base !== "Traditional");
+      const trad = (m.bases || []).some((b) => b.base === "Traditional");
+      if ((await frame.locator(".trad").count()) !== (trad ? 1 : 0)) errors.push(`${where}: Traditional rank-pill row`);
       const rows = await frame.locator(".bf .lab").count();
       const expected = butterflies.reduce((n, b) => n + b.slices.length, 0);
       if (rows !== expected) errors.push(`${where}: ${rows} butterfly rows, expected ${expected}`);
@@ -156,7 +184,7 @@ for (const j of jobs) {
       }
       const shownAsOf2 = await frame.locator(".as-of p").allInnerTexts();
       if (JSON.stringify(shownAsOf2) !== JSON.stringify(asOf)) errors.push(`${where}: as-of footer changed`);
-      if (market === "AST" || (market === order[1] && !d.markets.some((x) => x.market === "AST"))) {
+      if (market === "AST" || market === "PRA" || (market === order[1] && !d.markets.some((x) => x.market === "AST"))) {
         await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-${market}.png`, import.meta.url).pathname });
       }
     }

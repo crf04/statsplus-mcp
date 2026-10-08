@@ -40,7 +40,11 @@ from statsplus_mcp.vocabulary import (
     EMPTY_SLATE,
     RANK_SCALE,
     chain_text,
+    flip_matchup_rank,
     percent_text,
+    row_metric,
+    slice_label,
+    vs_league_text,
 )
 
 _DESCRIPTION = (
@@ -462,13 +466,32 @@ def _market_bases(
     player: dict[str, Any], opponent: dict[str, Any] | None, market: str, window: dict[str, Any]
 ) -> list[dict[str, Any]]:
     """For each Base with a component in this market, the opponent's rank and % vs league in every slice
-    of his Diet there, in the order `diet` lists them (crf04/statsplus-mcp#28)."""
+    of his Diet there, in the order `diet` lists them (crf04/statsplus-mcp#28). Traditional has no Diet:
+    it carries its one row for the market (metric, rank, % vs league), whether or not it drives the
+    score, so the card's rank-pill row never depends on the driver choice."""
 
     components = window.get("components") or {}
     bases = []
     for key, label in BASES:
         cell = components.get(key)
-        if key == "traditional" or not cell or cell.get("value") is None:
+        if not cell or cell.get("value") is None:
+            continue
+        if key == "traditional":
+            found = driver_for(player, opponent, key, market) if opponent else None
+            if found:
+                bases.append(
+                    {
+                        "base": label,
+                        "slices": [
+                            {
+                                "slice": slice_label(key, found.slice_key),
+                                "metric": row_metric(key, found.row_key),
+                                "opponent_rank": flip_matchup_rank(found.season.get("rank")),
+                                "vs_league": vs_league_text(found.season.get("percent_vs_league_average")),
+                            }
+                        ],
+                    }
+                )
             continue
         slices = [
             {k: s[k] for k in ("slice", "opponent_rank", "vs_league")}
@@ -573,6 +596,12 @@ def _diet_lines(diet: list[dict[str, Any]]) -> list[str]:
 
 
 def _market_base_line(market: str, b: dict[str, Any], opponent: str | None) -> str:
+    if b["base"] == "Traditional":
+        t = b["slices"][0]
+        return (
+            f"  {market} Traditional, {opponent}: {t['slice']} ranks {t['opponent_rank']}, "
+            f"{t['vs_league']} vs league ({t['metric']})."
+        )
     slices = [
         f"{s['slice']} no opponent row"
         if s["opponent_rank"] is None

@@ -3,6 +3,8 @@ the served card under Node; market tiles switch the market inside the card."""
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from card_js import card_scripts, needs_node, render_card, run_js
@@ -17,6 +19,76 @@ CLICK = (
 )
 
 
+def up(alpha):
+    return f"rgba(var(--up-rgb), {alpha})"
+
+
+def down(alpha):
+    return f"rgba(var(--down-rgb), {alpha})"
+
+
+# Each region's geometry and tint, in drawing order: the arc is the court's whole floor, the corners are the
+# two 30-wide strips, mid is the area inside the 3-point line, paint is the lane, rim the arc under the hoop.
+ARC = '<rect width="500" height="400"'
+MID = '<path d="M30 0 L30 140 A237.5 237.5 0 0 0 470 140 L470 0 Z"'
+PAINT = '<rect x="170" width="160" height="190"'
+RIM = '<path d="M210 0 L210 52.5 A40 40 0 0 0 290 52.5 L290 0 Z"'
+LEFT = '<rect width="30" height="140"'
+RIGHT = '<rect x="470" width="30" height="140"'
+
+
+def regions(tints):
+    return [
+        ("arc", ARC, tints["arc"]),
+        ("corner", LEFT, tints["corner"]),
+        ("corner", RIGHT, tints["corner"]),
+        ("mid", MID, tints["mid"]),
+        ("paint", PAINT, tints["paint"]),
+        ("rim", RIM, tints["rim"]),
+    ]
+
+
+# Shot zones, PTS vs CHA: Above-break 3 +18%, Corner 3 -18%, Mid-range +3%, Paint -3%, Restricted area +12%.
+SHOT_ZONE_SHAPES = regions(
+    {"arc": up(0.76), "corner": down(0.76), "mid": up(0.23), "paint": down(0.23), "rim": up(0.55)}
+)
+SHOT_ZONE_LABELS = [
+    ("rim", False, "31%", "6th · +12%"),
+    ("paint", False, "18%", "18th · −3%"),
+    ("mid", False, "21%", "13th · +3%"),
+    ("arc", False, "26%", "2nd · +18%"),
+    ("corner", True, "4%", None),
+    ("corner", True, "4%", None),
+]
+# Assist locations, AST vs CHA: Arc 3 +15%, Corner 3 +6%, Long mid-range -2%, Short mid-range +5%, Rim +10%.
+ASSIST_SHAPES = regions(
+    {"arc": up(0.66), "corner": up(0.33), "mid": down(0.19), "paint": up("0.30"), "rim": up(0.48)}
+)
+ASSIST_LABELS = [
+    ("rim", False, "41%", "8th · +10%"),
+    ("paint", False, "13%", "12th · +5%"),
+    ("mid", False, "10%", "17th · −2%"),
+    ("arc", False, "24%", "4th · +15%"),
+    ("corner", True, "12%", None),
+    ("corner", True, "12%", None),
+]
+
+
+def shapes(html):
+    """(region, opening of its shape, fill) for each tinted court shape, in drawing order."""
+
+    found = re.findall(r'(<(?:rect|path)[^>]*?) data-region="(\w+)" style="fill:([^"]*)"/>', html)
+    return [(region, shape, fill) for shape, region, fill in found]
+
+
+def labels(html):
+    found = re.findall(
+        r'<div class="rl( rot)?" data-region="(\w+)"[^>]*><b>([^<]*)</b>(?:<small>([^<]*)</small>)?</div>',
+        html,
+    )
+    return [(region, bool(rot), share, second or None) for rot, region, share, second in found]
+
+
 def after_click(structured, market):
     return run_js(card_scripts("matchup"), CLICK % market, structured)
 
@@ -27,10 +99,8 @@ async def test_pts_is_selected_first_and_its_court_is_the_shot_zones(call):
     assert '<button type="button" class="tile mk on" data-market="PTS" aria-pressed="true">' in html
     assert 'aria-label="Shot zones half court"' in html
     # Restricted area: CHA 6th, +12% vs league (green); his share 31%.
-    assert "<rect" not in html.split('data-region="rim"')[0].rsplit("<path", 1)[1] or True
-    assert 'data-region="rim" style="fill:rgba(var(--up-rgb), 0.55)"' in html
-    assert 'data-region="corner" style="fill:rgba(var(--down-rgb), 0.76)"' in html
-    assert "<b>31%</b><small>6th · +12%</small>" in html
+    assert shapes(html) == SHOT_ZONE_SHAPES
+    assert labels(html) == SHOT_ZONE_LABELS
     assert "35.3" in html  # the last-10 minutes average, as the text states it
     assert "PTS Matchup Score" in html
     assert "DET @ <b>CHA</b> · Apr 10 Slate · Final" in html
@@ -42,9 +112,8 @@ async def test_the_ast_tile_redraws_the_court_from_assist_locations(call):
     assert '<button type="button" class="tile mk on" data-market="AST" aria-pressed="true">' in html
     assert 'aria-label="Assist locations half court"' in html
     assert 'aria-label="Shot zones half court"' not in html
-    # Rim assists: 41% of his Diet, CHA 8th, +10%; the arc is "Arc 3" (4th, +15%).
-    assert "<b>41%</b><small>8th · +10%</small>" in html
-    assert "<b>24%</b><small>4th · +15%</small>" in html
+    assert shapes(html) == ASSIST_SHAPES
+    assert labels(html) == ASSIST_LABELS
     assert "PTS Matchup Score" not in html and "AST Matchup Score" in html
 
 

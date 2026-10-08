@@ -82,6 +82,7 @@
   .rpill { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 5px; color: #fff; font: 600 11px var(--mono); flex: none; }
   .trad { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 12.5px; padding: 6px 0; }
   .trad b { font-weight: 600; }
+  .bfkey { margin-top: 6px; font-size: 11px; color: var(--faint); }
   .key { margin-top: 10px; font-size: 10.5px; color: var(--faint); }
   .key i { display: inline-block; width: 12px; height: 9px; outline: 1.5px dashed var(--line-strong); outline-offset: -1px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
 
@@ -185,18 +186,20 @@
     }).join("");
     return `<div class="sec"><span>${esc(base.base)} · ${esc(m.market)}</span><span class="rk ${comp && comp.value >= 0 ? "up" : "down"}">${comp ? pct(comp.value) : ""}</span></div>
       <div class="bf" aria-label="${esc(base.base)}: his Diet against what ${esc(opp)} allows">
-        <span class="hd l" title="his share of the Base; the tick marks the league-average share">Share │ league</span><span class="hd r" title="what ${esc(opp)} allows, % vs league, and its rank">${esc(opp)} vs league</span>${rows}</div>`;
+        <span class="hd l">His Diet</span><span class="hd r">${esc(opp)} allows</span>${rows}</div>`;
   }
 
   function tradRow(m, opp) {
     const { esc, minus, ordinal, pct } = window.sp;
-    const drv = (m.drivers || []).find((x) => x.base === "Traditional");
+    const base = (m.bases || []).find((x) => x.base === "Traditional");
     const comp = m.components.Traditional;
-    if (!drv || !comp) return "";
-    const metric = String(drv.metric).replace(/ allowed per 48$/, "");
-    const vs = drv.vs_league ? `, ${esc(minus(drv.vs_league))} vs league per 48` : "";
+    const t = base && base.slices[0];
+    if (!t || !comp) return "";
+    const allowed = /^(.*) allowed per 48$/.exec(t.metric);
+    const what = allowed ? `${esc(opp)} allows ${esc(allowed[1])}` : `${esc(opp)}: ${esc(t.metric)}`;
+    const vs = t.vs_league ? `, ${esc(minus(t.vs_league))} vs league per 48` : "";
     return `<div class="sec"><span>Traditional · ${esc(m.market)}</span></div>
-      <div class="trad">${rankPill(drv.opponent_rank)}<div><b>${esc(opp)} allows ${esc(metric)}</b> · ${ordinal(drv.opponent_rank)} in the league${vs}</div><span class="rk ${comp.value >= 0 ? "up" : "down"}">${pct(comp.value)}</span></div>`;
+      <div class="trad">${rankPill(t.opponent_rank)}<div><b>${what}</b> · ${ordinal(t.opponent_rank)} in the league${vs}</div><span class="rk ${comp.value >= 0 ? "up" : "down"}">${pct(comp.value)}</span></div>`;
   }
 
   function draw(restore) {
@@ -244,7 +247,7 @@
       ? `<span class="cchip blend${season.thin ? " thin" : ""}" style="${wash(season.value)}">Blend <b>${pct(season.value)}</b>${season.thin ? "<em>thin</em>" : ""}${m.last15 ? `<span class="l15">Last 15 <b>${pct(m.last15.value)}</b>${m.last15.thin ? "<em>thin</em>" : ""}</span>` : ""}</span>`
       : "";
 
-    const bases = m.bases || [];
+    const bases = (m.bases || []).filter((b) => b.base !== "Traditional");
     const spatial = bases.find((b) => REGIONS[b.base]);
     const others = bases.filter((b) => b !== spatial);
     const trad = tradRow(m, opp);
@@ -254,7 +257,10 @@
           <div class="legend"><span>${esc(opp)} allows</span><span>less</span><span class="grad"></span><span>more than league</span></div>
           <div class="sub">Number = his share of ${esc(spatial.base)}; under it, ${esc(opp)}'s rank (1st = allows the most) and % vs league. Grey = no slice.</div></div>`
       : "";
-    const right = others.map((b) => butterfly(m, b, opp)).join("") + trad;
+    const key = others.length
+      ? `<div class="sub bfkey">Left: his share of the Base, │ = the league-average share. Right: what ${esc(opp)} allows vs league, then its rank (1st = allows the most).</div>`
+      : "";
+    const right = others.map((b) => butterfly(m, b, opp)).join("") + key + trad;
     const body = left || right
       ? `<div class="layout${left && right ? "" : " solo"}">${left}${right ? `<div>${right}</div>` : ""}</div>`
       : `<p class="sub">No Diet-based Base for ${esc(m.market)}.</p>`;

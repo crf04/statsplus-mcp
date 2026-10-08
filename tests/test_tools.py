@@ -142,6 +142,8 @@ async def test_structured_content_only_for_an_apps_client(call, key):
 @pytest.mark.parametrize("key", list(CALLS))
 async def test_results_stay_well_under_the_size_limit(call, key):
     result = await call(tool_name(key), CALLS[key])
+    assert not result.is_error, text_of(result)
+    assert result.structured_content is not None
     size = len(text_of(result)) + len(json.dumps(result.structured_content))
     # An Unscheduled Matchup reads all 15 scoreable markets, as the route sends them, each with the opponent's
     # rank in every slice of his Diet (~35k chars). A Slate lists each ranked player's whole Diet in three
