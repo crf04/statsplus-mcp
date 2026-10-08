@@ -2,7 +2,7 @@
 <!--
   PROTOTYPE — throwaway. Branch prototype/slate-card-layout, not main.
   Question: what should the get_slate card show, and how should it look?
-  Four variants of the Slate card (src/statsplus_mcp/cards/slate.html), switchable with ?variant=A..D
+  Variants of the Slate card (A-D layouts; E-H matchup visuals: his Diet against what the opponent allows) (src/statsplus_mcp/cards/slate.html), switchable with ?variant=A..D
   and the floating bar (← → keys). Captured production data: the 2026-04-10 Slate, every Matchup
   (capture.py -> build.py -> mock/slate.js). The card sits in a mock Claude chat at desktop or phone width.
 -->
@@ -171,6 +171,54 @@
     .vD .lane.on { display: block; }
     .vD .lane h4 { display: none; }
   }
+  /* ---------- matchup visuals (E-H) ---------- */
+  .picker { display: flex; gap: 6px; overflow-x: auto; margin: 12px -16px 0; padding: 0 16px 4px; scrollbar-width: none; }
+  .picker button { all: unset; cursor: pointer; flex: none; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 12px; color: var(--muted); }
+  .picker button b { font-family: var(--mono); font-weight: 600; margin-left: 4px; color: var(--up); }
+  .picker button.on { border-color: var(--fg); color: var(--fg); background: var(--tint); }
+  .who-h { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; margin: 12px 0 4px; }
+  .who-h .nm { font-size: 18px; font-weight: 650; line-height: 1.2; }
+  .who-h .pill { font-size: 15px; line-height: 30px; padding: 0 10px; }
+  .legend { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--faint); margin: 8px 0 2px; flex-wrap: wrap; }
+  .legend .grad { width: 90px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, rgba(var(--down-rgb), .7), var(--tint), rgba(var(--up-rgb), .75)); }
+  .sec { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; margin: 14px 0 6px; display: flex; justify-content: space-between; }
+  .sec .rk { letter-spacing: 0; text-transform: none; }
+
+  .vE .row { display: grid; grid-template-columns: 20px minmax(0, 190px) 1fr 54px; gap: 0 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+  .vE .n { font-family: var(--mono); font-size: 12px; color: var(--faint); text-align: right; }
+  .vE .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vE .strips { display: grid; gap: 4px; }
+  .vE .strip { display: grid; grid-template-columns: 34px 1fr; gap: 6px; align-items: center; }
+  .vE .strip .bl { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--faint); }
+  .vE .seg { display: flex; height: 18px; border-radius: 4px; overflow: hidden; gap: 1px; background: var(--line); }
+  .vE .seg span { display: flex; align-items: center; justify-content: center; font-size: 10px; white-space: nowrap; overflow: hidden; color: var(--fg); min-width: 0; }
+  .vE .pill { line-height: 26px; }
+  @container card (max-width: 520px) {
+    .vE .row { grid-template-columns: 16px 1fr 50px; }
+    .vE .row > .strips { grid-column: 1 / -1; grid-row: 2; margin-top: 8px; }
+  }
+
+  .vF svg, .vG svg { display: block; width: 100%; height: auto; }
+  .vF .sweet { display: grid; gap: 4px; margin-top: 6px; font-size: 12px; }
+  .vF .sweet div { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding-top: 4px; }
+  .vF .key { display: flex; gap: 12px; font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .vF .key i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+
+  .vG .layout { display: grid; grid-template-columns: 1.1fr 1fr; gap: 16px; align-items: start; }
+  .vG .court text { font-family: var(--mono); }
+  @container card (max-width: 520px) { .vG .layout { grid-template-columns: 1fr; } }
+
+  .bf { display: grid; grid-template-columns: 30px 1fr minmax(70px, 110px) 1fr 74px; gap: 3px 8px; align-items: center; font-size: 11.5px; }
+  .bf .hd { font-size: 10px; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+  .bf .hd.l { text-align: right; }
+  .bf .lab { text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+  .bf .lb, .bf .rb { position: relative; height: 14px; }
+  .bf .lb > i { position: absolute; right: 0; top: 2px; bottom: 2px; background: var(--amber); border-radius: 2px 0 0 2px; opacity: .85; }
+  .bf .lb > s { position: absolute; top: -1px; bottom: -1px; width: 2px; background: var(--fg); opacity: .55; }
+  .bf .t { font-family: var(--mono); font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+  .bf .t.l { text-align: right; }
+  .bf .rb::before { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--line-strong); }
+  .bf .rb > i { position: absolute; top: 2px; bottom: 2px; border-radius: 2px; }
 </style>
 </head>
 <body>
@@ -298,8 +346,122 @@ function Dv() {
     <div class="lanes">${BASES.map(lane).join("")}</div>${foot()}</div>`;
 }
 
+// ---------- matchup visuals (E-H): his Diet against what the opponent allows ----------
+const SS = { "Restricted area": "Rim", "Paint (non-RA)": "Paint", "Mid-range": "Mid", "Corner 3": "Corner 3", "Above-break 3": "Arc 3",
+  "Catch & shoot": "C&S", "Less Than 10 ft": "<10 ft", "Pull-ups": "Pull-up", "PnR ball handler": "PnR BH", "PnR roll man": "Roll man", "Isolation": "Iso", "Post up": "Post", "Spot up": "Spot up", "Transition": "Trans", "Off screen": "Off scr", "Handoff": "Handoff", "Putbacks": "Putback", "Misc": "Misc", "Cut": "Cut" };
+const ss = (s) => SS[s] || s.split(" ")[0];
+// Fill for what the opponent allows in a slice, in percent vs league: green = allows more, red = less.
+const soft = (p) => p == null ? "var(--tint)" : `rgba(var(${p >= 0 ? "--up-rgb" : "--down-rgb"}), ${Math.min(0.8, 0.12 + Math.abs(p) / 28).toFixed(2)})`;
+const sp1 = (p) => p == null ? "–" : `${p >= 0 ? "+" : "−"}${Math.abs(p).toFixed(0)}%`;
+const share = (x) => `${Math.round(x * 100)}%`;
+let sel = 0;
+const PICK = pos.slice(0, 8);
+const picker = () => `<div class="picker">${PICK.map((p, i) => `<button data-sel="${i}" class="${i === sel ? "on" : ""}">${esc(p.player)}<b>${pct(p.pts.value)}</b></button>`).join("")}</div>`;
+const whoHead = (p) => `<div class="who-h"><div><div class="nm">${esc(p.player)}</div><div class="meta">${esc(p.team)} ${p.home ? "vs" : "@"} <b>${esc(p.opp)}</b> · ${p.season_ppg.toFixed(1)} ppg · ${p.l10_minutes ?? "–"} min L10</div></div>
+  <div style="text-align:right"><span class="pill" style="${wash(p.pts.value)}">${pct(p.pts.value)}</span><div class="meta" style="font-size:10.5px;margin-top:2px">PTS Matchup Score</div></div></div>`;
+const legend = (p) => `<div class="legend"><span>${esc(p.opp)} allows</span><span>less</span><span class="grad"></span><span>more than league</span></div>`;
+
+// E: Diet strips — each Base is one bar of his Diet, cut by share and coloured by what the opponent allows.
+function E() {
+  const rows = pos.slice(0, 10).map((p, i) => `<div class="row"><span class="n">${i + 1}</span>
+    <div style="min-width:0"><div class="name">${esc(p.player)}</div><div class="meta">${esc(p.team)} ${p.home ? "vs" : "@"} ${esc(p.opp)} · ${p.season_ppg.toFixed(1)} ppg</div></div>
+    <div class="strips">${BASES.map((k) => { const c = p.components[k]; if (!c) return ""; return `<div class="strip"><span class="bl">${SHORT[k]}</span><div class="seg">${c.slices.map((s) =>
+      `<span style="flex:${s.share};background:${soft(s.opp_vs_league)}" title="${esc(s.slice)}: ${share(s.share)} of his Diet · ${esc(p.opp)} ${s.opp_rank ? ord(s.opp_rank) : "–"} (${sp1(s.opp_vs_league)} vs league)">${s.share > 0.17 ? `${esc(ss(s.slice))} ${share(s.share)}` : ""}</span>`).join("")}</div></div>`; }).join("")}</div>
+    <span class="pill" style="${wash(p.pts.value)}">${pct(p.pts.value)}</span></div>`).join("");
+  return `<div class="card vE">${head("Ranked by Season PTS Matchup Score · each bar is his Diet in that Base: width = his share, colour = what the opponent allows")}
+    <div class="legend"><span>Opponent allows</span><span>less</span><span class="grad"></span><span>more than league</span><span>· big green blocks = his volume where they leak</span></div>
+    ${rows}${foot()}</div>`;
+}
+
+// F: Matchup map — every slice as a dot: x = his share, y = what the opponent allows.
+const BCOL = { "Shot types": "#5b8def", "Shot zones": "#b06ad9", "Play types": "#d98a2b" };
+function F() {
+  const p = PICK[sel], W = state.w === "phone" ? 380 : 600, H = state.w === "phone" ? 280 : 300, L = 40, R = 14, T = 14, B = 34;
+  const pts = BASES.flatMap((k) => (p.components[k] ? p.components[k].slices : []).filter((s) => s.opp_vs_league != null).map((s) => ({ ...s, base: k })));
+  const xmax = Math.max(0.5, ...pts.map((s) => s.share)) * 1.08, ymax = Math.max(20, ...pts.map((s) => Math.abs(s.opp_vs_league))) * 1.1;
+  const X = (v) => L + (v / xmax) * (W - L - R), Y = (v) => T + (1 - (v + ymax) / (2 * ymax)) * (H - T - B);
+  const placed = [];
+  const fits = (x, y, w) => x + w < W - R && y > T + 8 && y < H - B && !placed.some((q) => Math.abs(q.y - y) < 13 && x < q.x + q.w && q.x < x + w);
+  const dots = pts.sort((a, b) => b.share - a.share).map((s) => {
+    const cx = X(s.share), cy = Y(s.opp_vs_league), r = 4 + Math.sqrt(s.share) * 14, w = ss(s.slice).length * 7 + 4;
+    let label = "";
+    if (s.share >= 0.1) {
+      const spot = [[cx + r + 4, cy + 4], [cx - r - 4 - w, cy + 4], [cx - w / 2, cy - r - 4], [cx - w / 2, cy + r + 13]].find(([x, y]) => x > L && fits(x, y, w));
+      if (spot) { placed.push({ x: spot[0], y: spot[1], w }); label = `<text x="${spot[0]}" y="${spot[1]}" font-size="12" fill="currentColor">${esc(ss(s.slice))}</text>`; }
+    }
+    return { c: `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${BCOL[s.base]}" fill-opacity=".55" stroke="${BCOL[s.base]}"><title>${esc(s.base)} · ${esc(s.slice)}: ${share(s.share)} of his Diet, ${esc(p.opp)} ${sp1(s.opp_vs_league)} vs league</title></circle>`, label };
+  });
+  const dotsSvg = dots.map((d) => d.c).join("") + dots.map((d) => d.label).join("");
+  const sweet = pts.filter((s) => s.opp_vs_league > 0 && s.share >= 0.15).sort((a, b) => b.share - a.share).slice(0, 3);
+  return `<div class="card vF">${head("Matchup map · every slice of his Diet against what the opponent allows in it")}${picker()}${whoHead(p)}
+    <svg viewBox="0 0 ${W} ${H}" style="color:var(--fg)">
+      <rect x="${X(0.15)}" y="${T}" width="${W - R - X(0.15)}" height="${Y(0) - T}" fill="rgba(var(--up-rgb),.08)" rx="6"/>
+      <text x="${W - R - 6}" y="${Y(0) - 6}" text-anchor="end" font-size="11" fill="var(--up)">his volume · they allow more</text>
+      <line x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line-strong)"/>
+      <line x1="${L}" x2="${L}" y1="${T}" y2="${H - B}" stroke="var(--line-strong)"/>
+      ${[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9].filter((v) => v < xmax).map((v) => `<text x="${X(v)}" y="${H - B + 14}" text-anchor="middle" font-size="10" fill="var(--faint)">${v * 100}%</text>`).join("")}
+      <text x="${(W + L) / 2}" y="${H - 4}" text-anchor="middle" font-size="11" fill="var(--muted)">share of his Diet →</text>
+      <text x="${L - 6}" y="${Y(ymax * 0.8)}" text-anchor="end" font-size="10" fill="var(--faint)">+${Math.round(ymax * 0.8)}%</text>
+      <text x="${L - 6}" y="${Y(0) + 3}" text-anchor="end" font-size="10" fill="var(--faint)">lg</text>
+      <text x="${L - 6}" y="${Y(-ymax * 0.8)}" text-anchor="end" font-size="10" fill="var(--faint)">−${Math.round(ymax * 0.8)}%</text>
+      <text transform="translate(12 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle" font-size="11" fill="var(--muted)">${esc(p.opp)} allows vs league</text>
+      ${dotsSvg}</svg>
+    <div class="key">${BASES.map((k) => `<span><i style="background:${BCOL[k]}"></i>${k} ${p.components[k] ? pct(p.components[k].value) : "–"}</span>`).join("")}</div>
+    ${sweet.length ? `<div class="sec">Where his volume meets their leaks</div><div class="sweet">${sweet.map((s) => `<div><span><b>${esc(s.slice)}</b> <span class="dim">${esc(s.base)}</span></span><span class="rk">${share(s.share)} of Diet · ${esc(p.opp)} ${ord(s.opp_rank)} · ${sp1(s.opp_vs_league)}</span></div>`).join("")}</div>` : ""}
+    ${foot()}</div>`;
+}
+
+// Butterfly: his share (with the league-average share tick) left, what the opponent allows right.
+const butterfly = (p, k) => {
+  const c = p.components[k]; if (!c) return "";
+  const mx = Math.max(0.4, ...c.slices.map((s) => Math.max(s.share, s.league_share || 0)));
+  return `<div class="sec"><span>${k}</span><span class="rk" style="color:var(--up)">${pct(c.value)}</span></div><div class="bf">
+    <span class="hd l" style="grid-column:1 / 3">his Diet <span style="opacity:.7">(│ = league)</span></span><span></span><span class="hd" style="grid-column:4 / 6">${esc(p.opp)} allows vs league</span>
+    ${c.slices.map((s) => { const v = s.opp_vs_league, w = v == null ? 0 : Math.min(50, Math.abs(v) / 30 * 50);
+      return `<span class="t l">${share(s.share)}</span><div class="lb"><i style="width:${(s.share / mx) * 100}%"></i>${s.league_share != null ? `<s style="right:${(s.league_share / mx) * 100}%"></s>` : ""}</div>
+      <span class="lab" title="${esc(s.slice)}">${esc(s.slice)}</span>
+      <div class="rb">${v == null ? "" : `<i style="${v >= 0 ? `left:50%` : `right:50%`};width:${w}%;background:${soft(v)}"></i>`}</div><span class="t">${sp1(v)}${s.opp_rank ? " · " + ord(s.opp_rank) : ""}</span>`; }).join("")}
+  </div>`;
+};
+
+// G: Court — shot zones on a half court, plus the other Bases as butterflies.
+function court(p) {
+  const c = p.components["Shot zones"]; const by = Object.fromEntries((c ? c.slices : []).map((s) => [s.key, s]));
+  const f = (k) => soft(by[k] && by[k].opp_vs_league);
+  const lab = (k, x, y, rot) => { const s = by[k]; if (!s) return ""; return `<g transform="translate(${x} ${y})${rot ? " rotate(-90)" : ""}" text-anchor="middle">
+    <text font-size="${rot ? 15 : 22}" font-weight="700" fill="currentColor">${share(s.share)}</text>
+    ${rot ? "" : `<text y="17" font-size="11.5" fill="currentColor" opacity=".75">${esc(p.opp)} ${s.opp_rank ? ord(s.opp_rank) : "–"} · ${sp1(s.opp_vs_league)}</text>`}</g>`; };
+  const hy = 52.5, R3 = 237.5;
+  return `<svg class="court" viewBox="0 0 500 400" style="color:var(--fg)">
+    <rect x="0" y="0" width="500" height="400" fill="${f("Above the Break 3")}"/>
+    <rect x="0" y="0" width="30" height="140" fill="${f("Corner 3")}"/><rect x="470" y="0" width="30" height="140" fill="${f("Corner 3")}"/>
+    <path d="M30 0 L30 140 A${R3} ${R3} 0 0 0 470 140 L470 0 Z" fill="var(--card-bg)"/>
+    <path d="M30 0 L30 140 A${R3} ${R3} 0 0 0 470 140 L470 0 Z" fill="${f("Mid-Range")}"/>
+    <rect x="170" y="0" width="160" height="190" fill="var(--card-bg)"/><rect x="170" y="0" width="160" height="190" fill="${f("In The Paint (Non-RA)")}"/>
+    <path d="M210 0 L210 ${hy} A40 40 0 0 0 290 ${hy} L290 0 Z" fill="var(--card-bg)"/><path d="M210 0 L210 ${hy} A40 40 0 0 0 290 ${hy} L290 0 Z" fill="${f("Restricted Area")}"/>
+    <g fill="none" stroke="var(--card-bg)" stroke-width="3"><path d="M30 0 L30 140 A${R3} ${R3} 0 0 0 470 140 L470 0"/><rect x="170" y="0" width="160" height="190"/>
+      <path d="M210 0 L210 ${hy} A40 40 0 0 0 290 ${hy} L290 0"/><rect x="0" y="0" width="500" height="400"/></g>
+    <circle cx="250" cy="${hy - 12}" r="7.5" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-width="2"/><line x1="220" x2="280" y1="${hy - 22}" y2="${hy - 22}" stroke="currentColor" stroke-opacity=".5" stroke-width="3"/>
+    ${lab("Restricted Area", 250, 70)}${lab("In The Paint (Non-RA)", 250, 150)}${lab("Mid-Range", 250, 240)}
+    ${lab("Above the Break 3", 250, 335)}${lab("Corner 3", 20, 70, true)}${lab("Corner 3", 485, 70, true)}
+  </svg>`;
+}
+function G() {
+  const p = PICK[sel];
+  return `<div class="card vG">${head("Shot chart of the matchup · fill = what the opponent allows · number = share of his shots")}${picker()}${whoHead(p)}
+    <div class="layout"><div><div class="sec"><span>Shot zones</span><span class="rk" style="color:var(--up)">${p.components["Shot zones"] ? pct(p.components["Shot zones"].value) : "–"}</span></div>${court(p)}${legend(p)}</div>
+    <div>${butterfly(p, "Shot types")}${butterfly(p, "Play types")}</div></div>${foot()}</div>`;
+}
+
+// H: Tornado — all three Bases as butterflies, his Diet against their defense, slice by slice.
+function H() {
+  const p = PICK[sel];
+  return `<div class="card vH">${head("His Diet against their defense, slice by slice · amber = his share (tick = league average) · right = what the opponent allows")}${picker()}${whoHead(p)}
+    ${BASES.map((k) => butterfly(p, k)).join("")}${foot()}</div>`;
+}
+
 // ---------- switcher ----------
-const VARIANTS = [["A", "Ranked board", A], ["B", "Game board", B], ["C", "Spotlight + heatmap", C], ["D", "Base lanes", Dv]];
+const VARIANTS = [["A", "Ranked board", A], ["B", "Game board", B], ["C", "Spotlight + heatmap", C], ["D", "Base lanes", Dv], ["E", "Diet strips", E], ["F", "Matchup map", F], ["G", "Court + butterflies", G], ["H", "Tornado", H]];
 const q = new URLSearchParams(location.search);
 const state = { v: q.get("variant") || "A", w: q.get("w") || (innerWidth < 600 ? "phone" : "desktop"),
   theme: q.get("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") };
@@ -319,13 +481,14 @@ function render() {
 }
 const step = (n) => { const i = VARIANTS.findIndex((x) => x[0] === state.v); state.v = VARIANTS[(i + n + VARIANTS.length) % VARIANTS.length][0]; render(); };
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-step],[data-w],[data-theme],[data-a],[data-amore],[data-dtab],[data-ball]"); if (!t) return;
+  const t = e.target.closest("[data-step],[data-w],[data-theme],[data-a],[data-amore],[data-dtab],[data-ball],[data-sel]"); if (!t) return;
   if (t.dataset.step) step(+t.dataset.step);
   else if (t.dataset.w) { state.w = t.dataset.w; render(); }
   else if (t.dataset.theme) { state.theme = t.dataset.theme; render(); }
   else if (t.dataset.amore !== undefined) { aShown += 10; render(); }
   else if (t.dataset.a) { const i = +t.dataset.a; aOpen.has(i) ? aOpen.delete(i) : aOpen.add(i); render(); }
   else if (t.dataset.ball !== undefined) { bAll = true; render(); }
+  else if (t.dataset.sel) { sel = +t.dataset.sel; render(); }
   else if (t.dataset.dtab) { dTab = +t.dataset.dtab; render(); }
 });
 document.addEventListener("keydown", (e) => {

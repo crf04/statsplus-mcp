@@ -3,13 +3,36 @@ Pure selection over backend values, using the server's own helpers."""
 import json, sys
 from pathlib import Path
 from statsplus_mcp.tools.matchup_reading import driver_for, opponent_of, season_window, season_score
-from statsplus_mcp.vocabulary import BASES, BASE_LABELS
+from statsplus_mcp.vocabulary import BASES, BASE_LABELS, slice_label, split_row_key, flip_matchup_rank
 from statsplus_mcp.resolve import game_label
 
 DATE = sys.argv[1] if len(sys.argv) > 1 else "2026-04-10"
 M = Path(__file__).parent / "mock"
 raw = json.loads((M / f"raw-{DATE}.json").read_text())
 tool = json.loads((M / f"tool-{DATE}.json").read_text())
+
+
+
+def slices_for(player, opp, base):
+    """Every slice of his Diet in this Base, against the opponent's PTS row for that slice
+    (driver_for's row rule, applied per slice)."""
+    rows = [r for r in (opp.get("defense_sheet") or {}).get(base) or []
+            if "PTS" in (r.get("markets") or []) and (r.get("season") or {}).get("rank") is not None
+            and (r.get("season") or {}).get("percent_vs_league_average") is not None]
+    out = []
+    for f in (player.get("diet_shares") or {}).get(base) or []:
+        se = f.get("season") or {}
+        if se.get("share") is None:
+            continue
+        mine = [r for r in rows if split_row_key(r["key"])[0] == f["key"]]
+        scored = [r for r in mine if split_row_key(r["key"])[1] != "POSS"] or mine
+        row = max(scored, key=lambda r: abs(r["season"]["percent_vs_league_average"])) if scored else None
+        out.append({"key": f["key"], "slice": slice_label(base, f["key"]), "share": se["share"],
+                    "league_share": se.get("league_average_share"),
+                    "opp_rank": flip_matchup_rank(row["season"]["rank"]) if row else None,
+                    "opp_vs_league": row["season"]["percent_vs_league_average"] if row else None})
+    return sorted(out, key=lambda x: -x["share"])
+
 
 players = []
 games = []
@@ -30,7 +53,8 @@ for game, mu in zip(raw["slate"]["games"], raw["matchups"]):
                 continue
             drv = driver_for(p, opp, base, "PTS") if opp else None
             comps[blabel] = {"value": float(cell["value"]), "thin": bool(cell.get("thin")),
-                             "driver": drv.as_dict(sheet_filters=True) if drv else None}
+                             "driver": drv.as_dict(sheet_filters=True) if drv else None,
+                             "slices": slices_for(p, opp, base) if opp else []}
         markets = {}
         for mk in ("PTS", "REB", "AST", "3PM", "PRA"):
             s = season_score(season_window(p, mk))
