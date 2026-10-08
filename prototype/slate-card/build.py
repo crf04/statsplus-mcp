@@ -13,11 +13,11 @@ tool = json.loads((M / f"tool-{DATE}.json").read_text())
 
 
 
-def slices_for(player, opp, base):
+def slices_for(player, opp, base, market="PTS"):
     """Every slice of his Diet in this Base, against the opponent's PTS row for that slice
     (driver_for's row rule, applied per slice)."""
     rows = [r for r in (opp.get("defense_sheet") or {}).get(base) or []
-            if "PTS" in (r.get("markets") or []) and (r.get("season") or {}).get("rank") is not None
+            if market in (r.get("markets") or []) and (r.get("season") or {}).get("rank") is not None
             and (r.get("season") or {}).get("percent_vs_league_average") is not None]
     out = []
     for f in (player.get("diet_shares") or {}).get(base) or []:
@@ -73,6 +73,38 @@ data = {**{k: tool["structured"][k] for k in ("date", "game_count", "excluded_th
         "games": games, "players": players, "player_count": len(players),
         # The live answer's footer, verbatim (capture.py does not render it).
         "data_as_of": json.loads((M / "as-of.json").read_text())}
+
+# Full Matchups for the players the Matchup card variants show: every market, every Base, every slice.
+FEATURED = [p["player"] for p in players if p["pts"]["value"] > 0][:8] + [
+    "Tyrese Maxey", "Cade Cunningham", "LeBron James", "Anthony Edwards", "Kevin Durant", "Jalen Brunson", "Trae Young"]
+full = {}
+for game, mu in zip(raw["slate"]["games"], raw["matchups"]):
+    for p in mu.get("players") or []:
+        if p["name"] not in FEATURED or p["name"] in full:
+            continue
+        opp = opponent_of(mu, p.get("tricode"))
+        markets = []
+        for mk in ("PTS", "REB", "AST", "3PM", "PRA", "PR", "PA", "RA", "STL", "BLK"):
+            win = season_window(p, mk)
+            score = season_score(win)
+            if not score:
+                continue
+            comps = {}
+            for base, blabel in BASES:
+                cell = (win.get("components") or {}).get(base)
+                if not cell or cell.get("value") is None:
+                    continue
+                drv = driver_for(p, opp, base, mk) if opp else None
+                comps[blabel] = {"value": float(cell["value"]), "thin": bool(cell.get("thin")),
+                                 "driver": drv.as_dict(sheet_filters=True) if drv else None,
+                                 "slices": slices_for(p, opp, base, mk) if base != "traditional" else []}
+            markets.append({"market": mk, "score": score, "components": comps})
+        mins = [m for m in (p.get("last_10_minutes") or []) if m is not None]
+        full[p["name"]] = {"player": p["name"], "team": p["tricode"], "opp": opp["tricode"], "opp_name": opp.get("name"),
+                           "game": game_label(game), "home": p["tricode"] == game["home_team"]["tricode"],
+                           "season_ppg": p.get("season_scoring"), "last_10_minutes": p.get("last_10_minutes"),
+                           "l10_minutes": round(sum(mins) / len(mins), 1) if mins else None, "markets": markets}
+data["matchups"] = [full[n] for n in FEATURED if n in full]
 (M / "slate.json").write_text(json.dumps(data))
 (M / "slate.js").write_text("window.SLATE = " + json.dumps(data) + ";")
 print(len(players), "scored players;", len(json.dumps(data)) // 1000, "KB")
