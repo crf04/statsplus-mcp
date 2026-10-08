@@ -143,9 +143,11 @@ async def test_structured_content_only_for_an_apps_client(call, key):
 async def test_results_stay_well_under_the_size_limit(call, key):
     result = await call(tool_name(key), CALLS[key])
     size = len(text_of(result)) + len(json.dumps(result.structured_content))
-    # An Unscheduled Matchup reads all 15 scoreable markets, as the route sends them (~18k chars). A Slate
-    # lists each ranked player's whole Diet in three Bases (~5k chars each), so up to ten stay under a third.
-    assert size < MAX_RESULT_CHARS / (3 if key == "get_slate" else 5)
+    # An Unscheduled Matchup reads all 15 scoreable markets, as the route sends them, each with the opponent's
+    # rank in every slice of his Diet (~35k chars). A Slate lists each ranked player's whole Diet in three
+    # Bases (~5k chars each), so up to ten stay under a third.
+    player_matchup = key in ("get_matchup", "get_matchup_unscheduled")
+    assert size < MAX_RESULT_CHARS / (3 if key == "get_slate" or player_matchup else 5)
 
 
 @pytest.mark.parametrize("key", list(CALLS))
@@ -533,7 +535,12 @@ async def test_slate_reports_a_failed_matchup_as_a_limit(call):
 async def test_matchup_player_shape(call):
     data = (await call("get_matchup", CALLS["get_matchup"])).structured_content
     assert data["game"] == {"label": "DET @ CHA", "date": DATE}
-    assert data["player"] == {"name": "Cade Cunningham", "team": "DET", "opponent": "CHA"}
+    assert data["player"] == {
+        "name": "Cade Cunningham",
+        "team": "DET",
+        "opponent": "CHA",
+        "last_10_minutes": [35.0, 36.0, 34.0, 37.0, 35.0, 33.0, 36.0, 38.0, 35.0, 34.0],
+    }
     assert data["bases"] == ["Shot types", "Shot zones", "Play types", "Assist locations", "Traditional"]
     assert [m["market"] for m in data["markets"]] == ["PTS", "REB", "AST", "3PM", "PRA", "TOV"]
     pts = data["markets"][0]
@@ -1008,7 +1015,8 @@ async def test_unscheduled_name_with_a_team_sends_player_team(call):
     )
     assert not result.is_error, text_of(result)
     assert sent == [{"player_name": "Jalen Williams", "player_team": "OKC", "opponent": "CHA"}]
-    assert result.structured_content["player"] == {"name": "Jalen Williams", "team": "OKC", "opponent": "CHA"}
+    player = result.structured_content["player"]
+    assert (player["name"], player["team"], player["opponent"]) == ("Jalen Williams", "OKC", "CHA")
 
 
 def sent_params(transport: FixtureTransport) -> list[tuple[str, str]]:

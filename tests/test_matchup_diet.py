@@ -1,0 +1,211 @@
+"""get_matchup (player): his whole Diet once, last-10 minutes, and per market the opponent's rank and
+% vs league in every slice of that Diet (crf04/statsplus-mcp#28, crf04/statsplus#116)."""
+
+from __future__ import annotations
+
+import pytest
+
+from fixture_api import FixtureTransport, load
+from parity import missing_from_text
+
+pytestmark = pytest.mark.anyio
+
+DATE = "2026-04-10"
+GAME = {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"}
+UNSCHEDULED = {"player": "Cade Cunningham", "opponent": "Charlotte"}
+
+CADE_DIET = [
+    {
+        "base": "Shot types",
+        "slices": [
+            {"slice": "Pull-ups", "share": "47%", "league_share": "40%"},
+            {"slice": "Less Than 10 ft", "share": "35%", "league_share": "30%"},
+            {"slice": "Catch & shoot", "share": "18%", "league_share": "16%"},
+        ],
+    },
+    {
+        "base": "Shot zones",
+        "slices": [
+            {"slice": "Restricted area", "share": "31%", "league_share": "27%"},
+            {"slice": "Above-break 3", "share": "26%", "league_share": "23%"},
+            {"slice": "Mid-range", "share": "21%", "league_share": "19%"},
+            {"slice": "Paint (non-RA)", "share": "18%", "league_share": "16%"},
+            {"slice": "Corner 3", "share": "4%", "league_share": "5%"},
+        ],
+    },
+    {
+        "base": "Play types",
+        "slices": [
+            {"slice": "PnR ball handler", "share": "37%", "league_share": "32%"},
+            {"slice": "Isolation", "share": "14%", "league_share": "13%"},
+            {"slice": "Misc", "share": "14%", "league_share": "13%"},
+            {"slice": "Transition", "share": "13%", "league_share": "12%"},
+            {"slice": "Spot up", "share": "8%", "league_share": "8%"},
+            {"slice": "Handoff", "share": "5%", "league_share": "6%"},
+            {"slice": "Post up", "share": "3%", "league_share": "4%"},
+            {"slice": "Cut", "share": "2%", "league_share": "4%"},
+            {"slice": "Off screen", "share": "2%", "league_share": "4%"},
+            {"slice": "PnR roll man", "share": "1%", "league_share": "3%"},
+            {"slice": "Putback", "share": "1%", "league_share": "3%"},
+        ],
+    },
+    {
+        "base": "Assist locations",
+        "slices": [
+            {"slice": "Rim", "share": "41%", "league_share": "35%"},
+            {"slice": "Arc 3", "share": "24%", "league_share": "21%"},
+            {"slice": "Short mid-range", "share": "13%", "league_share": "12%"},
+            {"slice": "Corner 3", "share": "12%", "league_share": "12%"},
+            {"slice": "Long mid-range", "share": "10%", "league_share": "10%"},
+        ],
+    },
+]
+MINUTES = [35.0, 36.0, 34.0, 37.0, 35.0, 33.0, 36.0, 38.0, 35.0, 34.0]
+
+
+def _market(data, name):
+    return next(m for m in data["markets"] if m["market"] == name)
+
+
+def _base(market, label):
+    return next(b for b in market["bases"] if b["base"] == label)
+
+
+def _slice(market, base, label):
+    return next(s for s in _base(market, base)["slices"] if s["slice"] == label)
+
+
+async def _data(call, arguments=GAME, **kwargs):
+    result = await call("get_matchup", arguments, **kwargs)
+    assert not result.is_error, result.content[0].text
+    return result.structured_content, result.content[0].text
+
+
+async def test_diet_lists_every_slice_largest_share_first_with_the_league_share(call):
+    data, _ = await _data(call)
+    assert data["diet"] == CADE_DIET
+
+
+async def test_last_10_minutes_pass_through_oldest_first(call):
+    data, text = await _data(call)
+    assert data["player"]["last_10_minutes"] == MINUTES
+    assert (
+        "Minutes, last 10 games, oldest first: 35, 36, 34, 37, 35, 33, 36, 38, 35, 34; average 35.3." in text
+    )
+
+
+async def test_a_markets_bases_are_the_ones_with_a_component_and_carry_no_diet_share(call):
+    data, _ = await _data(call)
+    assert [b["base"] for b in _market(data, "PTS")["bases"]] == ["Shot types", "Shot zones", "Play types"]
+    assert [b["base"] for b in _market(data, "AST")["bases"]] == ["Assist locations"]
+    assert _market(data, "REB")["bases"] == []  # Traditional has no Diet
+    assert set(_slice(_market(data, "PTS"), "Shot types", "Pull-ups")) == {
+        "slice",
+        "opponent_rank",
+        "vs_league",
+    }
+    # Aligned to `diet`: the same slices in the same order, per Base.
+    for market in data["markets"]:
+        for base in market["bases"]:
+            diet = next(b for b in data["diet"] if b["base"] == base["base"])
+            assert [s["slice"] for s in base["slices"]] == [s["slice"] for s in diet["slices"]]
+
+
+async def test_the_row_rule_picks_each_slice_row_by_market(call):
+    data, _ = await _data(call)
+    # Pull-ups: FG2M (4th fewest = rank 27, -15%) bears on PTS; FG3M (rank 20, -6%) is the 3PM row.
+    assert _slice(_market(data, "PTS"), "Shot types", "Pull-ups") == {
+        "slice": "Pull-ups",
+        "opponent_rank": 27,
+        "vs_league": "-15%",
+    }
+    assert _slice(_market(data, "3PM"), "Shot types", "Pull-ups") == {
+        "slice": "Pull-ups",
+        "opponent_rank": 20,
+        "vs_league": "-6%",
+    }
+    # A play type's scored row wins over possessions (Handoff: PTS row rank 30 -> 1, +19%).
+    assert _slice(_market(data, "PTS"), "Play types", "Handoff") == {
+        "slice": "Handoff",
+        "opponent_rank": 1,
+        "vs_league": "+19%",
+    }
+    assert _slice(_market(data, "AST"), "Assist locations", "Arc 3") == {
+        "slice": "Arc 3",
+        "opponent_rank": 4,
+        "vs_league": "+15%",
+    }
+
+
+async def test_a_slice_with_no_row_for_the_market_has_no_rank(call):
+    data, text = await _data(call)
+    # No shot-zone row bears on 3PM except the two 3-point zones.
+    assert _slice(_market(data, "3PM"), "Shot zones", "Restricted area") == {
+        "slice": "Restricted area",
+        "opponent_rank": None,
+        "vs_league": None,
+    }
+    assert _slice(_market(data, "3PM"), "Shot zones", "Corner 3")["opponent_rank"] == 29
+    assert (
+        "3PM Shot zones, CHA by slice of his Diet: Restricted area no opponent row; Above-break 3 ranks 2"
+        in text
+    )
+
+
+async def test_the_diet_is_stated_once_and_each_markets_ranks_per_market(call):
+    _, text = await _data(call)
+    assert text.count("Pull-ups 47% (league 40%)") == 1
+    assert text.count("Restricted area 31% (league 27%)") == 1
+    assert (
+        "  PTS Shot types, CHA by slice of his Diet: Pull-ups ranks 27, -15% vs league; "
+        "Less Than 10 ft ranks 9, +8% vs league; Catch & shoot ranks 15, +0.7% vs league."
+    ) in text
+    assert "  3PM Shot types, CHA by slice of his Diet: Pull-ups ranks 20, -6% vs league;" in text
+
+
+async def test_parity_catches_a_slice_rank_dropped_for_one_market(call):
+    result = await call("get_matchup", GAME)
+    text = result.content[0].text
+    assert missing_from_text(result.structured_content, text) == []
+    pts = "PTS Shot types, CHA by slice of his Diet: Pull-ups ranks 27, -15% vs league;"
+    assert pts in text
+    dropped = text.replace(pts, "PTS Shot types, CHA by slice of his Diet: Pull-ups;")
+    # The values still appear elsewhere in the text, but not on that slice's line.
+    assert (
+        "$.markets[0].bases[0].slices[0]: no line states all of ['opponent_rank', 'slice', 'vs_league']"
+        in missing_from_text(result.structured_content, dropped)
+    )
+
+
+async def test_parity_catches_a_league_share_dropped_from_the_diet_line(call):
+    result = await call("get_matchup", GAME)
+    text = result.content[0].text
+    dropped = text.replace("Mid-range 21% (league 19%)", "Mid-range 21%")
+    assert (
+        "$.diet[1].slices[2]: no line states all of ['league_share', 'share', 'slice']"
+        in missing_from_text(result.structured_content, dropped)
+    )
+
+
+async def test_the_unscheduled_matchup_carries_the_same_diet_and_minutes(call):
+    game, _ = await _data(call)
+    unscheduled, text = await _data(call, UNSCHEDULED)
+    assert unscheduled["player"]["last_10_minutes"] == MINUTES
+    assert unscheduled["diet"] == CADE_DIET
+    assert _market(unscheduled, "PTS")["bases"] == _market(game, "PTS")["bases"]
+    assert "average 35.3." in text
+
+
+async def test_a_player_with_no_minutes_or_assist_diet_says_so(call):
+    matchup = load("matchup-0022501151.json")
+    cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
+    del cade["last_10_minutes"]
+    del cade["diet_shares"]["assist_locations"]
+    transport = FixtureTransport()
+    transport.matchups["0022501151"] = matchup
+    data, text = await _data(call, via=transport)
+    assert data["player"]["last_10_minutes"] == []
+    assert [b["base"] for b in data["diet"]] == ["Shot types", "Shot zones", "Play types"]
+    assert _market(data, "AST")["bases"] == []
+    assert "Minutes, last 10 games: none reported." in text
+    assert missing_from_text(data, text) == []
