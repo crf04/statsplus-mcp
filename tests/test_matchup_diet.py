@@ -209,3 +209,9 @@ async def test_a_player_with_no_minutes_or_assist_diet_says_so(call):
     assert _market(data, "AST")["bases"] == []
     assert "Minutes, last 10 games: none reported." in text
     assert missing_from_text(data, text) == []
+
+
+async def test_the_game_state_is_stated_in_the_heading(call):
+    data, text = await _data(call)
+    assert data["game"]["state"] == "final"
+    assert "DET @ CHA, 2026-04-10 Slate (final)." in text.splitlines()[0]

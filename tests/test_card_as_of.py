@@ -150,21 +150,21 @@ async def test_a_card_shown_an_answer_without_its_data_still_shows_the_footer(ca
             "slate",
             "get_slate",
             {"date": DATE},
-            'Apr 10 Slate <span class="sub">2 games</span>',
+            '<div class="title">Apr 10 Slate <span class="sub">2 games</span></div>',
             'title="+8% vs league (favourable)">+8%</span>',
         ),
         (
             "matchup",
             "get_matchup",
             {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"},
-            'Cade Cunningham <span class="sub">DET @ CHA</span>',
-            '<td class="mk">PTS</td>',
+            '<div class="nm">Cade Cunningham</div>',
+            'data-market="PTS"',
         ),
         (
             "game-logs",
             "query_game_logs",
             LOGS,
-            'Cade Cunningham <span class="sub">PTS game logs</span>',
+            '<div class="title">Cade Cunningham <span class="sub">PTS game logs</span></div>',
             '<div class="k">Raw</div><div class="v">29.4</div>',
         ),
     ],
@@ -174,7 +174,7 @@ async def test_a_card_shows_no_footer_for_an_older_backend(call, card, tool, arg
     result = await call(tool, arguments, via=FixtureTransport())
     html = render_card(card, result.structured_content)
     # The card itself still renders, title and data, with no footer under it.
-    assert f'<div class="title">{title}</div>' in html
+    assert title in html
     assert fact in html
     assert "as-of" not in html
     assert "Data as of" not in html

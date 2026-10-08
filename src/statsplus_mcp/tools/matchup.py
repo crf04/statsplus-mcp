@@ -118,7 +118,8 @@ async def run(
     header = {"label": game_label(match.game), "date": slate_date}
     limits = matchup_limits(matchup)
     if player:
-        return read_from(matchup, _for_player(matchup, header, player, limits, sheet_filters))
+        state = (match.game.get("status") or {}).get("state")
+        return read_from(matchup, _for_player(matchup, header, player, limits, sheet_filters, state))
     return read_from(matchup, _for_game(matchup, {"game": header}, limits, sheet_filters))
 
 
@@ -318,7 +319,8 @@ def _heading(d: dict[str, Any], subject: str) -> str:
     """The first line's opening: which game, or that there is none, and when the data is from."""
 
     if "game" in d:
-        return f"{subject}: {d['game']['label']}, {d['game']['date']} Slate."
+        state = f" ({d['game']['state']})" if d["game"].get("state") else ""
+        return f"{subject}: {d['game']['label']}, {d['game']['date']} Slate{state}."
     as_of = d["as_of"]
     date = as_of.get("season_defense") or as_of.get("player_diets") or "an unreported date"
     completed = "completed " if d.get("season_reading") == "completed season" else ""
@@ -330,7 +332,12 @@ def _heading(d: dict[str, Any], subject: str) -> str:
 
 
 def _for_player(
-    matchup: dict[str, Any], header: dict[str, Any], query: str, limits: list[str], sheet_filters: bool
+    matchup: dict[str, Any],
+    header: dict[str, Any],
+    query: str,
+    limits: list[str],
+    sheet_filters: bool,
+    state: str | None = None,
 ) -> ToolOutput:
     players = matchup.get("players") or []
     candidates = [Candidate(p["name"], p.get("tricode"), p.get("canonical_id")) for p in players]
@@ -348,7 +355,9 @@ def _for_player(
     row = next(
         p for p in players if p.get("canonical_id") == found.player.key and p["name"] == found.player.name
     )
-    return _player_output(matchup, row, {"game": header}, limits, sheet_filters)
+    # The game's state ("final", "live", ...) is the Slate's own; the card's header shows it.
+    game = {**header, "state": state} if state else header
+    return _player_output(matchup, row, {"game": game}, limits, sheet_filters)
 
 
 def _player_output(

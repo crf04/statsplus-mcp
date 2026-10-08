@@ -46,7 +46,7 @@ const errors = [];
 fs.mkdirSync(new URL("screenshots/", import.meta.url), { recursive: true });
 for (const j of jobs) {
   const page = await browser.newPage({
-    // Taller than the tallest card (phone Matchup ~2300px): a shorter viewport leaves the
+    // Taller than the tallest card (phone Matchup ~2800px): a shorter viewport leaves the
     // iframe below the fold unpainted in the #slot screenshot.
     viewport: { width: j.width + 40, height: 3200 },
     deviceScaleFactor: 2,
@@ -115,6 +115,52 @@ for (const j of jobs) {
   const height = (await page.evaluate(() => window.__log.sizes)).at(-1);
   console.log(`${j.file.padEnd(30)} height=${height}px`);
   await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}.png`, import.meta.url).pathname });
+  // The Matchup card is a court sheet (crf04/statsplus-mcp#28): PTS first, and each market tile switches
+  // the market inside the card. Every market is selected in turn and its court and butterflies counted.
+  if (j.card === "matchup" && j.structured && j.structured.markets && j.structured.markets.length) {
+    const d = j.structured;
+    const spatialOf = (m) => (m.bases || []).find((b) => ["Shot zones", "Assist locations"].includes(b.base));
+    const first = (d.markets.find((m) => m.market === "PTS") || d.markets[0]).market;
+    const selected = await frame.locator(".tile.on .k").innerText();
+    if (selected !== first) errors.push(`${j.file}: selected market ${selected}, expected ${first} first`);
+    const average = (j.text.match(/average (\d+\.\d)\./) || [])[1];
+    const shownAverage = (await frame.locator(".tile.minutes .v").innerText()).trim();
+    if (average && shownAverage !== average) errors.push(`${j.file}: MIN tile ${shownAverage}, text says ${average}`);
+    const order = [first, ...d.markets.map((m) => m.market).filter((x) => x !== first)];
+    for (const market of order) {
+      const m = d.markets.find((x) => x.market === market);
+      await frame.locator(`[data-market="${market}"]`).click();
+      const where = `${j.file} [${market}]`;
+      if ((await frame.locator(".tile.on .k").innerText()) !== market) errors.push(`${where}: tile did not select`);
+      const spatial = spatialOf(m);
+      const courts = await frame.locator(".court").count();
+      if (courts !== (spatial ? 1 : 0)) errors.push(`${where}: ${courts} courts, expected ${spatial ? 1 : 0}`);
+      if (spatial) {
+        const aria = await frame.locator(".court").getAttribute("aria-label");
+        if (aria !== `${spatial.base} half court`) errors.push(`${where}: court is "${aria}", expected ${spatial.base}`);
+        const sized = await frame.evaluate(() => {
+          const box = document.querySelector(".courtbox").getBoundingClientRect().width;
+          return [box, document.querySelector(".court").getBoundingClientRect().width];
+        });
+        if (Math.abs(sized[0] - sized[1]) > 1) errors.push(`${where}: court ${sized[1]}px in a ${sized[0]}px box`);
+        const labels = await frame.locator(".rl").count();
+        if (labels < 1) errors.push(`${where}: court has no labels`);
+      }
+      const butterflies = (m.bases || []).filter((b) => b !== spatial);
+      const rows = await frame.locator(".bf .lab").count();
+      const expected = butterflies.reduce((n, b) => n + b.slices.length, 0);
+      if (rows !== expected) errors.push(`${where}: ${rows} butterfly rows, expected ${expected}`);
+      if ((await frame.locator(".bf").count()) !== butterflies.length) errors.push(`${where}: butterfly count`);
+      if (await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) {
+        errors.push(`${where}: horizontal overflow`);
+      }
+      const shownAsOf2 = await frame.locator(".as-of p").allInnerTexts();
+      if (JSON.stringify(shownAsOf2) !== JSON.stringify(asOf)) errors.push(`${where}: as-of footer changed`);
+      if (market === "AST" || (market === order[1] && !d.markets.some((x) => x.market === "AST"))) {
+        await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-${market}.png`, import.meta.url).pathname });
+      }
+    }
+  }
   await page.close();
 }
 await browser.close();

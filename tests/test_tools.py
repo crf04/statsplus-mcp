@@ -534,7 +534,7 @@ async def test_slate_reports_a_failed_matchup_as_a_limit(call):
 
 async def test_matchup_player_shape(call):
     data = (await call("get_matchup", CALLS["get_matchup"])).structured_content
-    assert data["game"] == {"label": "DET @ CHA", "date": DATE}
+    assert data["game"] == {"label": "DET @ CHA", "date": DATE, "state": "final"}
     assert data["player"] == {
         "name": "Cade Cunningham",
         "team": "DET",
