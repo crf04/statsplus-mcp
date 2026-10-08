@@ -30,7 +30,7 @@ needs no Slate. A Backtest covers a season, so it takes no `date`.
 
 | Tool | Answers |
 | --- | --- |
-| `get_slate(date?)` | The Slate's games and its top Season points (PTS) Matchup Score components; other markets are read through `get_matchup`. Each Base is ranked on its own, and thin components are excluded and counted. |
+| `get_slate(date?)` | The Slate's games and its top 10 players by Season points (PTS) Matchup Score (the Blend, favourable only; a thin score is excluded and counted). Each player appears once, with his season scoring and, for Shot types, Shot zones and Play types, the component score, every slice of his Diet (largest share first) with the opponent's rank and % vs league for that slice, and the Base's driver for `query_game_logs`. Other markets are read through `get_matchup`. |
 | `get_matchup(game?, date?, player?, opponent?, team?)` | For a player: the Season score for each market (a defensive market has no Blend, so it shows its Traditional component), the component for each Base, and the 1-2 driving Bases with the game-log filter to use (exact or nearest, or the exact `sheet:` row when enabled). Without a player: each team's top scores and the opponent's softest and toughest slices. With `opponent` and no `game` or `date`, a `player` or a `team` gets an Unscheduled Matchup (crf04/statsplus#95): the same reading against that opponent's latest Defense Sheet with no scheduled game, stating its as-of date and that injuries, lines, participants and head-to-head rows do not apply. |
 | `query_game_logs(player, vs?, last_n?, season?, date?, market?, minutes?, location?, opponent?, with?, without?)` | His game logs, optionally against opponents in a rank range on each filter (`{filter, ranks}` or, when enabled, `{row, ranks}`), and narrowed by `minutes` (`[low, high]`, whole minutes 0-48, inclusive), `location` (`home`/`away`), `opponent` (one NBA tricode) and teammates: `with` keeps games where every named teammate appeared in the game for his team, `without` drops games where any did (game-level appearance, not on-court lineups; crf04/statsplus#113). Teammate names are checked against the player list like his own: one that is not exactly a listed name is shown as the closest match, and an unknown teammate returns `teammate_not_found` with suggestions, never `player_not_found`. The answer states every filter it applied; the season average stays unfiltered. Includes the backend's filtered and season averages, with games oldest first, and the games over his season average (the chart line). |
 | `get_targets(date?)` | Your Targets resolved against the Slate, and the players who fit them. |
@@ -67,7 +67,7 @@ carried. Two reads are one Publication read when they differ only in
 ages for the same Publication), and an unavailable read is never merged with an
 available one. The entry listed is the least fresh of those reads (stale over
 fresh, then the oldest), otherwise exactly as received, so the answer never
-claims fresher data than any game used. The same 15-game Slate is about 24,000
+claims fresher data than any game used. The same 15-game Slate is about 46,000
 characters of structured content, whether its Matchups were read in one second
 or fifteen. Its footer covers all of them, the same way: every Publication at its
 least fresh read, every source taking its least fresh read. A `get_matchup` answer read from the Slate alone (no such game, or an
