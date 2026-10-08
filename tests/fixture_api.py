@@ -121,9 +121,16 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             # (case-insensitive) catalog name, else the closest catalog name at
             # difflib cutoff 0.8, else 404 resource_not_found. The body is the same
             # for anyone; `resolved` records whom it picked.
-            resolved = backend_resolve(request.url.params.get("player_name", ""), load("players.json"))
+            catalog = load("players.json")
+            resolved = backend_resolve(request.url.params.get("player_name", ""), catalog)
             self.resolved.append(resolved)
-            if resolved is None:
+            # Teammates (`players_on[]`/`players_off[]`) resolve the same way, and an unknown one is the
+            # same 404 as an unknown player (`GameService.get_player_id` raising for the name).
+            teammates = [
+                *request.url.params.get_list("players_on[]"),
+                *request.url.params.get_list("players_off[]"),
+            ]
+            if resolved is None or any(backend_resolve(n, catalog) is None for n in teammates):
                 return httpx.Response(
                     404,
                     json={

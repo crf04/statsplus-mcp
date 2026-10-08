@@ -605,6 +605,19 @@ def vocabulary_markdown(sheet_filters: bool = False) -> str:
         "",
         *(f"- {f.label}: {f.metric}" for f in OPPONENT_FILTERS),
         "",
+        "## Other game-log filters",
+        "",
+        "query_game_logs also takes these, alongside `vs`; a game must satisfy all of them:",
+        "",
+        "- `minutes`: [low, high] whole minutes played, 0-48, inclusive.",
+        "- `location`: `home` or `away`.",
+        "- `opponent`: one NBA tricode (e.g. OKC), case-insensitive.",
+        "- `with` / `without`: teammate names. `with` keeps games where every named teammate appeared in the"
+        " game for his team, `without` drops games where any did. This is game-level (he appeared), not"
+        " on-court lineups.",
+        "",
+        "The season average ignores all of these.",
+        "",
         "## What the tools cannot answer",
         "",
         '- Picks, predictions or probabilities ("will he hit the over?"). StatsPlus reports facts; give the'

@@ -13,7 +13,14 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
-from statsplus_mcp.resolve import Candidate, needs_choice_lines, normalize, resolve_player, split_team_suffix
+from statsplus_mcp.resolve import (
+    TEAM_NAMES,
+    Candidate,
+    needs_choice_lines,
+    normalize,
+    resolve_player,
+    split_team_suffix,
+)
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.vocabulary import (
     FILTER_BY_LABEL,
@@ -32,11 +39,16 @@ _DESCRIPTION = (
     "A player's game logs for a season, optionally only against opponents ranked in a range on one or more "
     "filters. `vs` is a list of {{filter, ranks: [low, high]}}{row_form} on a 1-30 scale where 1 = the "
     "opponent allows the most of that filter's metric (e.g. [1, 8] = the 8 that allow the most, [23, 30] = "
-    "the 8 that allow the least); several filters intersect. {chain} `date` is the Slate date (YYYY-MM-DD): "
+    "the 8 that allow the least); several filters intersect. {chain} `minutes` is [low, high] whole minutes "
+    "played (0-48, inclusive); `location` is 'home' or 'away'; `opponent` is one NBA tricode (e.g. 'OKC'); "
+    "`with` and `without` are teammate names: a game is kept when every `with` teammate, and none of the "
+    "`without` teammates, appeared in the game for his team (game-level, not on-court lineups). All of these "
+    "combine with `vs`. `date` is the Slate date (YYYY-MM-DD): "
     "the logs then stop the day before it when the cutoff is enabled; `last_n` keeps his last N games; "
     "`season` is 'YYYY-YY' (default: the date's season, else the current one); `market` picks the charted "
     "stat (default PTS). Returns the filters in words with what each ranks, the backend's filtered and "
-    "season averages, and games oldest first. Cannot answer: picks, predictions or probabilities; opponent "
+    "season averages (the season average ignores minutes, location, opponent and teammate filters), and "
+    "games oldest first. Cannot answer: picks, predictions or probabilities; opponent "
     "ranks as of a past date (ranks are whole-season as of today); each game's opponent rank."
 )
 CHAIN_SHEET = (
@@ -111,6 +123,22 @@ class VsFilter(BaseModel):
         return self
 
 
+TEAMMATE_BASIS = (
+    "A teammate counts when he appeared in the game for his team (game-level, not on-court lineups)."
+)
+MIN_MINUTES, MAX_MINUTES = 0, 48
+Location = Literal["home", "away"]
+# A plain array with min/max items, not a tuple (see RankRange).
+MinutesRange = Annotated[
+    list[Annotated[int, Field(ge=MIN_MINUTES, le=MAX_MINUTES)]],
+    Field(
+        min_length=2,
+        max_length=2,
+        description="[low, high] whole minutes played, 0-48, inclusive; low <= high.",
+    ),
+]
+
+
 def _error(message: str, field: str) -> ToolOutput:
     return ToolOutput({"error": field}, [message], error=True)
 
@@ -127,6 +155,11 @@ async def run(
     send_date_to: bool,
     sheet_filters: bool = False,
     today: Callable[[], Date],
+    minutes: list[int] | None = None,
+    location: str | None = None,
+    opponent: str | None = None,
+    with_: list[str] | None = None,
+    without: list[str] | None = None,
 ) -> ToolOutput:
     if season is not None and not SEASON_PATTERN.match(season):
         return _error(f"season must look like 2025-26, got {season!r}.", "season")
@@ -143,6 +176,26 @@ async def run(
             "vs",
         )
     chart = market if market in MARKET_COLUMNS else "PTS"
+    tricode = opponent.strip().upper() if opponent is not None else None
+    if tricode is not None and tricode not in TEAM_NAMES:
+        return _error(
+            f"opponent must be one of the 30 NBA tricodes (e.g. OKC), got {opponent!r}.", "opponent"
+        )
+    if minutes is not None and not (
+        len(minutes) == 2 and MIN_MINUTES <= minutes[0] <= minutes[1] <= MAX_MINUTES
+    ):
+        return _error(
+            f"minutes must be [low, high] whole minutes from {MIN_MINUTES} to {MAX_MINUTES} with low <= high, "
+            f"got {minutes!r}.",
+            "minutes",
+        )
+    with_names, without_names = _teammate_names(with_, "with"), _teammate_names(without, "without")
+    for names in (with_names, without_names):
+        if isinstance(names, ToolOutput):
+            return names
+    shared = {normalize(n) for n in with_names} & {normalize(n) for n in without_names}
+    if shared:
+        return _error("A teammate cannot be in both `with` and `without`.", "without")
 
     season_value = season or (season_for_date(date) if date else None)
     params: list[tuple[str, str]] = []
@@ -173,8 +226,15 @@ async def run(
             }
         params.append(("rank_filter[]", encode_rank_range(low, high)))
         filters.append({**entry, "ranks": [low, high]})
+    if minutes is not None:
+        params.append(("minutes_filter", f"{minutes[0]},{minutes[1]}"))
+    if location is not None:
+        params.append(("location_filter", location.capitalize()))
+    if tricode is not None:
+        params.append(("opponent_tricode", tricode))
+    params += [("players_on[]", n) for n in with_names] + [("players_off[]", n) for n in without_names]
 
-    found = await _fetch(api, player, params, season_value)
+    found = await _fetch(api, player, params, season_value, [*with_names, *without_names])
     if isinstance(found, ToolOutput):
         return found
     body, limits = found.body, found.limits
@@ -209,7 +269,34 @@ async def run(
             "is not enabled yet."
         )
 
-    summary_parts = [f["words"] for f in filters] or ["all games"]
+    extra: dict[str, Any] = {}
+    if minutes is not None:
+        low, high = minutes
+        extra["minutes"] = {"low": low, "high": high, "words": f"played {low}-{high} minutes (inclusive)"}
+    if location is not None:
+        extra["location"] = {"value": location, "words": f"{location} games only"}
+    if tricode is not None:
+        extra["opponent"] = {"tricode": tricode, "words": f"against {tricode}"}
+    teammates_with = [_teammate(n, "with", found.players) for n in with_names]
+    teammates_without = [_teammate(n, "without", found.players) for n in without_names]
+    if teammates_with:
+        extra["with"] = teammates_with
+    if teammates_without:
+        extra["without"] = teammates_without
+    if teammates_with or teammates_without:
+        extra["teammate_basis"] = TEAMMATE_BASIS
+    if extra:
+        used = [k for k in ("minutes", "location", "opponent") if k in extra]
+        used += ["teammate"] if "teammate_basis" in extra else []
+        limits.append(
+            f"The season averages are the whole season: the {', '.join(used)} filter"
+            f"{'s do' if len(used) > 1 else ' does'} not change them."
+        )
+    summary_parts = (
+        [f["words"] for f in filters]
+        + [extra[k]["words"] for k in ("minutes", "location", "opponent") if k in extra]
+        + [t["words"] for t in teammates_with + teammates_without]
+    ) or ["all games"]
     if last_n:
         summary_parts.append(f"last {last_n} games")
     if found.name:
@@ -229,6 +316,7 @@ async def run(
             if through
             else "no cutoff",
             "last_n": last_n,
+            **extra,
             "rankings_as_of": rankings_as_of if filters else None,
         },
         "rank_scale": RANK_SCALE,
@@ -276,6 +364,7 @@ class _Found:
     body: dict[str, Any]
     limits: list[str] = field(default_factory=list)
     suggestions: list[str] = field(default_factory=list)
+    players: list[str] | None = None  # the /players names, None when they could not be read
 
 
 def _suggestions(name: str, names: list[str]) -> list[str]:
@@ -284,7 +373,11 @@ def _suggestions(name: str, names: list[str]) -> list[str]:
 
 
 async def _fetch(
-    api: StatsPlusAPI, query: str, params: list[tuple[str, str]], season: str | None
+    api: StatsPlusAPI,
+    query: str,
+    params: list[tuple[str, str]],
+    season: str | None,
+    teammates: list[str] | None = None,
 ) -> _Found | ToolOutput:
     """Let the backend resolve the name, then check it against /players.
 
@@ -304,6 +397,11 @@ async def _fetch(
         return await _checked(api, name, body)
 
     names = list(dict.fromkeys(await api.players()))
+    # The backend answers an unknown teammate with the same 404 as an unknown player; ask each
+    # teammate's own logs to tell which one it was.
+    missing = await _missing_teammates(api, teammates or [], season)
+    if missing:
+        return _teammate_not_found(missing, names)
     found = resolve_player(name, [Candidate(n) for n in names])
     if found.player is None and found.reason == "ambiguous":
         return ToolOutput(
@@ -321,7 +419,9 @@ async def _fetch(
     if found.player is not None:
         body = await _game_logs(api, found.player.name, params)
         if body is not None:
-            return _Found(name, found.player.name, body, [f'"{name}" was read as {found.player.name}.'])
+            return _Found(
+                name, found.player.name, body, [f'"{name}" was read as {found.player.name}.'], players=names
+            )
     suggestions = _suggestions(name, names)
     data: dict[str, Any] = {"player_not_found": name}
     line = f'StatsPlus has no game logs for a player named "{name}".'
@@ -345,14 +445,63 @@ async def _checked(api: StatsPlusAPI, name: str, body: dict[str, Any]) -> _Found
         )
     exact = next((n for n in names if normalize(n) == normalize(name)), None)
     if exact is not None:
-        return _Found(name, exact, body)
+        return _Found(name, exact, body, players=names)
     return _Found(
         name,
         None,
         body,
         [f'{NAME_MATCHED_BY_STATSPLUS}. "{name}" is not a name in the StatsPlus player list.'],
         _suggestions(name, names),
+        players=names,
     )
+
+
+def _teammate_names(names: list[str] | None, field: str) -> list[str] | ToolOutput:
+    """The teammate names to send, trimmed; an empty name is a field error."""
+
+    cleaned = [n.strip() for n in names or []]
+    if any(not n for n in cleaned):
+        return _error(f"`{field}` names must not be empty.", field)
+    return list(dict.fromkeys(cleaned))
+
+
+def _teammate(asked: str, field: str, players: list[str] | None) -> dict[str, Any]:
+    """One teammate filter entry: confirmed only when `asked` is exactly a /players name."""
+
+    exact = next((n for n in players or [] if normalize(n) == normalize(asked)), None)
+    if exact is not None:
+        return {"name": exact, "name_confirmed": True, "words": f"{field} {exact}"}
+    entry: dict[str, Any] = {
+        "name": None,
+        "closest_match_to": asked,
+        "name_confirmed": False,
+        "words": f'{field} the closest match to "{asked}"',
+        "checked": players is not None,
+    }
+    if players and (close := _suggestions(asked, players)):
+        entry["suggestions"] = close
+    return entry
+
+
+async def _missing_teammates(api: StatsPlusAPI, teammates: list[str], season: str | None) -> list[str]:
+    """The teammates the backend has no game logs for, found by asking for each one's own logs."""
+
+    own = [("season_filter", season)] if season else []
+    return [n for n in teammates if await _game_logs(api, n, own) is None]
+
+
+def _teammate_not_found(missing: list[str], players: list[str]) -> ToolOutput:
+    suggestions = {n: s for n in missing if (s := _suggestions(n, players))}
+    data: dict[str, Any] = {"teammate_not_found": missing}
+    lines = []
+    for n in missing:
+        line = f'StatsPlus has no game logs for a teammate named "{n}".'
+        if n in suggestions:
+            line += f" Did you mean: {', '.join(suggestions[n])}?"
+        lines.append(line)
+    if suggestions:
+        data["suggestions"] = suggestions
+    return ToolOutput(data, lines)
 
 
 def _opponent(matchup: str) -> tuple[str | None, bool]:
@@ -539,6 +688,24 @@ def _lines(d: dict[str, Any]) -> list[str]:
             f"Teams matched that he faced: {', '.join(a['teams_matched']) or 'none'}. "
             f"Rankings as of {a['rankings_as_of']}."
         )
+    for key, label in (("minutes", "Minutes"), ("location", "Location"), ("opponent", "Opponent")):
+        if key in a:
+            lines.append(f"{label} filter: {a[key]['words']}.")
+    for key in ("with", "without"):
+        for t in a.get(key, []):
+            line = f"Teammate filter {key}: {t['words']}."
+            if not t["name_confirmed"]:
+                line += (
+                    f' {NAME_MATCHED_BY_STATSPLUS}, not necessarily "{t["closest_match_to"]}"; do not present'
+                    " it as that player."
+                    if t["checked"]
+                    else f' The StatsPlus player list could not be read to check "{t["closest_match_to"]}".'
+                )
+                if t.get("suggestions"):
+                    line += f" Close names in the StatsPlus player list: {', '.join(t['suggestions'])}."
+            lines.append(line)
+    if "teammate_basis" in a:
+        lines.append(a["teammate_basis"])
     if a["last_n"]:
         lines.append(f"Last {a['last_n']} games only.")
     avg, season, games = d["averages"], d["season_averages"], d["games"]

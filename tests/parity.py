@@ -30,6 +30,8 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "players": (r"(?<![\d.]){v} players?\b",),
     "fit_count": (r"(?<![\d.]){v} opposing players?\b",),
     "last_n": (r"\b[Ll]ast {v}\b",),
+    "low": (r"(?<![\d.]){v}-\d+ minutes",),
+    "high": (r"-{v} minutes",),
 }
 
 

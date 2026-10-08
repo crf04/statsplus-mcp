@@ -50,6 +50,9 @@ Where the documentation left a shape open, the fixtures make these assumptions:
 - The test transport serves the game-log body only for a `player_name` that is a
   full name in `players.json` (case-insensitive), and otherwise answers
   `404 resource_not_found`, as the backend does for an unknown player.
+- The same transport resolves each `players_on[]`/`players_off[]` teammate name against `players.json` the
+  same way, and answers `404 resource_not_found` (the unknown-player response) when any of them is unknown,
+  as `GameService.get_player_id` does for a teammate name (crf04/statsplus#113).
 - `averages` and `season_averages` carry the `GameService` `average_columns`, and
   neither includes a game count. The game-log body's `season_game_count` (64 here)
   is the number of games `season_averages` covers.
