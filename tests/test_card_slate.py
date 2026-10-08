@@ -21,7 +21,7 @@ async def test_a_strip_cuts_the_diet_by_share_and_colours_it_by_what_the_opponen
     # Width = his share; colour = the opponent's % vs league (red = allows less); a wide segment names its slice.
     assert (
         '<span style="flex:47;background:rgba(var(--down-rgb), 0.66)" '
-        'title="Pull-ups: 47% of his Diet · CHA 27th (-15% vs league)">Pull-up 47%</span>'
+        'title="Pull-ups: 47% of his Diet · CHA 27th (-15% vs league)"><i>Pull-up 47%</i></span>'
     ) in html
     assert (
         '<span style="flex:5;background:rgba(var(--up-rgb), 0.80)" '
@@ -44,5 +44,5 @@ async def test_a_slice_without_an_opponent_row_is_untinted_and_says_so(call):
     html = render_card("slate", result.structured_content)
     assert (
         '<span style="flex:37;background:var(--tint)" '
-        'title="PnR ball handler: 37% of his Diet · no opponent row">PnR BH 37%</span>'
+        'title="PnR ball handler: 37% of his Diet · no opponent row"><i>PnR BH 37%</i></span>'
     ) in html
