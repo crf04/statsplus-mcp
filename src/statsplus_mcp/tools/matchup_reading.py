@@ -14,7 +14,7 @@ from statsplus_mcp.vocabulary import (
     BASES,
     DEFENSIVE_COLUMN_KEYS,
     chain_filter,
-    flip_matchup_rank,
+    matchup_rank,
     row_metric,
     score_label,
     share_text,
@@ -104,7 +104,7 @@ class Driver:
             "base": BASE_LABELS[self.base],
             "slice": slice_label(self.base, self.slice_key),
             "metric": row_metric(self.base, self.row_key),
-            "opponent_rank": flip_matchup_rank(self.season.get("rank")),
+            "opponent_rank": matchup_rank(self.season.get("rank")),
             "vs_league": vs_league_text(self.season.get("percent_vs_league_average")),
             "diet_share": share_text(self.share),
             **chain_filter(self.base, self.row_key, sheet_filters=sheet_filters),
@@ -216,7 +216,7 @@ def diet_slices(
             {
                 "slice": slice_label(base, key),
                 "share": share_text(shares[key]),
-                "opponent_rank": flip_matchup_rank(row["season"]["rank"]) if row else None,
+                "opponent_rank": matchup_rank(row["season"]["rank"]) if row else None,
                 "vs_league": vs_league_text(row["season"]["percent_vs_league_average"]) if row else None,
             }
         )
@@ -269,7 +269,7 @@ def soft_and_tough(
             "base": BASE_LABELS[base],
             "slice": slice_label(base, slice_key),
             "metric": row_metric(base, row["key"]),
-            "opponent_rank": flip_matchup_rank(row["season"]["rank"]),
+            "opponent_rank": matchup_rank(row["season"]["rank"]),
             "vs_league": vs_league_text(row["season"]["percent_vs_league_average"]),
             **chain_filter(base, row["key"], sheet_filters=sheet_filters),
         }

@@ -87,7 +87,7 @@
       <ol class="list">${items}</ol>
       <div class="games">${d.games.map((g) => `<span>${esc(g.label)}</span>`).join("")}</div>
       <div class="foot">
-        <p>${d.excluded_thin} thin score(s) excluded · opponent rank 1st = allows the most</p>
+        <p>${d.excluded_thin} thin score(s) excluded · opponent rank 30th = allows the most</p>
         ${(d.limits || []).filter((l) => !/^A thin /.test(l)).map((l) => `<p>${esc(l)}</p>`).join("")}
       </div>
       ${window.sp.asOf(d)}`;

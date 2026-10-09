@@ -9,7 +9,7 @@ from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.vocabulary import (
     BASE_LABELS,
     RANK_SCALE,
-    flip_matchup_rank,
+    matchup_rank,
     row_metric,
     share_text,
     slice_label,
@@ -22,7 +22,7 @@ DESCRIPTION = (
     "The signed-in user's own StatsPlus Targets (an opponent plus Diet-share Qualifiers) resolved against a "
     "Slate: which Targets' opponents play that date, and which opposing players fit every Qualifier, with "
     "their Diet shares, the league average share and the opponent's rank on each Qualifier's slice (1-30, "
-    "1 = allows the most). `date` is the Slate date (YYYY-MM-DD); omit it for today. Cannot answer: picks, "
+    "30 = allows the most). `date` is the Slate date (YYYY-MM-DD); omit it for today. Cannot answer: picks, "
     "predictions or probabilities; creating or editing Targets (read-only). Each Target also shows its "
     "Conditions and stat preferences; its player-minutes Condition narrows Backtests only, not these Fits."
 )
@@ -151,7 +151,7 @@ def _target(item: dict[str, Any], rosters: dict[str, dict[int, str]]) -> dict[st
             metrics.append(
                 {
                     "metric": row_metric(entry["base"], metric["key"]),
-                    "opponent_rank": flip_matchup_rank(season.get("rank")),
+                    "opponent_rank": matchup_rank(season.get("rank")),
                     "vs_league": vs_league_text(season.get("percent_vs_league_average")),
                 }
             )

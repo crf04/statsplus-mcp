@@ -31,7 +31,7 @@ _DESCRIPTION = (
     "only; positive = more of the stat = favourable, e.g. '+9% vs league (favourable)'); other markets are not "
     "ranked here (use get_matchup). Each player appears once, with his game, home or away, season scoring "
     "(PPG) and, for each Base (Shot types, Shot zones, Play types), its component score, every slice of his "
-    "Diet in that Base, largest share first, with the opponent's rank on a 1-30 scale where 1 = allows the "
+    "Diet in that Base, largest share first, with the opponent's rank on a 1-30 scale where 30 = allows the "
     "most and its % vs league for that slice's points row, then the Base's top slice with the opponent's "
     "metric and rank, and {chain} A thin score is excluded and counted. `date` is the Slate date "
     "(YYYY-MM-DD, US Eastern); omit it for today. Cannot answer: picks, predictions or probabilities; "

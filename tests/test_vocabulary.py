@@ -19,15 +19,15 @@ BACKEND_TEAM_FILTERS = {
 @pytest.mark.parametrize(
     ("ranks", "encoded"),
     [
-        ((1, 8), "1,8"),
-        ((1, 1), "1,1"),
+        ((1, 8), "23,30"),
+        ((1, 1), "30,30"),
         ((1, 30), "1,30"),
-        ((23, 30), "23,30"),  # never "-8": that picks different teams when fewer than 30 are ranked
-        ((30, 30), "30,30"),
+        ((23, 30), "1,8"),  # never "-8": that picks different teams when fewer than 30 are ranked
+        ((30, 30), "1,1"),
         ((11, 20), "11,20"),
     ],
 )
-def test_rank_ranges_are_always_sent_as_low_high(ranks, encoded):
+def test_rank_ranges_are_sent_as_backend_positions_low_high(ranks, encoded):
     assert v.encode_rank_range(*ranks) == encoded
 
 
@@ -37,12 +37,11 @@ def test_rank_encoding_rejects_ranges_off_the_scale(ranks):
         v.encode_rank_range(*ranks)
 
 
-def test_matchup_rank_flip_puts_allows_the_most_at_one():
-    # Matchup rank 1 allows the fewest; on the tools' scale that is 30.
-    assert v.flip_matchup_rank(1) == 30
-    assert v.flip_matchup_rank(26) == 5
-    assert v.flip_matchup_rank(30) == 1
-    assert v.flip_matchup_rank(None) is None
+def test_matchup_rank_passes_the_backend_rank_through_with_30_allowing_the_most():
+    assert v.matchup_rank(1) == 1
+    assert v.matchup_rank(26) == 26
+    assert v.matchup_rank(30) == 30
+    assert v.matchup_rank(None) is None
 
 
 def test_filter_enum_covers_exactly_the_backend_team_filters():
@@ -203,12 +202,14 @@ def test_rank_words_describe_amounts_not_quality():
     words = [
         v.describe_ranks("Play type: PnR ball handler", 1, 8),
         v.describe_ranks("Play type: PnR ball handler", 23, 30),
+        v.describe_ranks("Traditional: Turnovers forced", 26, 30),
         v.describe_ranks("Traditional: Turnovers forced", 1, 5),
         v.describe_ranks("Traditional: Points allowed", 11, 20),
     ]
-    assert words[0] == "ranked 1–8 of 30 in allowing PnR ball handler (the 8 that allow the most)"
-    assert words[1].endswith("(the 8 that allow the least)")
+    assert words[0] == "ranked 1–8 of 30 in allowing PnR ball handler (the 8 that allow the least)"
+    assert words[1].endswith("(the 8 that allow the most)")
     assert "force the most" in words[2]
+    assert "force the least" in words[3]
     for text in words:
         for judgement in ("weak", "strong", "best", "worst", "soft", "tough"):
             assert judgement not in text

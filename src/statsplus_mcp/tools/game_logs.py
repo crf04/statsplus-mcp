@@ -37,8 +37,8 @@ from statsplus_mcp.vocabulary import (
 
 _DESCRIPTION = (
     "A player's game logs for a season, optionally only against opponents ranked in a range on one or more "
-    "filters. `vs` is a list of {{filter, ranks: [low, high]}}{row_form} on a 1-30 scale where 1 = the "
-    "opponent allows the most of that filter's metric (e.g. [1, 8] = the 8 that allow the most, [23, 30] = "
+    "filters. `vs` is a list of {{filter, ranks: [low, high]}}{row_form} on a 1-30 scale where 30 = the "
+    "opponent allows the most of that filter's metric (e.g. [23, 30] = the 8 that allow the most, [1, 8] = "
     "the 8 that allow the least); several filters intersect. {chain} `minutes` is [low, high] whole minutes "
     "played (0-48, inclusive); `location` is 'home' or 'away'; `opponent` is one NBA tricode (e.g. 'OKC'); "
     "`with` and `without` are teammate names: a game is kept when every `with` teammate, and none of the "
@@ -102,12 +102,12 @@ Rank = Annotated[int, Field(ge=1, le=RANK_TEAMS)]
 # which some MCP clients mishandle.
 RankRange = Annotated[
     list[Rank],
-    Field(min_length=2, max_length=2, description="[low, high], 1 = allows the most; low <= high."),
+    Field(min_length=2, max_length=2, description="[low, high], 30 = allows the most; low <= high."),
 ]
 
 
 class VsFilter(BaseModel):
-    """One opponent filter: opponents ranked low..high (1 = allows the most) on `filter` or `row`."""
+    """One opponent filter: opponents ranked low..high (30 = allows the most) on `filter` or `row`."""
 
     filter: FilterLabel | None = Field(default=None, description="A readable game-log filter label.")
     row: str | None = Field(

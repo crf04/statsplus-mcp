@@ -83,7 +83,7 @@ async def test_parity_catches_a_rank_dropped_from_the_text(call):
     result = await call("get_slate", {"date": DATE})
     text = text_of(result)
     assert missing_from_text(result.structured_content, text) == []
-    dropped = text.replace("Isolation 14% (CHA ranks 6, +12% vs league)", "Isolation 14%")
+    dropped = text.replace("Isolation 14% (CHA ranks 25, +12% vs league)", "Isolation 14%")
     assert dropped != text
     assert any(
         m.startswith("$.top[0].bases[2].slices[1]: no line states all of")
@@ -254,7 +254,7 @@ async def test_slate_shape_and_parallel_matchups(call, transport):
     assert _base(first, "Play types")["driver"] == {
         "slice": "PnR ball handler",
         "metric": "PnR ball handler points allowed per 48",
-        "opponent_rank": 5,  # CHA ranks 26th (1 = allows the fewest) on PnR ball handler points: 31 - 26 = 5.
+        "opponent_rank": 26,  # CHA's backend rank passes through (30 = allows the most).
         "vs_league": "+14%",
         "diet_share": "37%",
         "filter": "Play type: PnR ball handler",
@@ -321,9 +321,9 @@ async def test_slate_excludes_a_zero_score_as_not_favourable(call):
 async def test_slate_lists_every_diet_slice_largest_share_first(call):
     cade = _cade((await call("get_slate", {"date": DATE})).structured_content)
     assert _base(cade, "Shot types")["slices"] == [
-        {"slice": "Pull-ups", "share": "47%", "opponent_rank": 27, "vs_league": "-15%"},
-        {"slice": "Less Than 10 ft", "share": "35%", "opponent_rank": 9, "vs_league": "+8%"},
-        {"slice": "Catch & shoot", "share": "18%", "opponent_rank": 15, "vs_league": "+0.7%"},
+        {"slice": "Pull-ups", "share": "47%", "opponent_rank": 4, "vs_league": "-15%"},
+        {"slice": "Less Than 10 ft", "share": "35%", "opponent_rank": 22, "vs_league": "+8%"},
+        {"slice": "Catch & shoot", "share": "18%", "opponent_rank": 16, "vs_league": "+0.7%"},
     ]
     assert [(s["slice"], s["share"]) for s in _base(cade, "Shot zones")["slices"]] == [
         ("Restricted area", "31%"),
@@ -351,20 +351,20 @@ async def test_slate_lists_every_diet_slice_largest_share_first(call):
 async def test_slate_picks_each_slices_row_by_the_driver_rule(call):
     cade = _cade((await call("get_slate", {"date": DATE})).structured_content)
     # CHA Misc: the scored PTS row (14th, -1.95%) beats the possessions row (22nd, +8.45%), although the
-    # possessions row is further from league average. Rank 31 - 14 = 17.
+    # possessions row is further from league average. Its 14th passes through as rank 14.
     assert _slice(cade, "Play types", "Misc") == {
         "slice": "Misc",
         "share": "14%",
-        "opponent_rank": 17,
+        "opponent_rank": 14,
         "vs_league": "-2%",
     }
     # CHA Pull-ups bears on PTS in two scored rows (2PT: 4th, -14.95%; 3PT: 11th, -5.85%): the furthest wins.
-    assert _slice(cade, "Shot types", "Pull-ups")["opponent_rank"] == 27
+    assert _slice(cade, "Shot types", "Pull-ups")["opponent_rank"] == 4
     # CHA Handoff: possessions 12th (-4.55%), points 30th (+18.85%).
     assert _slice(cade, "Play types", "Handoff") == {
         "slice": "Handoff",
         "share": "5%",
-        "opponent_rank": 1,
+        "opponent_rank": 30,
         "vs_league": "+19%",
     }
 
@@ -391,7 +391,7 @@ async def test_slate_slice_without_an_opponent_row_has_no_rank(call):
     assert _slice(cade, "Play types", "Handoff") == {
         "slice": "Handoff",
         "share": "5%",
-        "opponent_rank": 19,
+        "opponent_rank": 12,
         "vs_league": "-5%",
     }
     text = text_of(result)
@@ -439,7 +439,7 @@ async def test_slate_names_the_nearest_filter_for_a_shot_zone(call):
     assert _base(cade, "Shot zones")["driver"] == {
         "slice": "Restricted area",
         "metric": "Restricted area field goals made allowed per 48",
-        "opponent_rank": 6,
+        "opponent_rank": 25,
         "vs_league": "+12%",
         "diet_share": "31%",
         "filter": "Shot type: Less Than 10 ft",
@@ -451,7 +451,7 @@ async def test_slate_names_the_nearest_filter_for_a_shot_zone(call):
     assert exact == {
         "slice": "Pull-ups",
         "metric": "Pull-ups 2PT makes allowed per 48",
-        "opponent_rank": 27,
+        "opponent_rank": 4,
         "vs_league": "-15%",
         "diet_share": "47%",
         "filter": "Shot type: Pull-up 2s",
@@ -459,7 +459,7 @@ async def test_slate_names_the_nearest_filter_for_a_shot_zone(call):
     }
     text = text_of(result)
     assert "nearest filter: Shot type: Less Than 10 ft (" in text
-    assert "Top slice Restricted area (31% of his Diet, +12% vs league), opponent ranks 6 in " in text
+    assert "Top slice Restricted area (31% of his Diet, +12% vs league), opponent ranks 25 in " in text
     assert "game-log filter" not in text
 
 
@@ -470,7 +470,7 @@ async def test_slate_with_sheet_filters_carries_the_exact_row(call):
     assert _base(cade, "Play types")["driver"] == {
         "slice": "PnR ball handler",
         "metric": "PnR ball handler points allowed per 48",
-        "opponent_rank": 5,
+        "opponent_rank": 26,
         "vs_league": "+14%",
         "diet_share": "37%",
         "row": "sheet:play_types:PRBallHandler:PTS",
@@ -481,7 +481,7 @@ async def test_slate_with_sheet_filters_carries_the_exact_row(call):
     assert all("filter" not in d and d["filter_match"] == "exact" for d in drivers)
     text = text_of(result)
     assert "nearest" not in text
-    assert "Top slice PnR ball handler (37% of his Diet, +14% vs league), opponent ranks 5 in " in text
+    assert "Top slice PnR ball handler (37% of his Diet, +14% vs league), opponent ranks 26 in " in text
 
 
 async def test_slate_fan_out_cancels_siblings_when_auth_fails(call):
@@ -559,7 +559,7 @@ async def test_matchup_player_shape(call):
         "base": "Play types",
         "slice": "PnR ball handler",
         "metric": "PnR ball handler points allowed per 48",
-        "opponent_rank": 5,
+        "opponent_rank": 26,
         "vs_league": "+14%",
         "diet_share": "37%",
         "filter": "Play type: PnR ball handler",
@@ -594,14 +594,14 @@ async def test_matchup_with_sheet_filters_chains_on_the_exact_row(call):
     assert all(s["row"].startswith("sheet:") for t in game["teams"] for s in t["opponent_softest"])
 
 
-async def test_matchup_ranks_are_flipped_onto_the_shared_scale(call):
+async def test_matchup_ranks_pass_through_with_30_allowing_the_most(call):
     data = (await call("get_matchup", CALLS["get_matchup"])).structured_content
     matchup = load("matchup-0022501151.json")
     cha = next(t for t in matchup["teams"] if t["tricode"] == "CHA")
     raw = {row["key"]: row["season"]["rank"] for rows in cha["defense_sheet"].values() for row in rows}
     reb = next(m for m in data["markets"] if m["market"] == "REB")
-    assert reb["drivers"][0]["opponent_rank"] == 31 - raw["OPP_REB"]
-    assert data["markets"][0]["drivers"][0]["opponent_rank"] == 31 - raw["PRBallHandler:PTS"]
+    assert reb["drivers"][0]["opponent_rank"] == raw["OPP_REB"] == 9
+    assert data["markets"][0]["drivers"][0]["opponent_rank"] == raw["PRBallHandler:PTS"] == 26
 
 
 async def test_last15_only_when_it_disagrees(call):
@@ -657,7 +657,7 @@ async def test_matchup_without_player_shape(call):
     assert len(det["opponent_softest"]) == 3 and len(det["opponent_toughest"]) == 3
     soft = [s["opponent_rank"] for s in det["opponent_softest"]]
     tough = [s["opponent_rank"] for s in det["opponent_toughest"]]
-    assert max(soft) < min(tough)  # softest allow the most, so they sit at the low end of 1-30
+    assert min(soft) > max(tough)  # softest allow the most, so they sit at the high end of 1-30
     assert set(det["opponent_softest"][0]) >= {
         "base",
         "slice",
@@ -733,13 +733,13 @@ async def test_unscheduled_drivers_chain_like_the_game_matchups(call, transport,
     assert not logs.is_error, text_of(logs)
 
 
-async def test_unscheduled_ranks_are_flipped_onto_the_shared_scale(call):
+async def test_unscheduled_ranks_pass_through_with_30_allowing_the_most(call):
     data = (await call("get_matchup", UNSCHEDULED)).structured_content
     cha = load("matchup-unscheduled-cade-cunningham-cha.json")["teams"][0]
     raw = {row["key"]: row["season"]["rank"] for rows in cha["defense_sheet"].values() for row in rows}
-    assert data["markets"][0]["drivers"][0]["opponent_rank"] == 31 - raw["PRBallHandler:PTS"] == 5
+    assert data["markets"][0]["drivers"][0]["opponent_rank"] == raw["PRBallHandler:PTS"] == 26
     reb = next(m for m in data["markets"] if m["market"] == "REB")
-    assert reb["drivers"][0]["opponent_rank"] == 31 - raw["OPP_REB"]
+    assert reb["drivers"][0]["opponent_rank"] == raw["OPP_REB"]
 
 
 @pytest.mark.parametrize("key", ["get_matchup_unscheduled", "get_matchup_unscheduled_team"])
@@ -1059,7 +1059,7 @@ async def test_game_logs_shape_and_oldest_first(call):
         {
             "filter": "Play type: PnR ball handler",
             "metric": "points per possession",
-            "words": "ranked 1–8 of 30 in allowing PnR ball handler (the 8 that allow the most)",
+            "words": "ranked 1–8 of 30 in allowing PnR ball handler (the 8 that allow the least)",
             "ranks": [1, 8],
         }
     ]
@@ -1069,9 +1069,9 @@ async def test_game_logs_shape_and_oldest_first(call):
 
 
 @pytest.mark.parametrize(
-    ("ranks", "encoded"), [([1, 8], "1,8"), ([23, 30], "23,30"), ([11, 20], "11,20"), ([1, 30], "1,30")]
+    ("ranks", "encoded"), [([1, 8], "23,30"), ([23, 30], "1,8"), ([11, 20], "11,20"), ([1, 30], "1,30")]
 )
-async def test_game_logs_always_send_low_high_ranks(call, transport, ranks, encoded):
+async def test_game_logs_send_backend_positions_as_low_high(call, transport, ranks, encoded):
     arguments = {
         **CALLS["query_game_logs"],
         "vs": [{"filter": "Play type: PnR ball handler", "ranks": ranks}],
@@ -1080,6 +1080,7 @@ async def test_game_logs_always_send_low_high_ranks(call, transport, ranks, enco
     params = sent_params(transport)
     assert ("teams_against[]", "PRBallHandler") in params
     assert ("rank_filter[]", encoded) in params
+    assert not any(v.startswith("-") for k, v in params if k == "rank_filter[]")  # never "-8"
 
 
 async def test_game_logs_send_several_filters_in_order(call, transport):
@@ -1094,7 +1095,7 @@ async def test_game_logs_send_several_filters_in_order(call, transport):
     await call("query_game_logs", arguments)
     params = sent_params(transport)
     assert [v for k, v in params if k == "teams_against[]"] == ["PRBallHandler", "Less Than 10 ft"]
-    assert [v for k, v in params if k == "rank_filter[]"] == ["1,8", "23,30"]
+    assert [v for k, v in params if k == "rank_filter[]"] == ["23,30", "1,8"]
     assert ("game_filter", "20") in params
 
 
@@ -1469,12 +1470,12 @@ async def test_game_logs_send_a_sheet_row_straight_through(call, transport):
         "sheet:play_types:PRBallHandler:PTS",
         "OPP_REB",
     ]
-    assert [v for k, v in params if k == "rank_filter[]"] == ["1,8", "11,20"]
+    assert [v for k, v in params if k == "rank_filter[]"] == ["23,30", "11,20"]
     first = result.structured_content["applied"]["filters"][0]
     assert first == {
         "row": "sheet:play_types:PRBallHandler:PTS",
         "metric": "PnR ball handler points allowed per 48",
-        "words": "ranked 1–8 of 30 in PnR ball handler points allowed per 48 (the 8 that allow the most)",
+        "words": "ranked 1–8 of 30 in PnR ball handler points allowed per 48 (the 8 that allow the least)",
         "ranks": [1, 8],
     }
     assert "Filter row sheet:play_types:PRBallHandler:PTS (ranks PnR ball handler points" in text_of(result)
@@ -1544,7 +1545,7 @@ async def test_targets_shape(call):
     pts = next(
         m for m in live["context"][0]["metrics"] if m["metric"] == "PnR ball handler points allowed per 48"
     )
-    assert pts["opponent_rank"] == 5  # flipped from the Matchup's 26
+    assert pts["opponent_rank"] == 26  # the Matchup's rank, passed through
     assert idle["status"] == "idle" and idle["game"] is None and idle["fits"] == []
 
 

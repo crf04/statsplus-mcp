@@ -21,11 +21,11 @@ async def test_a_strip_cuts_the_diet_by_share_and_colours_it_by_what_the_opponen
     # Width = his share; colour = the opponent's % vs league (red = allows less); a wide segment names its slice.
     assert (
         '<span style="flex:47;background:rgba(var(--down-rgb), 0.66)" '
-        'title="Pull-ups: 47% of his Diet · CHA 27th (-15% vs league)"><i>Pull-up 47%</i></span>'
+        'title="Pull-ups: 47% of his Diet · CHA 4th (-15% vs league)"><i>Pull-up 47%</i></span>'
     ) in html
     assert (
         '<span style="flex:5;background:rgba(var(--up-rgb), 0.80)" '
-        'title="Handoff: 5% of his Diet · CHA 1st (+19% vs league)"></span>'
+        'title="Handoff: 5% of his Diet · CHA 30th (+19% vs league)"></span>'
     ) in html
     assert '<div class="ctx">DET @ <span class="opp">CHA</span> · 25.8 ppg</div>' in html
     assert '<div class="ctx">WAS vs <span class="opp">BOS</span> · 20.5 ppg</div>' in html
