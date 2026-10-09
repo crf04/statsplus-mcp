@@ -63,7 +63,7 @@ CADE_DIET = [
 TRAD_REB = {
     "base": "Traditional",
     "slices": [
-        {"slice": "Rebounds", "metric": "rebounds allowed per 48", "opponent_rank": 22, "vs_league": "-8%"}
+        {"slice": "Rebounds", "metric": "rebounds allowed per 48", "opponent_rank": 9, "vs_league": "-8%"}
     ],
 }
 MINUTES = [35.0, 36.0, 34.0, 37.0, 35.0, 33.0, 36.0, 38.0, 35.0, 34.0]
@@ -120,26 +120,26 @@ async def test_a_markets_bases_are_the_ones_with_a_component_and_carry_no_diet_s
 
 async def test_the_row_rule_picks_each_slice_row_by_market(call):
     data, _ = await _data(call)
-    # Pull-ups: FG2M (4th fewest = rank 27, -15%) bears on PTS; FG3M (rank 20, -6%) is the 3PM row.
+    # Pull-ups: FG2M (rank 4, -15%) bears on PTS; FG3M (rank 11, -6%) is the 3PM row.
     assert _slice(_market(data, "PTS"), "Shot types", "Pull-ups") == {
         "slice": "Pull-ups",
-        "opponent_rank": 27,
+        "opponent_rank": 4,
         "vs_league": "-15%",
     }
     assert _slice(_market(data, "3PM"), "Shot types", "Pull-ups") == {
         "slice": "Pull-ups",
-        "opponent_rank": 20,
+        "opponent_rank": 11,
         "vs_league": "-6%",
     }
-    # A play type's scored row wins over possessions (Handoff: PTS row rank 30 -> 1, +19%).
+    # A play type's scored row wins over possessions (Handoff: PTS row rank 30, +19%).
     assert _slice(_market(data, "PTS"), "Play types", "Handoff") == {
         "slice": "Handoff",
-        "opponent_rank": 1,
+        "opponent_rank": 30,
         "vs_league": "+19%",
     }
     assert _slice(_market(data, "AST"), "Assist locations", "Arc 3") == {
         "slice": "Arc 3",
-        "opponent_rank": 4,
+        "opponent_rank": 27,
         "vs_league": "+15%",
     }
 
@@ -152,9 +152,9 @@ async def test_a_slice_with_no_row_for_the_market_has_no_rank(call):
         "opponent_rank": None,
         "vs_league": None,
     }
-    assert _slice(_market(data, "3PM"), "Shot zones", "Corner 3")["opponent_rank"] == 29
+    assert _slice(_market(data, "3PM"), "Shot zones", "Corner 3")["opponent_rank"] == 2
     assert (
-        "3PM Shot zones, CHA by slice of his Diet: Restricted area no opponent row; Above-break 3 ranks 2"
+        "3PM Shot zones, CHA by slice of his Diet: Restricted area no opponent row; Above-break 3 ranks 29, "
         in text
     )
 
@@ -164,17 +164,17 @@ async def test_the_diet_is_stated_once_and_each_markets_ranks_per_market(call):
     assert text.count("Pull-ups 47% (league 40%)") == 1
     assert text.count("Restricted area 31% (league 27%)") == 1
     assert (
-        "  PTS Shot types, CHA by slice of his Diet: Pull-ups ranks 27, -15% vs league; "
-        "Less Than 10 ft ranks 9, +8% vs league; Catch & shoot ranks 15, +0.7% vs league."
+        "  PTS Shot types, CHA by slice of his Diet: Pull-ups ranks 4, -15% vs league; "
+        "Less Than 10 ft ranks 22, +8% vs league; Catch & shoot ranks 16, +0.7% vs league."
     ) in text
-    assert "  3PM Shot types, CHA by slice of his Diet: Pull-ups ranks 20, -6% vs league;" in text
+    assert "  3PM Shot types, CHA by slice of his Diet: Pull-ups ranks 11, -6% vs league;" in text
 
 
 async def test_parity_catches_a_slice_rank_dropped_for_one_market(call):
     result = await call("get_matchup", GAME)
     text = result.content[0].text
     assert missing_from_text(result.structured_content, text) == []
-    pts = "PTS Shot types, CHA by slice of his Diet: Pull-ups ranks 27, -15% vs league;"
+    pts = "PTS Shot types, CHA by slice of his Diet: Pull-ups ranks 4, -15% vs league;"
     assert pts in text
     dropped = text.replace(pts, "PTS Shot types, CHA by slice of his Diet: Pull-ups;")
     # The values still appear elsewhere in the text, but not on that slice's line.
@@ -229,6 +229,6 @@ async def test_traditional_is_carried_and_stated_whether_or_not_it_drives_the_ma
     pra = _market(data, "PRA")
     assert [d["base"] for d in pra["drivers"]] == ["Play types"]  # Traditional does not drive PRA
     assert pra["bases"][-1] == TRAD_REB
-    assert "  PRA Traditional, CHA: Rebounds ranks 22, -8% vs league (rebounds allowed per 48)." in text
-    assert "  REB Traditional, CHA: Rebounds ranks 22, -8% vs league (rebounds allowed per 48)." in text
+    assert "  PRA Traditional, CHA: Rebounds ranks 9, -8% vs league (rebounds allowed per 48)." in text
+    assert "  REB Traditional, CHA: Rebounds ranks 9, -8% vs league (rebounds allowed per 48)." in text
     assert missing_from_text(data, text) == []

@@ -312,7 +312,7 @@ def build_server(
         vs: Annotated[
             list[game_logs.VsFilter] | None,
             Field(
-                description="Opponent filters; each keeps opponents ranked low..high (1 = allows the most) "
+                description="Opponent filters; each keeps opponents ranked low..high (30 = allows the most) "
                 "on a readable `filter` label, or on a Defense Sheet `row` when a Matchup driver carries one."
             ),
         ] = None,

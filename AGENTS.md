@@ -65,11 +65,13 @@ simpler; ask for one only when a number would otherwise be wrong.
   `/user/targets/preview`, which backtests a Draft Target and writes nothing
   (crf04/statsplus#103). `StatsPlusAPI` refuses any other method or path before
   it sends a request.
-- **One rank direction.** Ranks run 1-30, where 1 = allows the most. The backend's
-  Matchup ranks (1 = allows the fewest) are flipped to `31 - rank`. Every game-log
-  range is sent as `rank_filter[]=low,high`, including `[1,N]` as `1,N` (the same
-  teams as the web app's `N`). Never send `-N`: it selects different teams when a
-  filter ranks fewer than 30 teams (crf04/statsplus#91 amendment of 2026-09-24).
+- **One rank direction.** Ranks run 1-30, where 30 = allows the most (1 = allows the
+  fewest), the backend's Matchup and Targets scale and the web app's (crf04/statsplus#121,
+  which reversed #91's 1 = allows the most). Matchup ranks pass through unchanged. A
+  game-log range `[low, high]` is sent as the backend's highest-value-first positions,
+  `rank_filter[]=31-high,31-low` (`[23,30]` -> `1,8`), so rank 30 is always the team that
+  allows the most. Never send `-N`: it selects different teams when a filter ranks fewer
+  than 30 teams (crf04/statsplus#91 amendment of 2026-09-24).
   Words describe amounts, never quality.
 - **Exact or nearest filter.** A Matchup or Slate driver chains into
   `query_game_logs`. With `STATSPLUS_SHEET_FILTERS=1` it carries its exact Defense

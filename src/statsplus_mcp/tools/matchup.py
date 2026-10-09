@@ -40,7 +40,7 @@ from statsplus_mcp.vocabulary import (
     EMPTY_SLATE,
     RANK_SCALE,
     chain_text,
-    flip_matchup_rank,
+    matchup_rank,
     percent_text,
     row_metric,
     slice_label,
@@ -52,7 +52,7 @@ _DESCRIPTION = (
     "`date` (YYYY-MM-DD; omit for today). With `player`: per market, the Season Matchup Score (Last 15 only "
     "when it disagrees), the component score for each Base (Shot types, Shot zones, Play types, Assist "
     "locations, Traditional; null = no component), thin flags, and the 1-2 driving Bases: the opponent's "
-    "Defense Sheet row (its metric), the opponent's rank on a 1-30 scale where 1 = allows the most, % vs "
+    "Defense Sheet row (its metric), the opponent's rank on a 1-30 scale where 30 = allows the most, % vs "
     "league, the player's Diet share and {chain} It also gives his minutes in his last 10 games, his whole "
     "Diet in each Base (largest share first, with the league-average share) once, and per market the "
     "opponent's rank and % vs league in every slice of that Diet. Without `player`: each team's top scores and the "
@@ -486,7 +486,7 @@ def _market_bases(
                             {
                                 "slice": slice_label(key, found.slice_key),
                                 "metric": row_metric(key, found.row_key),
-                                "opponent_rank": flip_matchup_rank(found.season.get("rank")),
+                                "opponent_rank": matchup_rank(found.season.get("rank")),
                                 "vs_league": vs_league_text(found.season.get("percent_vs_league_average")),
                             }
                         ],

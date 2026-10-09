@@ -80,7 +80,7 @@ card in a client that supports it (Claude Desktop); `get_targets`,
 stated in the tool's text, so a non-Apps client reads the same answer. See
 [AGENTS.md#cards](AGENTS.md#cards) for how the cards are built and verified.
 
-Every rank runs **1-30, where 1 = allows the most** of the metric. A nearest
+Every rank runs **1-30, where 30 = allows the most** of the metric (1 = allows the fewest; crf04/statsplus#121). A nearest
 filter ranks a different metric than the Matchup row it came from, so the tools
 say so whenever one is used.
 Scores are labelled on the value, for example `+9% vs league (favourable)`.

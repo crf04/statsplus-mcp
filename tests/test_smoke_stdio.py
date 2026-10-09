@@ -56,7 +56,7 @@ async def test_stdio_lists_tools_and_resource_and_calls_a_tool(apps):
         resources = {str(r.uri) for r in (await client.list_resources()).resources}
         assert "statsplus://vocabulary" in resources
         vocabulary = (await client.read_resource("statsplus://vocabulary")).contents[0]
-        assert "1 = allows the most" in vocabulary.text
+        assert "30 = allows the most" in vocabulary.text
 
         result = await client.call_tool(
             "get_matchup", {"game": "DET @ CHA", "date": "2026-04-10", "player": "Cade Cunningham"}

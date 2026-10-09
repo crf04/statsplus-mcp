@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, get_args
 
 RANK_TEAMS = 30
-RANK_SCALE = "1-30, 1 = allows the most of the metric"
+RANK_SCALE = "1-30, 30 = allows the most of the metric (1 = allows the fewest)"
 
 
 @dataclass(frozen=True)
@@ -414,36 +414,37 @@ def chain_text(chain: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def flip_matchup_rank(rank: int | None) -> int | None:
-    """Matchup and /teams/stats rank 1 = allows the fewest; the tools speak 1 = allows the most."""
+def matchup_rank(rank: int | None) -> int | None:
+    """A Matchup, /teams/stats or Targets rank, already on the tools' scale (30 = allows the most)."""
 
     if rank is None:
         return None
-    return RANK_TEAMS + 1 - int(rank)
+    return int(rank)
 
 
 def encode_rank_range(low: int, high: int) -> str:
-    """The backend `rank_filter[]` entry for an inclusive range on the 1-30 scale: always `low,high`.
+    """The backend `rank_filter[]` entry for an inclusive range on the 1-30 scale: positions `31-high,31-low`.
 
-    `GameService._select_rank` slices a highest-value-first ranking, so rank 1
-    is the "allows the most" end. `low,high` names exact positions even when a
-    filter ranks fewer than 30 teams, where `-N` would select different teams
-    (crf04/statsplus#91 amendment of 2026-09-24).
+    `GameService._select_rank` slices a highest-value-first ranking, so position 1
+    is the "allows the most" end, which the tools call rank 30 (crf04/statsplus#121).
+    Counting from that end, rank 30 is always the team that allows the most, even
+    when a filter ranks fewer than 30 teams. Always `low,high`, never `-N`, which
+    selects different teams then (crf04/statsplus#91 amendment of 2026-09-24).
     """
 
     if not (1 <= low <= high <= RANK_TEAMS):
         raise ValueError(f"ranks must satisfy 1 <= low <= high <= {RANK_TEAMS}, got [{low}, {high}]")
-    return f"{low},{high}"
+    return f"{RANK_TEAMS + 1 - high},{RANK_TEAMS + 1 - low}"
 
 
 def _rank_words(subject: str, amount: str, low: int, high: int) -> str:
     span = f"rank {low}" if low == high else f"ranked {low}–{high}"
     if low == 1 and high == RANK_TEAMS:
         where = "every ranked team"
-    elif low == 1:
-        where = f"the {high} that {amount} the most"
     elif high == RANK_TEAMS:
-        where = f"the {RANK_TEAMS + 1 - low} that {amount} the least"
+        where = f"the {RANK_TEAMS + 1 - low} that {amount} the most"
+    elif low == 1:
+        where = f"the {high} that {amount} the least"
     else:
         where = "between the ends"
     return f"{span} of {RANK_TEAMS} in {subject} ({where})"
@@ -596,8 +597,8 @@ def vocabulary_markdown(sheet_filters: bool = False) -> str:
         "",
         f"Every rank the tools send or accept runs {RANK_SCALE}.",
         "Words describe amounts (allows the most / the least), never quality: for a stat the defence"
-        " forces (turnovers), allowing the most can be the tough end. Matchup ranks from the backend"
-        " (1 = allows the fewest) are flipped to 31 - rank before they reach you.",
+        " forces (turnovers), allowing the most can be the tough end. Matchup and Target ranks are the"
+        " backend's own; game-log ranges are converted to the backend's positions for you.",
         "",
         *_chaining_section(sheet_filters),
         "",

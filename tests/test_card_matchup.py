@@ -53,10 +53,10 @@ SHOT_ZONE_SHAPES = regions(
     {"arc": up(0.76), "corner": down(0.76), "mid": up(0.23), "paint": down(0.23), "rim": up(0.55)}
 )
 SHOT_ZONE_LABELS = [
-    ("rim", False, "31%", "6th · +12%"),
-    ("paint", False, "18%", "18th · −3%"),
-    ("mid", False, "21%", "13th · +3%"),
-    ("arc", False, "26%", "2nd · +18%"),
+    ("rim", False, "31%", "25th · +12%"),
+    ("paint", False, "18%", "13th · −3%"),
+    ("mid", False, "21%", "18th · +3%"),
+    ("arc", False, "26%", "29th · +18%"),
     ("corner", True, "4%", None),
     ("corner", True, "4%", None),
 ]
@@ -65,10 +65,10 @@ ASSIST_SHAPES = regions(
     {"arc": up(0.66), "corner": up(0.33), "mid": down(0.19), "paint": up("0.30"), "rim": up(0.48)}
 )
 ASSIST_LABELS = [
-    ("rim", False, "41%", "8th · +10%"),
-    ("paint", False, "13%", "12th · +5%"),
-    ("mid", False, "10%", "17th · −2%"),
-    ("arc", False, "24%", "4th · +15%"),
+    ("rim", False, "41%", "23rd · +10%"),
+    ("paint", False, "13%", "19th · +5%"),
+    ("mid", False, "10%", "14th · −2%"),
+    ("arc", False, "24%", "27th · +15%"),
     ("corner", True, "12%", None),
     ("corner", True, "12%", None),
 ]
@@ -98,7 +98,7 @@ async def test_pts_is_selected_first_and_its_court_is_the_shot_zones(call):
     html = render_card("matchup", result.structured_content)
     assert '<button type="button" class="tile mk on" data-market="PTS" aria-pressed="true">' in html
     assert 'aria-label="Shot zones half court"' in html
-    # Restricted area: CHA 6th, +12% vs league (green); his share 31%.
+    # Restricted area: CHA 25th, +12% vs league (green); his share 31%.
     assert shapes(html) == SHOT_ZONE_SHAPES
     assert labels(html) == SHOT_ZONE_LABELS
     assert "35.3" in html  # the last-10 minutes average, as the text states it
@@ -135,26 +135,26 @@ async def test_a_region_with_no_slice_is_untinted_and_unlabelled(call):
 async def test_butterflies_carry_share_tick_label_bar_and_rank(call):
     result = await call("get_matchup", GAME)
     html = render_card("matchup", result.structured_content)
-    # Pull-ups: 47% of his Diet against the league's 40% (tick at 40/47 of the bar); CHA 27th, -15%.
+    # Pull-ups: 47% of his Diet against the league's 40% (tick at 40/47 of the bar); CHA 4th, -15%.
     assert '<span class="t l">47%</span>' in html
     assert '<div class="lb"><i style="width:100.0%"></i><s style="right:85.1%"></s></div>' in html
     assert (
-        '<span class="lab" title="Pull-ups: 47% of his Diet (league 40%) · CHA 27th (-15% vs league)">Pull-ups</span>'
+        '<span class="lab" title="Pull-ups: 47% of his Diet (league 40%) · CHA 4th (-15% vs league)">Pull-ups</span>'
         in html
     )
-    assert '<span class="t r"><span>−15%</span><span>27th</span></span>' in html
+    assert '<span class="t r"><span>−15%</span><span>4th</span></span>' in html
     assert html.count('class="bf"') == 2  # Shot types and Play types; Shot zones is the court
 
 
-async def test_rank_pill_runs_green_for_the_softest_defense_and_red_for_the_toughest(call):
+async def test_rank_pill_runs_green_at_30_and_red_at_1(call):
     result = await call("get_matchup", GAME)
     html = after_click(result.structured_content, "REB")
-    # REB: CHA ranks 22nd in allowing rebounds; Traditional has no Diet, so a rank pill and no court.
-    assert '<span class="rpill" style="background:hsl(33,62%,42%)">22</span>' in html
+    # REB: CHA ranks 9th in allowing rebounds; Traditional has no Diet, so a rank pill and no court.
+    assert '<span class="rpill" style="background:hsl(33,62%,42%)">9</span>' in html
     assert "court" not in html.replace("courtbox", "")
     assert "CHA allows rebounds" in html
-    # Backend rank 30 (1 = allows the fewest) is 1st on the shared scale: green; backend 1 is 30th: red.
-    for backend_rank, pill in ((30, 'hsl(119,62%,42%)">1<'), (1, 'hsl(0,62%,42%)">30<')):
+    # The backend rank passes through: 30 (allows the most) is green; 1 (allows the fewest) is red.
+    for backend_rank, pill in ((30, 'hsl(119,62%,42%)">30<'), (1, 'hsl(0,62%,42%)">1<')):
         matchup = load("matchup-0022501151.json")
         cha = next(t for t in matchup["teams"] if t["tricode"] == "CHA")
         row = next(r for r in cha["defense_sheet"]["traditional"] if r["key"] == "OPP_REB")

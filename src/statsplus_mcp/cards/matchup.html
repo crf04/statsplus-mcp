@@ -108,10 +108,10 @@
   // Fill for what the opponent allows in a slice (percent vs league): green = more, red = less; none = untinted.
   const soft = (p) => p == null ? "var(--tint)"
     : `rgba(var(${p >= 0 ? "--up-rgb" : "--down-rgb"}), ${Math.min(0.8, 0.12 + Math.abs(p) / 28).toFixed(2)})`;
-  // 1 = allows the most = green, 30 = red.
+  // 30 = allows the most = green, 1 = red.
   const rankPill = (r) => r == null
     ? '<span class="rpill" style="background:var(--tint);color:var(--faint)">–</span>'
-    : `<span class="rpill" style="background:hsl(${Math.round((30 - r) * 4.1)},62%,42%)">${r}</span>`;
+    : `<span class="rpill" style="background:hsl(${Math.round((r - 1) * 4.1)},62%,42%)">${r}</span>`;
   const spark = (xs, w = 64, h = 18) => {
     if (xs.length < 2) return "";
     const mx = Math.max(...xs), mn = Math.min(...xs);
@@ -255,10 +255,10 @@
       ? `<div><div class="sec"><span>${esc(spatial.base)} · ${esc(m.market)}</span><span class="rk ${m.components[spatial.base] && m.components[spatial.base].value >= 0 ? "up" : "down"}">${m.components[spatial.base] ? pct(m.components[spatial.base].value) : ""}</span></div>
           ${court(m, spatial, opp)}
           <div class="legend"><span>${esc(opp)} allows</span><span>less</span><span class="grad"></span><span>more than league</span></div>
-          <div class="sub">Number = his share of ${esc(spatial.base)}; under it, ${esc(opp)}'s rank (1st = allows the most) and % vs league. Grey = no slice.</div></div>`
+          <div class="sub">Number = his share of ${esc(spatial.base)}; under it, ${esc(opp)}'s rank (30th = allows the most) and % vs league. Grey = no slice.</div></div>`
       : "";
     const key = others.length
-      ? `<div class="sub bfkey">Left: his share of the Base, │ = the league-average share. Right: what ${esc(opp)} allows vs league, then its rank (1st = allows the most).</div>`
+      ? `<div class="sub bfkey">Left: his share of the Base, │ = the league-average share. Right: what ${esc(opp)} allows vs league, then its rank (30th = allows the most).</div>`
       : "";
     const right = others.map((b) => butterfly(m, b, opp)).join("") + key + trad;
     const body = left || right
