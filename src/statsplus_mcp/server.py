@@ -346,6 +346,22 @@ def build_server(
                 "team (game-level, not on-court)."
             ),
         ] = None,
+        stats: Annotated[
+            list[game_logs.StatFilter] | None,
+            Field(
+                description="Ranges on his own stat line; keep only games where every one holds, e.g. "
+                "[{stat: 'PTS', min: 30}] = 30+ points. Inclusive; FG_PCT is a 0-1 fraction."
+            ),
+        ] = None,
+        from_date: Annotated[
+            str | None, Field(description="Keep only his games on or after YYYY-MM-DD.")
+        ] = None,
+        to_date: Annotated[
+            str | None,
+            Field(
+                description="Keep only his games on or before YYYY-MM-DD; the season averages stop there too."
+            ),
+        ] = None,
     ) -> CallToolResult:
         # Per-user (game_logs.run resolves the player itself); never put in the shared cache.
         async def work() -> ToolOutput:
@@ -366,6 +382,9 @@ def build_server(
                 opponent=opponent,
                 with_=with_,
                 without=without,
+                stats=stats,
+                from_date=from_date,
+                to_date=to_date,
             )
 
         return await call(
@@ -384,6 +403,9 @@ def build_server(
                 "opponent": opponent,
                 "with": with_,
                 "without": without,
+                "stats": stats,
+                "from_date": from_date,
+                "to_date": to_date,
             },
             work=work,
         )

@@ -17,7 +17,24 @@
           }
         ],
         "created_at": "2026-03-01T12:00:00+00:00",
-        "updated_at": "2026-03-01T12:00:00+00:00"
+        "updated_at": "2026-03-01T12:00:00+00:00",
+        "conditions": {
+          "defender": {
+            "player_id": 1628970,
+            "comparator": "at_least",
+            "minutes": 25
+          },
+          "from": "2026-01-01",
+          "to": null,
+          "player_minutes": 10
+        },
+        "stat_preferences": {
+          "columns": [
+            "PTS/36",
+            "TS%"
+          ],
+          "graded_by": "PTS/36"
+        }
       },
       "game": {
         "game_id": "0022501151",
@@ -157,7 +174,9 @@
           }
         ],
         "created_at": "2026-02-01T12:00:00+00:00",
-        "updated_at": "2026-02-01T12:00:00+00:00"
+        "updated_at": "2026-02-01T12:00:00+00:00",
+        "conditions": null,
+        "stat_preferences": null
       },
       "game": null,
       "context": [],

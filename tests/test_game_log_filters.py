@@ -324,3 +324,130 @@ async def test_a_teammate_the_player_list_has_with_other_case_and_accents_is_not
         [("player_name", "Cade Cunningham"), ("players_on[]", "nikola jokic")]
     ]
     assert transport.paths() == ["/api/games/game_logs", "/api/players"]
+
+
+# --- stat thresholds and date range (crf04/statsplus#119) -------------------------
+
+
+async def test_stat_ranges_map_to_self_filters_with_the_web_apps_open_ends(call, transport):
+    stats = [
+        {"stat": "PTS", "min": 30},
+        {"stat": "3PM", "max": 2},
+        {"stat": "FG_PCT", "min": 0.5, "max": 0.75},
+    ]
+    result = await call("query_game_logs", {**PLAYER, "stats": stats})
+    data, text = result.structured_content, text_of(result)
+    assert sent(transport) == [
+        ("player_name", "Cade Cunningham"),
+        ("self_filters[PTS]", "30,999"),
+        ("self_filters[FG3M]", "0,2"),
+        ("self_filters[FG_PCT]", "0.5,0.75"),
+    ]
+    assert [s["words"] for s in data["applied"]["stats"]] == [
+        "PTS 30 or more",
+        "3PM 2 or fewer",
+        "FG_PCT 0.5 to 0.75 (inclusive)",
+    ]
+    assert data["applied"]["summary"] == "PTS 30 or more; 3PM 2 or fewer; FG_PCT 0.5 to 0.75 (inclusive)"
+    assert "Stat filter (his own line): PTS 30 or more." in text
+    assert "The stat filter does not change the season averages." in data["limits"]
+    assert missing_from_text(data, text) == []
+
+
+async def test_from_and_to_dates_map_to_date_filter_and_date_to(call, transport):
+    result = await call("query_game_logs", {**PLAYER, "from_date": "2026-01-01", "to_date": "2026-02-15"})
+    data, text = result.structured_content, text_of(result)
+    assert sent(transport) == [
+        ("player_name", "Cade Cunningham"),
+        ("date_filter", "2026-01-01"),
+        ("date_to", "2026-02-15"),
+    ]
+    applied = data["applied"]
+    assert applied["through"] == "2026-02-15"
+    assert applied["through_words"] == "through 2026-02-15 (inclusive), to_date"
+    assert applied["from_date"] == {"date": "2026-01-01", "words": "from 2026-01-01 (inclusive)"}
+    assert "The from_date filter does not change the season averages." in data["limits"]
+    assert "The season averages also stop at 2026-02-15 (inclusive), like the logs." in data["limits"]
+    assert "Date filter: from 2026-01-01 (inclusive)." in text
+    assert missing_from_text(data, text) == []
+
+
+@pytest.mark.parametrize(
+    ("to_date", "send_date_to", "through", "words"),
+    [
+        (
+            "2026-03-01",
+            True,
+            "2026-03-01",
+            "through 2026-03-01 (inclusive), to_date, before the 2026-04-10 Slate",
+        ),
+        (
+            "2026-05-01",
+            True,
+            "2026-04-09",
+            "through 2026-04-09 (inclusive), the day before the 2026-04-10 Slate, earlier than to_date 2026-05-01",
+        ),
+        ("2026-05-01", False, "2026-05-01", "through 2026-05-01 (inclusive), to_date"),
+    ],
+)
+async def test_the_earlier_of_to_date_and_the_slate_cutoff_is_sent(
+    call, transport, to_date, send_date_to, through, words
+):
+    arguments = {**PLAYER, "date": "2026-04-10", "to_date": to_date}
+    data = (await call("query_game_logs", arguments, send_date_to=send_date_to)).structured_content
+    assert ("date_to", through) in sent(transport)
+    assert [k for k, _ in sent(transport)].count("date_to") == 1
+    assert data["applied"]["through"] == through and data["applied"]["through_words"] == words
+    no_cutoff = any(limit.startswith("No cutoff") for limit in data["limits"])
+    assert no_cutoff == (not send_date_to)
+
+
+async def test_a_to_date_before_the_slate_needs_no_cutoff_warning(call):
+    arguments = {**PLAYER, "date": "2026-04-10", "to_date": "2026-03-01"}
+    data = (await call("query_game_logs", arguments, send_date_to=False)).structured_content
+    assert not any(limit.startswith("No cutoff") for limit in data["limits"])
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"stats": [{"stat": "PTS"}]},
+        {"stats": [{"stat": "PTS", "min": 30, "max": 20}]},
+        {"stats": [{"stat": "PLUS_MINUS", "min": 5}]},
+        {"from_date": "2026-13-01"},
+        {"to_date": "Jan 5"},
+        {"from_date": "2026-02-01", "to_date": "2026-01-01"},
+        {"from_date": "2026-04-10", "date": "2026-04-10"},
+        {"from_date": ""},
+        {"to_date": ""},
+        {"stats": [{"stat": "FD_PTS", "max": -1}]},
+        {"stats": [{"stat": "PTS", "min": "nan"}]},
+    ],
+)
+async def test_invalid_stat_and_date_filters_are_refused_before_any_api_call(call, transport, extra):
+    result = await call("query_game_logs", {**PLAYER, **extra}, send_date_to=True)
+    assert result.is_error
+    assert transport.requests == []
+
+
+async def test_stat_bounds_are_sent_exactly_as_given(call, transport):
+    stats = [{"stat": "PTS", "max": 29.9999999}, {"stat": "FG_PCT", "min": 0.3333334}]
+    result = await call("query_game_logs", {**PLAYER, "stats": stats})
+    assert sent(transport)[1:] == [
+        ("self_filters[PTS]", "0,29.9999999"),
+        ("self_filters[FG_PCT]", "0.3333334,999"),
+    ]
+    assert "Stat filter (his own line): PTS 29.9999999 or fewer." in text_of(result)
+
+
+async def test_explicit_negative_bounds_reach_the_backend(call, transport):
+    result = await call("query_game_logs", {**PLAYER, "stats": [{"stat": "FD_PTS", "min": -5, "max": -1}]})
+    assert sent(transport)[1:] == [("self_filters[FD_PTS]", "-5,-1")]
+    assert result.structured_content["applied"]["stats"][0]["words"] == "FD_PTS -5 to -1 (inclusive)"
+
+
+async def test_repeated_ranges_on_one_stat_are_all_sent(call, transport):
+    stats = [{"stat": "PTS", "min": 20}, {"stat": "PTS", "max": 35}]
+    data = (await call("query_game_logs", {**PLAYER, "stats": stats})).structured_content
+    assert sent(transport)[1:] == [("self_filters[PTS]", "20,999"), ("self_filters[PTS]", "0,35")]
+    assert data["applied"]["summary"] == "PTS 20 or more; PTS 35 or fewer"

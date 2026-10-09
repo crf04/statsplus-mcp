@@ -176,6 +176,8 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             return httpx.Response(200, json=load("targets-preview-okc.json"))
         if path == "/teams/OKC/season-minutes":
             return httpx.Response(200, json=load("teams-season-minutes-okc.json"))
+        if path == "/teams/CHA/season-minutes":
+            return httpx.Response(200, json=load("teams-season-minutes-cha.json"))
         return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": "unknown"}})
 
     def unscheduled_params(self) -> list[dict[str, str]]:
