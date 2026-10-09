@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import date as Date
 from datetime import timedelta
 from difflib import get_close_matches
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -44,10 +44,15 @@ _DESCRIPTION = (
     "`with` and `without` are teammate names: a game is kept when every `with` teammate, and none of the "
     "`without` teammates, appeared in the game for his team (game-level, not on-court lineups). All of these "
     "combine with `vs`. `date` is the Slate date (YYYY-MM-DD): "
-    "the logs then stop the day before it when the cutoff is enabled; `last_n` keeps his last N games; "
+    "the logs then stop the day before it when the cutoff is enabled; `from_date` and `to_date` (YYYY-MM-DD, "
+    "inclusive) keep only his games in that range, and with a Slate `date` the earlier end applies; `to_date` "
+    "also stops the season averages at that date. `stats` keeps only games where his own stat line is in a "
+    "range: a list of {{stat, min, max}} (inclusive; give min, max or both; e.g. {{stat: 'PTS', min: 30}} = 30+ "
+    "points); FG_PCT is a 0-1 fraction. `last_n` keeps his last N games; "
     "`season` is 'YYYY-YY' (default: the date's season, else the current one); `market` picks the charted "
     "stat (default PTS). Returns the filters in words with what each ranks, the backend's filtered and "
-    "season averages (the season average ignores minutes, location, opponent and teammate filters), and "
+    "season averages (the season average ignores minutes, location, opponent, teammate, stat and from_date "
+    "filters), and "
     "games oldest first. Cannot answer: picks, predictions or probabilities; opponent "
     "ranks as of a past date (ranks are whole-season as of today); each game's opponent rank."
 )
@@ -139,6 +144,47 @@ MinutesRange = Annotated[
 ]
 
 
+# The backend's `self_filters[STAT]` keys, plus `3PM`, the `market` spelling of FG3M.
+Stat = Literal[
+    "MIN", "PTS", "REB", "AST", "FGM", "FGA", "FG_PCT", "FG3M", "3PM", "FG3A", "FTM", "FTA", "OREB",
+    "DREB", "TOV", "STL", "BLK", "PF", "PRA", "PA", "PR", "RA", "STKS", "FD_PTS",
+]  # fmt: skip
+STAT_COLUMNS = {stat: stat for stat in get_args(Stat)} | {"3PM": "FG3M"}
+# The web app sends an open-ended range with these ends (statsplus-frontend src/filterUtils.js).
+OPEN_MIN, OPEN_MAX = 0, 999
+
+
+class StatFilter(BaseModel):
+    """One range on the player's own stat line, inclusive; at least one end."""
+
+    stat: Stat
+    min: float | None = Field(default=None, ge=OPEN_MIN, le=OPEN_MAX, description="Inclusive lower bound.")
+    max: float | None = Field(default=None, ge=OPEN_MIN, le=OPEN_MAX, description="Inclusive upper bound.")
+
+    @model_validator(mode="after")
+    def _valid(self) -> StatFilter:
+        if self.min is None and self.max is None:
+            raise ValueError("give `min`, `max` or both")
+        if self.min is not None and self.max is not None and self.min > self.max:
+            raise ValueError("min must not exceed max")
+        return self
+
+
+def _stat_entry(item: StatFilter) -> tuple[tuple[str, str], dict[str, Any]]:
+    """The `self_filters[STAT]` parameter for one range, and the range in words."""
+
+    low = OPEN_MIN if item.min is None else item.min
+    high = OPEN_MAX if item.max is None else item.max
+    if item.max is None:
+        words = f"{item.stat} {item.min:g} or more"
+    elif item.min is None:
+        words = f"{item.stat} {item.max:g} or fewer"
+    else:
+        words = f"{item.stat} {item.min:g}-{item.max:g} (inclusive)"
+    param = (f"self_filters[{STAT_COLUMNS[item.stat]}]", f"{low:g},{high:g}")
+    return param, {"stat": item.stat, "min": item.min, "max": item.max, "words": words}
+
+
 def _error(message: str, field: str) -> ToolOutput:
     return ToolOutput({"error": field}, [message], error=True)
 
@@ -160,15 +206,21 @@ async def run(
     opponent: str | None = None,
     with_: list[str] | None = None,
     without: list[str] | None = None,
+    stats: list[StatFilter] | None = None,
+    from_date: str | None = None,
+    to_date: str | None = None,
 ) -> ToolOutput:
     if season is not None and not SEASON_PATTERN.match(season):
         return _error(f"season must look like 2025-26, got {season!r}.", "season")
-    slate_day = None
-    if date:
+    days: dict[str, Date | None] = {}
+    for name, value in (("date", date), ("from_date", from_date), ("to_date", to_date)):
         try:
-            slate_day = Date.fromisoformat(date)
+            days[name] = Date.fromisoformat(value) if value else None
         except ValueError:
-            return _error(f"date must be a real YYYY-MM-DD date, got {date!r}.", "date")
+            return _error(f"{name} must be a real YYYY-MM-DD date, got {value!r}.", name)
+    slate_day, start, end = days["date"], days["from_date"], days["to_date"]
+    if start and end and start > end:
+        return _error("from_date must not be after to_date.", "from_date")
     if not sheet_filters and any(item.row for item in vs or []):
         return _error(
             "Defense Sheet row filters (sheet:...) are not enabled on this server. Pass the driver's readable "
@@ -203,10 +255,21 @@ async def run(
         params.append(("season_filter", season_value))
     if last_n:
         params.append(("game_filter", str(last_n)))
-    through = None
-    if slate_day and send_date_to:
-        # The game being asked about is never inside its own evidence: stop the day before the Slate.
-        through = (slate_day - timedelta(days=1)).isoformat()
+    cutoff = slate_day - timedelta(days=1) if slate_day and send_date_to else None
+    # The game being asked about is never inside its own evidence: the earlier of to_date and the
+    # day before the Slate.
+    last_day = min(d for d in (cutoff, end) if d) if cutoff or end else None
+    if start and last_day and start > last_day:
+        return _error(
+            f"from_date {start.isoformat()} is after the last day the logs can include, "
+            f"{last_day.isoformat()}"
+            + (f" (the day before the {date} Slate)." if last_day == cutoff else "."),
+            "from_date",
+        )
+    through = last_day.isoformat() if last_day else None
+    if start:
+        params.append(("date_filter", start.isoformat()))
+    if through:
         params.append(("date_to", through))
     filters = []
     for item in vs or []:
@@ -232,6 +295,11 @@ async def run(
         params.append(("location_filter", location.capitalize()))
     if tricode is not None:
         params.append(("opponent_tricode", tricode))
+    stat_filters = []
+    for item in stats or []:
+        param, entry = _stat_entry(item)
+        params.append(param)
+        stat_filters.append(entry)
     params += [("players_on[]", n) for n in with_names] + [("players_off[]", n) for n in without_names]
 
     found = await _fetch(api, player, params, season_value, [*with_names, *without_names])
@@ -270,7 +338,9 @@ async def run(
             f"Opponent ranks use the whole season as of {rankings_as_of}, not as of the Slate date. The backend "
             "does not report each game's opponent rank (opp_rank is null) or the matched teams he did not face."
         )
-    if date and not send_date_to:
+    if end:
+        limits.append(f"The season averages also stop at {through} (inclusive), like the logs.")
+    if date and not send_date_to and not (end and slate_day and end < slate_day):
         limits.append(
             f"No cutoff: games on and after {date} are included, because the StatsPlus date cutoff (date_to) "
             "is not enabled yet."
@@ -284,6 +354,10 @@ async def run(
         extra["location"] = {"value": location, "words": f"{location} games only"}
     if tricode is not None:
         extra["opponent"] = {"tricode": tricode, "words": f"against {tricode}"}
+    if stat_filters:
+        extra["stats"] = stat_filters
+    if start:
+        extra["from_date"] = {"date": start.isoformat(), "words": f"from {start.isoformat()} (inclusive)"}
     teammates_with = [_teammate(n, "with", found.players) for n in with_names]
     teammates_without = [_teammate(n, "without", found.players) for n in without_names]
     if teammates_with:
@@ -295,6 +369,8 @@ async def run(
     if extra:
         used = [k for k in ("minutes", "location", "opponent") if k in extra]
         used += ["teammate"] if "teammate_basis" in extra else []
+        used += ["stat"] if stat_filters else []
+        used += ["from_date"] if start else []
         named = used[0] if len(used) == 1 else f"{', '.join(used[:-1])} and {used[-1]}"
         limits.append(
             f"The {named} filter{'s do' if len(used) > 1 else ' does'} not change the season averages."
@@ -303,6 +379,8 @@ async def run(
         [f["words"] for f in filters]
         + [extra[k]["words"] for k in ("minutes", "location", "opponent") if k in extra]
         + [t["words"] for t in teammates_with + teammates_without]
+        + [s["words"] for s in stat_filters]
+        + ([extra["from_date"]["words"]] if start else [])
     ) or ["all games"]
     if last_n:
         summary_parts.append(f"last {last_n} games")
@@ -319,9 +397,7 @@ async def run(
             "teams_matched": teams_matched,
             "season": season_value or "current season",
             "through": through,
-            "through_words": f"through {through} (inclusive), the day before the {date} Slate"
-            if through
-            else "no cutoff",
+            "through_words": _through_words(through, date, cutoff, end),
             "last_n": last_n,
             **extra,
             "rankings_as_of": rankings_as_of if filters else None,
@@ -344,6 +420,17 @@ async def run(
     if found.suggestions:
         data["suggestions"] = found.suggestions
     return read_from(body, ToolOutput(data, _lines(data)))
+
+
+def _through_words(through: str | None, date: str | None, cutoff: Date | None, end: Date | None) -> str:
+    """Which end bound the logs stop at, and why: the Slate cutoff or to_date, whichever is earlier."""
+
+    if through is None:
+        return "no cutoff"
+    if cutoff is not None and (end is None or cutoff < end):
+        words = f"through {through} (inclusive), the day before the {date} Slate"
+        return words + (f", earlier than to_date {end.isoformat()}" if end else "")
+    return f"through {through} (inclusive), to_date" + (f", before the {date} Slate" if cutoff else "")
 
 
 async def _game_logs(api: StatsPlusAPI, name: str, params: list[tuple[str, str]]) -> dict[str, Any] | None:
@@ -698,6 +785,10 @@ def _lines(d: dict[str, Any]) -> list[str]:
     for key, label in (("minutes", "Minutes"), ("location", "Location"), ("opponent", "Opponent")):
         if key in a:
             lines.append(f"{label} filter: {a[key]['words']}.")
+    for s in a.get("stats", []):
+        lines.append(f"Stat filter (his own line): {s['words']}.")
+    if "from_date" in a:
+        lines.append(f"Date filter: {a['from_date']['words']}.")
     for key in ("with", "without"):
         for t in a.get(key, []):
             line = f"Teammate filter: {t['words']}."

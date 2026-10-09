@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from statsplus_mcp.api import StatsPlusAPI
+from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.vocabulary import (
     BASE_LABELS,
@@ -23,7 +23,8 @@ DESCRIPTION = (
     "Slate: which Targets' opponents play that date, and which opposing players fit every Qualifier, with "
     "their Diet shares, the league average share and the opponent's rank on each Qualifier's slice (1-30, "
     "1 = allows the most). `date` is the Slate date (YYYY-MM-DD); omit it for today. Cannot answer: picks, "
-    "predictions or probabilities; creating or editing Targets (read-only)."
+    "predictions or probabilities; creating or editing Targets (read-only). Each Target also shows its "
+    "Conditions and stat preferences; its player-minutes Condition narrows Backtests only, not these Fits."
 )
 
 _COMPARATOR = {"at_or_above": "≥", "at_or_below": "≤"}
@@ -35,17 +36,80 @@ _REASONS = {
 }
 
 
+_DEFENDER_RULE = {"under": "fewer than", "at_least": "at least"}
+DEFENDER_UNNAMED = "a defender (name not available)"
+PLAYER_MINUTES_NOT_RESOLVED = "(narrows Backtests only, not these Fits: a future game's minutes are unknown)"
+
+
 async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
     body = await api.targets_resolve(date)
-    targets = [_target(item) for item in body.get("targets") or []]
+    items = body.get("targets") or []
+    rosters = await _defender_rosters(api, items)
+    targets = [_target(item, rosters) for item in items]
+    limits = ["Fits use each player's Season Diet share; thin players are flagged, never removed."]
+    if any(DEFENDER_UNNAMED in c for t in targets for c in t["conditions"]):
+        limits.append("A defender Condition's player could not be named from the opponent's roster.")
     data = {
         "date": body.get("slate_date") or date,
         "rank_scale": RANK_SCALE,
         "live_count": sum(t["status"] == "live" for t in targets),
         "targets": targets,
-        "limits": ["Fits use each player's Season Diet share; thin players are flagged, never removed."],
+        "limits": limits,
     }
     return read_from(body, ToolOutput(data, _lines(data)))
+
+
+async def _defender_rosters(api: StatsPlusAPI, items: list[dict[str, Any]]) -> dict[str, dict[int, str]]:
+    """Each defender Condition's opponent roster, player id -> name; empty when it cannot be read."""
+
+    opponents = {
+        target.get("opponent")
+        for item in items
+        if ((target := item.get("target") or {}).get("conditions") or {}).get("defender")
+    }
+    rosters: dict[str, dict[int, str]] = {}
+    for opponent in sorted(o for o in opponents if o):
+        try:
+            roster = await api.team_season_minutes(opponent)
+        except APIError:
+            roster = {}
+        rosters[opponent] = {p["player_id"]: p["name"] for p in roster.get("players") or []}
+    return rosters
+
+
+def conditions_display(conditions: dict[str, Any] | None, opponent: str, roster: dict[int, str]) -> list[str]:
+    """A Target's Conditions in words; ids never leave the server."""
+
+    c = conditions or {}
+    words = []
+    if c.get("from") or c.get("to"):
+        span = " and ".join(
+            part
+            for part in (
+                f"on or after {c['from']}" if c.get("from") else "",
+                f"on or before {c['to']}" if c.get("to") else "",
+            )
+            if part
+        )
+        words.append(f"{opponent} games {span}")
+    if defender := c.get("defender"):
+        name = roster.get(defender.get("player_id")) or DEFENDER_UNNAMED
+        rule = _DEFENDER_RULE.get(defender.get("comparator"), defender.get("comparator"))
+        words.append(
+            f"{opponent} games where {name} played {rule} {defender.get('minutes')} minutes "
+            "(a game he missed counts as 0)"
+        )
+    if c.get("player_minutes") is not None:
+        words.append(
+            f"a player's games of more than {c['player_minutes']} minutes {PLAYER_MINUTES_NOT_RESOLVED}"
+        )
+    return words
+
+
+def preferences_display(preferences: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not preferences:
+        return None
+    return {"columns": list(preferences.get("columns") or []), "graded_by": preferences.get("graded_by")}
 
 
 def qualifier_display(q: dict[str, Any]) -> dict[str, Any]:
@@ -72,8 +136,9 @@ def _team_label(game: dict[str, Any]) -> str:
     return f"{game['away']['tricode']} @ {game['home']['tricode']}"
 
 
-def _target(item: dict[str, Any]) -> dict[str, Any]:
+def _target(item: dict[str, Any], rosters: dict[str, dict[int, str]]) -> dict[str, Any]:
     target = item.get("target") or {}
+    opponent = target.get("opponent")
     game = item.get("game")
     availability = item.get("availability") or {}
     reason = availability.get("unavailable_reason")
@@ -106,6 +171,8 @@ def _target(item: dict[str, Any]) -> dict[str, Any]:
         "opponent": target.get("opponent"),
         "note": target.get("note"),
         "qualifiers": qualifiers,
+        "conditions": conditions_display(target.get("conditions"), opponent, rosters.get(opponent, {})),
+        "stat_preferences": preferences_display(target.get("stat_preferences")),
         "status": "idle" if game is None else "live",
         "game": None
         if game is None
@@ -133,6 +200,12 @@ def _lines(d: dict[str, Any]) -> list[str]:
         head = f"Target '{t['title']}' (opponent {t['opponent']}; Qualifiers: {rules})"
         if t["note"]:
             head += f", note: {t['note']}"
+        if t["conditions"]:
+            head += f"; Conditions: {'; '.join(t['conditions'])}"
+        if prefs := t["stat_preferences"]:
+            head += (
+                f"; stat preferences: columns {', '.join(prefs['columns'])}, graded_by {prefs['graded_by']}"
+            )
         if t["game"] is None:
             lines.append(
                 f"{head}: {t['status']}, {t['unavailable_reason'] or 'opponent idle'}; evidence {t['evidence']}."

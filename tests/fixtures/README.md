@@ -33,9 +33,10 @@ set on purpose so that tests can pin behavior:
 | `matchup-unscheduled-cade-cunningham-cha.json` | `GET /api/matchups/unscheduled?player_name=Cade Cunningham&opponent=CHA` |
 | `matchup-unscheduled-det-cha.json` | `GET /api/matchups/unscheduled?team=DET&opponent=CHA` |
 | `players.json` | `GET /api/players` |
-| `targets-resolve-2026-04-10.json` | `GET /api/user/targets/resolve?date=2026-04-10` |
+| `targets-resolve-2026-04-10.json` | `GET /api/user/targets/resolve?date=2026-04-10` (the CHA Target carries Conditions and stat preferences; the MIA Target has neither) |
 | `targets-preview-okc.json` | `POST /api/user/targets/preview` (any body: a Corner 3 ≥ 40% Draft against OKC with a Chet Holmgren `under 20` defender Condition) |
 | `teams-season-minutes-okc.json` | `GET /api/teams/OKC/season-minutes` |
+| `teams-season-minutes-cha.json` | `GET /api/teams/CHA/season-minutes` (names the CHA Target's defender Condition) |
 | `provenance-<scenario>.json` | The `provenance` block each route returns in one scenario (below) |
 
 Where the documentation left a shape open, the fixtures make these assumptions:
