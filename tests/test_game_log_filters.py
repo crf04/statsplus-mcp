@@ -346,9 +346,9 @@ async def test_stat_ranges_map_to_self_filters_with_the_web_apps_open_ends(call,
     assert [s["words"] for s in data["applied"]["stats"]] == [
         "PTS 30 or more",
         "3PM 2 or fewer",
-        "FG_PCT 0.5-0.75 (inclusive)",
+        "FG_PCT 0.5 to 0.75 (inclusive)",
     ]
-    assert data["applied"]["summary"] == "PTS 30 or more; 3PM 2 or fewer; FG_PCT 0.5-0.75 (inclusive)"
+    assert data["applied"]["summary"] == "PTS 30 or more; 3PM 2 or fewer; FG_PCT 0.5 to 0.75 (inclusive)"
     assert "Stat filter (his own line): PTS 30 or more." in text
     assert "The stat filter does not change the season averages." in data["limits"]
     assert missing_from_text(data, text) == []
@@ -413,15 +413,41 @@ async def test_a_to_date_before_the_slate_needs_no_cutoff_warning(call):
     [
         {"stats": [{"stat": "PTS"}]},
         {"stats": [{"stat": "PTS", "min": 30, "max": 20}]},
-        {"stats": [{"stat": "PTS", "min": -1}]},
         {"stats": [{"stat": "PLUS_MINUS", "min": 5}]},
         {"from_date": "2026-13-01"},
         {"to_date": "Jan 5"},
         {"from_date": "2026-02-01", "to_date": "2026-01-01"},
         {"from_date": "2026-04-10", "date": "2026-04-10"},
+        {"from_date": ""},
+        {"to_date": ""},
+        {"stats": [{"stat": "FD_PTS", "max": -1}]},
+        {"stats": [{"stat": "PTS", "min": "nan"}]},
     ],
 )
 async def test_invalid_stat_and_date_filters_are_refused_before_any_api_call(call, transport, extra):
     result = await call("query_game_logs", {**PLAYER, **extra}, send_date_to=True)
     assert result.is_error
     assert transport.requests == []
+
+
+async def test_stat_bounds_are_sent_exactly_as_given(call, transport):
+    stats = [{"stat": "PTS", "max": 29.9999999}, {"stat": "FG_PCT", "min": 0.3333334}]
+    result = await call("query_game_logs", {**PLAYER, "stats": stats})
+    assert sent(transport)[1:] == [
+        ("self_filters[PTS]", "0,29.9999999"),
+        ("self_filters[FG_PCT]", "0.3333334,999"),
+    ]
+    assert "Stat filter (his own line): PTS 29.9999999 or fewer." in text_of(result)
+
+
+async def test_explicit_negative_bounds_reach_the_backend(call, transport):
+    result = await call("query_game_logs", {**PLAYER, "stats": [{"stat": "FD_PTS", "min": -5, "max": -1}]})
+    assert sent(transport)[1:] == [("self_filters[FD_PTS]", "-5,-1")]
+    assert result.structured_content["applied"]["stats"][0]["words"] == "FD_PTS -5 to -1 (inclusive)"
+
+
+async def test_repeated_ranges_on_one_stat_are_all_sent(call, transport):
+    stats = [{"stat": "PTS", "min": 20}, {"stat": "PTS", "max": 35}]
+    data = (await call("query_game_logs", {**PLAYER, "stats": stats})).structured_content
+    assert sent(transport)[1:] == [("self_filters[PTS]", "20,999"), ("self_filters[PTS]", "0,35")]
+    assert data["applied"]["summary"] == "PTS 20 or more; PTS 35 or fewer"

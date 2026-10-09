@@ -158,16 +158,25 @@ class StatFilter(BaseModel):
     """One range on the player's own stat line, inclusive; at least one end."""
 
     stat: Stat
-    min: float | None = Field(default=None, ge=OPEN_MIN, le=OPEN_MAX, description="Inclusive lower bound.")
-    max: float | None = Field(default=None, ge=OPEN_MIN, le=OPEN_MAX, description="Inclusive upper bound.")
+    # Explicit bounds may be negative (FD_PTS subtracts turnovers); only an omitted end takes 0 or 999.
+    min: float | None = Field(default=None, allow_inf_nan=False, description="Inclusive lower bound.")
+    max: float | None = Field(default=None, allow_inf_nan=False, description="Inclusive upper bound.")
 
     @model_validator(mode="after")
     def _valid(self) -> StatFilter:
         if self.min is None and self.max is None:
             raise ValueError("give `min`, `max` or both")
-        if self.min is not None and self.max is not None and self.min > self.max:
-            raise ValueError("min must not exceed max")
+        low = OPEN_MIN if self.min is None else self.min
+        high = OPEN_MAX if self.max is None else self.max
+        if low > high:
+            raise ValueError(f"the range {_number(low)} to {_number(high)} is empty: min must not exceed max")
         return self
+
+
+def _number(value: float) -> str:
+    """A bound exactly as given: no rounding, and no trailing .0 on a whole number."""
+
+    return str(int(value)) if value == int(value) else repr(value)
 
 
 def _stat_entry(item: StatFilter) -> tuple[tuple[str, str], dict[str, Any]]:
@@ -176,12 +185,12 @@ def _stat_entry(item: StatFilter) -> tuple[tuple[str, str], dict[str, Any]]:
     low = OPEN_MIN if item.min is None else item.min
     high = OPEN_MAX if item.max is None else item.max
     if item.max is None:
-        words = f"{item.stat} {item.min:g} or more"
+        words = f"{item.stat} {_number(low)} or more"
     elif item.min is None:
-        words = f"{item.stat} {item.max:g} or fewer"
+        words = f"{item.stat} {_number(high)} or fewer"
     else:
-        words = f"{item.stat} {item.min:g}-{item.max:g} (inclusive)"
-    param = (f"self_filters[{STAT_COLUMNS[item.stat]}]", f"{low:g},{high:g}")
+        words = f"{item.stat} {_number(low)} to {_number(high)} (inclusive)"
+    param = (f"self_filters[{STAT_COLUMNS[item.stat]}]", f"{_number(low)},{_number(high)}")
     return param, {"stat": item.stat, "min": item.min, "max": item.max, "words": words}
 
 
@@ -215,7 +224,10 @@ async def run(
     days: dict[str, Date | None] = {}
     for name, value in (("date", date), ("from_date", from_date), ("to_date", to_date)):
         try:
-            days[name] = Date.fromisoformat(value) if value else None
+            # An empty from_date/to_date is an unparsable date, never "no filter"; `date` keeps its old rule.
+            days[name] = (
+                Date.fromisoformat(value) if value or (name != "date" and value is not None) else None
+            )
         except ValueError:
             return _error(f"{name} must be a real YYYY-MM-DD date, got {value!r}.", name)
     slate_day, start, end = days["date"], days["from_date"], days["to_date"]

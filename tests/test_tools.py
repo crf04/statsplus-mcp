@@ -1774,3 +1774,35 @@ async def test_a_defender_the_roster_cannot_name_is_unnamed_with_a_limit(call):
     limit = "A defender Condition's player could not be named from the opponent's roster."
     assert limit in data["limits"] and f"Limit: {limit}" in text
     assert "1628970" not in text
+
+
+def _targets_with_conditions(conditions: dict) -> FixtureTransport:
+    body = load("targets-resolve-2026-04-10.json")
+    extra = json.loads(json.dumps(body["targets"][0]))
+    extra["target"].update(id=9, title="CHA second", conditions=conditions, stat_preferences=None)
+    body["targets"].append(extra)
+    return FixtureTransport({"/user/targets/resolve": lambda request: httpx.Response(200, json=body)})
+
+
+async def test_target_conditions_spell_every_field_and_share_one_roster_read(call):
+    transport = _targets_with_conditions(
+        {
+            "defender": {"player_id": 4242, "comparator": "under", "minutes": 0},
+            "from": None,
+            "to": "2026-03-31",
+            "player_minutes": 0,
+        }
+    )
+    result = await call("get_targets", CALLS["get_targets"], via=transport)
+    data, text = result.structured_content, text_of(result)
+    assert data["targets"][2]["conditions"] == [
+        "CHA games on or before 2026-03-31",
+        "CHA games where a defender (name not available) played fewer than 0 minutes "
+        "(a game he missed counts as 0)",
+        "a player's games of more than 0 minutes (narrows Backtests only, not these Fits: a future game's "
+        "minutes are unknown)",
+    ]
+    assert "A defender Condition's player could not be named from the opponent's roster." in data["limits"]
+    assert "4242" not in text and "4242" not in json.dumps(data)
+    assert transport.paths().count("/api/teams/CHA/season-minutes") == 1
+    assert missing_from_text(data, text) == []
