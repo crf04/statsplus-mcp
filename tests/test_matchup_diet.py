@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, strip_opening
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -221,7 +221,7 @@ async def test_a_player_with_no_minutes_or_assist_diet_says_so(call):
 async def test_the_game_state_is_stated_in_the_heading(call):
     data, text = await _data(call)
     assert data["game"]["state"] == "final"
-    assert "DET @ CHA, 2026-04-10 Slate (final)." in text.splitlines()[0]
+    assert "DET @ CHA, 2026-04-10 Slate (final)." in strip_opening(text).splitlines()[0]
 
 
 async def test_traditional_is_carried_and_stated_whether_or_not_it_drives_the_market(call):

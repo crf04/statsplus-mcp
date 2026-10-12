@@ -80,6 +80,11 @@ card in a client that supports it (Claude Desktop); `get_targets`,
 stated in the tool's text, so a non-Apps client reads the same answer. See
 [AGENTS.md#cards](AGENTS.md#cards) for how the cards are built and verified.
 
+The server instructions say how to shape an answer (crf04/statsplus#143), and `get_slate`, `get_matchup` and
+`query_game_logs` open their text with a `Reading:` line saying the same for that result. A client that
+negotiated MCP Apps also gets a second line saying the user sees the card, added on each call (never cached);
+a text-only client never does.
+
 Every rank runs **1-30, where 30 = allows the most** of the metric (1 = allows the fewest; crf04/statsplus#121). A nearest
 filter ranks a different metric than the Matchup row it came from, so the tools
 say so whenever one is used.

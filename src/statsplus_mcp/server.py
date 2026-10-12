@@ -47,13 +47,30 @@ _INSTRUCTIONS = (
     "StatsPlus reports NBA matchup facts from the user's own StatsPlus account; it never predicts. "
     "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
     "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
-    "mean. Limits come back as data: say them in the same sentence as the number. {age}The "
+    "mean. Limits come back as data: say them in the same sentence as the number. {age}{answer}The "
     "statsplus://vocabulary resource has the glossary and filter table."
 )
 DATA_AGE = (
     "Answers end with a 'Data as of' line. Close your answer with one italic line giving the age of only the "
     "stale or unavailable data groups the answer used (e.g. '*Play-type shares are 9 days old.*'); on a "
     "follow-up, say 'same data age as above' unless the ages changed. "
+)
+ANSWER_SHAPE = (
+    "How to answer: answer only the market asked; with none named, answer points (PTS), then one line "
+    "listing any other market whose Season score is beyond ±5% vs league. For one player's Matchup, open "
+    "with the score and its label, then one bullet per Base the market has (for points: Shot types, Shot "
+    "zones and Play types, whose equal average is the points score); a market scored only by Traditional is "
+    "one line: score, opponent rank, % vs league. In each bullet name only the slices where his usage is at "
+    "least +1 SD above league, at most 3 by SD, plus any slice where the opponent ranks 1-3 or 28-30, each "
+    "with his share, its SD, the opponent's rank and % vs league. Only when every named slice is favourable, "
+    "add one 'Against' line: the biggest slice he uses that the opponent defends well. Add a Minutes line "
+    "only when his season minutes average is already in the conversation and his last-10 average differs "
+    "from it by more than 4. Always add a one-line Last 15: its score when given (Play types has no Last "
+    "15), otherwise that it is unavailable. For a Slate, say which games or teams dominate and name 3-4 "
+    "players with the one slice behind each; never re-list the Slate. For game logs, give the filtered vs "
+    "season average, the per-36 change and the games over the line, and call fewer than 8 games thin. "
+    "Follow-ups are short prose that build on results already in the conversation without repeating them; "
+    "call a tool again when the player, date or market changes. End with one offered next step."
 )
 RANKS_SHEET = (
     f"Every opponent rank is on one scale: {RANK_SCALE}. To chain a Matchup driver into game logs, pass its "
@@ -68,7 +85,9 @@ RANKS_NEAREST = (
 
 def instructions(sheet_filters: bool, hide_data_age: bool = False) -> str:
     return _INSTRUCTIONS.format(
-        ranks=RANKS_SHEET if sheet_filters else RANKS_NEAREST, age="" if hide_data_age else DATA_AGE
+        ranks=RANKS_SHEET if sheet_filters else RANKS_NEAREST,
+        age="" if hide_data_age else DATA_AGE,
+        answer=ANSWER_SHAPE + " ",
     )
 
 

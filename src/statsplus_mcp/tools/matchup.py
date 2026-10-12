@@ -84,6 +84,14 @@ def description(sheet_filters: bool) -> str:
 
 
 TOP_SCORES_PER_TEAM = 5
+READING_PLAYER = (
+    "Reading: answer the asked market (points when none is named): its score, one bullet per Base, and only "
+    "slices with usage at least +1 SD; the other markets and slices are reference."
+)
+READING_TEAM = (
+    "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest "
+    "is reference."
+)
 
 
 async def run(
@@ -431,7 +439,7 @@ def _player_output(
         "markets": markets,
         "limits": [*limits, SLICE_LIMIT, *_no_blend_limit(m["season"] for m in markets)],
     }
-    return ToolOutput(data, _player_lines(data))
+    return ToolOutput(data, _player_lines(data), reading=READING_PLAYER, card=True)
 
 
 SLICE_LIMIT = (
@@ -681,7 +689,7 @@ def _for_game(
         "teams": teams,
         "limits": limits + _no_blend_limit(cells),
     }
-    return ToolOutput(data, _game_lines(data))
+    return ToolOutput(data, _game_lines(data), reading=READING_TEAM)
 
 
 def _slice_text(s: dict[str, Any]) -> str:

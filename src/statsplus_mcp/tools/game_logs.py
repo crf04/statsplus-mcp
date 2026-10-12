@@ -94,6 +94,10 @@ MARKET_COLUMNS = {
 Market = Literal[
     "PTS", "REB", "AST", "3PM", "STL", "BLK", "TOV", "PRA", "PA", "PR", "RA", "STKS", "FGA", "FG3A"
 ]
+READING = (
+    "Reading: give the filtered vs season average, the per-36 change and the games over the line; fewer "
+    "than 8 games is thin. The game list is reference."
+)
 DEFAULT_MARKETS = ("PTS", "REB", "AST")
 SEASON_PATTERN = re.compile(r"^\d{4}-\d{2}$")
 
@@ -431,7 +435,7 @@ async def run(
     }
     if found.suggestions:
         data["suggestions"] = found.suggestions
-    return read_from(body, ToolOutput(data, _lines(data)))
+    return read_from(body, ToolOutput(data, _lines(data), reading=READING, card=True))
 
 
 def _through_words(through: str | None, date: str | None, cutoff: Date | None, end: Date | None) -> str:

@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from fixture_api import NOW, FixtureTransport, full_slate, load
+from fixture_api import NOW, FixtureTransport, full_slate, load, strip_opening
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import CacheSettings, SharedCache
 
@@ -578,7 +578,7 @@ async def test_a_client_without_apps_reads_the_same_footer(call, tool, arguments
     plain = await call(tool, arguments, via=transport, apps=False)
     assert plain.structured_content is None
     assert text_of(plain).splitlines()[-len(expected) :] == expected
-    assert text_of(plain) == text_of(with_apps)
+    assert strip_opening(text_of(plain)) == strip_opening(text_of(with_apps))
 
 
 async def test_parity_still_catches_a_footer_dropped_from_the_text(call):

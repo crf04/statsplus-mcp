@@ -271,3 +271,15 @@ def make_api(
         StaticTokens(),
         transport=transport or FixtureTransport(),
     )
+
+
+def strip_opening(text: str) -> str:
+    """A tool text without its answer-shape opening (the `Reading:` line and, for an Apps client, the
+    card line), which test_answer_shape.py pins on its own."""
+
+    lines = text.splitlines()
+    if lines and lines[0].startswith("Reading: "):
+        lines = lines[1:]
+        if lines and lines[0].startswith("The user sees this answer's card"):
+            lines = lines[1:]
+    return "\n".join(lines)
