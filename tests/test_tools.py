@@ -620,7 +620,7 @@ async def test_matchup_ranks_pass_through_with_30_allowing_the_most(call):
     assert data["markets"][0]["drivers"][0]["opponent_rank"] == raw["PRBallHandler:PTS"] == 26
 
 
-async def test_last15_only_when_it_disagrees(call):
+async def test_last15_the_card_shows_only_when_it_disagrees_the_text_always(call):
     matchup = load("matchup-0022501151.json")
     cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
     cade["scores"]["PTS"]["last_15"] = {
@@ -638,8 +638,14 @@ async def test_last15_only_when_it_disagrees(call):
     result = await call("get_matchup", CALLS["get_matchup"], via=transport)
     markets = {m["market"]: m for m in result.structured_content["markets"]}
     assert markets["PTS"]["last15"] == {"value": -0.03, "label": "-3% vs league (unfavourable)", "thin": True}
-    assert markets["AST"]["last15"] is None  # agrees with Season, so it is left out
+    assert markets["AST"]["last15"] is None  # agrees with Season, so the card leaves it out
+    assert markets["AST"]["last15_agrees"] == {
+        "value": 0.02,
+        "label": "+2% vs league (favourable)",
+        "thin": False,
+    }
     assert "Last 15 disagrees: -3% vs league (unfavourable) [thin sample]" in text_of(result)
+    assert "Last 15 agrees: +2% vs league (favourable)" in text_of(result)  # the text states it either way
 
 
 async def test_matchup_ambiguous_player_returns_needs_choice(call):

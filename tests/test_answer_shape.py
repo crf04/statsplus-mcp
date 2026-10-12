@@ -25,14 +25,15 @@ ANSWER_SHAPE = (
     "only when his season minutes average is already in the conversation and his last-10 average differs "
     "from it by more than 4. Always add a one-line Last 15: its score when given (Play types has no Last "
     "15), otherwise that it is unavailable. For a Slate, say which games or teams dominate and name 3-4 "
-    "players with the one slice behind each; never re-list the Slate. For game logs, give the filtered vs "
+    "players with the one slice behind each, without usage SD or usage-outlier language; never re-list the "
+    "Slate. For game logs, give the filtered vs "
     "season average, the per-36 change and the games over the line, and call fewer than 8 games thin. "
     "Follow-ups are short prose that build on results already in the conversation without repeating them; "
     "call a tool again when the player, date or market changes. End with one offered next step."
 )
 READING_PLAYER = (
-    "Reading: answer the asked market (points when none is named): its score, one bullet per Base, and only "
-    "slices with usage at least +1 SD; the other markets and slices are reference."
+    "Reading: answer the asked market (points when none is named): its score, one bullet per Base, at most 3 "
+    "slices with usage at least +1 SD plus any hard counter he uses; the other markets and slices are reference."
 )
 READING_TEAM = (
     "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest "

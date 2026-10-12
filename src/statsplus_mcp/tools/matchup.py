@@ -53,8 +53,8 @@ Market = Literal[
 
 _DESCRIPTION = (
     "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', and pass the Slate "
-    "`date` (YYYY-MM-DD; omit for today). With `player`: per market, the Season Matchup Score (Last 15 only "
-    "when it disagrees), the component score for each Base (Shot types, Shot zones, Play types, Assist "
+    "`date` (YYYY-MM-DD; omit for today). With `player`: per market, the Season Matchup Score (and Last 15, "
+    "saying whether it agrees), the component score for each Base (Shot types, Shot zones, Play types, Assist "
     "locations, Traditional; null = no component), thin flags, and the 1-2 driving Bases: the opponent's "
     "Defense Sheet row (its metric), the opponent's rank on a 1-30 scale where 30 = allows the most, % vs "
     "league, the player's Diet share and {chain} It also gives his minutes in his last 10 games, his whole "
@@ -85,8 +85,8 @@ def description(sheet_filters: bool) -> str:
 
 TOP_SCORES_PER_TEAM = 5
 READING_PLAYER = (
-    "Reading: answer the asked market (points when none is named): its score, one bullet per Base, and only "
-    "slices with usage at least +1 SD; the other markets and slices are reference."
+    "Reading: answer the asked market (points when none is named): its score, one bullet per Base, at most 3 "
+    "slices with usage at least +1 SD plus any hard counter he uses; the other markets and slices are reference."
 )
 READING_TEAM = (
     "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest "
@@ -407,12 +407,15 @@ def _player_output(
         season_window = scores.get("season") or {}
         season = season_score(season_window)
         last15 = season_score(scores.get("last_15") or {})
+        # The card shows Last 15 only when it disagrees; the text states it either way (crf04/statsplus#143).
+        last15_agrees = None
         if last15 and season and _same_direction(season["value"], last15["value"]):
-            last15 = None
+            last15, last15_agrees = None, last15
         entry: dict[str, Any] = {
             "market": market,
             "season": season,
             "last15": last15,
+            "last15_agrees": last15_agrees,
             "components": components_by_base(season_window),
             "drivers": _drivers(row, opponent, market, season_window, season, sheet_filters),
             "bases": _market_bases(row, opponent, market, season_window),
@@ -575,6 +578,8 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
         line = f"{m['market']}: Season {_cell_text(m['season'])}"
         if m["last15"]:
             line += f"; Last 15 disagrees: {_cell_text(m['last15'])}"
+        elif m.get("last15_agrees"):
+            line += f"; Last 15 agrees: {_cell_text(m['last15_agrees'])}"
         parts = []
         for base in d["bases"]:
             c = m["components"][base]
