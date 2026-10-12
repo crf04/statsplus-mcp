@@ -96,7 +96,7 @@ Market = Literal[
 ]
 READING = (
     "Reading: give the filtered vs season average, the per-36 change and the games over the line; fewer "
-    "than 8 games is thin. The game list is reference. End by offering one next step."
+    "than 8 games is thin. The game list is reference. End by offering one next step. Under 150 words, no extra sections."
 )
 DEFAULT_MARKETS = ("PTS", "REB", "AST")
 SEASON_PATTERN = re.compile(r"^\d{4}-\d{2}$")

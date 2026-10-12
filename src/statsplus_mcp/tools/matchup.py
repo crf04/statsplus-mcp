@@ -86,11 +86,11 @@ def description(sheet_filters: bool) -> str:
 TOP_SCORES_PER_TEAM = 5
 READING_PLAYER = (
     "Reading: answer the asked market (points when none is named): its score, one bullet per Base naming his "
-    "two largest slices by share; the other markets and slices are reference. End by offering one next step."
+    "two largest slices by share; the other markets and slices are reference. End by offering one next step. Under 150 words, no extra sections."
 )
 READING_TEAM = (
     "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest "
-    "is reference. End by offering one next step."
+    "is reference. End by offering one next step. Under 150 words, no extra sections."
 )
 
 

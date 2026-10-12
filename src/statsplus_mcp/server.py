@@ -71,7 +71,11 @@ ANSWER_SHAPE = (
     "was left out. For game logs, give the filtered vs "
     "season average, the per-36 change and the games over the line, and call fewer than 8 games thin. "
     "Follow-ups are short prose that build on results already in the conversation without repeating them; "
-    "call a tool again when the player, date or market changes. End with one offered next step."
+    "call a tool again when the player, date or market changes. End with one offered next step. "
+    "Keep a Matchup or Slate answer under 150 words and a follow-up under 120. Add no sections beyond these: "
+    "no strategy, scheme or coaching explanations, no 'what it means' or 'why this might happen', and no "
+    "'lean', 'smash' or 'spot' wording. Put limits in one short closing line, never a caveats section. Answer "
+    "only what was asked; run an extra comparison only after offering it and the user accepting."
 )
 RANKS_SHEET = (
     f"Every opponent rank is on one scale: {RANK_SCALE}. To chain a Matchup driver into game logs, pass its "

@@ -28,23 +28,27 @@ ANSWER_SHAPE = (
     "was left out. For game logs, give the filtered vs "
     "season average, the per-36 change and the games over the line, and call fewer than 8 games thin. "
     "Follow-ups are short prose that build on results already in the conversation without repeating them; "
-    "call a tool again when the player, date or market changes. End with one offered next step."
+    "call a tool again when the player, date or market changes. End with one offered next step. "
+    "Keep a Matchup or Slate answer under 150 words and a follow-up under 120. Add no sections beyond these: "
+    "no strategy, scheme or coaching explanations, no 'what it means' or 'why this might happen', and no "
+    "'lean', 'smash' or 'spot' wording. Put limits in one short closing line, never a caveats section. Answer "
+    "only what was asked; run an extra comparison only after offering it and the user accepting."
 )
 READING_PLAYER = (
     "Reading: answer the asked market (points when none is named): its score, one bullet per Base naming his "
-    "two largest slices by share; the other markets and slices are reference. End by offering one next step."
+    "two largest slices by share; the other markets and slices are reference. End by offering one next step. Under 150 words, no extra sections."
 )
 READING_TEAM = (
     "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest "
-    "is reference. End by offering one next step."
+    "is reference. End by offering one next step. Under 150 words, no extra sections."
 )
 READING_SLATE = (
     "Reading: say which games or teams dominate and name 3-4 players with the one slice behind each; the "
-    "per-player lists are reference. End by offering one next step."
+    "per-player lists are reference. End by offering one next step. Under 150 words, no extra sections."
 )
 READING_LOGS = (
     "Reading: give the filtered vs season average, the per-36 change and the games over the line; fewer "
-    "than 8 games is thin. The game list is reference. End by offering one next step."
+    "than 8 games is thin. The game list is reference. End by offering one next step. Under 150 words, no extra sections."
 )
 CARD_LINE = "The user sees this answer's card with the full breakdown; do not restate its lists or tables."
 
