@@ -194,3 +194,12 @@ async def test_pts_is_selected_first_even_when_the_markets_arrive_in_another_ord
     html = render_card("matchup", structured)
     assert '<button type="button" class="tile mk on" data-market="PTS" aria-pressed="true">' in html
     assert "PTS Matchup Score" in html
+
+
+async def test_a_market_call_keeps_every_tile_and_opens_on_the_asked_market(call):
+    """crf04/statsplus#143: `market` trims the text, never the card."""
+
+    html = render_card("matchup", (await call("get_matchup", {**GAME, "market": "REB"})).structured_content)
+    assert '<button type="button" class="tile mk on" data-market="REB" aria-pressed="true">' in html
+    assert 'data-market="PTS"' in html and 'data-market="AST"' in html
+    assert "REB Matchup Score" in html

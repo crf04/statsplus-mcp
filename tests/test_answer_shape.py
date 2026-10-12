@@ -26,26 +26,27 @@ ANSWER_SHAPE = (
     "from it by more than 4. Always add a one-line Last 15: its score when given (Play types has no Last "
     "15), otherwise that it is unavailable. For a Slate, say which games or teams dominate and name 3-4 "
     "players with the one slice behind each, without usage SD or usage-outlier language; never re-list the "
-    "Slate. For game logs, give the filtered vs "
+    "Slate, and mention players left out for thin scores only when asked or when a player the user named "
+    "was left out. For game logs, give the filtered vs "
     "season average, the per-36 change and the games over the line, and call fewer than 8 games thin. "
     "Follow-ups are short prose that build on results already in the conversation without repeating them; "
     "call a tool again when the player, date or market changes. End with one offered next step."
 )
 READING_PLAYER = (
     "Reading: answer the asked market (points when none is named): its score, one bullet per Base, at most 3 "
-    "slices with usage at least +1 SD plus any hard counter he uses; the other markets and slices are reference."
+    "slices with usage at least +1 SD plus any hard counter he uses; the other markets and slices are reference. End by offering one next step."
 )
 READING_TEAM = (
     "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest "
-    "is reference."
+    "is reference. End by offering one next step."
 )
 READING_SLATE = (
     "Reading: say which games or teams dominate and name 3-4 players with the one slice behind each; the "
-    "per-player lists are reference."
+    "per-player lists are reference. End by offering one next step."
 )
 READING_LOGS = (
     "Reading: give the filtered vs season average, the per-36 change and the games over the line; fewer "
-    "than 8 games is thin. The game list is reference."
+    "than 8 games is thin. The game list is reference. End by offering one next step."
 )
 CARD_LINE = "The user sees this answer's card with the full breakdown; do not restate its lists or tables."
 

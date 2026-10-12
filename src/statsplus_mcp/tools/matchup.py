@@ -86,11 +86,11 @@ def description(sheet_filters: bool) -> str:
 TOP_SCORES_PER_TEAM = 5
 READING_PLAYER = (
     "Reading: answer the asked market (points when none is named): its score, one bullet per Base, at most 3 "
-    "slices with usage at least +1 SD plus any hard counter he uses; the other markets and slices are reference."
+    "slices with usage at least +1 SD plus any hard counter he uses; the other markets and slices are reference. End by offering one next step."
 )
 READING_TEAM = (
     "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest "
-    "is reference."
+    "is reference. End by offering one next step."
 )
 
 
@@ -398,11 +398,11 @@ def _player_output(
 ) -> ToolOutput:
     opponent = opponent_of(matchup, row.get("tricode"))
     markets = []
-    asked = [only_market] if only_market else sorted((row.get("scores") or {}).keys(), key=market_sort_key)
+    # Every market goes to the card, which switches between them; with `only_market` the text states
+    # only that one (crf04/statsplus#143), so the answer stays short while the card stays whole.
     if only_market and only_market not in (row.get("scores") or {}):
         limits = [*limits, f"{row['name']} has no {only_market} score in this Matchup."]
-        asked = []
-    for market in asked:
+    for market in sorted((row.get("scores") or {}).keys(), key=market_sort_key):
         scores = row["scores"][market]
         season_window = scores.get("season") or {}
         season = season_score(season_window)
@@ -440,8 +440,14 @@ def _player_output(
         "bases": BASE_ORDER,
         "diet": diet_of(row),
         "markets": markets,
-        "limits": [*limits, SLICE_LIMIT, *_no_blend_limit(m["season"] for m in markets)],
+        "limits": [
+            *limits,
+            SLICE_LIMIT,
+            *_no_blend_limit(m["season"] for m in markets if not only_market or m["market"] == only_market),
+        ],
     }
+    if only_market:
+        data["asked_market"] = only_market
     return ToolOutput(data, _player_lines(data), reading=READING_PLAYER, card=True)
 
 
@@ -574,7 +580,12 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
         lines.append(f"Close names in the StatsPlus player list: {', '.join(d['suggestions'])}.")
     lines += _minutes_lines(p["last_10_minutes"])
     lines += _diet_lines(d["diet"])
+    asked = d.get("asked_market")
+    if asked:
+        lines.append(f"Asked market: {asked}. The card carries every market; only {asked} is stated here.")
     for m in d["markets"]:
+        if asked and m["market"] != asked:
+            continue
         line = f"{m['market']}: Season {_cell_text(m['season'])}"
         if m["last15"]:
             line += f"; Last 15 disagrees: {_cell_text(m['last15'])}"

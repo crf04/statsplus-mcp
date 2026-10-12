@@ -51,7 +51,7 @@ def description(sheet_filters: bool) -> str:
 
 READING = (
     "Reading: say which games or teams dominate and name 3-4 players with the one slice behind each; the "
-    "per-player lists are reference."
+    "per-player lists are reference. End by offering one next step."
 )
 TOP_PLAYERS = 10
 # The Slate ranks points only for now; every other market is read per player through get_matchup.

@@ -299,8 +299,8 @@
     const root = document.getElementById("root");
     if (!d || !d.markets || !d.markets.length || !d.player) { root.className = "empty"; root.innerHTML = `No matchup data.${window.sp.asOf(d)}`; return; }
     data = d;
-    // PTS first; a player scored in no PTS market starts on his first market.
-    picked = (d.markets.find((m) => m.market === "PTS") || d.markets[0]).market;
+    // The market Claude was asked about first, else PTS; a player scored in neither starts on his first.
+    picked = (d.markets.find((m) => m.market === d.asked_market) || d.markets.find((m) => m.market === "PTS") || d.markets[0]).market;
     root.onclick = (event) => {
       const tile = event.target && event.target.closest && event.target.closest("[data-market]");
       if (!tile || !tile.dataset.market) return;
