@@ -52,7 +52,7 @@ async def test_game_logs_name_a_stale_group_with_its_age(call):
     result = await logs(call, "stale")
     assert footer(result) == [
         "Data as of the 2026-09-23 Diets, the 2026-09-22 play-type defense, and the 2026-09-09 game logs.",
-        "Stale: game logs (15 days old). State this in the same sentence as any fact drawn from them.",
+        "Stale: game logs (15 days old). State this once, in a closing line of any answer that uses them.",
     ]
 
 
@@ -70,7 +70,7 @@ async def test_game_logs_from_a_past_season_name_that_season(call):
     assert footer(result) == [
         "Data as of the 2024-25 season's 2025-04-14 game logs, Diets and play-type defense.",
         "Stale: game logs, Diets and play-type defense (528 days old). "
-        "State this in the same sentence as any fact drawn from them.",
+        "State this once, in a closing line of any answer that uses them.",
     ]
 
 
@@ -107,7 +107,7 @@ async def test_matchup_all_fresh_is_exactly_one_footer_line(call, arguments):
 async def test_matchup_names_stale_diets_with_their_age(call, arguments):
     result = await call("get_matchup", arguments, via=FixtureTransport(provenance="stale"))
     assert footer(result)[1:] == [
-        "Stale: Diets (9 days old). State this in the same sentence as any fact drawn from them."
+        "Stale: Diets (9 days old). State this once, in a closing line of any answer that uses them."
     ]
 
 
@@ -154,7 +154,7 @@ async def test_two_windows_of_one_name_in_different_states_are_named_by_window(c
         "2026-09-22 play-type defense, shot-zone defense and shot-type defense, and the 2026-09-20 Last 15 "
         "team defense. Sources outside Publications: schedule retrieved 4 hours ago, player pool retrieved "
         "2 hours ago, injuries retrieved 1 hour ago.",
-        "Stale: Last 15 team defense (4 days old). State this in the same sentence as any fact drawn from them.",
+        "Stale: Last 15 team defense (4 days old). State this once, in a closing line of any answer that uses them.",
     ]
 
 
@@ -187,7 +187,7 @@ async def test_a_source_the_mcp_does_not_know_is_named_from_its_key(call):
     transport = FixtureTransport({"/games/slate": lambda request: httpx.Response(200, json=body)})
     result = await call("get_matchup", {"game": "ZZZ @ YYY", "date": DATE}, via=transport)
     assert footer(result) == [
-        "Stale: lineup feed (retrieved 6 hours ago). State this in the same sentence as any fact drawn from them."
+        "Stale: lineup feed (retrieved 6 hours ago). State this once, in a closing line of any answer that uses them."
     ]
 
 
@@ -214,7 +214,7 @@ async def test_slate_and_targets_name_stale_diets_with_their_age(call, tool):
         "play-type defense, shot-zone defense and shot-type defense, and the 2026-09-15 Diets. Sources "
         "outside Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago, injuries "
         "retrieved 1 hour ago.",
-        "Stale: Diets (9 days old). State this in the same sentence as any fact drawn from them.",
+        "Stale: Diets (9 days old). State this once, in a closing line of any answer that uses them.",
     ]
 
 
@@ -246,7 +246,7 @@ async def test_a_backtest_ends_with_the_previews_footer_and_carries_its_block(ca
         "play-type defense, shot-zone defense and shot-type defense, and the 2026-09-15 Diets. Sources "
         "outside Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago, injuries "
         "retrieved 1 hour ago.",
-        "Stale: Diets (9 days old). State this in the same sentence as any fact drawn from them.",
+        "Stale: Diets (9 days old). State this once, in a closing line of any answer that uses them.",
     ]
     assert result.structured_content["provenance"] == load("provenance-stale.json")["targets"]
 
@@ -278,7 +278,7 @@ FULL_SLATE_FOOTER = [
     "Stale: game logs, per-36 rates and assist-location defense (42 days old), play-type Diets, shot-zone "
     "Diets and shot-type Diets (25 days old), team defense (29 days old), play-type defense (41 days old), "
     "shot-zone defense (27 days old), shot-type defense (40 days old), schedule (retrieved 15 days ago). "
-    "State this in the same sentence as any fact drawn from them.",
+    "State this once, in a closing line of any answer that uses them.",
     "Unavailable: assist-location Diets, injuries, player pool.",
 ]
 
@@ -348,7 +348,7 @@ async def test_a_publication_one_game_read_stale_is_stale_for_the_whole_slate(ca
     assert data["matchup_generation"] == stale["generation"]
     assert footer(result) == [
         SLATE_FRESH,
-        "Stale: Diets (1 day old). State this in the same sentence as any fact drawn from them.",
+        "Stale: Diets (1 day old). State this once, in a closing line of any answer that uses them.",
     ]
 
 
@@ -403,8 +403,8 @@ async def test_a_stale_source_is_stated_with_its_own_retrieval_age(call):
         "Data as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the "
         "2026-09-22 play-type defense, shot-zone defense and shot-type defense. Sources outside "
         "Publications: schedule retrieved 4 hours ago, injuries retrieved 1 hour ago.",
-        "Stale: player pool (retrieved 3 days ago). State this in the same sentence as any fact drawn "
-        "from them.",
+        "Stale: player pool (retrieved 3 days ago). State this once, in a closing line of any "
+        "answer that uses them.",
     ]
 
 
@@ -436,8 +436,8 @@ async def test_a_source_with_no_status_does_not_mask_another_reads_stale_verdict
         "Data as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the "
         "2026-09-22 play-type defense, shot-zone defense and shot-type defense. Sources outside "
         "Publications: schedule retrieved 4 hours ago, injuries retrieved 1 hour ago.",
-        "Stale: player pool (retrieved 3 days ago). State this in the same sentence as any fact drawn "
-        "from them.",
+        "Stale: player pool (retrieved 3 days ago). State this once, in a closing line of any "
+        "answer that uses them.",
     ]
 
 
@@ -474,7 +474,7 @@ async def test_a_cache_hit_renders_the_footer_stored_with_its_entry(call, tool, 
 
     uncached = await call(tool, arguments, via=transport)
     assert footer(uncached)[1] == (
-        "Stale: Diets (9 days old). State this in the same sentence as any fact drawn from them."
+        "Stale: Diets (9 days old). State this once, in a closing line of any answer that uses them."
     )
 
 
@@ -495,7 +495,7 @@ async def test_a_past_date_entry_is_refetched_after_its_one_hour_lifetime(call):
     refetched = await call("get_matchup", GAME_MATCHUPS[0], via=transport, cache=cache)
     assert len(transport.requests) > made
     assert footer(refetched)[1] == (
-        "Stale: Diets (9 days old). State this in the same sentence as any fact drawn from them."
+        "Stale: Diets (9 days old). State this once, in a closing line of any answer that uses them."
     )
 
 
@@ -540,7 +540,7 @@ async def test_every_tool_keeps_text_parity_and_ids_server_side_with_a_block(cal
     assert "1630595" not in blob
 
 
-STALE_DIETS = "Stale: Diets (9 days old). State this in the same sentence as any fact drawn from them."
+STALE_DIETS = "Stale: Diets (9 days old). State this once, in a closing line of any answer that uses them."
 STALE_FOOTERS = {
     "slate": [
         "Data as of the 2026-09-23 per-36 rates, team defense and assist-location defense, the 2026-09-22 "
@@ -556,7 +556,7 @@ STALE_FOOTERS = {
     ],
     "game logs": [
         "Data as of the 2026-09-23 Diets, the 2026-09-22 play-type defense, and the 2026-09-09 game logs.",
-        "Stale: game logs (15 days old). State this in the same sentence as any fact drawn from them.",
+        "Stale: game logs (15 days old). State this once, in a closing line of any answer that uses them.",
     ],
 }
 # A game Matchup and Targets read the same sources as the Slate.
@@ -592,13 +592,14 @@ async def test_parity_still_catches_a_footer_dropped_from_the_text(call):
 # --- what Claude is told ----------------------------------------------------------
 
 STALENESS_RULE = (
-    "Answers end with a 'Data as of' line; when it names a stale or unavailable group, say so in the same "
-    "sentence as any fact drawn from that group (e.g. 'these play-type shares are 9 days old')."
+    "Answers end with a 'Data as of' line. Close your answer with one italic line giving the age of only "
+    "the stale or unavailable data groups the answer used (e.g. '*Play-type shares are 9 days old.*'); on a "
+    "follow-up, say 'same data age as above' unless the ages changed. "
 )
 
 
 @pytest.mark.parametrize("sheet_filters", [False, True])
-async def test_the_server_instructions_carry_the_same_sentence_staleness_rule(
+async def test_the_server_instructions_carry_the_closing_line_staleness_rule(
     server_for, transport, sheet_filters
 ):
     from mcp import Client

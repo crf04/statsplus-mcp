@@ -70,7 +70,7 @@ CASES = [
         "play-type defense, shot-zone defense and shot-type defense, and the 2026-09-15 Diets. Sources outside "
         "Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago, injuries retrieved 1 "
         "hour ago.</p>"
-        '<p class="warn">Stale: Diets (9 days old). State this in the same sentence as any fact drawn from '
+        '<p class="warn">Stale: Diets (9 days old). State this once, in a closing line of any answer that uses '
         "them.</p>"
         "</div>",
         id="matchup-stale",
@@ -106,7 +106,7 @@ CASES = [
         FixtureTransport(provenance="stale"),
         '<div class="as-of rule">'
         "<p>Data as of the 2026-09-23 Diets, the 2026-09-22 play-type defense, and the 2026-09-09 game logs.</p>"
-        '<p class="warn">Stale: game logs (15 days old). State this in the same sentence as any fact drawn from '
+        '<p class="warn">Stale: game logs (15 days old). State this once, in a closing line of any answer that uses '
         "them.</p>"
         "</div>",
         id="game-logs-stale",

@@ -51,8 +51,9 @@ _INSTRUCTIONS = (
     "statsplus://vocabulary resource has the glossary and filter table."
 )
 DATA_AGE = (
-    "Answers end with a 'Data as of' line; when it names a stale or unavailable group, say so in the same "
-    "sentence as any fact drawn from that group (e.g. 'these play-type shares are 9 days old'). "
+    "Answers end with a 'Data as of' line. Close your answer with one italic line giving the age of only the "
+    "stale or unavailable data groups the answer used (e.g. '*Play-type shares are 9 days old.*'); on a "
+    "follow-up, say 'same data age as above' unless the ages changed. "
 )
 RANKS_SHEET = (
     f"Every opponent rank is on one scale: {RANK_SCALE}. To chain a Matchup driver into game logs, pass its "
