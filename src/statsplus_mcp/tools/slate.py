@@ -301,6 +301,9 @@ def _base_line(b: dict[str, Any], opponent: str | None) -> str:
 
 
 def _slice_text(s: dict[str, Any], opponent: str | None) -> str:
+    sd = f", {s['sd']}" if s["sd"] else ""
     if s["opponent_rank"] is None:
-        return f"{s['slice']} {s['share']} (no opponent row)"
-    return f"{s['slice']} {s['share']} ({opponent} ranks {s['opponent_rank']}, {s['vs_league']} vs league)"
+        return f"{s['slice']} {s['share']} (no opponent row{sd})"
+    return (
+        f"{s['slice']} {s['share']} ({opponent} ranks {s['opponent_rank']}, {s['vs_league']} vs league{sd})"
+    )

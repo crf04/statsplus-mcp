@@ -265,3 +265,12 @@ def test_favourable_means_more_of_the_stat_even_for_turnovers():
     # Owner decision (2026-09-24): a favourable TOV score means more turnovers.
     assert v.score_label(0.04) == "+4% vs league (favourable)"
     assert "for TOV, favourable means more turnovers" in v.vocabulary_markdown()
+
+
+def test_the_glossary_defines_sd_as_his_share_against_the_leagues_distribution():
+    text = v.vocabulary_markdown()
+    assert (
+        "- **SD**: how far his Diet share in a slice sits above (+) or below (-) the league's share, in "
+        "standard deviations of the league's distribution of shares in that slice (a z-score from "
+        "StatsPlus, e.g. +1.6 SD)."
+    ) in text

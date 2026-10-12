@@ -586,10 +586,12 @@ def _diet_lines(diet: list[dict[str, Any]]) -> list[str]:
 
     if not diet:
         return ["His Diet: none reported."]
-    lines = ["His Diet by Base, largest share first (league-average share in brackets):"]
+    lines = ["His Diet by Base, largest share first (league-average share and usage SD in brackets):"]
     for b in diet:
         slices = [
-            f"{s['slice']} {s['share']} (league {s['league_share'] or 'not reported'})" for s in b["slices"]
+            f"{s['slice']} {s['share']} (league {s['league_share'] or 'not reported'}"
+            f"{', ' + s['sd'] if s['sd'] else ''})"
+            for s in b["slices"]
         ]
         lines.append(f"  {b['base']}: {'; '.join(slices)}.")
     return lines

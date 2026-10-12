@@ -83,7 +83,7 @@ async def test_parity_catches_a_rank_dropped_from_the_text(call):
     result = await call("get_slate", {"date": DATE})
     text = text_of(result)
     assert missing_from_text(result.structured_content, text) == []
-    dropped = text.replace("Isolation 14% (CHA ranks 25, +12% vs league)", "Isolation 14%")
+    dropped = text.replace("Isolation 14% (CHA ranks 25, +12% vs league, +0.1 SD)", "Isolation 14%")
     assert dropped != text
     assert any(
         m.startswith("$.top[0].bases[2].slices[1]: no line states all of")
@@ -321,9 +321,21 @@ async def test_slate_excludes_a_zero_score_as_not_favourable(call):
 async def test_slate_lists_every_diet_slice_largest_share_first(call):
     cade = _cade((await call("get_slate", {"date": DATE})).structured_content)
     assert _base(cade, "Shot types")["slices"] == [
-        {"slice": "Pull-ups", "share": "47%", "opponent_rank": 4, "vs_league": "-15%"},
-        {"slice": "Less Than 10 ft", "share": "35%", "opponent_rank": 22, "vs_league": "+8%"},
-        {"slice": "Catch & shoot", "share": "18%", "opponent_rank": 16, "vs_league": "+0.7%"},
+        {"slice": "Pull-ups", "share": "47%", "sd": "+0.7 SD", "opponent_rank": 4, "vs_league": "-15%"},
+        {
+            "slice": "Less Than 10 ft",
+            "share": "35%",
+            "sd": "+0.5 SD",
+            "opponent_rank": 22,
+            "vs_league": "+8%",
+        },
+        {
+            "slice": "Catch & shoot",
+            "share": "18%",
+            "sd": "+0.2 SD",
+            "opponent_rank": 16,
+            "vs_league": "+0.7%",
+        },
     ]
     assert [(s["slice"], s["share"]) for s in _base(cade, "Shot zones")["slices"]] == [
         ("Restricted area", "31%"),
@@ -355,6 +367,7 @@ async def test_slate_picks_each_slices_row_by_the_driver_rule(call):
     assert _slice(cade, "Play types", "Misc") == {
         "slice": "Misc",
         "share": "14%",
+        "sd": "+0.1 SD",
         "opponent_rank": 14,
         "vs_league": "-2%",
     }
@@ -364,6 +377,7 @@ async def test_slate_picks_each_slices_row_by_the_driver_rule(call):
     assert _slice(cade, "Play types", "Handoff") == {
         "slice": "Handoff",
         "share": "5%",
+        "sd": "-0.1 SD",
         "opponent_rank": 30,
         "vs_league": "+19%",
     }
@@ -385,17 +399,19 @@ async def test_slate_slice_without_an_opponent_row_has_no_rank(call):
     assert _slice(cade, "Play types", "Cut") == {
         "slice": "Cut",
         "share": "2%",
+        "sd": "-0.2 SD",
         "opponent_rank": None,
         "vs_league": None,
     }
     assert _slice(cade, "Play types", "Handoff") == {
         "slice": "Handoff",
         "share": "5%",
+        "sd": "-0.1 SD",
         "opponent_rank": 12,
         "vs_league": "-5%",
     }
     text = text_of(result)
-    assert "Cut 2% (no opponent row)" in text and "None" not in text
+    assert "Cut 2% (no opponent row, -0.2 SD)" in text and "None" not in text
     assert missing_from_text(result.structured_content, text) == []
 
 
@@ -1807,3 +1823,8 @@ async def test_target_conditions_spell_every_field_and_share_one_roster_read(cal
     assert "4242" not in text and "4242" not in json.dumps(data)
     assert transport.paths().count("/api/teams/CHA/season-minutes") == 1
     assert missing_from_text(data, text) == []
+
+
+async def test_slate_states_each_slices_usage_sd_with_its_rank(call):
+    text = text_of(await call("get_slate", {"date": DATE}))
+    assert "Pull-ups 47% (CHA ranks 4, -15% vs league, +0.7 SD)" in text

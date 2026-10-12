@@ -18,45 +18,45 @@ CADE_DIET = [
     {
         "base": "Shot types",
         "slices": [
-            {"slice": "Pull-ups", "share": "47%", "league_share": "40%"},
-            {"slice": "Less Than 10 ft", "share": "35%", "league_share": "30%"},
-            {"slice": "Catch & shoot", "share": "18%", "league_share": "16%"},
+            {"slice": "Pull-ups", "share": "47%", "league_share": "40%", "sd": "+0.7 SD"},
+            {"slice": "Less Than 10 ft", "share": "35%", "league_share": "30%", "sd": "+0.5 SD"},
+            {"slice": "Catch & shoot", "share": "18%", "league_share": "16%", "sd": "+0.2 SD"},
         ],
     },
     {
         "base": "Shot zones",
         "slices": [
-            {"slice": "Restricted area", "share": "31%", "league_share": "27%"},
-            {"slice": "Above-break 3", "share": "26%", "league_share": "23%"},
-            {"slice": "Mid-range", "share": "21%", "league_share": "19%"},
-            {"slice": "Paint (non-RA)", "share": "18%", "league_share": "16%"},
-            {"slice": "Corner 3", "share": "4%", "league_share": "5%"},
+            {"slice": "Restricted area", "share": "31%", "league_share": "27%", "sd": "+0.4 SD"},
+            {"slice": "Above-break 3", "share": "26%", "league_share": "23%", "sd": "+0.3 SD"},
+            {"slice": "Mid-range", "share": "21%", "league_share": "19%", "sd": "+0.2 SD"},
+            {"slice": "Paint (non-RA)", "share": "18%", "league_share": "16%", "sd": "+0.2 SD"},
+            {"slice": "Corner 3", "share": "4%", "league_share": "5%", "sd": "-0.1 SD"},
         ],
     },
     {
         "base": "Play types",
         "slices": [
-            {"slice": "PnR ball handler", "share": "37%", "league_share": "32%"},
-            {"slice": "Isolation", "share": "14%", "league_share": "13%"},
-            {"slice": "Misc", "share": "14%", "league_share": "13%"},
-            {"slice": "Transition", "share": "13%", "league_share": "12%"},
-            {"slice": "Spot up", "share": "8%", "league_share": "8%"},
-            {"slice": "Handoff", "share": "5%", "league_share": "6%"},
-            {"slice": "Post up", "share": "3%", "league_share": "4%"},
-            {"slice": "Cut", "share": "2%", "league_share": "4%"},
-            {"slice": "Off screen", "share": "2%", "league_share": "4%"},
-            {"slice": "PnR roll man", "share": "1%", "league_share": "3%"},
-            {"slice": "Putback", "share": "1%", "league_share": "3%"},
+            {"slice": "PnR ball handler", "share": "37%", "league_share": "32%", "sd": "+0.5 SD"},
+            {"slice": "Isolation", "share": "14%", "league_share": "13%", "sd": "+0.1 SD"},
+            {"slice": "Misc", "share": "14%", "league_share": "13%", "sd": "+0.1 SD"},
+            {"slice": "Transition", "share": "13%", "league_share": "12%", "sd": "+0.1 SD"},
+            {"slice": "Spot up", "share": "8%", "league_share": "8%", "sd": "+0.0 SD"},
+            {"slice": "Handoff", "share": "5%", "league_share": "6%", "sd": "-0.1 SD"},
+            {"slice": "Post up", "share": "3%", "league_share": "4%", "sd": "-0.1 SD"},
+            {"slice": "Cut", "share": "2%", "league_share": "4%", "sd": "-0.2 SD"},
+            {"slice": "Off screen", "share": "2%", "league_share": "4%", "sd": "-0.2 SD"},
+            {"slice": "PnR roll man", "share": "1%", "league_share": "3%", "sd": "-0.2 SD"},
+            {"slice": "Putback", "share": "1%", "league_share": "3%", "sd": "-0.2 SD"},
         ],
     },
     {
         "base": "Assist locations",
         "slices": [
-            {"slice": "Rim", "share": "41%", "league_share": "35%"},
-            {"slice": "Arc 3", "share": "24%", "league_share": "21%"},
-            {"slice": "Short mid-range", "share": "13%", "league_share": "12%"},
-            {"slice": "Corner 3", "share": "12%", "league_share": "12%"},
-            {"slice": "Long mid-range", "share": "10%", "league_share": "10%"},
+            {"slice": "Rim", "share": "41%", "league_share": "35%", "sd": "+0.6 SD"},
+            {"slice": "Arc 3", "share": "24%", "league_share": "21%", "sd": "+0.3 SD"},
+            {"slice": "Short mid-range", "share": "13%", "league_share": "12%", "sd": "+0.1 SD"},
+            {"slice": "Corner 3", "share": "12%", "league_share": "12%", "sd": "+0.0 SD"},
+            {"slice": "Long mid-range", "share": "10%", "league_share": "10%", "sd": "+0.0 SD"},
         ],
     },
 ]
@@ -161,8 +161,8 @@ async def test_a_slice_with_no_row_for_the_market_has_no_rank(call):
 
 async def test_the_diet_is_stated_once_and_each_markets_ranks_per_market(call):
     _, text = await _data(call)
-    assert text.count("Pull-ups 47% (league 40%)") == 1
-    assert text.count("Restricted area 31% (league 27%)") == 1
+    assert text.count("Pull-ups 47% (league 40%, +0.7 SD)") == 1
+    assert text.count("Restricted area 31% (league 27%, +0.4 SD)") == 1
     assert (
         "  PTS Shot types, CHA by slice of his Diet: Pull-ups ranks 4, -15% vs league; "
         "Less Than 10 ft ranks 22, +8% vs league; Catch & shoot ranks 16, +0.7% vs league."
@@ -187,9 +187,9 @@ async def test_parity_catches_a_slice_rank_dropped_for_one_market(call):
 async def test_parity_catches_a_league_share_dropped_from_the_diet_line(call):
     result = await call("get_matchup", GAME)
     text = result.content[0].text
-    dropped = text.replace("Mid-range 21% (league 19%)", "Mid-range 21%")
+    dropped = text.replace("Mid-range 21% (league 19%, +0.2 SD)", "Mid-range 21%")
     assert (
-        "$.diet[1].slices[2]: no line states all of ['league_share', 'share', 'slice']"
+        "$.diet[1].slices[2]: no line states all of ['league_share', 'sd', 'share', 'slice']"
         in missing_from_text(result.structured_content, dropped)
     )
 
@@ -231,4 +231,40 @@ async def test_traditional_is_carried_and_stated_whether_or_not_it_drives_the_ma
     assert pra["bases"][-1] == TRAD_REB
     assert "  PRA Traditional, CHA: Rebounds ranks 9, -8% vs league (rebounds allowed per 48)." in text
     assert "  REB Traditional, CHA: Rebounds ranks 9, -8% vs league (rebounds allowed per 48)." in text
+    assert missing_from_text(data, text) == []
+
+
+def _cade_with(**changes):
+    matchup = load("matchup-0022501151.json")
+    cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
+    fact = next(f for f in cade["diet_shares"]["play_types"] if f["key"] == "PRBallHandler")
+    fact["season"].update(changes)
+    transport = FixtureTransport()
+    transport.matchups["0022501151"] = matchup
+    return transport
+
+
+async def test_the_backends_usage_z_score_is_stated_with_one_decimal_and_an_explicit_sign(call):
+    transport = _cade_with(league_average_share=0.18, sigma_deviation=1.61)
+    data, text = await _data(call, via=transport)
+    play = next(b for b in data["diet"] if b["base"] == "Play types")
+    assert play["slices"][0] == {
+        "slice": "PnR ball handler",
+        "share": "37%",
+        "league_share": "18%",
+        "sd": "+1.6 SD",
+    }
+    assert "PnR ball handler 37% (league 18%, +1.6 SD)" in text
+    assert missing_from_text(data, text) == []
+
+
+async def test_a_negative_z_score_keeps_its_sign_and_a_null_one_is_left_out(call):
+    transport = _cade_with(sigma_deviation=-1.26)
+    data, text = await _data(call, via=transport)
+    assert "PnR ball handler 37% (league 32%, -1.3 SD)" in text
+    transport = _cade_with(sigma_deviation=None)
+    data, text = await _data(call, via=transport)
+    play = next(b for b in data["diet"] if b["base"] == "Play types")
+    assert play["slices"][0]["sd"] is None
+    assert "PnR ball handler 37% (league 32%)" in text
     assert missing_from_text(data, text) == []

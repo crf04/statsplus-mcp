@@ -515,6 +515,16 @@ def share_text(share: float | None) -> str | None:
     return f"{math.floor(share * 100 + 0.5)}%"
 
 
+def sd_text(sigma: float | None) -> str | None:
+    """The backend's usage z-score (his share vs the league's share distribution) to one decimal with
+    an explicit sign: relabelled, never computed here."""
+
+    if sigma is None:
+        return None
+    text = f"{sigma:+.1f}"
+    return f"{'+0.0' if text == '-0.0' else text} SD"
+
+
 def threshold_text(share: float) -> str:
     """A Qualifier threshold as it was typed: 0.4 -> "40%", 0.104 -> "10.4%" (the web app's formatShare)."""
 
@@ -566,6 +576,9 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         "- **Season / Last 15**: the defensive window a score uses. Last 15 is shown only when it disagrees.",
         "- **Diet share**: the share of a player's own volume in one slice of a Base (e.g. 37% of his"
         " possessions are PnR ball handler).",
+        "- **SD**: how far his Diet share in a slice sits above (+) or below (-) the league's share, in standard"
+        " deviations of the league's distribution of shares in that slice (a z-score from StatsPlus, e.g."
+        " +1.6 SD).",
         "- **Thin**: the evidence behind a number is too slight to lean on. Thin numbers are flagged, never hidden.",
         "- **Target**: a user's saved opponent plus Qualifiers (Diet share thresholds). A player who meets"
         " every Qualifier is a **Fit**.",
