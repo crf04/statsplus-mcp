@@ -643,3 +643,49 @@ async def test_a_past_season_backtest_footer_names_its_season(call):
         "Data as of the 2025-26 season's 2026-09-23 per-36 rates, Diets, team defense and assist-location "
         "defense, and the 2025-26 season's 2026-09-22 play-type defense, shot-zone defense and shot-type defense."
     ]
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("query_game_logs", LOGS),
+        ("get_matchup", {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"}),
+        ("get_slate", {"date": DATE}),
+    ],
+)
+async def test_hiding_data_age_drops_only_the_footer(call, tool, arguments):
+    """STATSPLUS_HIDE_DATA_AGE (crf04/statsplus#143): neither the text nor the card states data age,
+    and every other line, `Limit:` lines included, is unchanged."""
+
+    via = FixtureTransport(provenance="stale")
+    shown = await call(tool, arguments, via=via)
+    hidden = await call(tool, arguments, via=FixtureTransport(provenance="stale"), hide_data_age=True)
+    shown_footer = footer(shown)
+    assert shown_footer[-1].startswith("Stale: ")
+    assert text_of(hidden).splitlines() == text_of(shown).splitlines()[: -len(shown_footer)]
+    assert "data_as_of" not in hidden.structured_content
+    for word in ("Data as of", "Stale:", "days old"):
+        assert word not in text_of(hidden)
+
+
+async def test_hiding_data_age_drops_the_staleness_rule_and_the_glossary_entry(server_for, transport):
+    from mcp import Client
+
+    async with Client(server_for(transport, hide_data_age=True)) as client:
+        told = client.instructions
+        vocabulary = (await client.read_resource("statsplus://vocabulary")).contents[0].text
+    assert STALENESS_RULE not in told
+    assert "Data as of" not in told
+    assert told.endswith("The statsplus://vocabulary resource has the glossary and filter table.")
+    assert "As of / stale" not in vocabulary
+
+
+async def test_the_hide_data_age_env_var_reaches_the_server(transport, monkeypatch):
+    from mcp import Client
+
+    from fixture_api import make_api
+    from statsplus_mcp.server import build_server
+
+    monkeypatch.setenv("STATSPLUS_HIDE_DATA_AGE", "1")
+    async with Client(build_server(lambda: make_api(transport), sheet_filters=False)) as client:
+        assert STALENESS_RULE not in client.instructions

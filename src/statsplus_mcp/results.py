@@ -41,19 +41,22 @@ class ToolOutput:
         return "\n".join(self.lines)
 
 
-def to_result(output: ToolOutput, *, structured: bool, now: datetime) -> CallToolResult:
+def to_result(
+    output: ToolOutput, *, structured: bool, now: datetime, data_age: bool = True
+) -> CallToolResult:
     """The one place every tool's result is built: the text, then the as-of footer rendered from
     the output's own (possibly cached) provenance. `structuredContent` carries the backend's block
-    unchanged (`provenance`) and the footer's lines (`data_as_of`) for the cards."""
+    unchanged (`provenance`) and the footer's lines (`data_as_of`) for the cards. `data_age=False`
+    (STATSPLUS_HIDE_DATA_AGE) drops the footer from both, so neither the text nor a card states it."""
 
     if output.error:
         return error_result(output.text)
-    footer = footer_lines(output.as_of, now)
+    footer = footer_lines(output.as_of, now) if data_age else []
     text = "\n".join([*output.lines, *footer])
     data = output.data
     if output.provenance is not None:
         data = {**data, "provenance": output.provenance}
-    if output.as_of is not None:
+    if output.as_of is not None and data_age:
         data = {**data, "data_as_of": footer}
     size = len(text) + (len(json.dumps(data)) if structured else 0)
     if size > MAX_RESULT_CHARS:  # pragma: no cover - guarded by trimming; a safety net only
