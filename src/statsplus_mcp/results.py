@@ -17,6 +17,8 @@ from mcp_types import CallToolResult, TextContent
 from statsplus_mcp.provenance import block_of, footer_lines, raw_block
 
 MAX_RESULT_CHARS = 150_000
+# Shown as the second line to a client that negotiated MCP Apps, for a tool that renders a card.
+CARD_LINE = "The user sees this answer's card with the full breakdown; do not restate its lists or tables."
 
 
 @dataclass
@@ -35,6 +37,11 @@ class ToolOutput:
     # provenance.merged for an answer read from several responses). Both are kept on the output, so
     # a cached entry keeps the provenance it was built from.
     as_of: dict[str, Any] | None = None
+    # The `Reading:` line that opens the text (crf04/statsplus#143): set only on an answer, never on an
+    # error or a needs_choice. Kept apart from `lines` so the cache stores no per-call text.
+    reading: str | None = None
+    # The tool renders a card: an MCP Apps client is told so per call (`to_result`), never in the cache.
+    card: bool = False
 
     @property
     def text(self) -> str:
@@ -52,7 +59,10 @@ def to_result(
     if output.error:
         return error_result(output.text)
     footer = footer_lines(output.as_of, now) if data_age else []
-    text = "\n".join([*output.lines, *footer])
+    opening = [output.reading] if output.reading else []
+    if opening and output.card and structured:
+        opening.append(CARD_LINE)
+    text = "\n".join([*opening, *output.lines, *footer])
     data = output.data
     if output.provenance is not None:
         data = {**data, "provenance": output.provenance}

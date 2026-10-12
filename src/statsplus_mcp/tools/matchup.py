@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from difflib import get_close_matches
-from typing import Any
+from typing import Any, Literal
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import (
@@ -47,10 +47,14 @@ from statsplus_mcp.vocabulary import (
     vs_league_text,
 )
 
+Market = Literal[
+    "PTS", "REB", "AST", "3PM", "PRA", "PA", "PR", "RA", "FGA", "FG2A", "FG3A", "STL", "BLK", "STKS", "TOV"
+]
+
 _DESCRIPTION = (
     "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', and pass the Slate "
-    "`date` (YYYY-MM-DD; omit for today). With `player`: per market, the Season Matchup Score (Last 15 only "
-    "when it disagrees), the component score for each Base (Shot types, Shot zones, Play types, Assist "
+    "`date` (YYYY-MM-DD; omit for today). With `player`: per market, the Season Matchup Score (and Last 15, "
+    "saying whether it agrees), the component score for each Base (Shot types, Shot zones, Play types, Assist "
     "locations, Traditional; null = no component), thin flags, and the 1-2 driving Bases: the opponent's "
     "Defense Sheet row (its metric), the opponent's rank on a 1-30 scale where 30 = allows the most, % vs "
     "league, the player's Diet share and {chain} It also gives his minutes in his last 10 games, his whole "
@@ -60,7 +64,9 @@ _DESCRIPTION = (
     "`team`): an Unscheduled Matchup, the same reading against that opponent's latest Defense Sheet with no "
     "scheduled game; use it whenever the user names an opponent but no game or date. Scores are labelled on the value; positive = more of the "
     "stat = favourable (for TOV, more turnovers). An ambiguous player returns `needs_choice` instead of data. Cannot answer: picks, predictions "
-    "or probabilities; how he actually played (use query_game_logs); injuries or lines the backend lacks."
+    "or probabilities; how he actually played (use query_game_logs); injuries or lines the backend lacks. "
+    "Pass `market` with a `player` to get only that market's block (his minutes and Diet stay); omit it for "
+    "every market. Ignored without a `player` (the team view)."
 )
 CHAIN_SHEET = (
     "the row reference `row` (sheet:<base>:<row key>). Pass `row` straight to query_game_logs' `vs` to rank "
@@ -78,6 +84,14 @@ def description(sheet_filters: bool) -> str:
 
 
 TOP_SCORES_PER_TEAM = 5
+READING_PLAYER = (
+    "Reading: answer the asked market (points when none is named): its score, one bullet per Base naming his "
+    "two largest slices by share; the other markets and slices are reference. End by offering one next step. Under 150 words, no extra sections."
+)
+READING_TEAM = (
+    "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest "
+    "is reference. End by offering one next step. Under 150 words, no extra sections."
+)
 
 
 async def run(
@@ -89,9 +103,10 @@ async def run(
     opponent: str | None = None,
     team: str | None = None,
     sheet_filters: bool = False,
+    market: str | None = None,
 ) -> ToolOutput:
     if game is None and date is None and opponent:
-        return await _unscheduled(api, player, team, opponent, sheet_filters)
+        return await _unscheduled(api, player, team, opponent, sheet_filters, market)
     if game is None:
         game = " vs ".join(t for t in (team, opponent) if t)
     if not game:
@@ -123,7 +138,7 @@ async def run(
     limits = matchup_limits(matchup)
     if player:
         state = (match.game.get("status") or {}).get("state")
-        return read_from(matchup, _for_player(matchup, header, player, limits, sheet_filters, state))
+        return read_from(matchup, _for_player(matchup, header, player, limits, sheet_filters, state, market))
     return read_from(matchup, _for_game(matchup, {"game": header}, limits, sheet_filters))
 
 
@@ -145,7 +160,12 @@ NOT_APPLICABLE = (
 
 
 async def _unscheduled(
-    api: StatsPlusAPI, player: str | None, team: str | None, opponent: str, sheet_filters: bool
+    api: StatsPlusAPI,
+    player: str | None,
+    team: str | None,
+    opponent: str,
+    sheet_filters: bool,
+    market: str | None = None,
 ) -> ToolOutput:
     """A player, or a team's players, against one opponent's latest Defense Sheet, with no Slate game."""
 
@@ -228,7 +248,9 @@ async def _unscheduled(
     if row is None:
         output = ToolOutput({"player_not_found": found}, [f"StatsPlus returned no Matchup row for {found}."])
         return read_from(matchup, output)
-    return read_from(matchup, _player_output(matchup, row, context, limits, sheet_filters, closest_to))
+    return read_from(
+        matchup, _player_output(matchup, row, context, limits, sheet_filters, closest_to, only_market=market)
+    )
 
 
 _BASIS_WORDS = {
@@ -342,6 +364,7 @@ def _for_player(
     limits: list[str],
     sheet_filters: bool,
     state: str | None = None,
+    market: str | None = None,
 ) -> ToolOutput:
     players = matchup.get("players") or []
     candidates = [Candidate(p["name"], p.get("tricode"), p.get("canonical_id")) for p in players]
@@ -361,7 +384,7 @@ def _for_player(
     )
     # The game's state ("final", "live", ...) is the Slate's own; the card's header shows it.
     game = {**header, "state": state} if state else header
-    return _player_output(matchup, row, {"game": game}, limits, sheet_filters)
+    return _player_output(matchup, row, {"game": game}, limits, sheet_filters, only_market=market)
 
 
 def _player_output(
@@ -371,20 +394,28 @@ def _player_output(
     limits: list[str],
     sheet_filters: bool,
     closest_to: str | None = None,
+    only_market: str | None = None,
 ) -> ToolOutput:
     opponent = opponent_of(matchup, row.get("tricode"))
     markets = []
+    # Every market goes to the card, which switches between them; with `only_market` the text states
+    # only that one (crf04/statsplus#143), so the answer stays short while the card stays whole.
+    if only_market and only_market not in (row.get("scores") or {}):
+        limits = [*limits, f"{row['name']} has no {only_market} score in this Matchup."]
     for market in sorted((row.get("scores") or {}).keys(), key=market_sort_key):
         scores = row["scores"][market]
         season_window = scores.get("season") or {}
         season = season_score(season_window)
         last15 = season_score(scores.get("last_15") or {})
+        # The card shows Last 15 only when it disagrees; the text states it either way (crf04/statsplus#143).
+        last15_agrees = None
         if last15 and season and _same_direction(season["value"], last15["value"]):
-            last15 = None
+            last15, last15_agrees = None, last15
         entry: dict[str, Any] = {
             "market": market,
             "season": season,
             "last15": last15,
+            "last15_agrees": last15_agrees,
             "components": components_by_base(season_window),
             "drivers": _drivers(row, opponent, market, season_window, season, sheet_filters),
             "bases": _market_bases(row, opponent, market, season_window),
@@ -409,9 +440,15 @@ def _player_output(
         "bases": BASE_ORDER,
         "diet": diet_of(row),
         "markets": markets,
-        "limits": [*limits, SLICE_LIMIT, *_no_blend_limit(m["season"] for m in markets)],
+        "limits": [
+            *limits,
+            SLICE_LIMIT,
+            *_no_blend_limit(m["season"] for m in markets if not only_market or m["market"] == only_market),
+        ],
     }
-    return ToolOutput(data, _player_lines(data))
+    if only_market:
+        data["asked_market"] = only_market
+    return ToolOutput(data, _player_lines(data), reading=READING_PLAYER, card=True)
 
 
 SLICE_LIMIT = (
@@ -543,10 +580,17 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
         lines.append(f"Close names in the StatsPlus player list: {', '.join(d['suggestions'])}.")
     lines += _minutes_lines(p["last_10_minutes"])
     lines += _diet_lines(d["diet"])
+    asked = d.get("asked_market")
+    if asked:
+        lines.append(f"Asked market: {asked}. The card carries every market; only {asked} is stated here.")
     for m in d["markets"]:
+        if asked and m["market"] != asked:
+            continue
         line = f"{m['market']}: Season {_cell_text(m['season'])}"
         if m["last15"]:
             line += f"; Last 15 disagrees: {_cell_text(m['last15'])}"
+        elif m.get("last15_agrees"):
+            line += f"; Last 15 agrees: {_cell_text(m['last15_agrees'])}"
         parts = []
         for base in d["bases"]:
             c = m["components"][base]
@@ -586,10 +630,12 @@ def _diet_lines(diet: list[dict[str, Any]]) -> list[str]:
 
     if not diet:
         return ["His Diet: none reported."]
-    lines = ["His Diet by Base, largest share first (league-average share in brackets):"]
+    lines = ["His Diet by Base, largest share first (league-average share and usage SD in brackets):"]
     for b in diet:
         slices = [
-            f"{s['slice']} {s['share']} (league {s['league_share'] or 'not reported'})" for s in b["slices"]
+            f"{s['slice']} {s['share']} (league {s['league_share'] or 'not reported'}"
+            f"{', ' + s['sd'] if s['sd'] else ''})"
+            for s in b["slices"]
         ]
         lines.append(f"  {b['base']}: {'; '.join(slices)}.")
     return lines
@@ -659,7 +705,7 @@ def _for_game(
         "teams": teams,
         "limits": limits + _no_blend_limit(cells),
     }
-    return ToolOutput(data, _game_lines(data))
+    return ToolOutput(data, _game_lines(data), reading=READING_TEAM)
 
 
 def _slice_text(s: dict[str, Any]) -> str:

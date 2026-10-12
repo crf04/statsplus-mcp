@@ -49,6 +49,10 @@ def description(sheet_filters: bool) -> str:
     return _DESCRIPTION.format(chain=CHAIN_SHEET if sheet_filters else CHAIN_NEAREST)
 
 
+READING = (
+    "Reading: say which games or teams dominate and name 3-4 players with the one slice behind each; the "
+    "per-player lists are reference. End by offering one next step. Under 150 words, no extra sections."
+)
 TOP_PLAYERS = 10
 # The Slate ranks points only for now; every other market is read per player through get_matchup.
 MARKET = "PTS"
@@ -146,7 +150,15 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
     # The Slate's own block is carried as received; the footer renders from it and every game's
     # Matchup block: the Publications the Matchups read and every source.
     reads = [block_of(slate), *blocks]
-    return ToolOutput(data, _lines(data), degraded=degraded, provenance=raw_block(slate), as_of=merged(reads))
+    return ToolOutput(
+        data,
+        _lines(data),
+        degraded=degraded,
+        provenance=raw_block(slate),
+        as_of=merged(reads),
+        reading=READING,
+        card=True,
+    )
 
 
 def _player(
@@ -301,6 +313,10 @@ def _base_line(b: dict[str, Any], opponent: str | None) -> str:
 
 
 def _slice_text(s: dict[str, Any], opponent: str | None) -> str:
+    # His usage SD sits next to his share, before the opponent's numbers, so it is never read as theirs.
+    sd = f"{s['sd']}; " if s["sd"] else ""
     if s["opponent_rank"] is None:
-        return f"{s['slice']} {s['share']} (no opponent row)"
-    return f"{s['slice']} {s['share']} ({opponent} ranks {s['opponent_rank']}, {s['vs_league']} vs league)"
+        return f"{s['slice']} {s['share']} ({sd}no opponent row)"
+    return (
+        f"{s['slice']} {s['share']} ({sd}{opponent} ranks {s['opponent_rank']}, {s['vs_league']} vs league)"
+    )

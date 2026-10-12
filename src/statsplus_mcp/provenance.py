@@ -46,7 +46,7 @@ NO_AGE = "age not reported"
 # A source read at a known time with no status: the backend gave no verdict (e.g. one player-pool
 # provider answered and another did not), so its age is stated and no verdict is invented.
 NO_VERDICT = "freshness not reported"
-STALE_ADVICE = "State this in the same sentence as any fact drawn from them."
+STALE_ADVICE = "State this once, in a closing line of any answer that uses them."
 
 
 def raw_block(body: dict[str, Any] | None) -> dict[str, Any] | None:

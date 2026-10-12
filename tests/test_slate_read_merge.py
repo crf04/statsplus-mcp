@@ -43,7 +43,7 @@ async def test_one_publication_read_twice_keeps_the_older_days_warning(call):
     data = await slate(call, [[first], [second]])
     assert data["data_as_of"] == [
         "Data as of the 2026-09-23 per-36 rates." + SOURCES,
-        "Stale: per-36 rates (2 days old). State this in the same sentence as any fact drawn from them.",
+        "Stale: per-36 rates (2 days old). State this once, in a closing line of any answer that uses them.",
     ]
     assert data["matchup_generation"] == [second]
 
@@ -92,7 +92,7 @@ async def test_unreported_age_remains_the_least_fresh_copy(call, unreported):
     assert data["matchup_generation"] == [second]
     assert data["data_as_of"] == [
         "Data as of the 2026-09-23 per-36 rates." + SOURCES,
-        "Stale: per-36 rates (age not reported). State this in the same sentence as any fact drawn from them.",
+        "Stale: per-36 rates (age not reported). State this once, in a closing line of any answer that uses them.",
     ]
 
 
@@ -103,5 +103,5 @@ async def test_freshness_label_beats_a_larger_reported_age(call):
     assert data["matchup_generation"] == [second]
     assert data["data_as_of"] == [
         "Data as of the 2026-09-23 per-36 rates." + SOURCES,
-        "Stale: per-36 rates (1 day old). State this in the same sentence as any fact drawn from them.",
+        "Stale: per-36 rates (1 day old). State this once, in a closing line of any answer that uses them.",
     ]

@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, strip_opening
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
 from statsplus_mcp.tools import matchup
@@ -83,7 +83,7 @@ async def test_parity_catches_a_rank_dropped_from_the_text(call):
     result = await call("get_slate", {"date": DATE})
     text = text_of(result)
     assert missing_from_text(result.structured_content, text) == []
-    dropped = text.replace("Isolation 14% (CHA ranks 25, +12% vs league)", "Isolation 14%")
+    dropped = text.replace("Isolation 14% (+0.1 SD; CHA ranks 25, +12% vs league)", "Isolation 14%")
     assert dropped != text
     assert any(
         m.startswith("$.top[0].bases[2].slices[1]: no line states all of")
@@ -136,7 +136,7 @@ async def test_structured_content_only_for_an_apps_client(call, key):
     plain = await call(tool_name(key), CALLS[key], apps=False)
     assert with_apps.structured_content is not None
     assert plain.structured_content is None
-    assert text_of(plain) == text_of(with_apps)
+    assert strip_opening(text_of(plain)) == strip_opening(text_of(with_apps))
 
 
 @pytest.mark.parametrize("key", list(CALLS))
@@ -321,9 +321,21 @@ async def test_slate_excludes_a_zero_score_as_not_favourable(call):
 async def test_slate_lists_every_diet_slice_largest_share_first(call):
     cade = _cade((await call("get_slate", {"date": DATE})).structured_content)
     assert _base(cade, "Shot types")["slices"] == [
-        {"slice": "Pull-ups", "share": "47%", "opponent_rank": 4, "vs_league": "-15%"},
-        {"slice": "Less Than 10 ft", "share": "35%", "opponent_rank": 22, "vs_league": "+8%"},
-        {"slice": "Catch & shoot", "share": "18%", "opponent_rank": 16, "vs_league": "+0.7%"},
+        {"slice": "Pull-ups", "share": "47%", "sd": "+0.7 SD", "opponent_rank": 4, "vs_league": "-15%"},
+        {
+            "slice": "Less Than 10 ft",
+            "share": "35%",
+            "sd": "+0.5 SD",
+            "opponent_rank": 22,
+            "vs_league": "+8%",
+        },
+        {
+            "slice": "Catch & shoot",
+            "share": "18%",
+            "sd": "+0.2 SD",
+            "opponent_rank": 16,
+            "vs_league": "+0.7%",
+        },
     ]
     assert [(s["slice"], s["share"]) for s in _base(cade, "Shot zones")["slices"]] == [
         ("Restricted area", "31%"),
@@ -355,6 +367,7 @@ async def test_slate_picks_each_slices_row_by_the_driver_rule(call):
     assert _slice(cade, "Play types", "Misc") == {
         "slice": "Misc",
         "share": "14%",
+        "sd": "+0.1 SD",
         "opponent_rank": 14,
         "vs_league": "-2%",
     }
@@ -364,6 +377,7 @@ async def test_slate_picks_each_slices_row_by_the_driver_rule(call):
     assert _slice(cade, "Play types", "Handoff") == {
         "slice": "Handoff",
         "share": "5%",
+        "sd": "-0.1 SD",
         "opponent_rank": 30,
         "vs_league": "+19%",
     }
@@ -385,17 +399,19 @@ async def test_slate_slice_without_an_opponent_row_has_no_rank(call):
     assert _slice(cade, "Play types", "Cut") == {
         "slice": "Cut",
         "share": "2%",
+        "sd": "-0.2 SD",
         "opponent_rank": None,
         "vs_league": None,
     }
     assert _slice(cade, "Play types", "Handoff") == {
         "slice": "Handoff",
         "share": "5%",
+        "sd": "-0.1 SD",
         "opponent_rank": 12,
         "vs_league": "-5%",
     }
     text = text_of(result)
-    assert "Cut 2% (no opponent row)" in text and "None" not in text
+    assert "Cut 2% (-0.2 SD; no opponent row)" in text and "None" not in text
     assert missing_from_text(result.structured_content, text) == []
 
 
@@ -604,7 +620,7 @@ async def test_matchup_ranks_pass_through_with_30_allowing_the_most(call):
     assert data["markets"][0]["drivers"][0]["opponent_rank"] == raw["PRBallHandler:PTS"] == 26
 
 
-async def test_last15_only_when_it_disagrees(call):
+async def test_last15_the_card_shows_only_when_it_disagrees_the_text_always(call):
     matchup = load("matchup-0022501151.json")
     cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
     cade["scores"]["PTS"]["last_15"] = {
@@ -622,8 +638,14 @@ async def test_last15_only_when_it_disagrees(call):
     result = await call("get_matchup", CALLS["get_matchup"], via=transport)
     markets = {m["market"]: m for m in result.structured_content["markets"]}
     assert markets["PTS"]["last15"] == {"value": -0.03, "label": "-3% vs league (unfavourable)", "thin": True}
-    assert markets["AST"]["last15"] is None  # agrees with Season, so it is left out
+    assert markets["AST"]["last15"] is None  # agrees with Season, so the card leaves it out
+    assert markets["AST"]["last15_agrees"] == {
+        "value": 0.02,
+        "label": "+2% vs league (favourable)",
+        "thin": False,
+    }
     assert "Last 15 disagrees: -3% vs league (unfavourable) [thin sample]" in text_of(result)
+    assert "Last 15 agrees: +2% vs league (favourable)" in text_of(result)  # the text states it either way
 
 
 async def test_matchup_ambiguous_player_returns_needs_choice(call):
@@ -701,7 +723,7 @@ async def test_a_date_or_a_game_keeps_the_dated_matchup(call, transport, argumen
 
 async def test_unscheduled_first_line_names_it_and_its_as_of_date(call):
     result = await call("get_matchup", UNSCHEDULED)
-    first = text_of(result).splitlines()[0]
+    first = strip_opening(text_of(result)).splitlines()[0]
     assert first.startswith("Unscheduled Matchup (no scheduled game), data as of 2026-04-14")
     assert "Cade Cunningham (DET) vs CHA" in first
     data = result.structured_content
@@ -761,7 +783,7 @@ async def test_unscheduled_closest_match_player_is_disclosed(call, transport):
     data = result.structured_content
     assert data["player"]["name"] == "Cade Cunningham"
     assert data["player"]["closest_match_to"] == "Cade Cuningham"
-    first = text_of(result).splitlines()[0]
+    first = strip_opening(text_of(result)).splitlines()[0]
     assert 'the closest match to "Cade Cuningham"' in first
     # As game logs do: a limit that it is not the name asked for, and close names to choose from.
     assert data["suggestions"] == ["Cade Cunningham"]
@@ -857,8 +879,10 @@ async def test_unscheduled_team_mode_shows_that_team_against_the_opponent(call, 
     assert det["top_scores"][0]["player"] == "Cade Cunningham"
     assert len(det["opponent_softest"]) == 3 and len(det["opponent_toughest"]) == 3
     text = text_of(result)
-    assert text.splitlines()[0].startswith(
-        "Unscheduled Matchup (no scheduled game), data as of 2026-04-14: DET vs CHA"
+    assert (
+        strip_opening(text)
+        .splitlines()[0]
+        .startswith("Unscheduled Matchup (no scheduled game), data as of 2026-04-14: DET vs CHA")
     )
     assert data["participants_basis"] == "every current-season roster player with a Diet (Athlete Catalog)"
     assert "Players: every current-season roster player with a Diet (Athlete Catalog)." in text
@@ -895,7 +919,7 @@ async def test_unscheduled_offseason_is_the_completed_season_not_hindsight(call)
     assert "Limit: Defense and Diets are the completed 2025-26 season, the latest data." in text
     assert "hindsight" not in text.casefold()
     # The first line, not only a trailing limit, tells Claude what to say.
-    first = text.splitlines()[0]
+    first = strip_opening(text).splitlines()[0]
     assert "vs CHA, completed 2025-26 season (Season defense" in first
     assert (
         "In your answer, call this an Unscheduled Matchup and say its data is the completed 2025-26 season; "
@@ -908,12 +932,12 @@ async def test_unscheduled_latest_windows_are_not_called_a_completed_season(call
     assert "completed" not in text and "hindsight" not in text.casefold()
     assert (
         "say its data is the 2025-26 season; it is not a game, a projection or a prediction."
-        in (text.splitlines()[0])
+        in (strip_opening(text).splitlines()[0])
     )
 
 
 async def test_unscheduled_heading_states_every_as_of_date(call):
-    first = text_of(await call("get_matchup", UNSCHEDULED)).splitlines()[0]
+    first = strip_opening(text_of(await call("get_matchup", UNSCHEDULED))).splitlines()[0]
     assert (
         "2025-26 season (Season defense 2026-04-14, Last 15 defense none, player Diets 2026-04-14)" in first
     )
@@ -924,7 +948,7 @@ async def test_unscheduled_as_of_falls_back_when_a_window_is_missing(call):
         body["as_of"].update(season_defense=None, last_15_defense="2026-04-12", player_diets="2026-04-13")
 
     result = await call("get_matchup", UNSCHEDULED, via=_unscheduled_with(dated))
-    first = text_of(result).splitlines()[0]
+    first = strip_opening(text_of(result)).splitlines()[0]
     assert first.startswith("Unscheduled Matchup (no scheduled game), data as of 2026-04-13:")
     assert "Season defense none, Last 15 defense 2026-04-12, player Diets 2026-04-13)" in first
 
@@ -1280,7 +1304,7 @@ async def test_game_logs_exact_name_is_not_disclosed(call, transport):
     assert data["player"] == {"name": "Cade Cunningham", "team": "DET", "name_confirmed": True}
     assert "suggestions" not in data
     assert NAME_DISCLOSURE not in text and "closest match" not in text
-    assert text.startswith("Cade Cunningham (DET) game logs")
+    assert strip_opening(text).startswith("Cade Cunningham (DET) game logs")
 
 
 async def test_game_logs_typo_resolved_by_the_backend_is_disclosed(call, transport):
@@ -1296,7 +1320,7 @@ async def test_game_logs_typo_resolved_by_the_backend_is_disclosed(call, transpo
     }
     assert any(limit.startswith(NAME_DISCLOSURE) for limit in data["limits"])
     assert data["suggestions"] == ["Jalen Brunson", "Jalen Duren", "Jaylen Brown"]
-    assert text.startswith('Game logs for the closest match to "Jalen Brunsen" (DET)')
+    assert strip_opening(text).startswith('Game logs for the closest match to "Jalen Brunsen" (DET)')
     assert f"{NAME_DISCLOSURE}, not necessarily" in text
     assert "Close names in the StatsPlus player list: Jalen Brunson, Jalen Duren, Jaylen Brown." in text
     assert "Jalen Brunsen (" not in text  # never presented as the player the logs belong to
@@ -1807,3 +1831,8 @@ async def test_target_conditions_spell_every_field_and_share_one_roster_read(cal
     assert "4242" not in text and "4242" not in json.dumps(data)
     assert transport.paths().count("/api/teams/CHA/season-minutes") == 1
     assert missing_from_text(data, text) == []
+
+
+async def test_slate_states_each_slices_usage_sd_with_its_rank(call):
+    text = text_of(await call("get_slate", {"date": DATE}))
+    assert "Pull-ups 47% (+0.7 SD; CHA ranks 4, -15% vs league)" in text

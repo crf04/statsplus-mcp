@@ -17,6 +17,7 @@ from statsplus_mcp.vocabulary import (
     matchup_rank,
     row_metric,
     score_label,
+    sd_text,
     share_text,
     slice_label,
     split_row_key,
@@ -120,6 +121,16 @@ def diet_shares(player: dict[str, Any], base: str) -> dict[str, float]:
     return shares
 
 
+def diet_sds(player: dict[str, Any], base: str) -> dict[str, str | None]:
+    """The backend's usage z-score per slice, as `sd_text`; None when the backend sends none."""
+
+    sds = {}
+    for fact in (player.get("diet_shares") or {}).get(base) or []:
+        sigma = (fact.get("season") or {}).get("sigma_deviation")
+        sds[fact["key"]] = sd_text(None if sigma is None else float(sigma))
+    return sds
+
+
 def _market_rows(opponent: dict[str, Any], base: str, market: str) -> list[dict[str, Any]]:
     """The opponent's Defense Sheet rows in a Base that bear on a market and carry a rank and a % vs league."""
 
@@ -182,11 +193,13 @@ def diet_of(player: dict[str, Any]) -> list[dict[str, Any]]:
             for fact in (player.get("diet_shares") or {}).get(base) or []
         }
         shares = diet_shares(player, base)
+        sds = diet_sds(player, base)
         slices = [
             {
                 "slice": slice_label(base, key),
                 "share": share_text(shares[key]),
                 "league_share": share_text(None if league[key] is None else float(league[key])),
+                "sd": sds[key],
             }
             for key in diet_order(player, base)
         ]
@@ -207,6 +220,7 @@ def diet_slices(
 
     rows = _market_rows(opponent, base, market) if opponent else []
     shares = diet_shares(player, base)
+    sds = diet_sds(player, base)
     slices = []
     for key in diet_order(player, base):
         mine = [r for r in rows if split_row_key(r["key"])[0] == key]
@@ -216,6 +230,7 @@ def diet_slices(
             {
                 "slice": slice_label(base, key),
                 "share": share_text(shares[key]),
+                "sd": sds[key],
                 "opponent_rank": matchup_rank(row["season"]["rank"]) if row else None,
                 "vs_league": vs_league_text(row["season"]["percent_vs_league_average"]) if row else None,
             }

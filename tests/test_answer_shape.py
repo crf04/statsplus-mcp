@@ -1,0 +1,124 @@
+"""The answer shape (crf04/statsplus#143, decisions 3-13): server instructions, a `Reading:` first line on
+Slate, Matchup and game-log results, and the card line for clients that render the card."""
+
+from __future__ import annotations
+
+import pytest
+from mcp import Client
+
+from conftest import APPS
+from fixture_api import NOW
+from statsplus_mcp.ops.cache import SharedCache
+
+pytestmark = pytest.mark.anyio
+
+ANSWER_SHAPE = (
+    "How to answer: answer only the market asked; with none named, answer points (PTS), then one line "
+    "listing any other market whose Season score is beyond ±5% vs league. For one player's Matchup, open "
+    "with the score and its label, then one bullet per Base the market has (for points: Shot types, Shot "
+    "zones and Play types, whose equal average is the points score); a market scored only by Traditional is "
+    "one line: score, opponent rank, % vs league. In each bullet name his two largest slices by share, each "
+    "with his share, the opponent's rank and % vs league; tag a slice as his signature, with its SD, only "
+    "when his usage is at least +1 SD above league. Add a Minutes line "
+    "only when his season minutes average is already in the conversation and his last-10 average differs "
+    "from it by more than 4. Always add a one-line Last 15: its score when given (Play types has no Last "
+    "15), otherwise that it is unavailable. For a Slate, say which games or teams dominate and name 3-4 "
+    "players with the one slice behind each, without usage SD or usage-outlier language; never re-list the "
+    "Slate, and mention players left out for thin scores only when asked or when a player the user named "
+    "was left out. For game logs, give the filtered vs "
+    "season average, the per-36 change and the games over the line, and call fewer than 8 games thin. "
+    "Follow-ups are short prose that build on results already in the conversation without repeating them; "
+    "call a tool again when the player, date or market changes. End with one offered next step. "
+    "Keep a Matchup or Slate answer under 150 words and a follow-up under 120. Add no sections beyond these: "
+    "no strategy, scheme or coaching explanations, no 'what it means' or 'why this might happen', and no "
+    "'lean', 'smash' or 'spot' wording. Put limits in one short closing line, never a caveats section. Answer "
+    "only what was asked; run an extra comparison only after offering it and the user accepting."
+)
+READING_PLAYER = (
+    "Reading: answer the asked market (points when none is named): its score, one bullet per Base naming his "
+    "two largest slices by share; the other markets and slices are reference. End by offering one next step. Under 150 words, no extra sections."
+)
+READING_TEAM = (
+    "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest "
+    "is reference. End by offering one next step. Under 150 words, no extra sections."
+)
+READING_SLATE = (
+    "Reading: say which games or teams dominate and name 3-4 players with the one slice behind each; the "
+    "per-player lists are reference. End by offering one next step. Under 150 words, no extra sections."
+)
+READING_LOGS = (
+    "Reading: give the filtered vs season average, the per-36 change and the games over the line; fewer "
+    "than 8 games is thin. The game list is reference. End by offering one next step. Under 150 words, no extra sections."
+)
+CARD_LINE = "The user sees this answer's card with the full breakdown; do not restate its lists or tables."
+
+SLATE = ("get_slate", {"date": "2026-04-10"})
+PLAYER = ("get_matchup", {"game": "DET @ CHA", "date": "2026-04-10", "player": "Cade Cunningham"})
+TEAM = ("get_matchup", {"game": "DET @ CHA", "date": "2026-04-10"})
+LOGS = ("query_game_logs", {"player": "Cade Cunningham"})
+
+
+def _lines(result):
+    return result.content[0].text.splitlines()
+
+
+@pytest.mark.parametrize("hide_data_age", [False, True])
+@pytest.mark.parametrize("sheet_filters", [False, True])
+async def test_the_server_instructions_carry_the_answer_shape(
+    server_for, transport, sheet_filters, hide_data_age
+):
+    async with Client(server_for(transport, sheet_filters=sheet_filters, hide_data_age=hide_data_age)) as c:
+        told = c.instructions
+    assert ANSWER_SHAPE in told
+
+
+@pytest.mark.parametrize(
+    ("tool", "reading"),
+    [(SLATE, READING_SLATE), (PLAYER, READING_PLAYER), (TEAM, READING_TEAM), (LOGS, READING_LOGS)],
+    ids=["slate", "matchup-player", "matchup-team", "game-logs"],
+)
+@pytest.mark.parametrize("apps", [False, True])
+async def test_each_result_opens_with_its_reading_line(call, tool, reading, apps):
+    result = await call(*tool, apps=apps)
+    assert not result.is_error
+    assert _lines(result)[0] == reading
+
+
+async def test_the_unscheduled_matchup_opens_with_the_reading_too(call):
+    result = await call("get_matchup", {"player": "Cade Cunningham", "opponent": "Charlotte"})
+    assert _lines(result)[0] == READING_PLAYER
+
+
+@pytest.mark.parametrize("tool", [SLATE, PLAYER, LOGS], ids=["slate", "matchup-player", "game-logs"])
+async def test_an_apps_client_gets_the_card_line_second_and_a_text_only_client_never(call, tool):
+    with_card = await call(*tool, apps=True)
+    text_only = await call(*tool, apps=False)
+    assert _lines(with_card)[1] == CARD_LINE
+    assert CARD_LINE not in text_only.content[0].text
+
+
+async def test_the_team_view_has_no_card_so_no_card_line(call):
+    result = await call(*TEAM, apps=True)
+    assert CARD_LINE not in result.content[0].text
+
+
+async def test_the_card_line_is_added_per_call_not_baked_into_the_cache(server_for, transport):
+    cache = SharedCache(clock=NOW.timestamp)
+    server = server_for(transport, cache=cache)
+    async with Client(server, extensions=[APPS]) as apps_client:
+        first = await apps_client.call_tool(*PLAYER)
+    async with Client(server) as text_client:
+        second = await text_client.call_tool(*PLAYER)
+    assert _lines(first)[1] == CARD_LINE
+    assert CARD_LINE not in second.content[0].text
+    assert _lines(second)[0] == READING_PLAYER
+
+
+async def test_errors_and_needs_choice_carry_no_reading(call):
+    ambiguous = await call("get_matchup", {"player": "Ball", "opponent": "Charlotte"})
+    missing = await call("get_matchup", {"game": "NOPE @ NOPE", "date": "2026-04-10"})
+    bad_date = await call("get_slate", {"date": "not-a-date"})
+    assert ambiguous.structured_content["needs_choice"] == [{"name": "LaMelo Ball"}, {"name": "Lonzo Ball"}]
+    for result in (ambiguous, missing, bad_date):
+        assert "Reading:" not in result.content[0].text
+        assert CARD_LINE not in result.content[0].text

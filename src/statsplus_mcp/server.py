@@ -47,12 +47,35 @@ _INSTRUCTIONS = (
     "StatsPlus reports NBA matchup facts from the user's own StatsPlus account; it never predicts. "
     "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
     "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
-    "mean. Limits come back as data: say them in the same sentence as the number. {age}The "
+    "mean. Limits come back as data: say them in the same sentence as the number. {age}{answer}The "
     "statsplus://vocabulary resource has the glossary and filter table."
 )
 DATA_AGE = (
-    "Answers end with a 'Data as of' line; when it names a stale or unavailable group, say so in the same "
-    "sentence as any fact drawn from that group (e.g. 'these play-type shares are 9 days old'). "
+    "Answers end with a 'Data as of' line. Close your answer with one italic line giving the age of only the "
+    "stale or unavailable data groups the answer used (e.g. '*Play-type shares are 9 days old.*'); on a "
+    "follow-up, say 'same data age as above' unless the ages changed. "
+)
+ANSWER_SHAPE = (
+    "How to answer: answer only the market asked; with none named, answer points (PTS), then one line "
+    "listing any other market whose Season score is beyond ±5% vs league. For one player's Matchup, open "
+    "with the score and its label, then one bullet per Base the market has (for points: Shot types, Shot "
+    "zones and Play types, whose equal average is the points score); a market scored only by Traditional is "
+    "one line: score, opponent rank, % vs league. In each bullet name his two largest slices by share, each "
+    "with his share, the opponent's rank and % vs league; tag a slice as his signature, with its SD, only "
+    "when his usage is at least +1 SD above league. Add a Minutes line "
+    "only when his season minutes average is already in the conversation and his last-10 average differs "
+    "from it by more than 4. Always add a one-line Last 15: its score when given (Play types has no Last "
+    "15), otherwise that it is unavailable. For a Slate, say which games or teams dominate and name 3-4 "
+    "players with the one slice behind each, without usage SD or usage-outlier language; never re-list the "
+    "Slate, and mention players left out for thin scores only when asked or when a player the user named "
+    "was left out. For game logs, give the filtered vs "
+    "season average, the per-36 change and the games over the line, and call fewer than 8 games thin. "
+    "Follow-ups are short prose that build on results already in the conversation without repeating them; "
+    "call a tool again when the player, date or market changes. End with one offered next step. "
+    "Keep a Matchup or Slate answer under 150 words and a follow-up under 120. Add no sections beyond these: "
+    "no strategy, scheme or coaching explanations, no 'what it means' or 'why this might happen', and no "
+    "'lean', 'smash' or 'spot' wording. Put limits in one short closing line, never a caveats section. Answer "
+    "only what was asked; run an extra comparison only after offering it and the user accepting."
 )
 RANKS_SHEET = (
     f"Every opponent rank is on one scale: {RANK_SCALE}. To chain a Matchup driver into game logs, pass its "
@@ -67,7 +90,9 @@ RANKS_NEAREST = (
 
 def instructions(sheet_filters: bool, hide_data_age: bool = False) -> str:
     return _INSTRUCTIONS.format(
-        ranks=RANKS_SHEET if sheet_filters else RANKS_NEAREST, age="" if hide_data_age else DATA_AGE
+        ranks=RANKS_SHEET if sheet_filters else RANKS_NEAREST,
+        age="" if hide_data_age else DATA_AGE,
+        answer=ANSWER_SHAPE + " ",
     )
 
 
@@ -294,17 +319,38 @@ def build_server(
                 "against `opponent`. Ignored when `player` is given."
             ),
         ] = None,
+        market: Annotated[
+            matchup.Market | None,
+            Field(
+                description="With `player`: return only this market's block (his minutes and Diet stay). "
+                "Omit for every market. Ignored without a `player` (the team view)."
+            ),
+        ] = None,
     ) -> CallToolResult:
         async def work() -> ToolOutput:
             return await matchup.run(
-                await api(), game, date, player, opponent=opponent, team=team, sheet_filters=sheet_filters
+                await api(),
+                game,
+                date,
+                player,
+                opponent=opponent,
+                team=team,
+                sheet_filters=sheet_filters,
+                market=market,
             )
 
         return await call(
             ctx,
             date,
             tool="get_matchup",
-            arguments={"game": game, "date": date, "player": player, "opponent": opponent, "team": team},
+            arguments={
+                "game": game,
+                "date": date,
+                "player": player,
+                "opponent": opponent,
+                "team": team,
+                "market": market,
+            },
             cache_key=(
                 "get_matchup",
                 cache.resolve_date(date),
@@ -312,6 +358,7 @@ def build_server(
                 normalize_key_text(player),
                 normalize_key_text(opponent),
                 normalize_key_text(team),
+                market if player else None,  # the team view ignores it, so it must not split the cache
             ),
             work=work,
         )
