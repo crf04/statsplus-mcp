@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from difflib import get_close_matches
-from typing import Any
+from typing import Any, Literal
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import (
@@ -47,6 +47,10 @@ from statsplus_mcp.vocabulary import (
     vs_league_text,
 )
 
+Market = Literal[
+    "PTS", "REB", "AST", "3PM", "PRA", "PA", "PR", "RA", "FGA", "FG2A", "FG3A", "STL", "BLK", "STKS", "TOV"
+]
+
 _DESCRIPTION = (
     "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', and pass the Slate "
     "`date` (YYYY-MM-DD; omit for today). With `player`: per market, the Season Matchup Score (Last 15 only "
@@ -60,7 +64,9 @@ _DESCRIPTION = (
     "`team`): an Unscheduled Matchup, the same reading against that opponent's latest Defense Sheet with no "
     "scheduled game; use it whenever the user names an opponent but no game or date. Scores are labelled on the value; positive = more of the "
     "stat = favourable (for TOV, more turnovers). An ambiguous player returns `needs_choice` instead of data. Cannot answer: picks, predictions "
-    "or probabilities; how he actually played (use query_game_logs); injuries or lines the backend lacks."
+    "or probabilities; how he actually played (use query_game_logs); injuries or lines the backend lacks. "
+    "Pass `market` with a `player` to get only that market's block (his minutes and Diet stay); omit it for "
+    "every market. Ignored without a `player` (the team view)."
 )
 CHAIN_SHEET = (
     "the row reference `row` (sheet:<base>:<row key>). Pass `row` straight to query_game_logs' `vs` to rank "
@@ -89,9 +95,10 @@ async def run(
     opponent: str | None = None,
     team: str | None = None,
     sheet_filters: bool = False,
+    market: str | None = None,
 ) -> ToolOutput:
     if game is None and date is None and opponent:
-        return await _unscheduled(api, player, team, opponent, sheet_filters)
+        return await _unscheduled(api, player, team, opponent, sheet_filters, market)
     if game is None:
         game = " vs ".join(t for t in (team, opponent) if t)
     if not game:
@@ -123,7 +130,7 @@ async def run(
     limits = matchup_limits(matchup)
     if player:
         state = (match.game.get("status") or {}).get("state")
-        return read_from(matchup, _for_player(matchup, header, player, limits, sheet_filters, state))
+        return read_from(matchup, _for_player(matchup, header, player, limits, sheet_filters, state, market))
     return read_from(matchup, _for_game(matchup, {"game": header}, limits, sheet_filters))
 
 
@@ -145,7 +152,12 @@ NOT_APPLICABLE = (
 
 
 async def _unscheduled(
-    api: StatsPlusAPI, player: str | None, team: str | None, opponent: str, sheet_filters: bool
+    api: StatsPlusAPI,
+    player: str | None,
+    team: str | None,
+    opponent: str,
+    sheet_filters: bool,
+    market: str | None = None,
 ) -> ToolOutput:
     """A player, or a team's players, against one opponent's latest Defense Sheet, with no Slate game."""
 
@@ -228,7 +240,9 @@ async def _unscheduled(
     if row is None:
         output = ToolOutput({"player_not_found": found}, [f"StatsPlus returned no Matchup row for {found}."])
         return read_from(matchup, output)
-    return read_from(matchup, _player_output(matchup, row, context, limits, sheet_filters, closest_to))
+    return read_from(
+        matchup, _player_output(matchup, row, context, limits, sheet_filters, closest_to, only_market=market)
+    )
 
 
 _BASIS_WORDS = {
@@ -342,6 +356,7 @@ def _for_player(
     limits: list[str],
     sheet_filters: bool,
     state: str | None = None,
+    market: str | None = None,
 ) -> ToolOutput:
     players = matchup.get("players") or []
     candidates = [Candidate(p["name"], p.get("tricode"), p.get("canonical_id")) for p in players]
@@ -361,7 +376,7 @@ def _for_player(
     )
     # The game's state ("final", "live", ...) is the Slate's own; the card's header shows it.
     game = {**header, "state": state} if state else header
-    return _player_output(matchup, row, {"game": game}, limits, sheet_filters)
+    return _player_output(matchup, row, {"game": game}, limits, sheet_filters, only_market=market)
 
 
 def _player_output(
@@ -371,10 +386,15 @@ def _player_output(
     limits: list[str],
     sheet_filters: bool,
     closest_to: str | None = None,
+    only_market: str | None = None,
 ) -> ToolOutput:
     opponent = opponent_of(matchup, row.get("tricode"))
     markets = []
-    for market in sorted((row.get("scores") or {}).keys(), key=market_sort_key):
+    asked = [only_market] if only_market else sorted((row.get("scores") or {}).keys(), key=market_sort_key)
+    if only_market and only_market not in (row.get("scores") or {}):
+        limits = [*limits, f"{row['name']} has no {only_market} score in this Matchup."]
+        asked = []
+    for market in asked:
         scores = row["scores"][market]
         season_window = scores.get("season") or {}
         season = season_score(season_window)

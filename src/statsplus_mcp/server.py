@@ -295,17 +295,38 @@ def build_server(
                 "against `opponent`. Ignored when `player` is given."
             ),
         ] = None,
+        market: Annotated[
+            matchup.Market | None,
+            Field(
+                description="With `player`: return only this market's block (his minutes and Diet stay). "
+                "Omit for every market. Ignored without a `player` (the team view)."
+            ),
+        ] = None,
     ) -> CallToolResult:
         async def work() -> ToolOutput:
             return await matchup.run(
-                await api(), game, date, player, opponent=opponent, team=team, sheet_filters=sheet_filters
+                await api(),
+                game,
+                date,
+                player,
+                opponent=opponent,
+                team=team,
+                sheet_filters=sheet_filters,
+                market=market,
             )
 
         return await call(
             ctx,
             date,
             tool="get_matchup",
-            arguments={"game": game, "date": date, "player": player, "opponent": opponent, "team": team},
+            arguments={
+                "game": game,
+                "date": date,
+                "player": player,
+                "opponent": opponent,
+                "team": team,
+                "market": market,
+            },
             cache_key=(
                 "get_matchup",
                 cache.resolve_date(date),
@@ -313,6 +334,7 @@ def build_server(
                 normalize_key_text(player),
                 normalize_key_text(opponent),
                 normalize_key_text(team),
+                market if player else None,  # the team view ignores it, so it must not split the cache
             ),
             work=work,
         )
