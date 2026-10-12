@@ -74,6 +74,9 @@ class Settings:
     base_url: str
     send_date_to: bool = False  # STATSPLUS_GAME_LOGS_DATE_TO: crf04/statsplus-backend#307 is deployed
     sheet_filters: bool = False  # STATSPLUS_SHEET_FILTERS: crf04/statsplus-backend#308 is deployed
+    hide_data_age: bool = (
+        False  # STATSPLUS_HIDE_DATA_AGE: no as-of footer, e.g. for a demo (crf04/statsplus#143)
+    )
     timeout_seconds: float = 20.0
 
     @classmethod
@@ -82,6 +85,7 @@ class Settings:
             base_url=os.environ.get("STATSPLUS_API_BASE_URL", ""),
             send_date_to=flag("STATSPLUS_GAME_LOGS_DATE_TO"),
             sheet_filters=flag("STATSPLUS_SHEET_FILTERS"),
+            hide_data_age=flag("STATSPLUS_HIDE_DATA_AGE"),
         )
 
 

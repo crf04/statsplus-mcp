@@ -24,7 +24,7 @@ def transport() -> FixtureTransport:
 def server_for():
     """build_server over the fixture transport.
 
-    `send_date_to` mirrors STATSPLUS_GAME_LOGS_DATE_TO and `sheet_filters` STATSPLUS_SHEET_FILTERS.
+    `send_date_to` mirrors STATSPLUS_GAME_LOGS_DATE_TO and `sheet_filters` STATSPLUS_SHEET_FILTERS, `hide_data_age` STATSPLUS_HIDE_DATA_AGE.
     """
 
     def build(
@@ -32,6 +32,7 @@ def server_for():
         *,
         send_date_to: bool = False,
         sheet_filters: bool = False,
+        hide_data_age: bool = False,
         limiter=None,
         cache=None,
         clock=NOW.timestamp,
@@ -41,6 +42,7 @@ def server_for():
             today=lambda: TODAY,
             clock=clock,
             sheet_filters=sheet_filters,
+            hide_data_age=hide_data_age,
             limiter=limiter,
             cache=cache,
         )
@@ -63,6 +65,7 @@ def call(server_for, transport):
         apps: bool = True,
         send_date_to: bool = False,
         sheet_filters: bool = False,
+        hide_data_age: bool = False,
         via=None,
         limiter=None,
         cache=None,
@@ -72,6 +75,7 @@ def call(server_for, transport):
             via or transport,
             send_date_to=send_date_to,
             sheet_filters=sheet_filters,
+            hide_data_age=hide_data_age,
             limiter=limiter,
             cache=cache,
             clock=clock,

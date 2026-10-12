@@ -47,10 +47,12 @@ _INSTRUCTIONS = (
     "StatsPlus reports NBA matchup facts from the user's own StatsPlus account; it never predicts. "
     "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
     "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
-    "mean. Limits come back as data: say them in the same sentence as the number. Answers end with a "
-    "'Data as of' line; when it names a stale or unavailable group, say so in the same sentence as any fact "
-    "drawn from that group (e.g. 'these play-type shares are 9 days old'). The "
+    "mean. Limits come back as data: say them in the same sentence as the number. {age}The "
     "statsplus://vocabulary resource has the glossary and filter table."
+)
+DATA_AGE = (
+    "Answers end with a 'Data as of' line; when it names a stale or unavailable group, say so in the same "
+    "sentence as any fact drawn from that group (e.g. 'these play-type shares are 9 days old'). "
 )
 RANKS_SHEET = (
     f"Every opponent rank is on one scale: {RANK_SCALE}. To chain a Matchup driver into game logs, pass its "
@@ -63,8 +65,10 @@ RANKS_NEAREST = (
 )
 
 
-def instructions(sheet_filters: bool) -> str:
-    return _INSTRUCTIONS.format(ranks=RANKS_SHEET if sheet_filters else RANKS_NEAREST)
+def instructions(sheet_filters: bool, hide_data_age: bool = False) -> str:
+    return _INSTRUCTIONS.format(
+        ranks=RANKS_SHEET if sheet_filters else RANKS_NEAREST, age="" if hide_data_age else DATA_AGE
+    )
 
 
 DateArg = Annotated[
@@ -120,6 +124,7 @@ def build_server(
     today: Callable[[], Date] = Date.today,
     clock: Callable[[], float] = time.time,
     sheet_filters: bool | None = None,
+    hide_data_age: bool | None = None,
     limiter: RateLimiter | None = None,
     cache: SharedCache | None = None,
     auth_server_provider: OAuthAuthorizationServerProvider | None = None,
@@ -128,6 +133,7 @@ def build_server(
     auth_error_text: Callable[[Exception], str] = lambda error: f"StatsPlus is not configured: {error}",
 ) -> MCPServer:
     """`sheet_filters` defaults to STATSPLUS_SHEET_FILTERS; it shapes the descriptions, so it is fixed here.
+    `hide_data_age` defaults to STATSPLUS_HIDE_DATA_AGE: no as-of footer, card footer or staleness rule.
 
     `limiter` and `cache` default to one process-wide `RateLimiter`/`SharedCache` (env-configured,
     real clock); tests inject their own with a fake clock to control caps and TTLs. `clock` is "now"
@@ -149,6 +155,8 @@ def build_server(
 
     if sheet_filters is None:
         sheet_filters = Settings.from_env().sheet_filters
+    if hide_data_age is None:
+        hide_data_age = Settings.from_env().hide_data_age
     limiter = limiter or RateLimiter()
     cache = cache or SharedCache(clock=clock)
     api_factory = api_factory or _owner_api_factory()
@@ -235,7 +243,9 @@ def build_server(
             response_size = len(error_text or "")
         else:
             now = datetime.fromtimestamp(clock(), tz=UTC)
-            result = to_result(output, structured=client_supports_apps(ctx), now=now)
+            result = to_result(
+                output, structured=client_supports_apps(ctx), now=now, data_age=not hide_data_age
+            )
             response_size = len(output.text) + (len(json.dumps(output.data)) if output.data else 0)
         log(response_size=response_size, cache_hit=cache_hit, outcome=outcome)
         return result
@@ -526,7 +536,7 @@ def build_server(
     # extension's tools at construction (crf04/statsplus#79).
     server = MCPServer(
         "StatsPlus",
-        instructions=instructions(sheet_filters),
+        instructions=instructions(sheet_filters, hide_data_age),
         extensions=[apps],
         auth_server_provider=auth_server_provider,
         auth=auth,
@@ -554,7 +564,7 @@ def build_server(
         mime_type="text/markdown",
     )
     def vocabulary() -> str:
-        return vocabulary_markdown(sheet_filters)
+        return vocabulary_markdown(sheet_filters, hide_data_age)
 
     return server
 
