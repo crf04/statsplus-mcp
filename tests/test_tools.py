@@ -83,7 +83,7 @@ async def test_parity_catches_a_rank_dropped_from_the_text(call):
     result = await call("get_slate", {"date": DATE})
     text = text_of(result)
     assert missing_from_text(result.structured_content, text) == []
-    dropped = text.replace("Isolation 14% (CHA ranks 25, +12% vs league, +0.1 SD)", "Isolation 14%")
+    dropped = text.replace("Isolation 14% (+0.1 SD; CHA ranks 25, +12% vs league)", "Isolation 14%")
     assert dropped != text
     assert any(
         m.startswith("$.top[0].bases[2].slices[1]: no line states all of")
@@ -411,7 +411,7 @@ async def test_slate_slice_without_an_opponent_row_has_no_rank(call):
         "vs_league": "-5%",
     }
     text = text_of(result)
-    assert "Cut 2% (no opponent row, -0.2 SD)" in text and "None" not in text
+    assert "Cut 2% (-0.2 SD; no opponent row)" in text and "None" not in text
     assert missing_from_text(result.structured_content, text) == []
 
 
@@ -1829,4 +1829,4 @@ async def test_target_conditions_spell_every_field_and_share_one_roster_read(cal
 
 async def test_slate_states_each_slices_usage_sd_with_its_rank(call):
     text = text_of(await call("get_slate", {"date": DATE}))
-    assert "Pull-ups 47% (CHA ranks 4, -15% vs league, +0.7 SD)" in text
+    assert "Pull-ups 47% (+0.7 SD; CHA ranks 4, -15% vs league)" in text
