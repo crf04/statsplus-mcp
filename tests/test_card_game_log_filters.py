@@ -43,3 +43,9 @@ async def test_the_card_shows_each_new_filter_and_the_teammate_explanation(call,
         assert f'<span class="chip main">{words}</span>' in html
     assert f"<p>{BASIS}</p>" in html
     assert bool(structured["games"]) == (via is None)
+
+
+async def test_the_card_does_not_show_the_chart_line_note(call):
+    structured = (await call("query_game_logs", ARGUMENTS)).structured_content
+    assert structured["line"]["note"].startswith("No posted line is used")
+    assert "No posted line" not in render_card("game-logs", structured)
