@@ -203,3 +203,13 @@ async def test_a_market_call_keeps_every_tile_and_opens_on_the_asked_market(call
     assert '<button type="button" class="tile mk on" data-market="REB" aria-pressed="true">' in html
     assert 'data-market="PTS"' in html and 'data-market="AST"' in html
     assert "REB Matchup Score" in html
+
+
+async def test_the_card_leaves_the_limits_to_the_tool_text(call):
+    result = await call("get_matchup", GAME)
+    limits = result.structured_content["limits"]
+    assert any("hindsight" in limit for limit in limits)
+    html = render_card("matchup", result.structured_content)
+    for limit in limits:
+        assert limit not in html
+    assert "hindsight" not in html

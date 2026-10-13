@@ -285,7 +285,6 @@
       <div class="comps" aria-label="Season Matchup Score by Base">${chips}${blend}</div>
       ${body}
       ${anyThin ? '<div class="key"><i></i>thin sample</div>' : ""}
-      <div class="foot rule" style="padding-top:8px">${(d.limits || []).map((l) => `<p>${esc(l)}</p>`).join("")}</div>
       ${window.sp.asOf(d)}`;
     if (restore && root.querySelector) {
       const strip = root.querySelector(".sstrip");
