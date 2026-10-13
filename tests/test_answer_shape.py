@@ -27,7 +27,8 @@ ANSWER_SHAPE = (
     "bottom 10 (least favourable) only when the user asks about unfavourable matchups, and from its top 10 "
     "otherwise; never re-list the "
     "Slate, and mention players left out for thin scores only when asked or when a player the user named "
-    "was left out. For game logs, give the filtered vs "
+    "was left out. A Slate looks ahead: its next step is one named player's full Matchup against that "
+    "opponent (get_matchup), never how he played that night. For game logs, give the filtered vs "
     "season average, the per-36 change and the games over the line, and call fewer than 8 games thin. "
     "Follow-ups are short prose that build on results already in the conversation without repeating them; "
     "call a tool again when the player, date or market changes. End with one offered next step. "
@@ -49,7 +50,8 @@ READING_TEAM = (
 READING_SLATE = (
     "Reading: say which games or teams dominate and name 3-4 players with the one slice behind each, from "
     "the bottom 10 only when the user asked about unfavourable matchups and from the top 10 otherwise; the "
-    "per-player lists are reference. End by offering one next step. Under 150 words, no extra sections."
+    "per-player lists are reference. End by offering one named player's full Matchup against that opponent "
+    "(get_matchup), never how he played that night. Under 150 words, no extra sections."
 )
 READING_LOGS = (
     "Reading: give the filtered vs season average, the per-36 change and the games over the line; fewer "
