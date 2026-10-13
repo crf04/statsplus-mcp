@@ -272,5 +272,5 @@ def test_the_glossary_defines_sd_as_his_share_against_the_leagues_distribution()
     assert (
         "- **SD**: how far his Diet share in a slice sits above (+) or below (-) the league's share, in "
         "standard deviations of the league's distribution of shares in that slice (a z-score from "
-        "StatsPlus, e.g. +1.6 SD)."
+        "CourtAI, e.g. +1.6 SD)."
     ) in text

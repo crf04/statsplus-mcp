@@ -49,7 +49,7 @@
   }).observe(document.documentElement);
 
   request("ui/initialize", {
-    appInfo: { name: document.title || "StatsPlus card", version: "0.1.0" },
+    appInfo: { name: document.title || "CourtAI card", version: "0.1.0" },
     appCapabilities: {},
     protocolVersion: PROTOCOL,
   }).then((result) => {

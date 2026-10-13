@@ -118,7 +118,7 @@ def build_remote_server(
         token = get_access_token()
         grant_id = (token.claims or {}).get("grant_id") if token else None
         if token is None or not grant_id:
-            raise RemoteAuthError("No signed-in StatsPlus grant for this request.")
+            raise RemoteAuthError("No signed-in CourtAI grant for this request.")
         cached = api_cache.get(grant_id)
         if cached is not None:
             return cached
@@ -166,7 +166,7 @@ def build_remote_server(
         # again. Surfaced as a tool error, since Streamable HTTP tool results carry outcomes as
         # data rather than a fresh HTTP status per call.
         auth_errors=(RemoteAuthError,),
-        auth_error_text=lambda error: f"StatsPlus sign-in is required or was revoked: {error}",
+        auth_error_text=lambda error: f"CourtAI sign-in is required or was revoked: {error}",
     )
 
     @server.custom_route("/login", methods=["GET"])

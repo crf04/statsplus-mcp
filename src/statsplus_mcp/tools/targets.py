@@ -19,7 +19,7 @@ from statsplus_mcp.vocabulary import (
 )
 
 DESCRIPTION = (
-    "The signed-in user's own StatsPlus Targets (an opponent plus Diet-share Qualifiers) resolved against a "
+    "The signed-in user's own CourtAI Targets (an opponent plus Diet-share Qualifiers) resolved against a "
     "Slate: which Targets' opponents play that date, and which opposing players fit every Qualifier, with "
     "their Diet shares, the league average share and the opponent's rank on each Qualifier's slice (1-30, "
     "30 = allows the most). `date` is the Slate date (YYYY-MM-DD); omit it for today. Cannot answer: picks, "

@@ -362,7 +362,7 @@ async def test_the_backends_invalid_input_comes_back_as_a_tool_error(call):
     result = await call("backtest_draft_target", DRAFT, via=refusing)
 
     assert result.is_error
-    assert text_of(result) == "StatsPlus returned an error (400 invalid_input): Unknown slice."
+    assert text_of(result) == "CourtAI returned an error (400 invalid_input): Unknown slice."
 
 
 async def test_the_vocabulary_lists_every_qualifier_slice_with_its_label(server_for, transport):
@@ -434,7 +434,7 @@ async def test_the_backends_echoed_preferences_win(call):
 NO_DEFENDER = {"opponent": "OKC", "qualifiers": [CORNER_3]}
 PAST = "Today: no fit count, because a 2025-26 Backtest says nothing about today's players."
 UNSENT = (
-    "Today: StatsPlus sent no fit count (OKC may have no game on the current Slate, or this Backtest read "
+    "Today: CourtAI sent no fit count (OKC may have no game on the current Slate, or this Backtest read "
     "retained data, which says nothing about today's players)."
 )
 
@@ -560,7 +560,7 @@ async def test_season_unavailable_is_an_error_never_an_empty_backtest(call, path
 
     assert result.is_error
     assert text_of(result) == (
-        "That season's data is unavailable, so there is no Backtest to report: StatsPlus cannot read the "
+        "That season's data is unavailable, so there is no Backtest to report: CourtAI cannot read the "
         f"2025-26 {stream} data. This is not a finding that nobody fits."
     )
 
@@ -573,7 +573,7 @@ async def test_an_unavailable_2026_27_points_to_the_default_season(call, publish
 
     assert result.is_error
     assert text_of(result) == (
-        "That season's data is unavailable, so there is no Backtest to report: StatsPlus cannot read the "
+        "That season's data is unavailable, so there is no Backtest to report: CourtAI cannot read the "
         "2026-27 grouped_shot_types data. The 2025-26 default season may be read by omitting `season`. This "
         "is not a finding that nobody fits."
     )
@@ -586,7 +586,7 @@ async def test_an_unavailable_default_season_points_nowhere(call):
     result = await call("backtest_draft_target", NO_DEFENDER, via=via)
 
     assert text_of(result) == (
-        "That season's data is unavailable, so there is no Backtest to report: StatsPlus cannot read the "
+        "That season's data is unavailable, so there is no Backtest to report: CourtAI cannot read the "
         "2025-26 grouped_shot_types data. This is not a finding that nobody fits."
     )
 

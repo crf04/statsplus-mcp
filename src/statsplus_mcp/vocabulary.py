@@ -501,7 +501,7 @@ def vs_league_text(percent: float | None) -> str | None:
 EMPTY_SLATE = (
     "In your answer, say there are no games and end by offering an Unscheduled Matchup, for example: "
     '"I can still show how any player or team matches up against any opponent." (get_matchup with '
-    "`opponent` and no `date` or `game`; no scheduled game needed). StatsPlus has no games on that date "
+    "`opponent` and no `date` or `game`; no scheduled game needed). CourtAI has no games on that date "
     "(for example, in the offseason). Do not guess another date. For a specific game, ask the user which "
     "Slate date they mean; past Slates, such as last season's, can be read by date."
 )
@@ -557,7 +557,7 @@ def season_for_date(iso_date: str) -> str:
 
 def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False) -> str:
     lines = [
-        "# StatsPlus vocabulary",
+        "# CourtAI vocabulary",
         "",
         "## Glossary",
         "",
@@ -577,7 +577,7 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         "- **Diet share**: the share of a player's own volume in one slice of a Base (e.g. 37% of his"
         " possessions are PnR ball handler).",
         "- **SD**: how far his Diet share in a slice sits above (+) or below (-) the league's share, in standard"
-        " deviations of the league's distribution of shares in that slice (a z-score from StatsPlus, e.g."
+        " deviations of the league's distribution of shares in that slice (a z-score from CourtAI, e.g."
         " +1.6 SD).",
         "- **Thin**: the evidence behind a number is too slight to lean on. Thin numbers are flagged, never hidden.",
         "- **Target**: a user's saved opponent plus Qualifiers (Diet share thresholds). A player who meets"
@@ -595,10 +595,10 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
             if hide_data_age
             else [
                 "- **As of / stale**: every answer ends with the date of the data it was read from (its"
-                " Publications' cutoff dates, US Eastern). **Stale** means StatsPlus's own freshness rule says that"
+                " Publications' cutoff dates, US Eastern). **Stale** means CourtAI's own freshness rule says that"
                 " data is older than it should be; the line gives its age. **Unavailable** means the data is missing,"
                 " not old. Schedule, player pool and injuries are not Publications and are stated with their own"
-                " retrieval age; **freshness not reported** after that age means StatsPlus read the source then but gave"
+                " retrieval age; **freshness not reported** after that age means CourtAI read the source then but gave"
                 " it no fresh or stale verdict (e.g. one player-pool provider answered and another did not)."
             ]
         ),
@@ -640,7 +640,7 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         "",
         "## What the tools cannot answer",
         "",
-        '- Picks, predictions or probabilities ("will he hit the over?"). StatsPlus reports facts; give the'
+        '- Picks, predictions or probabilities ("will he hit the over?"). CourtAI reports facts; give the'
         " facts and decline the pick.",
         "- Injuries, posted lines or Last 15 defense for past Slates when the backend has none.",
         "- Opponent ranks as of a past date: game-log opponent ranks use the whole season as of today.",

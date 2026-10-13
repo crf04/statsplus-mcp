@@ -341,9 +341,9 @@ async def run(
     # A traded player's rows carry every team he played for; only a team he never
     # played for in these rows shows the backend picked a different namesake.
     if wanted_team and rows and wanted_team not in _teams(rows):
-        who = f"named {found.name}" if found.name else "StatsPlus matched"
+        who = f"named {found.name}" if found.name else "CourtAI matched"
         limits.append(
-            f"StatsPlus looks players up by name alone, and these logs are for the {team} player {who}, "
+            f"CourtAI looks players up by name alone, and these logs are for the {team} player {who}, "
             f"not the {wanted_team} one; a namesake cannot be selected by team."
         )
     teams_matched = sorted({g["opp"] for g in games if g["opp"]}) if filters else []
@@ -358,7 +358,7 @@ async def run(
         limits.append(f"The season averages also stop at {through} (inclusive), like the logs.")
     if date and not send_date_to and not (end and slate_day and end < slate_day):
         limits.append(
-            f"No cutoff: games on and after {date} are included, because the StatsPlus date cutoff (date_to) "
+            f"No cutoff: games on and after {date} are included, because the CourtAI date cutoff (date_to) "
             "is not enabled yet."
         )
 
@@ -460,9 +460,7 @@ async def _game_logs(api: StatsPlusAPI, name: str, params: list[tuple[str, str]]
         raise
 
 
-NAME_MATCHED_BY_STATSPLUS = (
-    "StatsPlus matched this name itself; these logs may be for the closest catalog name"
-)
+NAME_MATCHED_BY_STATSPLUS = "CourtAI matched this name itself; these logs may be for the closest catalog name"
 
 
 @dataclass
@@ -522,7 +520,7 @@ async def _fetch(
         return ToolOutput(
             {"player_not_found": name, "in_player_list": True, "season": season_words},
             [
-                f"{found.player.name} is in the StatsPlus player list, but StatsPlus has no game logs for "
+                f"{found.player.name} is in the CourtAI player list, but CourtAI has no game logs for "
                 f"them in {season_words}."
             ],
         )
@@ -534,7 +532,7 @@ async def _fetch(
             )
     suggestions = _suggestions(name, names)
     data: dict[str, Any] = {"player_not_found": name}
-    line = f'StatsPlus has no game logs for a player named "{name}".'
+    line = f'CourtAI has no game logs for a player named "{name}".'
     if suggestions:
         data["suggestions"] = suggestions
         line += f" Did you mean: {', '.join(suggestions)}?"
@@ -551,7 +549,7 @@ async def _checked(api: StatsPlusAPI, name: str, body: dict[str, Any]) -> _Found
             name,
             None,
             body,
-            [f'{NAME_MATCHED_BY_STATSPLUS}. The StatsPlus player list could not be read to check "{name}".'],
+            [f'{NAME_MATCHED_BY_STATSPLUS}. The CourtAI player list could not be read to check "{name}".'],
         )
     exact = next((n for n in names if normalize(n) == normalize(name)), None)
     if exact is not None:
@@ -560,7 +558,7 @@ async def _checked(api: StatsPlusAPI, name: str, body: dict[str, Any]) -> _Found
         name,
         None,
         body,
-        [f'{NAME_MATCHED_BY_STATSPLUS}. "{name}" is not a name in the StatsPlus player list.'],
+        [f'{NAME_MATCHED_BY_STATSPLUS}. "{name}" is not a name in the CourtAI player list.'],
         _suggestions(name, names),
         players=names,
     )
@@ -605,7 +603,7 @@ def _teammate_not_found(missing: list[str], players: list[str]) -> ToolOutput:
     data: dict[str, Any] = {"teammate_not_found": missing}
     lines = []
     for n in missing:
-        line = f'StatsPlus has no game logs for a teammate named "{n}".'
+        line = f'CourtAI has no game logs for a teammate named "{n}".'
         if n in suggestions:
             line += f" Did you mean: {', '.join(suggestions[n])}?"
         lines.append(line)
@@ -784,12 +782,12 @@ def _lines(d: dict[str, Any]) -> list[str]:
     ]
     if not p["name"]:
         lines.append(
-            f'{NAME_MATCHED_BY_STATSPLUS}, not necessarily "{p["closest_match_to"]}"; StatsPlus does not say '
+            f'{NAME_MATCHED_BY_STATSPLUS}, not necessarily "{p["closest_match_to"]}"; CourtAI does not say '
             f'whom it picked. Do not present these as "{p["closest_match_to"]}"\'s logs; ask the user which '
             "player they mean if it matters."
         )
         if d.get("suggestions"):
-            lines.append(f"Close names in the StatsPlus player list: {', '.join(d['suggestions'])}.")
+            lines.append(f"Close names in the CourtAI player list: {', '.join(d['suggestions'])}.")
     for f in a["filters"]:
         name = f"row {f['row']}" if "row" in f else f["filter"]
         lines.append(f"Filter {name} (ranks {f['metric']}): {f['words']}.")
@@ -813,10 +811,10 @@ def _lines(d: dict[str, Any]) -> list[str]:
                     f' {NAME_MATCHED_BY_STATSPLUS}, not necessarily "{t["closest_match_to"]}"; do not present'
                     " it as that player."
                     if t["checked"]
-                    else f' The StatsPlus player list could not be read to check "{t["closest_match_to"]}".'
+                    else f' The CourtAI player list could not be read to check "{t["closest_match_to"]}".'
                 )
                 if t.get("suggestions"):
-                    line += f" Close names in the StatsPlus player list: {', '.join(t['suggestions'])}."
+                    line += f" Close names in the CourtAI player list: {', '.join(t['suggestions'])}."
             lines.append(line)
     if "teammate_basis" in a:
         lines.append(a["teammate_basis"])
@@ -827,7 +825,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
     thin = " [thin sample]" if 0 < len(games) < 5 else ""
     if games and avg:
         lines.append(
-            f"{avg['games']} games{thin}. Filtered averages (StatsPlus): "
+            f"{avg['games']} games{thin}. Filtered averages (CourtAI): "
             + "; ".join(f"{k} {_fmt(avg[k])}" for k in stats)
             + "."
         )
@@ -835,7 +833,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         lines.append("No games match.")
     if season:
         lines.append(
-            f"Season averages (StatsPlus, {season['games']} games): "
+            f"Season averages (CourtAI, {season['games']} games): "
             + "; ".join(f"{k} {_fmt(season[k])}" for k in stats)
             + "."
         )

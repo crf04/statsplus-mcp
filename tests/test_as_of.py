@@ -618,10 +618,10 @@ async def test_the_vocabulary_resource_explains_the_as_of_line(server_for, trans
     text = resource.contents[0].text
     assert (
         "- **As of / stale**: every answer ends with the date of the data it was read from (its "
-        "Publications' cutoff dates, US Eastern). **Stale** means StatsPlus's own freshness rule says that "
+        "Publications' cutoff dates, US Eastern). **Stale** means CourtAI's own freshness rule says that "
         "data is older than it should be; the line gives its age. **Unavailable** means the data is missing, "
         "not old. Schedule, player pool and injuries are not Publications and are stated with their own "
-        "retrieval age; **freshness not reported** after that age means StatsPlus read the source then but gave "
+        "retrieval age; **freshness not reported** after that age means CourtAI read the source then but gave "
         "it no fresh or stale verdict (e.g. one player-pool provider answered and another did not)."
     ) in text
 

@@ -186,7 +186,7 @@ async def _unscheduled(
             # As game logs disclose a fuzzy match: never present it as the name asked for.
             closest_to = query
             extra_limits.append(
-                f'"{query}" is not a name in the StatsPlus player list; this is the Matchup of the closest '
+                f'"{query}" is not a name in the CourtAI player list; this is the Matchup of the closest '
                 f'name, {found}. Do not present it as "{query}"\'s Matchup; ask the user which player they '
                 "mean if it matters."
             )
@@ -246,7 +246,7 @@ async def _unscheduled(
     if row is None and len(players) == 1:
         row = players[0]
     if row is None:
-        output = ToolOutput({"player_not_found": found}, [f"StatsPlus returned no Matchup row for {found}."])
+        output = ToolOutput({"player_not_found": found}, [f"CourtAI returned no Matchup row for {found}."])
         return read_from(matchup, output)
     return read_from(
         matchup, _player_output(matchup, row, context, limits, sheet_filters, closest_to, only_market=market)
@@ -276,18 +276,18 @@ def _player_not_scored(query: str, name: str, team: str | None, reason: str, nam
 
     if reason == "no_player_diet":
         line = (
-            f"{name} has no current-season Diet in StatsPlus, so there is nothing to score against this "
+            f"{name} has no current-season Diet in CourtAI, so there is nothing to score against this "
             "opponent (this is not a neutral matchup)."
         )
     elif team:
-        line = f"No {name} on {team}'s current-season roster in StatsPlus."
+        line = f"No {name} on {team}'s current-season roster in CourtAI."
     else:
-        line = f"StatsPlus has no current-season player named {name}."
+        line = f"CourtAI has no current-season player named {name}."
     data: dict[str, Any] = {"player_not_found": query}
     suggestions = _suggestions(name, names)
     if suggestions:
         data["suggestions"] = suggestions
-        line += f" Close names in the StatsPlus player list: {', '.join(suggestions)}."
+        line += f" Close names in the CourtAI player list: {', '.join(suggestions)}."
     return ToolOutput(data, [line])
 
 
@@ -322,7 +322,7 @@ async def _catalog_player(api: StatsPlusAPI, name: str) -> tuple[str, list[str]]
     suggestions = get_close_matches(name, names, n=3, cutoff=0.6)
     data: dict[str, Any] = {"player_not_found": name}
     line = (
-        f'"{name}" is not in the StatsPlus player list (current-season players with a Diet), so there is '
+        f'"{name}" is not in the CourtAI player list (current-season players with a Diet), so there is '
         "no current-season Diet to score."
     )
     if suggestions:
@@ -571,13 +571,13 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
     p = d["player"]
     team = p["team"]
     if p.get("closest_match_to"):
-        team += f', the closest match to "{p["closest_match_to"]}" in the StatsPlus player list'
+        team += f', the closest match to "{p["closest_match_to"]}" in the CourtAI player list'
     subject = f"{p['name']} ({team}) vs {p['opponent']}"
     lines = [
         f"{_heading(d, subject)} Opponent ranks: {d['rank_scale']}. Bases in order: {', '.join(d['bases'])}.",
     ]
     if d.get("suggestions"):
-        lines.append(f"Close names in the StatsPlus player list: {', '.join(d['suggestions'])}.")
+        lines.append(f"Close names in the CourtAI player list: {', '.join(d['suggestions'])}.")
     lines += _minutes_lines(p["last_10_minutes"])
     lines += _diet_lines(d["diet"])
     asked = d.get("asked_market")

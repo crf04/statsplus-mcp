@@ -94,7 +94,7 @@ def api_root(base_url: str) -> str:
 
     root = base_url.strip().rstrip("/")
     if not root:
-        raise ConfigurationError("Set STATSPLUS_API_BASE_URL to the StatsPlus backend URL.")
+        raise ConfigurationError("Set STATSPLUS_API_BASE_URL to the CourtAI backend URL.")
     return root if root.endswith("/api") else f"{root}/api"
 
 
@@ -129,7 +129,7 @@ class StatsPlusAPI:
         self, method: str, path: str, *, params: Params = (), body: dict[str, Any] | None = None
     ) -> Any:
         if not endpoint_allowed(method, path):
-            raise EndpointNotAllowed(f"{method} {path!r} is not an allowlisted StatsPlus endpoint.")
+            raise EndpointNotAllowed(f"{method} {path!r} is not an allowlisted CourtAI endpoint.")
         # Counted per logical call, not per retry: a 401-triggered re-send below reuses this same
         # count, so ops.call_log's backend_calls reflects work done, not HTTP requests sent
         # (crf04/statsplus-mcp#4's structured tool-call log).
@@ -146,7 +146,7 @@ class StatsPlusAPI:
             return response.json()
         except ValueError as error:
             raise APIError(
-                response.status_code, "invalid_response", "StatsPlus returned a response that is not JSON."
+                response.status_code, "invalid_response", "CourtAI returned a response that is not JSON."
             ) from error
 
     async def _send(
@@ -159,7 +159,7 @@ class StatsPlusAPI:
             )
         except httpx.HTTPError as error:
             raise APIError(
-                0, "network_error", f"StatsPlus could not be reached ({type(error).__name__})."
+                0, "network_error", f"CourtAI could not be reached ({type(error).__name__})."
             ) from error
         return token, response
 
@@ -203,4 +203,4 @@ def _api_error(response: httpx.Response) -> APIError:
             str(error.get("message", "")),
             details if isinstance(details, dict) else None,
         )
-    return APIError(response.status_code, "http_error", "StatsPlus returned an unexpected error.")
+    return APIError(response.status_code, "http_error", "CourtAI returned an unexpected error.")

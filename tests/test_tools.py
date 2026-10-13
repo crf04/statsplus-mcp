@@ -787,9 +787,9 @@ async def test_unscheduled_closest_match_player_is_disclosed(call, transport):
     assert 'the closest match to "Cade Cuningham"' in first
     # As game logs do: a limit that it is not the name asked for, and close names to choose from.
     assert data["suggestions"] == ["Cade Cunningham"]
-    assert "Close names in the StatsPlus player list: Cade Cunningham." in text_of(result)
+    assert "Close names in the CourtAI player list: Cade Cunningham." in text_of(result)
     assert (
-        'Limit: "Cade Cuningham" is not a name in the StatsPlus player list; this is the Matchup of the '
+        'Limit: "Cade Cuningham" is not a name in the CourtAI player list; this is the Matchup of the '
         'closest name, Cade Cunningham. Do not present it as "Cade Cuningham"\'s Matchup; ask the user which '
         "player they mean if it matters."
     ) in text_of(result)
@@ -827,7 +827,7 @@ async def test_unscheduled_player_without_a_diet_is_not_a_neutral_matchup(call, 
     assert data["player_not_found"] == "Jalen Brunswick" and "markets" not in data
     assert "Jalen Brunson" in data["suggestions"]
     text = text_of(result)
-    assert "Jalen Brunswick has no current-season Diet in StatsPlus" in text
+    assert "Jalen Brunswick has no current-season Diet in CourtAI" in text
     assert "not a neutral matchup" in text
 
 
@@ -1031,7 +1031,7 @@ async def test_a_namesake_error_in_team_mode_raises_as_a_backend_error(call):
     via = FixtureTransport({"/matchups/unscheduled": route})
     result = await call("get_matchup", CALLS["get_matchup_unscheduled_team"], via=via)
     assert result.is_error
-    assert "StatsPlus returned an error (400 invalid_input): Unexpected." in text_of(result)
+    assert "CourtAI returned an error (400 invalid_input): Unexpected." in text_of(result)
 
 
 async def test_unscheduled_name_with_a_team_sends_player_team(call):
@@ -1293,7 +1293,7 @@ async def test_game_logs_let_the_backend_resolve_the_name(call, transport):
     assert transport.paths() == ["/api/games/game_logs", "/api/players"]
 
 
-NAME_DISCLOSURE = "StatsPlus matched this name itself; these logs may be for the closest catalog name"
+NAME_DISCLOSURE = "CourtAI matched this name itself; these logs may be for the closest catalog name"
 
 
 async def test_game_logs_exact_name_is_not_disclosed(call, transport):
@@ -1322,7 +1322,7 @@ async def test_game_logs_typo_resolved_by_the_backend_is_disclosed(call, transpo
     assert data["suggestions"] == ["Jalen Brunson", "Jalen Duren", "Jaylen Brown"]
     assert strip_opening(text).startswith('Game logs for the closest match to "Jalen Brunsen" (DET)')
     assert f"{NAME_DISCLOSURE}, not necessarily" in text
-    assert "Close names in the StatsPlus player list: Jalen Brunson, Jalen Duren, Jaylen Brown." in text
+    assert "Close names in the CourtAI player list: Jalen Brunson, Jalen Duren, Jaylen Brown." in text
     assert "Jalen Brunsen (" not in text  # never presented as the player the logs belong to
     assert missing_from_text(data, text) == []
 
@@ -1407,7 +1407,7 @@ async def test_game_logs_a_listed_player_without_logs_is_not_suggested_to_himsel
     data, text = result.structured_content, text_of(result)
     assert data == {"player_not_found": "Jalen Duren", "in_player_list": True, "season": "2024-25"}
     assert text == (
-        "Jalen Duren is in the StatsPlus player list, but StatsPlus has no game logs for them in 2024-25."
+        "Jalen Duren is in the CourtAI player list, but CourtAI has no game logs for them in 2024-25."
     )
     assert "Did you mean" not in text
 
@@ -1465,7 +1465,7 @@ async def test_season_averages_carry_the_backend_season_game_count(call):
     data = result.structured_content
     assert data["season_averages"]["games"] == 64
     assert not any("no game count" in x for x in data["limits"])
-    assert "Season averages (StatsPlus, 64 games): " in text_of(result)
+    assert "Season averages (CourtAI, 64 games): " in text_of(result)
 
 
 async def test_game_logs_row_filters_are_refused_while_off(call, transport):

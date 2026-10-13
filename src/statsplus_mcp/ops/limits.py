@@ -143,7 +143,7 @@ def limit_reached_output(decision: LimitDecision) -> ToolOutput:
         }
     }
     text = (
-        f"StatsPlus MCP {decision.window} limit reached ({decision.limit} calls per {decision.window}); "
+        f"CourtAI MCP {decision.window} limit reached ({decision.limit} calls per {decision.window}); "
         f"try again in {decision.retry_after_seconds}s."
     )
     return ToolOutput(data, [text], error=False)
