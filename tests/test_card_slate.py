@@ -78,3 +78,21 @@ async def test_an_empty_slate_shows_no_as_of_footer(call):
     html = render_card("slate", result.structured_content)
     assert "No games on this date." in html
     assert "as-of" not in html
+
+
+async def test_a_slate_with_only_unfavourable_scores_still_shows_its_bottom_list(call):
+    result = await call("get_slate", {"date": DATE})
+    data = {**result.structured_content, "top": []}
+    html = render_card("slate", data)
+    assert '<div class="sub section">Most favourable · none</div>' in html
+    assert '<div class="sub section">Least favourable · bottom 1</div>' in html
+    assert html.count('<li class="item">') == 1 and "Miles Bridges" in html
+
+
+async def test_a_slate_with_no_unfavourable_score_says_so_under_its_top_list(call):
+    result = await call("get_slate", {"date": DATE})
+    data = {**result.structured_content, "bottom": []}
+    html = render_card("slate", data)
+    assert '<div class="sub section">Most favourable · top 6</div>' in html
+    assert '<div class="sub section">Least favourable · none</div>' in html
+    assert html.count('<li class="item">') == 6 and "Miles Bridges" not in html
