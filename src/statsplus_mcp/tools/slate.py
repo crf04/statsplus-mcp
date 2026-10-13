@@ -30,7 +30,8 @@ from statsplus_mcp.vocabulary import (
 _DESCRIPTION = (
     "List a Slate's games, its top 10 players by Season points (PTS) Matchup Score (the Blend, favourable "
     "only; positive = more of the stat = favourable, e.g. '+9% vs league (favourable)') and its bottom 10 "
-    "(unfavourable only, least favourable first); other markets are not ranked here (use get_matchup). Each "
+    "(unfavourable only, least favourable first; name players from it only when the user asks about "
+    "unfavourable matchups); other markets are not ranked here (use get_matchup). Each "
     "listed player appears once, with his game, home or away, season scoring "
     "(PPG) and, for each Base (Shot types, Shot zones, Play types), its component score, every slice of his "
     "Diet in that Base, largest share first, with the opponent's rank on a 1-30 scale where 30 = allows the "

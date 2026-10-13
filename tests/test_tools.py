@@ -193,6 +193,9 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
     }
     for tool in tools:
         assert "Cannot answer" in tool.description
+        if tool.name == "get_slate":
+            assert "bottom 10" in tool.description
+            assert "only when the user asks about unfavourable matchups" in tool.description
         assert "picks" in tool.description and "probabilities" in tool.description
         assert tool.annotations.read_only_hint is True
         # A Backtest covers a season, not a Slate date (crf04/statsplus#103: no `date` argument).
