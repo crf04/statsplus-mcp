@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="light dark">
-<title>StatsPlus Slate card</title>
+<title>CourtAI Slate card</title>
 <style>
 /*SHARED_CSS*/
   /* A leaderboard of players by Season PTS Matchup Score. Each Base is one strip of his
@@ -54,7 +54,7 @@
     if (!d || !d.games) { root.className = "empty"; root.innerHTML = `No Slate data.${window.sp.asOf(d)}`; return; }
     root.className = "card";
     if (!d.top.length) {
-      root.innerHTML = `<div class="head"><div class="title">${esc(day(d.date))} Slate</div><div class="brand">StatsPlus</div></div>
+      root.innerHTML = `<div class="head"><div class="title">${esc(day(d.date))} Slate</div><div class="brand">CourtAI</div></div>
         <p class="sub">${d.games.length ? `${d.games.length} games, but no favourable scores that are not thin.` : "No games on this date."}</p>
         ${window.sp.asOf(d)}`;
       return;
@@ -80,7 +80,7 @@
     root.innerHTML = `
       <div class="head">
         <div class="title">${esc(day(d.date))} Slate <span class="sub">${d.game_count} games</span></div>
-        <div class="brand">StatsPlus</div>
+        <div class="brand">CourtAI</div>
       </div>
       <div class="sub">Top ${d.top.length} by ${esc(d.score_window)} PTS Matchup Score · each bar is his Diet in that Base</div>
       <div class="legend"><span>Width = his share · colour = opponent allows</span><span>less</span><span class="grad"></span><span>more than league</span></div>

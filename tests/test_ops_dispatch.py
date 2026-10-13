@@ -355,7 +355,7 @@ async def test_an_auth_error_from_api_factory_is_mapped_to_stdios_sign_in_branch
     async with Client(server) as client:
         result = await client.call_tool("get_slate", {"date": DATE})
     assert result.is_error
-    assert "StatsPlus is not configured" in result.content[0].text
+    assert "CourtAI is not configured" in result.content[0].text
     record = json.loads(capsys.readouterr().out.strip())
     assert record["outcome"] == "error"
 
@@ -379,7 +379,7 @@ async def test_a_caller_supplied_auth_errors_tuple_is_what_remote_uses_to_fold_i
     server = build_server(
         boom_factory,
         auth_errors=(GrantRevoked,),
-        auth_error_text=lambda error: f"StatsPlus sign-in is required or was revoked: {error}",
+        auth_error_text=lambda error: f"CourtAI sign-in is required or was revoked: {error}",
     )
     async with Client(server) as client:
         result = await client.call_tool("get_slate", {"date": DATE})

@@ -143,7 +143,7 @@ async def test_a_teammate_not_exactly_in_the_player_list_is_the_closest_match(ca
     ]
     assert 'Teammate filter: with the closest match to "Jalen Duran".' in text
     assert 'not necessarily "Jalen Duran"' in text
-    assert "Close names in the StatsPlus player list: Jalen Duren, Jaylen Brown, Jalen Brunson." in text
+    assert "Close names in the CourtAI player list: Jalen Duren, Jaylen Brown, Jalen Brunson." in text
     assert "with Jalen Duren" not in text
     assert missing_from_text(data, text) == []
 
@@ -158,7 +158,7 @@ async def test_an_unknown_teammate_is_teammate_not_found_never_player_not_found(
         "suggestions": {"Jaylin Brun": ["Jaylen Brown", "Jalen Brunson", "Jalen Duren"]},
     }
     assert text_of(result) == (
-        'StatsPlus has no game logs for a teammate named "Jaylin Brun". '
+        'CourtAI has no game logs for a teammate named "Jaylin Brun". '
         "Did you mean: Jaylen Brown, Jalen Brunson, Jalen Duren?"
     )
     # The failed request, then each teammate's own logs (the proof that it was the teammate).
@@ -283,7 +283,7 @@ async def test_a_teammate_is_not_confirmed_when_the_player_list_cannot_be_read(c
         }
     ]
     assert (
-        'Teammate filter: with the closest match to "Jalen Duren". The StatsPlus player list could not be read'
+        'Teammate filter: with the closest match to "Jalen Duren". The CourtAI player list could not be read'
         in text
     )
     assert [dict(p)["player_name"] for p in down.game_log_params()] == ["Cade Cunningham", "Jalen Duren"]

@@ -44,7 +44,7 @@ from statsplus_mcp.vocabulary import RANK_SCALE, StatColumn, vocabulary_markdown
 logger = logging.getLogger(__name__)
 
 _INSTRUCTIONS = (
-    "StatsPlus reports NBA matchup facts from the user's own StatsPlus account; it never predicts. "
+    "CourtAI reports NBA matchup facts from the user's own CourtAI account; it never predicts. "
     "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
     "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
     "mean. Limits come back as data: say them in the same sentence as the number. {age}{answer}The "
@@ -155,7 +155,7 @@ def build_server(
     auth_server_provider: OAuthAuthorizationServerProvider | None = None,
     auth: AuthSettings | None = None,
     auth_errors: tuple[type[Exception], ...] = (AuthError,),
-    auth_error_text: Callable[[Exception], str] = lambda error: f"StatsPlus is not configured: {error}",
+    auth_error_text: Callable[[Exception], str] = lambda error: f"CourtAI is not configured: {error}",
 ) -> MCPServer:
     """`sheet_filters` defaults to STATSPLUS_SHEET_FILTERS; it shapes the descriptions, so it is fixed here.
     `hide_data_age` defaults to STATSPLUS_HIDE_DATA_AGE: no as-of footer, card footer or staleness rule.
@@ -253,7 +253,7 @@ def build_server(
             error_text = str(error)
         except APIError as error:
             outcome = "error"
-            error_text = f"StatsPlus returned an error ({error.status} {error.code}): {error.message}"
+            error_text = f"CourtAI returned an error ({error.status} {error.code}): {error.message}"
             if error.code == "season_unavailable":
                 error_text = backtest.season_unavailable_text(error)
         except Exception:
@@ -264,7 +264,7 @@ def build_server(
                 outcome = "error"
 
         if output is None:
-            result = error_result(error_text or "StatsPlus error.")
+            result = error_result(error_text or "CourtAI error.")
             response_size = len(error_text or "")
         else:
             now = datetime.fromtimestamp(clock(), tz=UTC)
@@ -575,14 +575,14 @@ def build_server(
         apps.add_html_resource(
             f"ui://statsplus/{card}.html",
             build_card(card),
-            name=f"StatsPlus {card} card",
+            name=f"CourtAI {card} card",
             prefers_border=True,
         )
 
     # Built after every UI tool is registered on `apps`: MCPServer reads the
     # extension's tools at construction (crf04/statsplus#79).
     server = MCPServer(
-        "StatsPlus",
+        "CourtAI",
         instructions=instructions(sheet_filters, hide_data_age),
         extensions=[apps],
         auth_server_provider=auth_server_provider,
@@ -606,7 +606,7 @@ def build_server(
 
     @server.resource(
         "statsplus://vocabulary",
-        name="StatsPlus vocabulary",
+        name="CourtAI vocabulary",
         description="Glossary, the 1-30 rank scale and how a Matchup row chains into a game-log filter.",
         mime_type="text/markdown",
     )

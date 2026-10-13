@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="light dark">
-<title>StatsPlus Matchup card</title>
+<title>CourtAI Matchup card</title>
 <style>
 /*SHARED_CSS*/
   /* A court sheet for one player's Matchup: one market at a time. A half court shows his Diet in a
@@ -276,7 +276,7 @@
           ${closest}
           <div class="meta">${meta}</div>
         </div>
-        <div class="sc"><div class="brand">StatsPlus</div>${pill}<div class="meta">${esc(m.market)} Matchup Score${season && season.thin ? " · thin" : ""}${season && season.no_blend_component ? ` · ${esc(season.no_blend_component)} only` : ""}</div></div>
+        <div class="sc"><div class="brand">CourtAI</div>${pill}<div class="meta">${esc(m.market)} Matchup Score${season && season.thin ? " · thin" : ""}${season && season.no_blend_component ? ` · ${esc(season.no_blend_component)} only` : ""}</div></div>
       </div>
       <div class="sstrip" role="group" aria-label="Market">
         <div class="tile minutes"><span class="k">MIN, last 10</span><span class="v">${average == null ? "—" : average}${spark(minutes)}</span></div>

@@ -171,7 +171,7 @@ def check_typo(calls, texts, answer):
         return ["get_matchup not called"]
     if "Cade Cuningham" not in players:
         return ["warn: Claude corrected the typo itself; disclosure is covered by the direct check"]
-    disclosed = any("is not a name in the StatsPlus player list" in t for t in texts)
+    disclosed = any("is not a name in the CourtAI player list" in t for t in texts)
     return [] if disclosed else ["tool did not disclose the closest match"]
 
 

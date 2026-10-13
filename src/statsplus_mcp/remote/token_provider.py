@@ -89,11 +89,11 @@ class GrantTokenProvider:
             if self._on_revoked is not None:
                 await self._on_revoked(self._grant_id)
             raise GrantRevoked(
-                "StatsPlus sign-in was revoked (the account was disabled, deleted, or signed out "
+                "CourtAI sign-in was revoked (the account was disabled, deleted, or signed out "
                 "everywhere). Sign in again."
             ) from error
         except ExchangeUnavailable as error:
-            raise RemoteAuthError(f"StatsPlus sign-in could not be refreshed right now: {error}") from error
+            raise RemoteAuthError(f"CourtAI sign-in could not be refreshed right now: {error}") from error
 
         if result.refresh_token != refresh_token:
             self._encrypted_refresh_token = encrypt_refresh_token(result.refresh_token, self._encryption_key)

@@ -175,7 +175,7 @@ def season_unavailable_text(error: APIError) -> str:
     if not (season and stream):
         cause = error.message
     else:
-        cause = f"StatsPlus cannot read the {season} {stream} data."
+        cause = f"CourtAI cannot read the {season} {stream} data."
         if season != DEFAULT_SEASON and season in SEASONS:
             cause += f" The {DEFAULT_SEASON} default season may be read by omitting `season`."
     return (
@@ -383,7 +383,7 @@ THIN_SEASON_GAMES = 10
 # The backend nulls `today` for an idle opponent and for any past or retained read; only a past
 # season (a fallback, or a season other than `published_season`) names the cause.
 _NO_TODAY = (
-    "StatsPlus sent no fit count ({opponent} may have no game on the current Slate, or this Backtest read "
+    "CourtAI sent no fit count ({opponent} may have no game on the current Slate, or this Backtest read "
     "retained data, which says nothing about today's players)"
 )
 # `published` and `fallback_no_games` are the reasons a backend from before the fixed season pair

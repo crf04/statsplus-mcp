@@ -322,7 +322,7 @@ class StatsPlusAuthProvider(
         except ExchangeRefused as error:
             await self._delete_grant(grant.id)
             raise TokenError(
-                error="invalid_grant", error_description="StatsPlus sign-in was revoked; sign in again."
+                error="invalid_grant", error_description="CourtAI sign-in was revoked; sign in again."
             ) from error
         except ExchangeUnavailable as error:
             # Transient: neither the grant nor its MCP refresh token have been touched, so the
@@ -331,7 +331,7 @@ class StatsPlusAuthProvider(
             # likely to make a client treat this as permanent and discard that stored token.
             raise TokenError(
                 error="invalid_request",
-                error_description=f"StatsPlus sign-in could not be refreshed right now: {error}",
+                error_description=f"CourtAI sign-in could not be refreshed right now: {error}",
             ) from error
 
         encrypted_refresh_token = grant.encrypted_refresh_token

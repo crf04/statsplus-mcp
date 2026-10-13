@@ -13,10 +13,10 @@ _PAGE = """<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
-<title>Sign in to StatsPlus</title>
+<title>Sign in to CourtAI</title>
 </head>
 <body>
-<h1>Sign in to StatsPlus</h1>
+<h1>Sign in to CourtAI</h1>
 <p id="status">Starting sign-in...</p>
 <script type="module">
   import {{ initializeApp }} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
