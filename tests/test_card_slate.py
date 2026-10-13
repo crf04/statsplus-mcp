@@ -69,6 +69,9 @@ async def test_the_footer_gives_only_the_season_and_how_a_score_is_built(call, p
         "his Diet of his share × (opponent allows per 48 ÷ league average − 1); the PTS score is the average of "
         "his Shot types, Shot zones and Play types scores.</p>\n      </div>"
     )
+    # The lists run straight into the footer: no row of the day's games.
+    assert '</div>\n      </div>\n      <div class="foot">' in html
+    assert "<span>DET @ CHA</span>" not in html
     # No limits, thin-score count or as-of footer: the tool text still carries them for Claude.
     for gone in ("as-of", "Data as of", "Stale:", "Unavailable:", "thin score", "Top 10 players"):
         assert gone not in html

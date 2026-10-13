@@ -30,7 +30,6 @@
   /* No padding or min-width on the segment itself: its width is exactly its share. */
   .seg > span > i { font-style: normal; min-width: 0; padding: 0 3px; overflow: hidden; text-overflow: ellipsis; }
   .item .pill { line-height: 26px; }
-  .games { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--faint); font-size: 10.5px; font-family: var(--mono); }
   /* A narrow column (phone, or each half of a side-by-side card): the strips drop under the name and score. */
   @container (max-width: 520px) {
     .item { grid-template-columns: 16px minmax(0, 1fr) 50px; }
@@ -99,7 +98,6 @@
         ${section(d.top.length ? `Most favourable · top ${d.top.length}` : "Most favourable · none", d.top)}
         ${section(bottom.length ? `Least favourable · bottom ${bottom.length}` : "Least favourable · none", bottom)}
       </div>
-      <div class="games">${d.games.map((g) => `<span>${esc(g.label)}</span>`).join("")}</div>
       <div class="foot">
         <p>${season(d.date)} season</p>
         <p>${SCORE_RULE}</p>
