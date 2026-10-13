@@ -1,4 +1,5 @@
-"""get_slate: the Slate's games and its top players by Season points Matchup Score, each with his Diet."""
+"""get_slate: the Slate's games and its most and least favourable players by Season points Matchup Score,
+each with his Diet."""
 
 from __future__ import annotations
 
@@ -27,9 +28,11 @@ from statsplus_mcp.vocabulary import (
 )
 
 _DESCRIPTION = (
-    "List a Slate's games and its top 10 players by Season points (PTS) Matchup Score (the Blend, favourable "
-    "only; positive = more of the stat = favourable, e.g. '+9% vs league (favourable)'); other markets are not "
-    "ranked here (use get_matchup). Each player appears once, with his game, home or away, season scoring "
+    "List a Slate's games, its top 10 players by Season points (PTS) Matchup Score (the Blend, favourable "
+    "only; positive = more of the stat = favourable, e.g. '+9% vs league (favourable)') and its bottom 10 "
+    "(unfavourable only, least favourable first; name players from it only when the user asks about "
+    "unfavourable matchups); other markets are not ranked here (use get_matchup). Each "
+    "listed player appears once, with his game, home or away, season scoring "
     "(PPG) and, for each Base (Shot types, Shot zones, Play types), its component score, every slice of his "
     "Diet in that Base, largest share first, with the opponent's rank on a 1-30 scale where 30 = allows the "
     "most and its % vs league for that slice's points row, then the Base's top slice with the opponent's "
@@ -50,10 +53,12 @@ def description(sheet_filters: bool) -> str:
 
 
 READING = (
-    "Reading: say which games or teams dominate and name 3-4 players with the one slice behind each; the "
+    "Reading: say which games or teams dominate and name 3-4 players with the one slice behind each, from "
+    "the bottom 10 only when the user asked about unfavourable matchups and from the top 10 otherwise; the "
     "per-player lists are reference. End by offering one next step. Under 150 words, no extra sections."
 )
 TOP_PLAYERS = 10
+BOTTOM_PLAYERS = 10
 # The Slate ranks points only for now; every other market is read per player through get_matchup.
 MARKET = "PTS"
 # The Bases a player's Diet strips cover; Assist locations and Traditional have no PTS component.
@@ -116,17 +121,20 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
             if score["thin"]:
                 excluded_thin += 1
                 continue
-            if score["value"] <= 0:
-                continue
             opponent = opponent_of(matchup, player.get("tricode"))
             players.append(_player(player, opponent, label, home, window, score, sheet_filters=sheet_filters))
 
     players.sort(key=lambda e: (-e["score"]["value"], e["player"] or ""))
-    top = players[:TOP_PLAYERS]
+    top = [e for e in players if e["score"]["value"] > 0][:TOP_PLAYERS]
+    bottom = sorted(
+        (e for e in players if e["score"]["value"] < 0),
+        key=lambda e: (e["score"]["value"], e["player"] or ""),
+    )[:BOTTOM_PLAYERS]
 
     limits += [
-        f"Top {TOP_PLAYERS} players by favourable Season points (PTS) Matchup Score; other markets are not "
-        "ranked on the Slate (use get_matchup).",
+        f"Top {TOP_PLAYERS} players by favourable and bottom {BOTTOM_PLAYERS} by unfavourable Season points "
+        "(PTS) Matchup Score; a score of exactly 0 is in neither; other markets are not ranked on the Slate "
+        "(use get_matchup).",
         "A thin score is excluded from the ranking.",
         "Each slice's opponent rank and % vs league come from its points row (scored rows over possessions, "
         "then the furthest from league average); a slice with no such row has none.",
@@ -142,6 +150,7 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
         "game_count": len(games),
         "games": [_game(g, r) for g, r in zip(games, game_reads, strict=True)],
         "top": top,
+        "bottom": bottom,
         "excluded_thin": excluded_thin,
         "limits": limits,
     }
@@ -281,7 +290,21 @@ def _lines(d: dict[str, Any]) -> list[str]:
         )
     else:
         lines.append(f"No favourable Matchup Scores ({d['excluded_thin']} thin score(s) excluded).")
-    for i, t in enumerate(d["top"], 1):
+    lines += _player_lines(d["top"])
+    if d["bottom"]:
+        lines.append(
+            f"Bottom {len(d['bottom'])} players by {d['score_window']} points (PTS) Matchup Score, unfavourable "
+            "only, least favourable first, with the same per-Base Diet:"
+        )
+    else:
+        lines.append("No unfavourable Matchup Scores.")
+    lines += _player_lines(d["bottom"])
+    return lines + limit_lines(d["limits"])
+
+
+def _player_lines(entries: list[dict[str, Any]]) -> list[str]:
+    lines = []
+    for i, t in enumerate(entries, 1):
         ppg = "" if t["season_scoring"] is None else f", {t['season_scoring']:.1f} PPG"
         lines.append(
             f"{i}. {t['player']} ({t['team']} {'home vs' if t['home'] else 'away at'} {t['opponent']}, "
@@ -289,7 +312,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         )
         for b in t["bases"]:
             lines.append(_base_line(b, t["opponent"]))
-    return lines + limit_lines(d["limits"])
+    return lines
 
 
 def _base_line(b: dict[str, Any], opponent: str | None) -> str:

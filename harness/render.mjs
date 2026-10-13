@@ -63,15 +63,16 @@ for (const j of jobs) {
   const frame = page.frames()[1];
   const overflow = await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   if (overflow) errors.push(`${j.file}: horizontal overflow`);
-  // The Slate card shows every ranked player (the tool returns at most 10) at both widths, with one
-  // strip per Base and one segment per Diet slice.
+  // The Slate card shows every ranked player (the tool returns at most 10 in each of its top and bottom
+  // lists) at both widths, with one strip per Base and one segment per Diet slice.
   if (j.card === "slate" && j.structured && j.structured.top) {
+    const listed = [...j.structured.top, ...(j.structured.bottom || [])];
     const shown = await frame.locator(".item").count();
-    const expected = j.structured.top.length;
+    const expected = listed.length;
     if (shown !== expected) errors.push(`${j.file}: expected ${expected} shown Slate items, got ${shown}`);
     const strips = await frame.locator(".strip").count();
     const segments = await frame.locator(".seg > span").count();
-    const bases = j.structured.top.flatMap((t) => t.bases);
+    const bases = listed.flatMap((t) => t.bases);
     const slices = bases.reduce((n, b) => n + b.slices.length, 0);
     // Segment width must equal its share of the strip (the strip less its 1px gaps), tiny shares included.
     const widths = await frame.evaluate(() =>
@@ -80,7 +81,7 @@ for (const j of jobs) {
         widths: [...seg.children].map((c) => c.getBoundingClientRect().width),
       }))
     );
-    const strips2 = j.structured.top.flatMap((t) => t.bases.map((b) => b.slices.map((x) => parseFloat(x.share))));
+    const strips2 = listed.flatMap((t) => t.bases.map((b) => b.slices.map((x) => parseFloat(x.share))));
     widths.forEach((w, n) => {
       const shares = strips2[n];
       const sum = shares.reduce((a, b) => a + b, 0);

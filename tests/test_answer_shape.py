@@ -23,7 +23,9 @@ ANSWER_SHAPE = (
     "only when his season minutes average is already in the conversation and his last-10 average differs "
     "from it by more than 4. Always add a one-line Last 15: its score when given (Play types has no Last "
     "15), otherwise that it is unavailable. For a Slate, say which games or teams dominate and name 3-4 "
-    "players with the one slice behind each, without usage SD or usage-outlier language; never re-list the "
+    "players with the one slice behind each, without usage SD or usage-outlier language; take them from its "
+    "bottom 10 (least favourable) only when the user asks about unfavourable matchups, and from its top 10 "
+    "otherwise; never re-list the "
     "Slate, and mention players left out for thin scores only when asked or when a player the user named "
     "was left out. For game logs, give the filtered vs "
     "season average, the per-36 change and the games over the line, and call fewer than 8 games thin. "
@@ -45,7 +47,8 @@ READING_TEAM = (
     "is reference. End by offering one next step. Under 150 words, no extra sections."
 )
 READING_SLATE = (
-    "Reading: say which games or teams dominate and name 3-4 players with the one slice behind each; the "
+    "Reading: say which games or teams dominate and name 3-4 players with the one slice behind each, from "
+    "the bottom 10 only when the user asked about unfavourable matchups and from the top 10 otherwise; the "
     "per-player lists are reference. End by offering one next step. Under 150 words, no extra sections."
 )
 READING_LOGS = (

@@ -193,6 +193,9 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
     }
     for tool in tools:
         assert "Cannot answer" in tool.description
+        if tool.name == "get_slate":
+            assert "bottom 10" in tool.description
+            assert "only when the user asks about unfavourable matchups" in tool.description
         assert "picks" in tool.description and "probabilities" in tool.description
         assert tool.annotations.read_only_hint is True
         # A Backtest covers a season, not a Slate date (crf04/statsplus#103: no `date` argument).
@@ -279,8 +282,12 @@ async def test_slate_ranks_players_by_their_blend_and_counts_thin(call):
         ("Jordan Poole", 0.02),
         ("LaMelo Ball", 0.0133),
     ]
-    # Favourable only: Miles Bridges' Blend is -0.0033. Ron Holland II's is thin: counted, never listed.
+    # Favourable only: Miles Bridges' Blend is -0.0033, so he is in the bottom list instead. Ron Holland II's
+    # is thin: counted, never listed.
     assert all(e["player"] not in ("Miles Bridges", "Ron Holland II") for e in top)
+    assert [(e["player"], e["score"]) for e in data["bottom"]] == [
+        ("Miles Bridges", {"value": -0.0033, "label": "-0.3% vs league (unfavourable)"})
+    ]
     assert data["excluded_thin"] == 1
     assert "A thin score is excluded from the ranking." in data["limits"]
     assert "rank_in_base" not in json.dumps(top)
@@ -310,12 +317,52 @@ async def test_slate_returns_exactly_the_top_ten_players(call):
     assert [e["score"]["value"] for e in data["top"]][-1] == 0.11
 
 
-async def test_slate_excludes_a_zero_score_as_not_favourable(call):
+async def test_slate_returns_exactly_the_bottom_ten_players_least_favourable_first(call):
+    transport = FixtureTransport()
+    # Twelve unfavourable players below Miles Bridges (-0.33%): Extra 00 (-20%) up to Extra 11 (-9%).
+    _extra_players(transport, [round(-0.2 + 0.01 * n, 2) for n in range(12)])
+    result = await call("get_slate", {"date": DATE}, via=transport)
+    data = result.structured_content
+    assert [(e["player"], e["score"]["value"]) for e in data["bottom"]] == [
+        (f"Extra {n:02d}", round(-0.2 + 0.01 * n, 2)) for n in range(10)
+    ]
+    # The top list is unchanged by them.
+    assert [e["player"] for e in data["top"]] == [
+        "Cade Cunningham",
+        "Jaylen Brown",
+        "Jalen Duren",
+        "Jayson Tatum",
+        "Jordan Poole",
+        "LaMelo Ball",
+    ]
+    text = text_of(result)
+    heading = (
+        "Bottom 10 players by Season points (PTS) Matchup Score, unfavourable only, least favourable first, "
+        "with the same per-Base Diet:"
+    )
+    assert heading in text
+    after = text[text.index(heading) :]
+    assert "1. Extra 00 (DET away at CHA, DET @ CHA, 12.1 PPG): -20% vs league (unfavourable)." in after
+    assert "10. Extra 09 (DET away at CHA, DET @ CHA, 12.1 PPG): -11% vs league (unfavourable)." in after
+    assert "Miles Bridges" not in after.split("Limit:", 1)[0]
+
+
+async def test_slate_says_when_no_score_is_unfavourable(call):
+    transport = FixtureTransport()
+    matchup = load("matchup-0022501151.json")
+    matchup["players"] = [p for p in matchup["players"] if p["name"] != "Miles Bridges"]
+    transport.matchups["0022501151"] = matchup
+    result = await call("get_slate", {"date": DATE}, via=transport)
+    assert result.structured_content["bottom"] == []
+    assert "No unfavourable Matchup Scores." in text_of(result)
+
+
+async def test_slate_excludes_a_zero_score_from_both_lists(call):
     transport = FixtureTransport()
     _extra_players(transport, [0.0])
     data = (await call("get_slate", {"date": DATE}, via=transport)).structured_content
-    assert "Extra 00" not in [e["player"] for e in data["top"]]
-    assert len(data["top"]) == 6 and data["excluded_thin"] == 1
+    assert "Extra 00" not in [e["player"] for e in data["top"] + data["bottom"]]
+    assert len(data["top"]) == 6 and len(data["bottom"]) == 1 and data["excluded_thin"] == 1
 
 
 async def test_slate_lists_every_diet_slice_largest_share_first(call):

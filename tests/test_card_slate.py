@@ -17,8 +17,18 @@ DATE = "2026-04-10"
 async def test_a_strip_cuts_the_diet_by_share_and_colours_it_by_what_the_opponent_allows(call):
     result = await call("get_slate", {"date": DATE})
     html = render_card("slate", result.structured_content)
-    assert html.count('<li class="item">') == 6
-    assert html.count('<div class="strip">') == 18
+    # Six favourable players, then Miles Bridges alone in the least favourable list.
+    assert html.count('<li class="item">') == 7
+    assert html.count('<div class="strip">') == 21
+    top = html.index('<div class="sub section">Most favourable · top 6</div>')
+    bottom = html.index('<div class="sub section">Least favourable · bottom 1</div>')
+    assert top < html.index("Cade Cunningham") < bottom < html.index("Miles Bridges")
+    # Each list is its own column of the side-by-side grid.
+    lists = html.index('<div class="lists">')
+    assert (
+        lists < html.index('<div class="col">', lists) < top < html.index('<div class="col">', top) < bottom
+    )
+    assert 'title="-0.3% vs league (unfavourable)">' in html
     # Width = his share; colour = the opponent's % vs league (red = allows less); a wide segment names its slice.
     assert (
         '<span style="flex:47;background:rgba(var(--down-rgb), 0.66)" '
@@ -73,3 +83,21 @@ async def test_an_empty_slate_shows_no_as_of_footer(call):
     html = render_card("slate", result.structured_content)
     assert "No games on this date." in html
     assert "as-of" not in html
+
+
+async def test_a_slate_with_only_unfavourable_scores_still_shows_its_bottom_list(call):
+    result = await call("get_slate", {"date": DATE})
+    data = {**result.structured_content, "top": []}
+    html = render_card("slate", data)
+    assert '<div class="sub section">Most favourable · none</div>' in html
+    assert '<div class="sub section">Least favourable · bottom 1</div>' in html
+    assert html.count('<li class="item">') == 1 and "Miles Bridges" in html
+
+
+async def test_a_slate_with_no_unfavourable_score_says_so_under_its_top_list(call):
+    result = await call("get_slate", {"date": DATE})
+    data = {**result.structured_content, "bottom": []}
+    html = render_card("slate", data)
+    assert '<div class="sub section">Most favourable · top 6</div>' in html
+    assert '<div class="sub section">Least favourable · none</div>' in html
+    assert html.count('<li class="item">') == 6 and "Miles Bridges" not in html
