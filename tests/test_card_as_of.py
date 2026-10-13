@@ -1,4 +1,4 @@
-"""Every card shows the tool text's as-of footer (crf04/statsplus#107): a real tool call's
+"""The Matchup and game-log cards show the tool text's as-of footer (crf04/statsplus#107): a real tool call's
 structuredContent rendered by the served card, in each of its branches, under Node."""
 
 from __future__ import annotations
@@ -36,30 +36,6 @@ MATCHUP_FRESH = (
 )
 
 CASES = [
-    pytest.param(
-        "slate",
-        "get_slate",
-        {"date": DATE},
-        FixtureTransport(provenance="unavailable"),
-        '<div class="as-of rule">'
-        "<p>Data as of the 2026-09-23 per-36 rates, Diets and assist-location defense, and the 2026-09-22 "
-        "play-type defense, shot-zone defense and shot-type defense. Sources outside Publications: schedule "
-        "retrieved 4 hours ago, player pool retrieved 2 hours ago.</p>"
-        '<p class="warn">Unavailable: team defense, injuries.</p>'
-        "</div>",
-        id="slate-unavailable",
-    ),
-    pytest.param(
-        "slate",
-        "get_slate",
-        {"date": "2026-10-28"},
-        FixtureTransport(empty("/games/slate", EMPTY_SLATE), provenance="fresh"),
-        '<div class="as-of rule">'
-        "<p>Data as of: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago, injuries retrieved "
-        "1 hour ago.</p>"
-        "</div>",
-        id="slate-empty-fresh",
-    ),
     pytest.param(
         "matchup",
         "get_matchup",
@@ -132,7 +108,7 @@ async def test_the_card_shows_the_tool_texts_as_of_footer(call, card, tool, argu
     assert expected in html
 
 
-@pytest.mark.parametrize("card", ["slate", "matchup", "game-logs"])
+@pytest.mark.parametrize("card", ["matchup", "game-logs"])
 async def test_a_card_shown_an_answer_without_its_data_still_shows_the_footer(call, card):
     # An empty-Slate get_matchup answer has neither a Slate's games, a Matchup's markets nor game logs.
     arguments = {"game": "CHA @ DET", "date": "2026-10-28", "player": "Cade Cunningham"}

@@ -3,6 +3,7 @@ by the served card under Node."""
 
 from __future__ import annotations
 
+import httpx
 import pytest
 
 from card_js import needs_node, render_card
@@ -46,3 +47,29 @@ async def test_a_slice_without_an_opponent_row_is_untinted_and_says_so(call):
         '<span style="flex:37;background:var(--tint)" '
         'title="PnR ball handler: 37% of his Diet · no opponent row"><i>PnR BH 37%</i></span>'
     ) in html
+
+
+@pytest.mark.parametrize("provenance", ["stale", "unavailable"])
+async def test_the_footer_gives_only_the_season_and_how_a_score_is_built(call, provenance):
+    result = await call("get_slate", {"date": DATE}, via=FixtureTransport(provenance=provenance))
+    assert result.structured_content["limits"]
+    html = render_card("slate", result.structured_content)
+    assert html.endswith(
+        '<div class="foot">\n        <p>2025-26 season</p>\n        <p>Matchup Score: in each Base, the sum over '
+        "his Diet of his share × (opponent allows per 48 ÷ league average − 1); the PTS score is the average of "
+        "his Shot types, Shot zones and Play types scores.</p>\n      </div>"
+    )
+    # No limits, thin-score count or as-of footer: the tool text still carries them for Claude.
+    for gone in ("as-of", "Data as of", "Stale:", "Unavailable:", "thin score", "Top 10 players"):
+        assert gone not in html
+
+
+async def test_an_empty_slate_shows_no_as_of_footer(call):
+    transport = FixtureTransport(
+        {"/games/slate": lambda request: httpx.Response(200, json={"slate_date": "2026-10-28", "games": []})},
+        provenance="fresh",
+    )
+    result = await call("get_slate", {"date": "2026-10-28"}, via=transport)
+    html = render_card("slate", result.structured_content)
+    assert "No games on this date." in html
+    assert "as-of" not in html
