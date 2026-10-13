@@ -18,7 +18,10 @@ from statsplus_mcp.provenance import block_of, footer_lines, raw_block
 
 MAX_RESULT_CHARS = 150_000
 # Shown as the second line to a client that negotiated MCP Apps, for a tool that renders a card.
-CARD_LINE = "The user sees this answer's card with the full breakdown; do not restate its lists or tables."
+CARD_LINE = (
+    "The user sees this answer's card with the full breakdown, so this overrides the Reading line: answer in "
+    "1-3 sentences with the takeaway and one next step; no tables, bullets or lists of the card's numbers."
+)
 
 
 @dataclass

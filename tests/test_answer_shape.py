@@ -32,7 +32,9 @@ ANSWER_SHAPE = (
     "Keep a Matchup or Slate answer under 150 words and a follow-up under 120. Add no sections beyond these: "
     "no strategy, scheme or coaching explanations, no 'what it means' or 'why this might happen', and no "
     "'lean', 'smash' or 'spot' wording. Put limits in one short closing line, never a caveats section. Answer "
-    "only what was asked; run an extra comparison only after offering it and the user accepting."
+    "only what was asked; run an extra comparison only after offering it and the user accepting. When a result "
+    "says the user sees its card, that overrides these shapes: give the takeaway in 1-3 sentences and one next "
+    "step, with no tables, bullets or lists of the card's numbers."
 )
 READING_PLAYER = (
     "Reading: answer the asked market (points when none is named): its score, one bullet per Base naming his "
@@ -50,7 +52,10 @@ READING_LOGS = (
     "Reading: give the filtered vs season average, the per-36 change and the games over the line; fewer "
     "than 8 games is thin. The game list is reference. End by offering one next step. Under 150 words, no extra sections."
 )
-CARD_LINE = "The user sees this answer's card with the full breakdown; do not restate its lists or tables."
+CARD_LINE = (
+    "The user sees this answer's card with the full breakdown, so this overrides the Reading line: answer in "
+    "1-3 sentences with the takeaway and one next step; no tables, bullets or lists of the card's numbers."
+)
 
 SLATE = ("get_slate", {"date": "2026-04-10"})
 PLAYER = ("get_matchup", {"game": "DET @ CHA", "date": "2026-04-10", "player": "Cade Cunningham"})
