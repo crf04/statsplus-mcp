@@ -1,0 +1,163 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway. Branch prototype/card-fonts, not main.
+  Question: which typeface should the CourtAI MCP cards use instead of inheriting the host's?
+  Five font directions over the three real cards (Slate, Matchup, Game logs), switchable with
+  ?variant=A..E, the floating bar, and ← → keys. The cards are the exact HTML the server serves,
+  mounted in sandboxed iframes by a minimal MCP Apps host, fed production payloads for 2026-04-10
+  (capture.py -> mock/cards.js). Only the fonts change; layout and colour are untouched.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE · MCP card fonts</title>
+<script src="mock/cards.js"></script>
+<style>
+  :root { --page: #faf9f5; --fg: #141413; --muted: #5e5d59; --line: rgba(31,30,29,.15); --tint: #f0eee6; }
+  :root[data-theme="dark"] { --page: #262624; --fg: #faf9f5; --muted: #c2c0b6; --line: rgba(222,220,209,.15); --tint: #30302e; }
+  html { background: var(--page); color: var(--fg); }
+  body { margin: 0; padding: 20px 14px 130px; font: 15px/1.5 ui-sans-serif, system-ui, sans-serif; }
+  .chat { max-width: var(--w, 720px); margin: 0 auto; }
+  .banner { text-align: center; font: 11px ui-monospace, Menlo, monospace; color: var(--muted); margin-bottom: 14px; letter-spacing: .04em; }
+  .about { border: 1px dashed var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 18px; font-size: 13px; color: var(--muted); }
+  .about b { color: var(--fg); }
+  .user { background: var(--tint); border-radius: 14px; padding: 8px 14px; margin: 22px 0 10px auto; width: fit-content; max-width: 80%; }
+  .tool { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); margin: 0 0 8px; }
+  .frame { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .frame iframe { display: block; width: 100%; height: 60px; border: 0; }
+  .bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 9; display: flex; align-items: center; gap: 4px;
+    background: #111; color: #fff; border-radius: 999px; padding: 6px 8px; box-shadow: 0 6px 24px rgba(0,0,0,.35); font: 13px system-ui, sans-serif; white-space: nowrap; }
+  .bar button { all: unset; cursor: pointer; padding: 5px 10px; border-radius: 999px; }
+  .bar button:hover { background: #333; }
+  .bar .label { min-width: 200px; text-align: center; font-weight: 600; padding: 0 4px; }
+  .bar .sep { width: 1px; height: 18px; background: #444; }
+  @media (max-width: 520px) { .bar .label { min-width: 150px; font-size: 12px; } .bar button { padding: 5px 7px; } }
+</style>
+</head>
+<body>
+<div class="chat">
+  <div class="banner">PROTOTYPE · MCP card fonts · captured production data (2026-04-10) · no sign-in</div>
+  <div class="about" id="about"></div>
+  <div id="cards"></div>
+</div>
+<div class="bar">
+  <button id="prev" title="Previous (←)">←</button>
+  <span class="label" id="label"></span>
+  <button id="next" title="Next (→)">→</button>
+  <span class="sep"></span>
+  <button id="theme" title="Light / dark"></button>
+</div>
+<script>
+// Each variant: Google Fonts to load, the --font-sans / --font-mono the card reads, and extra CSS
+// (a display face for titles, names and labels). Everything else is the card as served.
+const G = (q) => `https://fonts.googleapis.com/css2?${q}&display=swap`;
+const DISPLAY = ".title, .mh .nm, .name, .section, .sec, .metric .k, .tile .k, .other .k, .strip .bl, .bf .hd";
+const VARIANTS = [
+  { key: "A", name: "Current (host font)",
+    about: "What ships today: the card inherits the host's <b>--font-sans</b> (Claude's UI font; system sans here) with <b>ui-monospace</b> numbers.",
+    sans: "ui-sans-serif, system-ui, -apple-system, sans-serif", mono: "ui-monospace, 'SF Mono', Menlo, monospace", css: "" },
+  { key: "B", name: "Broadcast (Barlow)",
+    about: "Scoreboard / TV-graphics: <b>Barlow Condensed</b> caps for titles, names and labels, <b>Barlow</b> body, tabular Barlow numbers instead of a monospace.",
+    fonts: G("family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700"),
+    sans: "Barlow, sans-serif", mono: "Barlow, sans-serif",
+    css: `${DISPLAY} { font-family: 'Barlow Condensed', sans-serif; text-transform: uppercase; letter-spacing: .03em; }
+      .title, .mh .nm { font-size: 1.35em; font-weight: 700; line-height: 1.05; }
+      .name { font-size: 1.1em; }
+      body { font-feature-settings: "tnum"; }` },
+  { key: "C", name: "Terminal (JetBrains Mono)",
+    about: "Data terminal: <b>JetBrains Mono</b> for everything, text and numbers alike. Dense, technical, every column lines up.",
+    fonts: G("family=JetBrains+Mono:wght@400;500;600;700"),
+    sans: "'JetBrains Mono', monospace", mono: "'JetBrains Mono', monospace",
+    css: `body { font-size: 13px; letter-spacing: -.01em; }` },
+  { key: "D", name: "Editorial (Fraunces + Inter)",
+    about: "Sports-magazine: <b>Fraunces</b> serif for titles and player names, <b>Inter</b> body, <b>Roboto Mono</b> numbers.",
+    fonts: G("family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;600;700"),
+    sans: "Inter, sans-serif", mono: "'Roboto Mono', monospace",
+    css: `.title, .mh .nm, .name { font-family: Fraunces, serif; font-optical-sizing: auto; letter-spacing: -.01em; }
+      .title, .mh .nm { font-size: 1.3em; font-weight: 600; }
+      .section { font-family: Fraunces, serif; font-style: italic; font-weight: 500; font-size: 1.05em; }` },
+  { key: "E", name: "Product (Geist)",
+    about: "Modern product UI: <b>Geist</b> for text with tight headings, <b>Geist Mono</b> numbers. Crisp and neutral, close to today but with its own identity.",
+    fonts: G("family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600;700"),
+    sans: "Geist, sans-serif", mono: "'Geist Mono', monospace",
+    css: `.title, .mh .nm { letter-spacing: -.02em; font-weight: 700; } .name { letter-spacing: -.01em; }` },
+];
+const SHOWN = [
+  { card: "slate", ask: "Who has the best matchups on the Apr 10 slate?" },
+  { card: "matchup", ask: "How does Cade match up against Charlotte on Apr 10?" },
+  { card: "game-logs", ask: "Cade's points vs teams that allow the most PnR ball-handler scoring?" },
+];
+const LIGHT = { "--color-text-primary": "#141413", "--color-text-secondary": "#5e5d59", "--color-text-tertiary": "#87867f",
+  "--color-border-tertiary": "rgba(31,30,29,0.15)", "--color-border-secondary": "rgba(31,30,29,0.3)", "--color-background-secondary": "#f0eee6",
+  "--color-background-primary": "#ffffff" };
+const DARK = { "--color-text-primary": "#faf9f5", "--color-text-secondary": "#c2c0b6", "--color-text-tertiary": "#9c9a92",
+  "--color-border-tertiary": "rgba(222,220,209,0.15)", "--color-border-secondary": "rgba(222,220,209,0.3)", "--color-background-secondary": "#30302e",
+  "--color-background-primary": "#262624" };
+
+const params = new URLSearchParams(location.search);
+let vi = Math.max(0, VARIANTS.findIndex((v) => v.key === (params.get("variant") || "A").toUpperCase()));
+let theme = params.get("theme") === "dark" || (!params.get("theme") && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+const frames = new Map(); // window -> { iframe, card }
+
+// Minimal MCP Apps host: answer ui/initialize with the theme and fonts, send the tool result once
+// the View says it is initialized, follow its size reports, and answer any other request with {}.
+addEventListener("message", (e) => {
+  const f = frames.get(e.source), m = e.data;
+  if (!f || !m || m.jsonrpc !== "2.0") return;
+  const reply = (result) => e.source.postMessage({ jsonrpc: "2.0", id: m.id, result }, "*");
+  const v = VARIANTS[vi];
+  if (m.method === "ui/initialize") {
+    reply({ protocolVersion: "2026-01-26", hostInfo: { name: "prototype-host", version: "0" }, hostCapabilities: {},
+      hostContext: { theme, displayMode: "inline",
+        styles: { variables: { ...(theme === "dark" ? DARK : LIGHT), "--font-sans": v.sans, "--font-mono": v.mono } } } });
+  } else if (m.method === "ui/notifications/initialized") {
+    const d = CARDS[f.card];
+    e.source.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: d.args } }, "*");
+    e.source.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result",
+      params: { content: [{ type: "text", text: d.text }], structuredContent: d.structured } }, "*");
+  } else if (m.method === "ui/notifications/size-changed") {
+    if (m.params && m.params.height) f.iframe.style.height = `${m.params.height}px`;
+  } else if (m.id !== undefined && m.method) reply({});
+});
+
+function srcdoc(html, v) {
+  const head = (v.fonts ? `<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="${v.fonts}">` : "")
+    + `<style>/* PROTOTYPE font variant ${v.key} */\n${v.css}</style>`;
+  return html.replace("</head>", head + "</head>");
+}
+
+function render() {
+  const v = VARIANTS[vi];
+  document.documentElement.dataset.theme = theme;
+  document.getElementById("label").textContent = `${v.key} · ${v.name}`;
+  document.getElementById("theme").textContent = theme === "dark" ? "☀︎" : "☾";
+  document.getElementById("about").innerHTML = `<b>${v.key}</b> · ${v.about}`;
+  const url = new URL(location); url.searchParams.set("variant", v.key); url.searchParams.set("theme", theme);
+  history.replaceState(null, "", url);
+  const root = document.getElementById("cards");
+  root.innerHTML = ""; frames.clear();
+  for (const s of SHOWN) {
+    const d = CARDS[s.card];
+    root.insertAdjacentHTML("beforeend", `<div class="user">${s.ask}</div><div class="tool">⚙ ${d.tool}</div>`);
+    const box = document.createElement("div"); box.className = "frame";
+    const iframe = document.createElement("iframe");
+    iframe.setAttribute("sandbox", "allow-scripts");
+    box.appendChild(iframe); root.appendChild(box);
+    frames.set(iframe.contentWindow, { iframe, card: s.card });
+    iframe.srcdoc = srcdoc(d.html, v);
+  }
+}
+const step = (n) => { vi = (vi + n + VARIANTS.length) % VARIANTS.length; render(); };
+document.getElementById("prev").onclick = () => step(-1);
+document.getElementById("next").onclick = () => step(1);
+document.getElementById("theme").onclick = () => { theme = theme === "dark" ? "light" : "dark"; render(); };
+addEventListener("keydown", (e) => {
+  if (e.target.closest && e.target.closest("input, textarea, [contenteditable]")) return;
+  if (e.key === "ArrowLeft") step(-1);
+  if (e.key === "ArrowRight") step(1);
+});
+render();
+</script>
+</body>
+</html>
