@@ -44,6 +44,11 @@
     "Spot up": "Spot up", "Transition": "Trans", "Off screen": "Off scr", "Putback": "Putback",
   };
   const LABEL_MIN_SHARE = 24; // a segment this wide (percent of his Diet) names its slice and share
+  // The card's only footnotes: the season the Slate falls in (October starts a new one) and how
+  // each score is built. The tool text keeps the limits and the as-of footer for Claude.
+  const season = (iso) => { const y = +iso.slice(0, 4), start = +iso.slice(5, 7) >= 10 ? y : y - 1; return `${start}-${String(start + 1).slice(-2)}`; };
+  const SCORE_RULE = "Matchup Score: in each Base, the sum over his Diet of his share × (opponent allows per 48 ÷ league average − 1); "
+    + "the PTS score is the average of his Shot types, Shot zones and Play types scores.";
   const num = (text) => (text == null ? null : parseFloat(String(text).replace("\u2212", "-")));
   // Fill for what the opponent allows in a slice (percent vs league): green = more, red = less.
   const soft = (p) => p == null ? "var(--tint)"
@@ -51,12 +56,11 @@
   window.renderCard = function (d) {
     const { esc, pct, day, wash, ordinal, SHORT } = window.sp;
     const root = document.getElementById("root");
-    if (!d || !d.games) { root.className = "empty"; root.innerHTML = `No Slate data.${window.sp.asOf(d)}`; return; }
+    if (!d || !d.games) { root.className = "empty"; root.innerHTML = "No Slate data."; return; }
     root.className = "card";
     if (!d.top.length) {
       root.innerHTML = `<div class="head"><div class="title">${esc(day(d.date))} Slate</div><div class="brand">CourtAI</div></div>
-        <p class="sub">${d.games.length ? `${d.games.length} games, but no favourable scores that are not thin.` : "No games on this date."}</p>
-        ${window.sp.asOf(d)}`;
+        <p class="sub">${d.games.length ? `${d.games.length} games, but no favourable scores that are not thin.` : "No games on this date."}</p>`;
       return;
     }
     const seg = (s, opp) => {
@@ -87,10 +91,9 @@
       <ol class="list">${items}</ol>
       <div class="games">${d.games.map((g) => `<span>${esc(g.label)}</span>`).join("")}</div>
       <div class="foot">
-        <p>${d.excluded_thin} thin score(s) excluded · opponent rank 30th = allows the most</p>
-        ${(d.limits || []).filter((l) => !/^A thin /.test(l)).map((l) => `<p>${esc(l)}</p>`).join("")}
-      </div>
-      ${window.sp.asOf(d)}`;
+        <p>${season(d.date)} season</p>
+        <p>${SCORE_RULE}</p>
+      </div>`;
   };
 </script>
 <script>
