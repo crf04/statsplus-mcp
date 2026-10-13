@@ -23,6 +23,9 @@ async def test_a_strip_cuts_the_diet_by_share_and_colours_it_by_what_the_opponen
     top = html.index('<div class="sub section">Most favourable · top 6</div>')
     bottom = html.index('<div class="sub section">Least favourable · bottom 1</div>')
     assert top < html.index("Cade Cunningham") < bottom < html.index("Miles Bridges")
+    # Each list is its own column of the side-by-side grid.
+    lists = html.index('<div class="lists">')
+    assert lists < html.index('<div class="col">', lists) < top < html.index('<div class="col">', top) < bottom
     assert 'title="-0.3% vs league (unfavourable)">' in html
     # Width = his share; colour = the opponent's % vs league (red = allows less); a wide segment names its slice.
     assert (
