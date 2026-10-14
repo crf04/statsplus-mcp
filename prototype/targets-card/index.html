@@ -1,0 +1,567 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway. Branch prototype/targets-card, not main.
+  Question: what should the get_targets and backtest_draft_target cards look like, as close to the
+  web app's Targets cards (src/targets/TargetsPage.js TargetCard + TargetRecord.js) as a chat card allows?
+  Variants T1-T3 (get_targets) and B1-B2 (backtest_draft_target), switchable with ?variant= and the
+  floating bar (← → keys). Skin toggle: the web app's own dark palette, or Claude's host theme.
+  Captured production data: Chris's 11 saved Targets resolved on the 2026-04-10 Slate, each with its
+  Backtest preview (capture.py -> build.py -> mock/targets.js). Stat arithmetic is ported from the
+  web app's statValues.js / TargetRecord.js so the numbers match the web card.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE · Targets cards</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* ---------- mock host (not part of the design) ---------- */
+  html { background: var(--page-bg); color: var(--color-text-primary); font-family: var(--font-sans); }
+  body { margin: 0; min-height: 100vh; padding: 28px 16px 120px; box-sizing: border-box; }
+  .chat { margin: 0 auto; max-width: var(--frame-w); }
+  .bubble { margin: 0 0 12px; font-size: 15px; }
+  .bubble.user { background: var(--color-background-secondary); border-radius: 14px; padding: 8px 14px; margin-left: auto; width: fit-content; max-width: 80%; }
+  .toolchip { font-size: 12px; color: var(--color-text-secondary); margin: 0 0 8px; font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+  .frame { width: 100%; border: 1px solid var(--color-border-tertiary); border-radius: 12px; overflow: hidden; container-type: inline-size; container-name: card; }
+  .proto-banner { text-align: center; font: 11px ui-monospace, Menlo, monospace; color: var(--color-text-tertiary); margin-bottom: 18px; letter-spacing: .04em; }
+  .proto-pick { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 14px; }
+  .proto-pick button { all: unset; cursor: pointer; font: 11px ui-monospace, Menlo, monospace; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--color-border-tertiary); color: var(--color-text-secondary); }
+  .proto-pick button.on { background: var(--color-text-primary); color: var(--page-bg); }
+  .switcher { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 99; display: flex; align-items: center; gap: 6px;
+    background: #111; color: #fff; border-radius: 999px; padding: 6px 8px; box-shadow: 0 6px 24px rgba(0,0,0,.35); font: 13px system-ui, sans-serif; white-space: nowrap; max-width: calc(100vw - 16px); overflow-x: auto; }
+  .switcher button { all: unset; cursor: pointer; padding: 5px 10px; border-radius: 999px; }
+  .switcher button:hover { background: #333; }
+  .switcher .label { padding: 0 6px; min-width: 200px; text-align: center; font-weight: 600; }
+  .switcher .sep { width: 1px; height: 18px; background: #444; flex: none; }
+  .switcher .on { background: #fff; color: #111; }
+  .switcher .on:hover { background: #ddd; }
+  @media (max-width: 600px) { .switcher { font-size: 12px; } .switcher .label { min-width: 0; } }
+
+  /* ---------- card skins: the web app's tokens (theme.css), or mapped onto the host ---------- */
+  .skin-courtai {
+    --ct-ink: #0d0b07; --ct-surface: #16130d; --ct-bg: #0d0b07;
+    --ct-line: rgba(255,255,255,.08); --ct-line-strong: rgba(255,255,255,.16);
+    --ct-text: #efe9dc; --ct-dim: #9b937f;
+    --ct-gold: #e8a33d; --ct-gold-soft: rgba(232,163,61,.12);
+    --ct-hit: #4caf7d; --ct-miss: #c24e4e; --hit-rgb: 76,175,125; --miss-rgb: 194,78,78;
+    --ct-sans: 'Barlow', -apple-system, system-ui, sans-serif;
+  }
+  .skin-host {
+    --ct-surface: var(--card-bg); --ct-bg: var(--card-bg);
+    --ct-line: var(--color-border-tertiary); --ct-line-strong: var(--color-border-secondary);
+    --ct-text: var(--color-text-primary); --ct-dim: var(--color-text-secondary);
+    --ct-gold: #c98a28; --ct-gold-soft: rgba(201,138,40,.12);
+    --ct-hit: rgb(46,150,98); --ct-miss: rgb(194,70,70); --hit-rgb: 46,150,98; --miss-rgb: 194,70,70;
+    --ct-sans: var(--font-sans);
+  }
+  :root[data-theme="dark"] .skin-host { --ct-gold: #e8a33d; --ct-gold-soft: rgba(232,163,61,.14); --ct-hit: rgb(92,190,138); --ct-miss: rgb(226,110,110); --hit-rgb: 92,190,138; --miss-rgb: 226,110,110; }
+  .skin { --ct-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; --ct-display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+    background: var(--ct-bg); color: var(--ct-text); font-family: var(--ct-sans); font-size: 14px; line-height: 1.4; -webkit-font-smoothing: antialiased; }
+  .skin * { box-sizing: border-box; }
+  .skin p { margin: 0; }
+  .skin button { font: inherit; color: inherit; }
+
+  /* ---------- shared card bits ---------- */
+  .chead { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; padding: 14px 16px 0; }
+  .eyebrow { color: var(--ct-gold); font: 600 11px var(--ct-mono); letter-spacing: .14em; text-transform: uppercase; }
+  .ctitle { font: 600 20px var(--ct-display); letter-spacing: .01em; }
+  .brand { font: 600 11px var(--ct-mono); letter-spacing: .04em; color: var(--ct-dim); white-space: nowrap; }
+  .brand::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ct-gold); margin-right: 5px; vertical-align: 1px; }
+  .cbody { padding: 12px 16px 16px; display: grid; gap: 12px; }
+  .dim { color: var(--ct-dim); }
+  .mono { font-family: var(--ct-mono); font-variant-numeric: tabular-nums; }
+  .hit { color: var(--ct-hit); } .miss { color: var(--ct-miss); }
+  .sechead { margin: 0; color: var(--ct-dim); font: 700 10.5px var(--ct-mono); letter-spacing: .12em; text-transform: uppercase; }
+  .foot { color: var(--ct-dim); font: 11px var(--ct-mono); display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--ct-line); }
+  .foot summary { cursor: pointer; }
+  .more { all: unset; cursor: pointer; justify-self: start; border: 1px dashed var(--ct-line-strong); border-radius: 6px; padding: 4px 10px; color: var(--ct-dim); font: 11px var(--ct-mono); }
+  .more:hover { color: var(--ct-gold); border-color: var(--ct-gold); }
+
+  /* web TargetCard */
+  .tcard { display: grid; gap: 14px; border: 1px solid var(--ct-line-strong); border-radius: 10px; background: var(--ct-surface); padding: 16px 20px 18px; }
+  .skin-host .tcard { background: transparent; }
+  .tcard-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .gchip { display: inline-flex; align-items: baseline; gap: 8px; border: 1px solid var(--ct-line-strong); border-radius: 999px; padding: 3px 12px; font: 12px var(--ct-mono); color: var(--ct-text); }
+  .gchip small { color: var(--ct-dim); font-size: 11px; }
+  .today { color: var(--ct-dim); font: 11px var(--ct-mono); }
+  .golink { color: var(--ct-dim); font: 10.5px var(--ct-mono); letter-spacing: .06em; text-decoration: none; }
+  .golink:hover { color: var(--ct-gold); }
+  .crit { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; }
+  .opp { font: 800 35px/1 var(--ct-display); letter-spacing: .02em; }
+  .quals { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 16px; }
+  .quals b { color: var(--ct-gold); font: 600 15px var(--ct-mono); }
+  .conds { display: flex; flex-wrap: wrap; gap: 4px; grid-column: 2; }
+  .cond { font: 10.5px var(--ct-mono); color: var(--ct-dim); border: 1px dashed var(--ct-line-strong); border-radius: 999px; padding: 1px 8px; }
+  .note { grid-column: 2; color: var(--ct-dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding: 0; list-style: none; }
+  .pills li { border: 1px solid var(--ct-line-strong); border-radius: 8px; padding: 6px 9px; font-size: 11.5px; }
+  .pills li.thin { border-style: dashed; }
+  .empty { color: var(--ct-dim); font-size: 12px; margin-top: 4px; }
+  .btlabel { color: var(--ct-dim); font-size: 12px; }
+  .btlabel .mono { font-size: 11.5px; }
+
+  /* web TargetRecord: summary strip */
+  .record { display: grid; gap: 12px; min-width: 0; }
+  .strip { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px 14px; margin: 0; padding: 8px 0; border-top: 1px solid var(--ct-line); border-bottom: 1px solid var(--ct-line); list-style: none; }
+  .strip > li { display: grid; gap: 2px; min-width: 0; align-content: center; }
+  .strip b { font: 1.1rem/1.1 var(--ct-mono); font-variant-numeric: tabular-nums; }
+  .strip small { color: var(--ct-dim); font: 10px var(--ct-mono); }
+  .strip .sample { flex: 0 0 auto; }
+  .strip .stat { flex: 1 1 100px; }
+  .strip .stat > button { all: unset; box-sizing: border-box; width: 100%; display: grid; gap: 1px; border: 1px solid transparent; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  .strip .stat > button:hover { border-color: var(--ct-line-strong); }
+  .strip .stat > button[aria-pressed="true"] { border-color: var(--ct-gold); background: var(--ct-gold-soft); }
+  .strip .stat > button[aria-pressed="true"] > small:first-child { color: var(--ct-gold); }
+  .strip .unit { font-size: inherit; }
+  .strip .hr b { font-size: inherit; line-height: inherit; }
+  @container card (max-width: 520px) {
+    .strip .brk { display: block; flex: 0 0 100%; height: 0; }
+    .strip .stat { flex: 1 1 calc(50% - 7px); min-width: calc(50% - 7px); }
+    .strip .stat b { font-size: 1rem; white-space: nowrap; }
+    .tcard { padding: 14px 14px 16px; }
+    .opp { font-size: 30px; }
+    .quals { font-size: 14px; } .quals b { font-size: 13.5px; }
+  }
+  .strip .brk { display: none; }
+
+  /* web TargetRecord: waffle + key */
+  .waffle { display: flex; flex-wrap: wrap; gap: 2px; list-style: none; padding: 0; margin: 0; }
+  .waffle li, .key i, .sq { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+  .waffle li:hover { outline: 2px solid var(--ct-gold); outline-offset: 1px; }
+  .g-hit-1 { background: rgba(var(--hit-rgb), .3); } .g-hit-2 { background: rgba(var(--hit-rgb), .52); }
+  .g-hit-3 { background: rgba(var(--hit-rgb), .76); } .g-hit-4 { background: rgb(var(--hit-rgb)); }
+  .g-miss-1 { background: rgba(var(--miss-rgb), .3); } .g-miss-2 { background: rgba(var(--miss-rgb), .52); }
+  .g-miss-3 { background: rgba(var(--miss-rgb), .76); } .g-miss-4 { background: rgb(var(--miss-rgb)); }
+  .g-neutral { background: var(--ct-line-strong); } .g-na { background: transparent; border: 1px dashed var(--ct-dim); }
+  .key { display: flex; gap: 2px; align-items: center; flex-wrap: wrap; color: var(--ct-dim); font: 10px var(--ct-mono); }
+  .key > span { margin: 0 6px; }
+  .key details { margin-left: 12px; } .key summary { cursor: pointer; } .key details p { margin: 6px 0 0; max-width: 520px; }
+  .tip { min-height: 15px; font: 11px var(--ct-mono); color: var(--ct-dim); }
+
+  /* web TargetGameRows */
+  .games { display: grid; gap: 6px; }
+  .games ol { margin: 0; padding: 0; list-style: none; }
+  .games li { display: grid; grid-template-columns: 10px 48px minmax(110px, 1fr) minmax(90px, 1fr) 48px; gap: 12px; align-items: baseline; padding: 7px 4px; border-bottom: 1px solid var(--ct-line); font-size: 13px; }
+  .games li > i { align-self: center; }
+  .games time { color: var(--ct-dim); font: 10.5px var(--ct-mono); white-space: nowrap; }
+  .games .who b { font-weight: 600; } .games small { color: var(--ct-dim); font-size: 11px; }
+  .games .line b, .games .mg { font: 700 13px var(--ct-mono); }
+  .games .mg { text-align: right; }
+  .games .rest { grid-column: 3 / -1; display: flex; flex-wrap: wrap; gap: 3px 12px; color: var(--ct-dim); font: 10.5px var(--ct-mono); }
+  .games .rest:empty { display: none; }
+  .gh { display: flex; align-items: baseline; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--ct-line); }
+  .gh span { font: 600 21px var(--ct-display); }
+  .gh small { color: var(--ct-dim); font: 10.5px var(--ct-mono); letter-spacing: .06em; text-transform: uppercase; }
+  @container card (max-width: 520px) {
+    .games li { grid-template-columns: 8px 44px minmax(0, 1fr) 44px; }
+    .games .line { grid-column: 3; } .games .mg { grid-column: 4; }
+  }
+
+  /* T2: compact rows */
+  .rows { display: grid; }
+  .row { border-top: 1px solid var(--ct-line); padding: 12px 0; display: grid; gap: 8px; }
+  .row:first-child { border-top: 0; padding-top: 2px; }
+  .row-top { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+  .row-top .opp { font-size: 26px; min-width: 52px; }
+  .row-top .quals { font-size: 14px; flex: 1; min-width: 0; } .row-top .quals b { font-size: 13px; }
+  .row-top .caret { color: var(--ct-dim); font: 12px var(--ct-mono); transition: transform .15s; }
+  .row.open .row-top .caret { transform: rotate(90deg); }
+  .row-mid { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-left: 64px; }
+  .mini { font: 12px var(--ct-mono); white-space: nowrap; }
+  .mini b { font-weight: 700; }
+  .dist { display: flex; height: 10px; flex: 1 1 140px; min-width: 120px; border-radius: 2px; overflow: hidden; gap: 1px; }
+  .dist i { flex: 1 1 0; min-width: 1px; }
+  .fitline { padding-left: 64px; font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  .fitline b { font-weight: 600; }
+  .row-open { padding: 4px 0 2px 64px; }
+  @container card (max-width: 520px) {
+    .row-mid, .fitline, .row-open { padding-left: 0; }
+    .row-top { flex-wrap: wrap; } .row-top .quals { flex-basis: calc(100% - 90px); }
+  }
+
+  /* T3: players tonight */
+  .gameblock { display: grid; gap: 8px; }
+  .gbhead { display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid var(--ct-line); padding-bottom: 6px; }
+  .gbhead b { font: 700 19px var(--ct-display); letter-spacing: .02em; }
+  .prow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 8px 0; border-bottom: 1px solid var(--ct-line); }
+  .prow:last-child { border-bottom: 0; }
+  .prow .nm { font-weight: 600; font-size: 14.5px; }
+  .prow .why { grid-column: 1 / -1; display: grid; gap: 6px; }
+  .tchip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; }
+  .tchip .t { font: 700 15px var(--ct-display); letter-spacing: .02em; color: var(--ct-gold); }
+  .his { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 11px var(--ct-mono); color: var(--ct-dim); }
+  .his .sqs { display: flex; gap: 2px; flex-wrap: wrap; }
+  .quiet { display: flex; flex-wrap: wrap; gap: 6px; }
+  .quiet span { font: 11px var(--ct-mono); border: 1px solid var(--ct-line); border-radius: 999px; padding: 2px 9px; color: var(--ct-dim); }
+  .quiet span b { color: var(--ct-text); font-family: var(--ct-display); font-size: 13px; letter-spacing: .02em; }
+
+  /* B1: Lab draft panel */
+  .draft { border: 1px solid var(--ct-line-strong); border-radius: 10px; padding: 12px 14px; display: grid; gap: 10px; }
+  .qrow { display: grid; grid-template-columns: 110px 1fr; gap: 4px 14px; align-items: center; padding: 8px 10px; border-radius: 8px; background: var(--ct-gold-soft); }
+  .skin-courtai .qrow { background: rgba(255,255,255,.03); border: 1px solid var(--ct-line); }
+  .qrow .base { color: var(--ct-dim); font: 10px var(--ct-mono); letter-spacing: .12em; text-transform: uppercase; }
+  .qrow .sl { font-weight: 600; font-size: 15px; }
+  .qrow .rail { grid-column: 1 / -1; position: relative; height: 26px; margin-top: 10px; }
+  .qrow .rail::before { content: ""; position: absolute; left: 0; right: 0; top: 12px; height: 2px; background: var(--ct-line-strong); border-radius: 1px; }
+  .qrow .fill { position: absolute; top: 12px; height: 2px; background: var(--ct-gold); }
+  .qrow .dot { position: absolute; top: 7px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--ct-gold); }
+  .qrow .lg { position: absolute; top: 6px; width: 1px; height: 14px; background: var(--ct-dim); }
+  .qrow .lgt { position: absolute; top: 20px; transform: translateX(-50%); font: 9.5px var(--ct-mono); color: var(--ct-dim); white-space: nowrap; }
+  .qrow .thr { position: absolute; top: -6px; transform: translateX(-50%); font: 600 11px var(--ct-mono); color: var(--ct-gold); white-space: nowrap; }
+  .qrow .rule { font: 600 13px var(--ct-mono); color: var(--ct-gold); justify-self: end; }
+
+  /* B2: by player */
+  .ptable { display: grid; }
+  .pl { display: grid; grid-template-columns: minmax(120px, 170px) 1fr auto; gap: 4px 12px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--ct-line); }
+  .pl .nm { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pl .nm small { color: var(--ct-dim); font: 10.5px var(--ct-mono); margin-left: 4px; }
+  .pl .sqs { display: flex; gap: 2px; flex-wrap: wrap; }
+  .pl .d { font: 700 13px var(--ct-mono); text-align: right; min-width: 52px; }
+  .pl .sub2 { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 12px; font: 10.5px var(--ct-mono); color: var(--ct-dim); }
+  .plh { display: grid; grid-template-columns: minmax(120px, 170px) 1fr auto; gap: 12px; font: 10px var(--ct-mono); color: var(--ct-dim); letter-spacing: .08em; text-transform: uppercase; padding-bottom: 6px; border-bottom: 1px solid var(--ct-line); }
+  .plh span:last-child { text-align: right; min-width: 52px; }
+  @container card (max-width: 520px) {
+    .pl, .plh { grid-template-columns: minmax(0, 1fr) auto; }
+    .pl .sqs { grid-column: 1 / -1; grid-row: 2; }
+    .plh span:nth-child(2) { display: none; }
+    .qrow { grid-template-columns: 1fr auto; }
+  }
+</style>
+</head>
+<body>
+<div class="chat">
+  <div class="proto-banner">PROTOTYPE · captured production data (Chris’s Targets, Apr 10 Slate) · no sign-in</div>
+  <div id="pick"></div>
+  <p class="bubble user" id="ask"></p>
+  <p class="toolchip" id="call"></p>
+  <div class="frame"><div id="root"></div></div>
+  <p class="bubble" style="margin-top:14px;color:var(--color-text-secondary);font-size:13px">(Claude’s written answer follows the card.)</p>
+</div>
+<div class="switcher" id="sw"></div>
+<script src="mock/targets.js"></script>
+<script>
+const D = window.TARGETS;
+const LIGHT = { "--color-text-primary": "#141413", "--color-text-secondary": "#5e5d59", "--color-text-tertiary": "#87867f",
+  "--color-border-tertiary": "rgba(31,30,29,0.15)", "--color-border-secondary": "rgba(31,30,29,0.3)", "--color-background-secondary": "#f0eee6",
+  "--font-sans": "ui-sans-serif, system-ui, sans-serif", "--page-bg": "#faf9f5", "--card-bg": "#ffffff" };
+const DARK = { "--color-text-primary": "#faf9f5", "--color-text-secondary": "#c2c0b6", "--color-text-tertiary": "#9c9a92",
+  "--color-border-tertiary": "rgba(222,220,209,0.15)", "--color-border-secondary": "rgba(222,220,209,0.3)", "--color-background-secondary": "#30302e",
+  "--font-sans": "ui-sans-serif, system-ui, sans-serif", "--page-bg": "#262624", "--card-bg": "#1f1e1d" };
+
+// ---------- stat arithmetic, ported from the web app (src/targets/statValues.js) ----------
+const BOX = { PTS: "points", REB: "rebounds", AST: "assists", "3PM": "threes_made", "3PA": "threes_attempted", FGM: "field_goals_made",
+  FGA: "field_goals_attempted", FTM: "free_throws_made", FTA: "free_throws_attempted", STL: "steals", BLK: "blocks", TOV: "turnovers",
+  OREB: "offensive_rebounds", DREB: "defensive_rebounds", PF: "fouls", MIN: "minutes" };
+const COMBO = { PA: ["PTS", "AST"], PR: ["PTS", "REB"], RA: ["REB", "AST"], PRA: ["PTS", "REB", "AST"], SB: ["STL", "BLK"] };
+const fin = Number.isFinite;
+const ratio = (n, d, m = 1) => fin(n) && fin(d) && d > 0 ? (n / d) * m : null;
+const EFF = { "FG%": (l) => [l?.field_goals_made, l?.field_goals_attempted, 100], "3P%": (l) => [l?.threes_made, l?.threes_attempted, 100],
+  "TS%": (l) => [l?.points, 2 * (l?.field_goals_attempted + 0.44 * l?.free_throws_attempted), 100], "PTS/FGA": (l) => [l?.points, l?.field_goals_attempted, 1] };
+const isEff = (k) => !!EFF[k];
+function lineStat(line, key) {
+  if (!line) return null;
+  if (key.endsWith("/36")) return ratio(lineStat(line, key.slice(0, -3)), line.minutes, 36);
+  if (EFF[key]) { const [n, d, m] = EFF[key](line); return ratio(n, d, m); }
+  if (COMBO[key]) { const v = COMBO[key].map((p) => lineStat(line, p)); return v.every(fin) ? v.reduce((a, b) => a + b, 0) : null; }
+  if (key === "FG2A") { const a = lineStat(line, "FGA"), b = lineStat(line, "3PA"); return fin(a) && fin(b) ? a - b : null; }
+  const v = line[BOX[key]]; return fin(v) ? v : null;
+}
+const gameStat = (g, k) => g.line ? lineStat(g.line, k) : fin(g.stats?.[k]) ? g.stats[k] : null;
+const seasonStat = (p, k) => {
+  if (!p.season_totals) return fin(p.season_averages?.[k]) ? p.season_averages[k] : null;
+  const v = lineStat(p.season_totals, k);
+  return k.endsWith("/36") || isEff(k) ? v : ratio(v, p.season_games);
+};
+function evidence(g, p, k) {
+  if (k.endsWith("/36")) {
+    if (!g.line || !p.season_totals) return null;
+    const pk = k.slice(0, -3), a = lineStat(g.line, pk), s = lineStat(p.season_totals, pk), gm = g.line.minutes, sm = p.season_totals.minutes;
+    if (![a, s, gm, sm].every(fin) || gm <= 0 || sm <= 0) return null;
+    const e = (s / sm) * gm; return { w: true, excess: a - e, expected: e, weight: gm, mult: 36 };
+  }
+  if (EFF[k]) {
+    if (!g.line || !p.season_totals) return null;
+    const [an, ad, m] = EFF[k](g.line), [sn, sd] = EFF[k](p.season_totals);
+    if (![an, ad, sn, sd].every(fin) || ad <= 0 || sd <= 0) return null;
+    const e = (sn / sd) * ad; return { w: true, excess: an - e, expected: e, weight: ad, mult: m };
+  }
+  const a = gameStat(g, k), e = seasonStat(p, k);
+  return fin(a) && fin(e) ? { w: false, excess: a - e, expected: e, weight: 1 } : null;
+}
+// TargetRecord.js: games oldest -> newest, margins vs the player's own season, aggregate, grade.
+function recordGames(bt, cols) {
+  return bt.players.flatMap((p) => p.games.map((g) => ({ p, g, m: Object.fromEntries(cols.map((c) => {
+    const v = gameStat(g, c), a = seasonStat(p, c); return [c, fin(v) && fin(a) ? v - a : null]; })) })))
+    .sort((a, b) => a.g.game_date.localeCompare(b.g.game_date));
+}
+function aggregate(rows, c) {
+  const ev = rows.map((r) => evidence(r.g, r.p, c)).filter(Boolean);
+  if (!ev.length) return { diff: null, rel: null, count: 0 };
+  const ex = ev.reduce((s, e) => s + e.excess, 0), exp = ev.reduce((s, e) => s + e.expected, 0);
+  const diff = ev[0].w ? (ex / ev.reduce((s, e) => s + e.weight, 0)) * ev[0].mult : ex / ev.length;
+  return { diff: fin(diff) ? diff : null, rel: exp === 0 ? null : (ex / exp) * 100, count: ev.length };
+}
+function scaleFor(rows, c) {
+  const m = rows.map((r) => r.m[c]).filter((x) => x !== null).map(Math.abs).sort((a, b) => a - b);
+  return m[Math.min(m.length - 1, Math.floor(m.length * 0.9))] || 1;
+}
+const grade = (m, s) => m === null ? "g-na" : m === 0 ? "g-neutral" : `g-${m > 0 ? "hit" : "miss"}-${Math.min(4, Math.max(1, Math.ceil((Math.abs(m) / s) * 4)))}`;
+const r1 = (v) => { if (!fin(v)) return null; const d = Number(v.toFixed(1)); return Object.is(d, -0) ? 0 : d; };
+const sgn = (v) => { const d = r1(v); return d === null ? "—" : `${d > 0 ? "+" : ""}${d.toFixed(1)}`; };
+const sgnPct = (v) => { const d = r1(v); return d === null ? "—" : `${d > 0 ? "+" : ""}${d.toFixed(1).replace(/\.0$/, "")}%`; };
+const unit = (c) => c.endsWith("/36") ? c : c.endsWith("%") ? "pp" : c === "PTS/FGA" ? "PTS/FGA" : `${c}/game`;
+const cls = (v) => { const d = r1(v); return d > 0 ? "hit" : d < 0 ? "miss" : ""; };
+const n1 = (v) => v == null || !fin(v) ? "—" : v.toFixed(1);
+const gn = (v) => v == null || !fin(v) ? "—" : String(Number(v.toFixed(1)));
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const mdy = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const day = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+
+// Per-Target derived state; graded column is per Target and clickable, as on the web card.
+const graded = {};
+const T = D.targets.map((t) => {
+  const rows = recordGames(t.backtest, t.columns);
+  return { ...t, rows };
+});
+const gb = (t) => graded[t.id] || t.graded_by;
+function summaries(t) {
+  return t.columns.map((c) => {
+    const m = t.rows.map((r) => r.m[c]).filter((x) => x !== null);
+    return { c, m, agg: aggregate(t.rows, c), hit: m.length ? m.filter((x) => x > 0).length / m.length : null };
+  });
+}
+
+// ---------- shared pieces (web markup, class for class) ----------
+const SHORTQ = (q) => `${esc(q.slice)} <b>${esc(q.rule)}</b>`;
+function condChips(t) {
+  const c = t.raw_conditions || {}, out = [];
+  for (const s of t.conditions) {
+    const m = s.match(/where (.+?) played (at least|under) (\d+) minutes/);
+    if (m) out.push(`${m[1].split(" ").slice(-1)[0]} ${m[2] === "at least" ? "≥" : "<"} ${m[3]} min`);
+  }
+  if (c.player_minutes != null) out.push(`games > ${c.player_minutes} min`);
+  if (c.from) out.push(`from ${mdy(c.from)}`);
+  if (c.to) out.push(`to ${mdy(c.to)}`);
+  return out.length ? `<div class="conds">${out.map((x) => `<span class="cond">${esc(x)}</span>`).join("")}</div>` : "";
+}
+const gameChip = (t) => t.game ? `<span class="gchip">${t.game.away} @ ${t.game.home} <small>· ${t.game.state === "final" ? "Final" : "tonight"}</small></span>` : `<span class="today">no game today</span>`;
+function criteria(t, { note = true } = {}) {
+  return `<div class="crit"><span class="opp">${esc(t.opponent)}</span><div class="quals">${t.qualifiers.map((q) => `<span>${SHORTQ(q)}</span>`).join("")}</div>
+    ${condChips(t)}${note && t.note ? `<p class="note">${esc(t.note)}</p>` : ""}</div>`;
+}
+function fitPills(t) {
+  if (!t.fits.length) return `<p class="empty">nobody meets every Qualifier</p>`;
+  return `<ul class="pills">${t.fits.map((f) => `<li class="${f.thin ? "thin" : ""}"><b>${esc(f.name)}</b> · ${f.shares.map((s) => `${esc(s.slice)} ${esc(s.share)}`).join(" · ")} · ${n1(f.season_scoring)} ppg${f.thin ? " <small>· thin evidence</small>" : ""}</li>`).join("")}</ul>`;
+}
+function btLabel(t) {
+  const b = t.backtest, gc = b.games_considered, c = t.raw_conditions || {};
+  const kept = gc && gc.kept !== gc.played ? ` · <span class="mono">${gc.kept} of ${gc.played}</span> ${esc(t.opponent)} games kept` : "";
+  const mins = c.player_minutes != null ? ` · <span class="mono">games over ${c.player_minutes} min</span>` : "";
+  return `<p class="btlabel">Backtest · ${esc(b.season)} season${b.season_reason === "default" ? "" : ` (${esc(b.season_reason)})`}${kept}${mins}</p>`;
+}
+function strip(t, { pick = true } = {}) {
+  const S = summaries(t), g = gb(t);
+  return `<ul class="strip"><li class="sample"><b>${t.rows.length}</b> <small>player-games</small></li><li class="brk"></li>
+    ${S.map(({ c, m, agg, hit }) => {
+      const used = agg.count < t.rows.length ? `<small>${agg.count} of ${t.rows.length} player-games used</small>` : "";
+      const inner = `<small>${esc(c)}</small><b class="${cls(agg.diff)}">${sgn(agg.diff)} <span class="unit">${esc(unit(c))}</span></b>
+        <small>${sgnPct(agg.rel)} vs baseline</small><small class="hr">Hit rate <b>${hit === null ? "—" : Math.round(hit * 100) + "%"}</b></small>${used}`;
+      return `<li class="stat">${pick ? `<button aria-pressed="${c === g}" data-grade="${t.id}|${esc(c)}">${inner}</button>` : inner}</li>`;
+    }).join("")}</ul>`;
+}
+function waffle(t) {
+  const g = gb(t), s = scaleFor(t.rows, g);
+  if (!t.rows.length) return `<p class="empty">${t.raw_conditions?.player_minutes != null ? "No qualifying appearances match these backtest conditions." : `Nobody qualifying has faced ${esc(t.opponent)} yet.`}</p>`;
+  return `<ul class="waffle" data-tid="${t.id}">${t.rows.map((r, i) => `<li data-i="${i}" class="${grade(r.m[g], s)}"></li>`).join("")}</ul>
+    <p class="tip" id="tip-${t.id}">&nbsp;</p>`;
+}
+const KEYS = ["miss-4", "miss-3", "miss-2", "miss-1", "neutral", "hit-1", "hit-2", "hit-3", "hit-4"];
+const key = (t) => `<div class="key"><span>short by more</span>${KEYS.map((k) => `<i class="g-${k}"></i>`).join("")}<span>beat by more</span>
+  <details><summary>▸ ${esc(gb(t))} vs the player’s own season average</summary><p>${esc(t.backtest.proxy)}</p></details></div>`;
+const record = (t) => `<div class="record">${strip(t)}${waffle(t)}${key(t)}</div>`;
+const head = (title, sub) => `<div class="chead"><div><div class="eyebrow">${title}</div><div class="ctitle">${sub}</div></div><div class="brand">CourtAI</div></div>`;
+const live = T.filter((t) => t.game);
+const fitCount = T.reduce((n, t) => n + t.fits.length, 0);
+const targetsFoot = () => `<div class="foot"><p>Hit rate = share of player-games above his own season average · ${esc(D.limits[0])}</p><p>Data: 2025-26 game logs</p></div>`;
+
+// ---------- T1: the web card, one per Target ----------
+let t1All = false;
+function T1() {
+  const order = [...T].sort((a, b) => (b.fits.length > 0) - (a.fits.length > 0));
+  const shown = t1All ? order : order.slice(0, 4);
+  return `<div class="skin-wrap">${head("Targets", `${live.length} Targets active · ${day(D.date)}`)}
+    <div class="cbody">${shown.map((t) => `<article class="tcard">
+      <div class="tcard-head">${gameChip(t)}<a class="golink" href="#" onclick="return false">View in CourtAI ↗</a></div>
+      ${criteria(t)}
+      ${t.game ? `<section><h3 class="sechead">Playing tonight</h3>${fitPills(t)}</section>` : ""}
+      <section style="display:grid;gap:8px">${btLabel(t)}${record(t)}</section></article>`).join("")}
+      ${!t1All && order.length > 4 ? `<button class="more" data-t1all>Show all ${order.length} Targets</button>` : ""}
+      ${targetsFoot()}</div></div>`;
+}
+
+// ---------- T2: compact rows, expand to the web record ----------
+const t2Open = new Set();
+function dist(t) {
+  const g = gb(t), s = scaleFor(t.rows, g);
+  const ms = t.rows.map((r) => r.m[g]).filter((x) => x !== null).sort((a, b) => a - b);
+  return `<span class="dist" title="${ms.length} player-games, worst to best on ${esc(g)}">${ms.map((m) => `<i class="${grade(m, s)}"></i>`).join("")}</span>`;
+}
+function miniLine(t) {
+  const g = gb(t), S = summaries(t).find((x) => x.c === g);
+  return `<span class="mini"><b class="${cls(S.agg.diff)}">${sgn(S.agg.diff)}</b> ${esc(unit(g))} · hit <b>${S.hit === null ? "—" : Math.round(S.hit * 100) + "%"}</b> <span class="dim">· ${t.rows.length} games</span></span>`;
+}
+function T2() {
+  const order = [...T].sort((a, b) => b.fits.length - a.fits.length);
+  return `<div>${head("Targets", `${day(D.date)} · ${live.length} of ${T.length} playing · ${fitCount} players fit`)}
+    <div class="cbody"><div class="rows">${order.map((t) => {
+      const open = t2Open.has(t.id);
+      return `<div class="row${open ? " open" : ""}">
+        <div class="row-top" data-t2="${t.id}"><span class="opp">${esc(t.opponent)}</span><div class="quals">${t.qualifiers.map((q) => `<span>${SHORTQ(q)}</span>`).join("")}</div>${gameChip(t)}<span class="caret">▸</span></div>
+        <div class="fitline">${t.fits.length ? t.fits.map((f) => `<span><b>${esc(f.name)}</b> <span class="dim mono" style="font-size:11px">${esc(f.team)} · ${f.shares.map((s) => esc(s.share)).join(" / ")}</span></span>`).join("") : `<span class="dim">nobody fits every Qualifier tonight</span>`}</div>
+        <div class="row-mid">${miniLine(t)}${dist(t)}</div>
+        ${open ? `<div class="row-open">${condChips(t)}${t.note ? `<p class="note" style="margin:4px 0 8px">${esc(t.note)}</p>` : ""}<div style="display:grid;gap:8px;margin-top:6px">${btLabel(t)}${record(t)}</div></div>` : ""}
+      </div>`;
+    }).join("")}</div>${targetsFoot()}</div></div>`;
+}
+
+// ---------- T3: the players tonight, each against his Target's record ----------
+function T3() {
+  const byGame = new Map();
+  for (const t of T) for (const f of t.fits) {
+    const k = `${t.game.away} @ ${t.game.home}`;
+    if (!byGame.has(k)) byGame.set(k, new Map());
+    const m = byGame.get(k); if (!m.has(f.name)) m.set(f.name, { f, ts: [] });
+    m.get(f.name).ts.push(t);
+  }
+  const quiet = T.filter((t) => !t.fits.length);
+  return `<div>${head("Targets · who fits tonight", `${fitCount} players fit ${T.length - quiet.length} Targets · ${day(D.date)}`)}
+    <div class="cbody">${[...byGame].map(([g, players]) => `<div class="gameblock"><div class="gbhead"><b>${esc(g)}</b><span class="dim mono" style="font-size:11px">Final</span></div>
+      ${[...players.values()].map(({ f, ts }) => `<div class="prow"><div><span class="nm">${esc(f.name)}</span> <span class="dim mono" style="font-size:11px">${esc(f.team)} · ${n1(f.season_scoring)} ppg${f.thin ? " · thin" : ""}</span></div><span></span>
+        <div class="why">${ts.map((t) => {
+          const g = gb(t), s = scaleFor(t.rows, g), S = summaries(t).find((x) => x.c === g);
+          const mine = t.rows.filter((r) => r.p.name === f.name);
+          const myAgg = aggregate(mine, g);
+          return `<div class="tchip"><span class="t">${esc(t.opponent)}</span>${f.shares.map((sh, i) => `<span>${esc(sh.slice)} <b class="mono" style="color:var(--ct-gold)">${esc(sh.share)}</b> <span class="dim mono" style="font-size:10.5px">${esc(t.qualifiers[i]?.rule || "")} · lg ${esc(sh.league_average)}</span></span>`).join("")}</div>
+            <div class="his"><span>Target record ${esc(g)} <b class="${cls(S.agg.diff)}">${sgn(S.agg.diff)}</b> · hit ${S.hit === null ? "—" : Math.round(S.hit * 100) + "%"} · ${t.rows.length} games</span>
+              <span>· his games vs ${esc(t.opponent)}: ${mine.length ? `<span class="sqs" style="display:inline-flex;vertical-align:-1px">${mine.map((r) => `<i class="sq ${grade(r.m[g], s)}" title="${r.g.game_date} · ${gn(gameStat(r.g, g))} ${esc(g)} · ${sgn(r.m[g])}"></i>`).join("")}</span> <b class="${cls(myAgg.diff)}">${sgn(myAgg.diff)}</b>` : "none this season"}</span></div>`;
+        }).join("")}</div></div>`).join("")}</div>`).join("")}
+      ${quiet.length ? `<div class="gameblock"><h3 class="sechead">No fit tonight</h3><div class="quiet">${quiet.map((t) => `<span><b>${esc(t.opponent)}</b> ${t.qualifiers.map((q) => `${esc(q.slice)} ${esc(q.rule)}`).join(", ")}</span>`).join("")}</div></div>` : ""}
+      ${targetsFoot()}</div></div>`;
+}
+
+// ---------- B1: the web Lab — draft, record, games ----------
+let bSel = 0, bAll = false;
+function qualifierRail(t, q, i) {
+  const ref = t.backtest.players[0]?.shares?.[i];
+  const lg = ref ? ref.league_average_share : null, thr = parseFloat(q.rule.replace(/[^\d.]/g, "")) / 100, max = Math.max(0.6, thr * 1.5, (lg || 0) * 2);
+  const at = (v) => `${Math.min(100, (v / max) * 100)}%`, above = q.rule.startsWith("≥");
+  return `<div class="qrow"><span class="base">${esc(q.base)}</span><span class="sl">${esc(q.slice)}</span>
+    <div class="rail"><span class="fill" style="${above ? `left:${at(thr)};right:0` : `left:0;width:${at(thr)}`}"></span>
+      ${lg != null ? `<span class="lg" style="left:${at(lg)}"></span><span class="lgt" style="left:${at(lg)}">league ${(lg * 100).toFixed(1)}%</span>` : ""}
+      <span class="dot" style="left:${at(thr)}"></span><span class="thr" style="left:${at(thr)}">${esc(q.rule)}</span></div></div>`;
+}
+function gamesList(t) {
+  const g = gb(t), s = scaleFor(t.rows, g), newest = [...t.rows].reverse(), shown = bAll ? newest : newest.slice(0, 12);
+  return `<section class="games"><div class="gh"><span>Games</span><small>${t.rows.length} · newest first · graded on ${esc(g)}</small></div>
+    <ol>${shown.map((r) => `<li><i class="sq ${grade(r.m[g], s)}"></i><time>${mdy(r.g.game_date)}</time>
+      <span class="who"><b>${esc(r.p.name)}</b> <small>${esc(r.p.tricode)}</small></span>
+      <span class="line"><b>${gn(gameStat(r.g, g))}</b> ${esc(g)}<small> vs ${n1(seasonStat(r.p, g))}</small></span>
+      <span class="mg ${cls(r.m[g])}">${sgn(r.m[g])}</span>
+      <span class="rest">${t.columns.filter((c) => c !== g).map((c) => `<span>${esc(c)} ${gn(gameStat(r.g, c))} <em class="${cls(r.m[c])}" style="font-style:normal">${sgn(r.m[c])}</em></span>`).join("")}</span></li>`).join("")}</ol>
+    ${t.rows.length > 12 ? `<button class="more" data-ball>${bAll ? "Show first 12 games" : `Show all ${t.rows.length} games`}</button>` : ""}</section>`;
+}
+function B1() {
+  const t = T[bSel];
+  return `<div>${head("Backtest · Draft Target", "Not saved")}
+    <div class="cbody"><div class="draft"><div style="display:flex;align-items:center;gap:12px"><span class="opp" style="font-size:30px">${esc(t.opponent)}</span>${condChips(t)}</div>
+      ${t.qualifiers.map((q, i) => qualifierRail(t, q, i)).join("")}</div>
+      ${btLabel(t)}${record(t)}${gamesList(t)}
+      <div class="foot"><p>Season default 2025-26 · past-season shares, games and averages throughout</p><p>Hit rate = share of player-games above his own season average</p></div></div></div>`;
+}
+
+// ---------- B2: by player — each player's games against the opponent ----------
+let b2All = false;
+function B2() {
+  const t = T[bSel], g = gb(t), s = scaleFor(t.rows, g);
+  const ps = t.backtest.players.map((p) => { const rows = t.rows.filter((r) => r.p === p); return { p, rows, agg: aggregate(rows, g) }; })
+    .filter((x) => x.rows.length).sort((a, b) => (b.agg.diff ?? -1e9) - (a.agg.diff ?? -1e9));
+  const shown = b2All ? ps : ps.slice(0, 10);
+  return `<div>${head("Backtest · Draft Target", `${esc(t.opponent)} · ${ps.length} players · ${t.rows.length} games`)}
+    <div class="cbody">${criteria(t, { note: false })}${btLabel(t)}${strip(t)}
+      <div class="ptable"><div class="plh"><span>Player</span><span>Games vs ${esc(t.opponent)}, oldest → newest</span><span>${esc(g)}</span></div>
+      ${shown.map(({ p, rows, agg }) => `<div class="pl"><span class="nm">${esc(p.name)}<small>${esc(p.tricode)} · ${rows.length}g</small></span>
+        <span class="sqs">${rows.map((r) => `<i class="sq ${grade(r.m[g], s)}" title="${r.g.game_date} · ${gn(gameStat(r.g, g))} ${esc(g)} vs ${n1(seasonStat(p, g))}"></i>`).join("")}</span>
+        <span class="d ${cls(agg.diff)}">${sgn(agg.diff)}</span>
+        <span class="sub2">${(p.shares || []).map((sh, i) => `<span>${esc(t.qualifiers[i]?.slice || sh.slice_key)} ${Math.round(sh.share * 100)}% <span style="opacity:.7">lg ${Math.round(sh.league_average_share * 100)}%</span></span>`).join("")}
+          ${t.columns.filter((c) => c !== g).map((c) => { const a = aggregate(rows, c); return `<span>${esc(c)} <span class="${cls(a.diff)}">${sgn(a.diff)}</span></span>`; }).join("")}</span></div>`).join("")}
+      </div>${ps.length > 10 ? `<button class="more" data-b2all>${b2All ? "Show top 10" : `Show all ${ps.length} players`}</button>` : ""}
+      ${key(t)}
+      <div class="foot"><p>Season default 2025-26 · each player's mean difference from his own season average</p></div></div></div>`;
+}
+
+// ---------- switcher ----------
+const VARIANTS = [["T1", "get_targets · web card", T1, "targets"], ["T2", "get_targets · rows → expand", T2, "targets"], ["T3", "get_targets · who fits tonight", T3, "targets"],
+  ["B1", "backtest · web Lab", B1, "backtest"], ["B2", "backtest · by player", B2, "backtest"]];
+const q = new URLSearchParams(location.search);
+const state = { v: q.get("variant") || "T1", w: q.get("w") || (innerWidth < 600 ? "phone" : "desktop"),
+  theme: q.get("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"), skin: q.get("skin") || "courtai" };
+bSel = Math.max(0, +(q.get("t") || 0));
+function render() {
+  const i = Math.max(0, VARIANTS.findIndex((x) => x[0] === state.v)), V = VARIANTS[i];
+  const vars = state.theme === "dark" ? DARK : LIGHT, root = document.documentElement;
+  for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+  root.dataset.theme = state.theme;
+  root.style.setProperty("--frame-w", state.w === "phone" ? "360px" : "680px");
+  const t = T[bSel];
+  if (V[3] === "targets") {
+    document.getElementById("ask").textContent = "Which of my Targets are live on Apr 10?";
+    document.getElementById("call").textContent = '⚙ CourtAI · get_targets(date: "2026-04-10")';
+    document.getElementById("pick").innerHTML = "";
+  } else {
+    const c = t.raw_conditions || {};
+    document.getElementById("ask").textContent = `Backtest ${t.opponent}: ${t.qualifiers.map((x) => `${x.slice} ${x.rule}`).join(", ")}`;
+    document.getElementById("call").textContent = `⚙ CourtAI · backtest_draft_target(opponent: "${t.opponent}", qualifiers: [${t.qualifiers.map((x) => `${x.slice} ${x.rule}`).join("; ")}]${c.player_minutes != null ? `, player_minutes: ${c.player_minutes}` : ""}${c.defender ? ", defender: …" : ""}, columns: [${t.columns.join(", ")}])`;
+    document.getElementById("pick").innerHTML = `<div class="proto-banner" style="margin:0 0 6px">prototype only · pick which saved Target to backtest as a Draft</div><div class="proto-pick">${T.map((x, j) => `<button class="${j === bSel ? "on" : ""}" data-bsel="${j}">${esc(x.opponent)} · ${x.qualifiers.map((y) => y.slice).join(" + ")}</button>`).join("")}</div>`;
+  }
+  document.getElementById("root").className = `skin skin-${state.skin}`;
+  document.getElementById("root").innerHTML = V[2]();
+  const sw = document.getElementById("sw");
+  sw.innerHTML = `<button data-step="-1">←</button><span class="label">${V[0]} · ${V[1]}</span><button data-step="1">→</button>
+    <span class="sep"></span><button data-skin="courtai" class="${state.skin === "courtai" ? "on" : ""}">CourtAI skin</button><button data-skin="host" class="${state.skin === "host" ? "on" : ""}">Claude skin</button>
+    <span class="sep"></span><button data-w="desktop" class="${state.w === "desktop" ? "on" : ""}">Desktop</button><button data-w="phone" class="${state.w === "phone" ? "on" : ""}">Phone</button>
+    <span class="sep"></span><button data-theme="${state.theme === "dark" ? "light" : "dark"}" title="Claude light/dark">${state.theme === "dark" ? "☀" : "☾"}</button>`;
+  const u = new URL(location); for (const [k, v] of [["variant", state.v], ["w", state.w], ["theme", state.theme], ["skin", state.skin], ["t", bSel]]) u.searchParams.set(k, v);
+  history.replaceState(null, "", u);
+}
+const step = (n) => { const i = VARIANTS.findIndex((x) => x[0] === state.v); state.v = VARIANTS[(i + n + VARIANTS.length) % VARIANTS.length][0]; render(); };
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-step],[data-w],[data-theme],[data-skin],[data-grade],[data-t1all],[data-t2],[data-bsel],[data-ball],[data-b2all]"); if (!el) return;
+  const d = el.dataset;
+  if (d.step) step(+d.step);
+  else if (d.w) state.w = d.w;
+  else if (d.theme) state.theme = d.theme;
+  else if (d.skin) state.skin = d.skin;
+  else if (d.grade) { const [id, c] = d.grade.split("|"); graded[id] = c; }
+  else if (d.t1all !== undefined) t1All = true;
+  else if (d.t2) { const id = +d.t2; t2Open.has(id) ? t2Open.delete(id) : t2Open.add(id); }
+  else if (d.bsel) { bSel = +d.bsel; bAll = false; b2All = false; }
+  else if (d.ball !== undefined) bAll = !bAll;
+  else if (d.b2all !== undefined) b2All = !b2All;
+  if (!d.step) render();
+});
+// The web waffle's per-square title, shown as a line under the grid (tap-friendly in a chat card).
+document.addEventListener("mouseover", (e) => {
+  const li = e.target.closest(".waffle li"); if (!li) return;
+  const t = T.find((x) => String(x.id) === li.parentElement.dataset.tid), r = t.rows[+li.dataset.i], g = gb(t);
+  document.getElementById(`tip-${t.id}`).textContent = `${mdy(r.g.game_date)} · ${r.p.name} · ${gn(gameStat(r.g, g))} ${g} · season ${n1(seasonStat(r.p, g))} · ${sgn(r.m[g])}`;
+});
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("input,textarea,[contenteditable]")) return;
+  if (e.key === "ArrowLeft") step(-1); if (e.key === "ArrowRight") step(1);
+});
+render();
+</script>
+</body>
+</html>
