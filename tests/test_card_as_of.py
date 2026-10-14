@@ -176,3 +176,12 @@ async def test_the_card_escapes_the_footer_it_is_given(call):
         '<details class="as-of rule"><summary>Data age <span class="stale">· stale</span></summary>'
         '<p class="warn">Unavailable: &lt;b&gt;feed&lt;/b&gt;&amp;co.</p></details>'
     )
+
+
+async def test_the_line_shows_the_servers_date_not_one_read_from_the_prose(call):
+    # The card's date is `data_age.as_of`; the footer prose naming other dates never moves it.
+    result = await call("query_game_logs", LOGS, via=FixtureTransport(provenance="stale"))
+    data = {**result.structured_content, "data_age": {"as_of": "2026-08-21", "state": "stale"}}
+    html = render_card("game-logs", data)
+    assert '<summary>Data as of Aug 21 <span class="stale">· stale</span></summary>' in html
+    assert "2026-09-09 game logs" in html  # the prose still names its own dates in the body

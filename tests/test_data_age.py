@@ -67,3 +67,25 @@ async def test_a_card_result_carries_data_age_beside_its_footer(call):
     assert "data_age" not in hidden.structured_content
     # The tool text is unchanged: the full footer, the sentence to Claude included.
     assert stale.content[0].text.endswith(STALE_ADVICE)
+
+
+def test_the_state_is_the_backends_label_never_the_age():
+    # A read cut off seven weeks before now, and 400 days old, but labelled fresh stays fresh; a read cut off
+    # today and a minute old but labelled stale is stale. Neither its age nor its cutoff decides it.
+    read = next(
+        r
+        for r in load("provenance-fresh.json")["game_logs"]["generation"]
+        if r["stream_key"] == "player_game_logs"
+    )
+    old_but_fresh = {
+        "generation": [{**read, "coverage_cutoff": "2026-08-01T09:00:00+00:00", "age_seconds": 400 * 86400}],
+        "sources": {"pool": {"status": "fresh", "retrieved_at": "2025-01-01T12:00:00+00:00"}},
+    }
+    assert data_age(old_but_fresh, NOW) == {"as_of": "2026-08-01", "state": "fresh"}
+    new_but_stale = {
+        "generation": [
+            {**read, "coverage_cutoff": "2026-09-24T09:00:00+00:00", "freshness": "stale", "age_seconds": 60}
+        ],
+        "sources": {},
+    }
+    assert data_age(new_but_stale, NOW) == {"as_of": "2026-09-24", "state": "stale"}

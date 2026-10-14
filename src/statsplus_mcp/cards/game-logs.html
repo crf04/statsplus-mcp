@@ -51,6 +51,9 @@
     .other .vs { font-size: 11px; }
     .other .vs .arrow { display: none; }
   }
+  /* An identity warning (a namesake, or a closest match) stays beside the title: the stats may not be the requested player's. */
+  .identity { margin: 4px 0 0; color: var(--fg); font-size: var(--font-text-xs-size, 12px); }
+  .identity::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-right: 6px; vertical-align: 1px; }
 </style>
 </head>
 <body>
@@ -122,7 +125,7 @@
       <div class="head">
         <div class="title">${esc(name)} <span class="sub">${esc(stat)} game logs</span></div>
         <div class="brand">CourtAI</div>
-      </div>`;
+      </div>${d.player.identity_warning ? `<p class="identity">${esc(d.player.identity_warning)}</p>` : ""}`;
     if (!n) {
       const seasonLine = season
         ? `His season: ${[stat, ...d.markets.filter((k) => k !== stat), "MIN"].map((k) => `${k} ${fmt(season[k])}`).join(" · ")}.`

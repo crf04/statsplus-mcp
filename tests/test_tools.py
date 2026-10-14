@@ -1364,6 +1364,8 @@ async def test_game_logs_typo_resolved_by_the_backend_is_disclosed(call, transpo
         "closest_match_to": "Jalen Brunsen",
         "team": "DET",
         "name_confirmed": False,
+        "identity_warning": "CourtAI matched this name itself; these logs may be for the closest catalog name, "
+        'not necessarily "Jalen Brunsen"',
     }
     assert any(limit.startswith(NAME_DISCLOSURE) for limit in data["limits"])
     assert data["suggestions"] == ["Jalen Brunson", "Jalen Duren", "Jaylen Brown"]

@@ -129,6 +129,12 @@ async def build() -> None:
     }
     _write("game-logs-thin.json", await _game_logs_with(thin_body, vs=None, date=None, **common))
 
+    # A namesake (crf04/statsplus#155): the card keeps the warning that these are not the MEM player's logs.
+    _write(
+        "game-logs-namesake.json",
+        await _game_logs_with(None, vs=FILTER, date=DATE, **{**common, "player": "Cade Cunningham (MEM)"}),
+    )
+
     empty_body = {**body, "game_logs": [], "averages": []}
     _write("game-logs-empty.json", await _game_logs_with(empty_body, vs=FILTER, date=DATE, **common))
 

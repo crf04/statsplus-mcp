@@ -21,6 +21,7 @@ const edges = [
   { ...loadFixture("matchup", "matchup-unscheduled"), name: "matchup-unscheduled" },
   { ...loadFixture("game-logs", "game-logs-empty"), name: "game-logs-empty" },
   { ...loadFixture("game-logs", "game-logs-thin"), name: "game-logs-thin" },
+  { ...loadFixture("game-logs", "game-logs-namesake"), name: "game-logs-namesake" },
   ...["slate", "matchup", "game-logs"].flatMap((card) =>
     ["fresh", "stale", "unavailable"].map((s) => ({ ...loadFixture(card, `${card}-as-of-${s}`), name: `${card}-as-of-${s}` }))
   ),
@@ -126,6 +127,12 @@ for (const j of jobs) {
     if (lineHeight > 40) errors.push(`${j.file}: closed footer is ${lineHeight}px tall, not one line`);
   }
   if (asOf.length && !j.text.endsWith(asOf.join("\n"))) errors.push(`${j.file}: as-of footer is not the text's last lines`);
+  // crf04/statsplus#155: an identity warning (namesake, closest match) stays beside the title.
+  if (j.card === "game-logs" && j.structured && j.structured.player) {
+    const warning = j.structured.player.identity_warning || null;
+    const shown = (await frame.locator(".identity").count()) ? (await frame.locator(".identity").innerText()).trim() : null;
+    if (shown !== warning) errors.push(`${j.file}: identity warning "${shown}", expected "${warning}"`);
+  }
   const height = (await page.evaluate(() => window.__log.sizes)).at(-1);
   console.log(`${j.file.padEnd(30)} height=${height}px`);
   await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}.png`, import.meta.url).pathname });
