@@ -55,7 +55,7 @@ _DESCRIPTION = (
     "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', and pass the Slate "
     "`date` (YYYY-MM-DD; omit for today). With `player`: per market, the Season Matchup Score (and Last 15, "
     "saying whether it agrees), the component score for each Base (Shot types, Shot zones, Play types, Assist "
-    "locations, Traditional; null = no component), thin flags, and the 1-2 driving Bases: the opponent's "
+    "locations, Traditional; null = no component), low-confidence flags, and the 1-2 driving Bases: the opponent's "
     "Defense Sheet row (its metric), the opponent's rank on a 1-30 scale where 30 = allows the most, % vs "
     "league, the player's Diet share and {chain} It also gives his minutes in his last 10 games, his whole "
     "Diet in each Base (largest share first, with the league-average share) once, and per market the "
@@ -554,7 +554,7 @@ def _missing_words(item: str) -> str:
 def _cell_text(cell: dict[str, Any] | None) -> str:
     if cell is None:
         return "none"
-    text = f"{cell['label']}{' [thin sample]' if cell['thin'] else ''}"
+    text = f"{cell['label']}{' [low confidence]' if cell['thin'] else ''}"
     return f"no Blend; {cell['no_blend_component']} {text}" if cell.get("no_blend_component") else text
 
 
@@ -595,7 +595,9 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
         for base in d["bases"]:
             c = m["components"][base]
             parts.append(
-                f"{base} {percent_text(c['value'])}{' [thin]' if c['thin'] else ''}" if c else f"{base} none"
+                f"{base} {percent_text(c['value'])}{' [low confidence]' if c['thin'] else ''}"
+                if c
+                else f"{base} none"
             )
         line += f". By Base: {', '.join(parts)}"
         if m.get("missing_inputs"):
@@ -730,7 +732,7 @@ def _game_lines(d: dict[str, Any]) -> list[str]:
             or "none"
         )
         lines.append(
-            f"{t['team']} top Season Matchup Scores vs {t['opponent']} ({t['excluded_thin']} thin excluded): {top}."
+            f"{t['team']} top Season Matchup Scores vs {t['opponent']} ({t['excluded_thin']} low-confidence excluded): {top}."
         )
         for kind, words in (("softest", "the most"), ("toughest", "the least")):
             slices = t[f"opponent_{kind}"]

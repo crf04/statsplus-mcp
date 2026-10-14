@@ -579,7 +579,10 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         "- **SD**: how far his Diet share in a slice sits above (+) or below (-) the league's share, in standard"
         " deviations of the league's distribution of shares in that slice (a z-score from CourtAI, e.g."
         " +1.6 SD).",
-        "- **Thin**: the evidence behind a number is too slight to lean on. Thin numbers are flagged, never hidden.",
+        "- **Low confidence**: a Matchup Score or Fit whose player data in one of its Bases is too slight to rely on (too few"
+        " games, too few shots or assists a game, or play types barely tracked). It says the metric does not describe"
+        " him well, not that the opponent's sample is small. Flagged, never hidden.",
+        "- **Thin**: a game-log or Backtest sample with too few games to lean on.",
         "- **Target**: a user's saved opponent plus Qualifiers (Diet share thresholds). A player who meets"
         " every Qualifier is a **Fit**.",
         "- **Market**: a stat category such as PTS, REB, AST, 3PM, or a combo such as PRA.",

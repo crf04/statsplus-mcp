@@ -289,7 +289,7 @@ async def test_slate_ranks_players_by_their_blend_and_counts_thin(call):
         ("Miles Bridges", {"value": -0.0033, "label": "-0.3% vs league (unfavourable)"})
     ]
     assert data["excluded_thin"] == 1
-    assert "A thin score is excluded from the ranking." in data["limits"]
+    assert "A low-confidence score is excluded from the ranking." in data["limits"]
     assert "rank_in_base" not in json.dumps(top)
     # Points only: Cade's favourable AST component via Assist locations is not a strip.
     assert {b["base"] for e in top for b in e["bases"]} == {"Shot types", "Shot zones", "Play types"}
@@ -476,7 +476,7 @@ async def test_slate_carries_a_thin_component_and_says_so(call):
         "thin": True,
     }
     assert _base(entry, "Shot types")["component"]["thin"] is False
-    assert "Shot zones +7% vs league (favourable) (thin): Restricted area 31%" in text_of(result)
+    assert "Shot zones +7% vs league (favourable) (low confidence): Restricted area 31%" in text_of(result)
 
 
 async def test_slate_season_scoring_is_shown_to_one_decimal(call):
@@ -691,7 +691,7 @@ async def test_last15_the_card_shows_only_when_it_disagrees_the_text_always(call
         "label": "+2% vs league (favourable)",
         "thin": False,
     }
-    assert "Last 15 disagrees: -3% vs league (unfavourable) [thin sample]" in text_of(result)
+    assert "Last 15 disagrees: -3% vs league (unfavourable) [low confidence]" in text_of(result)
     assert "Last 15 agrees: +2% vs league (favourable)" in text_of(result)  # the text states it either way
 
 

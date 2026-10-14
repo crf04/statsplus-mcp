@@ -36,7 +36,7 @@ _DESCRIPTION = (
     "(PPG) and, for each Base (Shot types, Shot zones, Play types), its component score, every slice of his "
     "Diet in that Base, largest share first, with the opponent's rank on a 1-30 scale where 30 = allows the "
     "most and its % vs league for that slice's points row, then the Base's top slice with the opponent's "
-    "metric and rank, and {chain} A thin score is excluded and counted. `date` is the Slate date "
+    "metric and rank, and {chain} A low-confidence score is excluded and counted. `date` is the Slate date "
     "(YYYY-MM-DD, US Eastern); omit it for today. Cannot answer: picks, predictions or probabilities; "
     "injuries or posted lines the backend lacks; per-player detail (use get_matchup) or game logs (use "
     "query_game_logs)."
@@ -136,7 +136,7 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
         f"Top {TOP_PLAYERS} players by favourable and bottom {BOTTOM_PLAYERS} by unfavourable Season points "
         "(PTS) Matchup Score; a score of exactly 0 is in neither; other markets are not ranked on the Slate "
         "(use get_matchup).",
-        "A thin score is excluded from the ranking.",
+        "A low-confidence score is excluded from the ranking.",
         "Each slice's opponent rank and % vs league come from its points row (scored rows over possessions, "
         "then the furthest from league average); a slice with no such row has none.",
         SHEET_LIMIT if sheet_filters else NEAREST_LIMIT,
@@ -286,11 +286,11 @@ def _lines(d: dict[str, Any]) -> list[str]:
     if d["top"]:
         lines.append(
             f"Top {len(d['top'])} players by {d['score_window']} points (PTS) Matchup Score, favourable only "
-            f"({d['excluded_thin']} thin score(s) excluded). Each Base lists his whole Diet, largest share "
+            f"({d['excluded_thin']} low-confidence score(s) excluded). Each Base lists his whole Diet, largest share "
             "first, with the opponent's rank and % vs league for the slice:"
         )
     else:
-        lines.append(f"No favourable Matchup Scores ({d['excluded_thin']} thin score(s) excluded).")
+        lines.append(f"No favourable Matchup Scores ({d['excluded_thin']} low-confidence score(s) excluded).")
     lines += _player_lines(d["top"])
     if d["bottom"]:
         lines.append(
@@ -318,7 +318,7 @@ def _player_lines(entries: list[dict[str, Any]]) -> list[str]:
 
 def _base_line(b: dict[str, Any], opponent: str | None) -> str:
     c = b["component"]
-    line = f"   {b['base']} {c['label']}{' (thin)' if c['thin'] else ''}: "
+    line = f"   {b['base']} {c['label']}{' (low confidence)' if c['thin'] else ''}: "
     slices = [_slice_text(s, opponent) for s in b["slices"]]
     line += "; ".join(slices) if slices else "no Diet reported"
     drv = b["driver"]

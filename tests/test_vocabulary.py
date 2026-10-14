@@ -274,3 +274,14 @@ def test_the_glossary_defines_sd_as_his_share_against_the_leagues_distribution()
         "standard deviations of the league's distribution of shares in that slice (a z-score from "
         "CourtAI, e.g. +1.6 SD)."
     ) in text
+
+
+def test_the_glossary_defines_low_confidence_apart_from_a_thin_sample():
+    from statsplus_mcp.vocabulary import vocabulary_markdown
+
+    text = vocabulary_markdown()
+    assert (
+        "- **Low confidence**: a Matchup Score or Fit whose player data in one of its Bases is too slight"
+        in text
+    )
+    assert "- **Thin**: a game-log or Backtest sample with too few games to lean on." in text

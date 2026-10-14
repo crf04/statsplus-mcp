@@ -73,7 +73,7 @@ async def test_the_footer_gives_only_the_season_and_how_a_score_is_built(call, p
     assert '</div>\n      </div>\n      <div class="foot">' in html
     assert "<span>DET @ CHA</span>" not in html
     # No limits, thin-score count or as-of footer: the tool text still carries them for Claude.
-    for gone in ("as-of", "Data as of", "Stale:", "Unavailable:", "thin score", "Top 10 players"):
+    for gone in ("as-of", "Data as of", "Stale:", "Unavailable:", "low-confidence score", "Top 10 players"):
         assert gone not in html
 
 

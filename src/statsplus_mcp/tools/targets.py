@@ -46,7 +46,7 @@ async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
     items = body.get("targets") or []
     rosters = await _defender_rosters(api, items)
     targets = [_target(item, rosters) for item in items]
-    limits = ["Fits use each player's Season Diet share; thin players are flagged, never removed."]
+    limits = ["Fits use each player's Season Diet share; low-confidence players are flagged, never removed."]
     if any(DEFENDER_UNNAMED in c for t in targets for c in t["conditions"]):
         limits.append("A defender Condition's player could not be named from the opponent's roster.")
     data = {
@@ -232,6 +232,6 @@ def _lines(d: dict[str, Any]) -> list[str]:
             )
             markets = ", ".join(p["posted_markets"]) or "none"
             lines.append(
-                f"  Fit: {p['name']} ({p['team']}){' [thin]' if p['thin'] else ''}: {shares}; posted markets {markets}."
+                f"  Fit: {p['name']} ({p['team']}){' [low confidence]' if p['thin'] else ''}: {shares}; posted markets {markets}."
             )
     return lines + limit_lines(d["limits"])

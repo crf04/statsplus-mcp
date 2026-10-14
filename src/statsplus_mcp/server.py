@@ -57,7 +57,8 @@ DATA_AGE = (
 )
 ANSWER_SHAPE = (
     "How to answer: answer only the market asked; with none named, answer points (PTS), then one line "
-    "listing any other market whose Season score is beyond ±5% vs league. For one player's Matchup, open "
+    "listing any other market whose Season score is beyond ±5% vs league and is not low confidence. For one "
+    "player's Matchup, open "
     "with the score and its label, then one bullet per Base the market has (for points: Shot types, Shot "
     "zones and Play types, whose equal average is the points score); a market scored only by Traditional is "
     "one line: score, opponent rank, % vs league. In each bullet name his two largest slices by share, each "
@@ -69,7 +70,7 @@ ANSWER_SHAPE = (
     "players with the one slice behind each, without usage SD or usage-outlier language; take them from its "
     "bottom 10 (least favourable) only when the user asks about unfavourable matchups, and from its top 10 "
     "otherwise; never re-list the "
-    "Slate, and mention players left out for thin scores only when asked or when a player the user named "
+    "Slate, and mention players left out for low-confidence scores only when asked or when a player the user named "
     "was left out. A Slate looks ahead: its next step is one named player's full Matchup against that "
     "opponent (get_matchup), never how he played that night. For game logs, give the filtered vs "
     "season average, the per-36 change and the games over the line, and call fewer than 8 games thin. "

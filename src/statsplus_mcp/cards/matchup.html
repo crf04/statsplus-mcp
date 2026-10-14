@@ -240,11 +240,11 @@
     }).join("");
     const chips = d.bases.filter((b) => m.components[b]).map((b) => {
       const c = m.components[b];
-      return `<span class="cchip${c.thin ? " thin" : ""}" style="${wash(c.value)}">${esc(SHORT[b] || b)} <b>${pct(c.value)}</b>${c.thin ? "<em>thin</em>" : ""}</span>`;
+      return `<span class="cchip${c.thin ? " thin" : ""}" style="${wash(c.value)}">${esc(SHORT[b] || b)} <b>${pct(c.value)}</b>${c.thin ? "<em>low conf.</em>" : ""}</span>`;
     }).join("");
     // A defensive market has no Blend: its score is its one Traditional component, already a chip.
     const blend = season && !season.no_blend_component
-      ? `<span class="cchip blend${season.thin ? " thin" : ""}" style="${wash(season.value)}">Blend <b>${pct(season.value)}</b>${season.thin ? "<em>thin</em>" : ""}${m.last15 ? `<span class="l15">Last 15 <b>${pct(m.last15.value)}</b>${m.last15.thin ? "<em>thin</em>" : ""}</span>` : ""}</span>`
+      ? `<span class="cchip blend${season.thin ? " thin" : ""}" style="${wash(season.value)}">Blend <b>${pct(season.value)}</b>${season.thin ? "<em>low conf.</em>" : ""}${m.last15 ? `<span class="l15">Last 15 <b>${pct(m.last15.value)}</b>${m.last15.thin ? "<em>low conf.</em>" : ""}</span>` : ""}</span>`
       : "";
 
     const bases = (m.bases || []).filter((b) => b.base !== "Traditional");
@@ -276,7 +276,7 @@
           ${closest}
           <div class="meta">${meta}</div>
         </div>
-        <div class="sc"><div class="brand">CourtAI</div>${pill}<div class="meta">${esc(m.market)} Matchup Score${season && season.thin ? " · thin" : ""}${season && season.no_blend_component ? ` · ${esc(season.no_blend_component)} only` : ""}</div></div>
+        <div class="sc"><div class="brand">CourtAI</div>${pill}<div class="meta">${esc(m.market)} Matchup Score${season && season.thin ? " · low confidence" : ""}${season && season.no_blend_component ? ` · ${esc(season.no_blend_component)} only` : ""}</div></div>
       </div>
       <div class="sstrip" role="group" aria-label="Market">
         <div class="tile minutes"><span class="k">MIN, last 10</span><span class="v">${average == null ? "—" : average}${spark(minutes)}</span></div>
@@ -284,7 +284,7 @@
       </div>
       <div class="comps" aria-label="Season Matchup Score by Base">${chips}${blend}</div>
       ${body}
-      ${anyThin ? '<div class="key"><i></i>thin sample</div>' : ""}
+      ${anyThin ? '<div class="key"><i></i>low confidence</div>' : ""}
       ${window.sp.asOf(d)}`;
     if (restore && root.querySelector) {
       const strip = root.querySelector(".sstrip");
