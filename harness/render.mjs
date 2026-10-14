@@ -106,16 +106,40 @@ for (const j of jobs) {
       errors.push(`${j.file}: legend missing line-source label "${label}" (got "${legend}")`);
     }
   }
-  // crf04/statsplus#107: the card shows the tool text's as-of footer (`data_as_of`), line for line.
+  // crf04/statsplus#155: the card ends with one data-age line, a closed <details> whose summary is the
+  // server's `data_age` (oldest date, fresh/stale) and whose body is the tool text's footer lines
+  // (`data_as_of`, crf04/statsplus#107) less the sentence addressed to Claude. No provenance, no line.
   const asOf = (j.structured && j.structured.data_as_of) || [];
-  const shownAsOf = await frame.locator(".as-of p").allInnerTexts();
-  if (JSON.stringify(shownAsOf) !== JSON.stringify(asOf)) {
-    errors.push(`${j.file}: as-of footer ${JSON.stringify(shownAsOf)}, expected ${JSON.stringify(asOf)}`);
+  const ADVICE = "State this once, in a closing line of any answer that uses them.";
+  const expectedLines = asOf.map((l) => l.replace(` ${ADVICE}`, "").trim()).filter(Boolean);
+  const footers = await frame.locator(".as-of").count();
+  let summaryText = null;
+  if (footers !== (asOf.length ? 1 : 0)) errors.push(`${j.file}: ${footers} as-of footers, expected ${asOf.length ? 1 : 0}`);
+  if (asOf.length) {
+    const age = j.structured.data_age || {};
+    summaryText = (await frame.locator(".as-of summary").innerText()).trim();
+    const day = age.as_of ? new Date(`${age.as_of}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : null;
+    const want = `${day ? `Data as of ${day}` : "Data age"}${age.state ? ` · ${age.state}` : ""}`;
+    if (summaryText !== want) errors.push(`${j.file}: footer summary "${summaryText}", expected "${want}"`);
+    if (await frame.locator(".as-of").evaluate((e) => e.open)) errors.push(`${j.file}: footer starts open`);
+    const lineHeight = await frame.locator(".as-of").evaluate((e) => e.getBoundingClientRect().height);
+    if (lineHeight > 40) errors.push(`${j.file}: closed footer is ${lineHeight}px tall, not one line`);
   }
   if (asOf.length && !j.text.endsWith(asOf.join("\n"))) errors.push(`${j.file}: as-of footer is not the text's last lines`);
   const height = (await page.evaluate(() => window.__log.sizes)).at(-1);
   console.log(`${j.file.padEnd(30)} height=${height}px`);
   await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}.png`, import.meta.url).pathname });
+  if (asOf.length) {
+    await frame.locator(".as-of summary").click();
+    await page.waitForTimeout(150);
+    const shownAsOf = await frame.locator(".as-of p").allInnerTexts();
+    if (JSON.stringify(shownAsOf) !== JSON.stringify(expectedLines)) {
+      errors.push(`${j.file}: open footer ${JSON.stringify(shownAsOf)}, expected ${JSON.stringify(expectedLines)}`);
+    }
+    if (await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) errors.push(`${j.file}: horizontal overflow with the footer open`);
+    await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-footer-open.png`, import.meta.url).pathname });
+    await frame.locator(".as-of summary").click();
+  }
   // The Matchup card is a court sheet (crf04/statsplus-mcp#28): PTS first, and each market tile switches
   // the market inside the card. Every market is selected in turn and its court and butterflies counted.
   if (j.card === "matchup" && j.structured && j.structured.markets && j.structured.markets.length) {
@@ -183,8 +207,8 @@ for (const j of jobs) {
       if (await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) {
         errors.push(`${where}: horizontal overflow`);
       }
-      const shownAsOf2 = await frame.locator(".as-of p").allInnerTexts();
-      if (JSON.stringify(shownAsOf2) !== JSON.stringify(asOf)) errors.push(`${where}: as-of footer changed`);
+      const summary2 = asOf.length ? (await frame.locator(".as-of summary").innerText()).trim() : null;
+      if ((await frame.locator(".as-of").count()) !== (asOf.length ? 1 : 0) || summary2 !== summaryText) errors.push(`${where}: as-of footer changed`);
       if (market === "AST" || market === "PRA" || (market === order[1] && !d.markets.some((x) => x.market === "AST"))) {
         await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-${market}.png`, import.meta.url).pathname });
       }

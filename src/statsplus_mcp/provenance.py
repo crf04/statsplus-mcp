@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -254,8 +254,22 @@ def footer_lines(block: dict[str, Any] | None, now: datetime) -> list[str]:
     naming each stale group with its age, and an `Unavailable:` line, when needed. None (an older
     backend) or a block that names nothing gives no footer."""
 
+    return _footer(block, now)[0]
+
+
+def data_age(block: dict[str, Any] | None, now: datetime) -> dict[str, Any] | None:
+    """The cards' one-line footer (crf04/statsplus#155), from the same block as `footer_lines`, never
+    from its prose: `as_of`, the oldest Publication cutoff date the footer names (US Eastern, as the
+    footer dates it; the oldest source retrieval date when the block names no dated Publication), and
+    `state`, `stale` exactly when the footer has a `Stale:` or `Unavailable:` line (the backend's
+    labels), else `fresh`. None when there is no footer."""
+
+    return _footer(block, now)[1]
+
+
+def _footer(block: dict[str, Any] | None, now: datetime) -> tuple[list[str], dict[str, Any] | None]:
     if not block:
-        return []
+        return [], None
     groups = _stream_groups(block.get("generation") or [], season_of(now.astimezone(EASTERN)))
     as_of: dict[tuple[Any, Any], list[str]] = {}
     stale: dict[str, list[str]] = {}
@@ -303,4 +317,23 @@ def footer_lines(block: dict[str, Any] | None, now: datetime) -> list[str]:
         lines.append(f"Stale: {', '.join(named)}. {STALE_ADVICE}")
     if unavailable:
         lines.append(f"Unavailable: {', '.join(unavailable)}.")
-    return lines
+    if not lines:
+        return [], None
+    dates = [date for date, _ in as_of if _iso_date(date)]
+    if not dates:
+        retrieved = [
+            at
+            for s in (block.get("sources") or {}).values()
+            if isinstance(s, dict) and (at := _retrieved_at(s))
+        ]
+        dates = [at.astimezone(EASTERN).date().isoformat() for at in retrieved]
+    state = "stale" if stale or stale_sources or unavailable else "fresh"
+    return lines, {"as_of": min(dates) if dates else None, "state": state}
+
+
+def _iso_date(value: Any) -> bool:
+    try:
+        date.fromisoformat(str(value))
+    except ValueError:
+        return False
+    return True

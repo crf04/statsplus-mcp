@@ -15,6 +15,7 @@ from typing import Any
 from mcp_types import CallToolResult, TextContent
 
 from statsplus_mcp.provenance import block_of, footer_lines, raw_block
+from statsplus_mcp.provenance import data_age as data_age_of
 
 MAX_RESULT_CHARS = 150_000
 # Shown as the second line to a client that negotiated MCP Apps, for a tool that renders a card.
@@ -56,7 +57,8 @@ def to_result(
 ) -> CallToolResult:
     """The one place every tool's result is built: the text, then the as-of footer rendered from
     the output's own (possibly cached) provenance. `structuredContent` carries the backend's block
-    unchanged (`provenance`) and the footer's lines (`data_as_of`) for the cards. `data_age=False`
+    unchanged (`provenance`), the footer's lines (`data_as_of`) and the cards' one-line summary of
+    them (`data_age`: oldest date and fresh/stale, crf04/statsplus#155) for the cards. `data_age=False`
     (STATSPLUS_HIDE_DATA_AGE) drops the footer from both, so neither the text nor a card states it."""
 
     if output.error:
@@ -71,6 +73,8 @@ def to_result(
         data = {**data, "provenance": output.provenance}
     if output.as_of is not None and data_age:
         data = {**data, "data_as_of": footer}
+        if (age := data_age_of(output.as_of, now)) is not None:
+            data = {**data, "data_age": age}
     size = len(text) + (len(json.dumps(data)) if structured else 0)
     if size > MAX_RESULT_CHARS:  # pragma: no cover - guarded by trimming; a safety net only
         raise ValueError(f"tool result is {size} chars, over the {MAX_RESULT_CHARS} limit")

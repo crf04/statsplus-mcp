@@ -39,7 +39,7 @@ simpler; ask for one only when a number would otherwise be wrong.
 | `src/statsplus_mcp/vocabulary.py` | Filter labels, Bases, the 1-30 rank scale, rank encoding, score labels, the resource text |
 | `src/statsplus_mcp/resolve.py` | Game names and player names mapped to backend identities, or `needs_choice` |
 | `src/statsplus_mcp/results.py` | The `CallToolResult` wrapper: text always (with the as-of footer), `structuredContent` only for MCP Apps clients |
-| `src/statsplus_mcp/provenance.py` | The backend `provenance` block read from an `/api` body, and the as-of footer rendered from it (crf04/statsplus#107); freshness labels are the backend's, never computed here |
+| `src/statsplus_mcp/provenance.py` | The backend `provenance` block read from an `/api` body, the as-of footer rendered from it (crf04/statsplus#107), and the cards' one-line `data_age` (crf04/statsplus#155); freshness labels are the backend's, never computed here |
 | `src/statsplus_mcp/tools/` | One module per tool, plus `matchup_reading.py`, shared by Slate and Matchup |
 | `src/statsplus_mcp/cards/` | The Slate, Matchup and Game-log `ui://` cards (crf04/statsplus-mcp#2): `shared.css` and `bridge.js` are inlined into each card at serve time |
 | `src/statsplus_mcp/ops/` | Per-uid limits (`limits.py`), the shared Slate/Matchup cache (`cache.py`) and the structured tool-call log (`call_log.py`), wired into `server.py`'s dispatch (crf04/statsplus-mcp#4) |
@@ -102,7 +102,8 @@ simpler; ask for one only when a number would otherwise be wrong.
   the backend's `provenance` block, carried exactly as received as reproduction metadata
   (top level), and `get_slate`'s compacted Matchup reads (`matchup_generation`, each entry
   as received, and each game's `matchup_provenance`); the as-of footer states them in the
-  text, and the footer's `data_as_of` lines are checked. Never repeat a full Matchup block
+  text, and the footer's `data_as_of` lines are checked. `data_age`, the cards' one-line summary
+  of that footer (crf04/statsplus#155), is exempt too. Never repeat a full Matchup block
   per Slate game: fifteen of them overflow the result cap. `matchup_generation` lists each
   Publication read once (`provenance.read_identity`: everything but the read-time
   `age_seconds` and `freshness`, available and unavailable kept apart), as its least fresh

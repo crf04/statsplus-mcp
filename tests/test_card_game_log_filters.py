@@ -43,7 +43,8 @@ async def test_the_card_shows_each_new_filter_and_the_teammate_explanation(call,
     html = render_card("game-logs", structured)
     for words in CHIPS:
         assert f'<span class="chip main">{words}</span>' in html
-    assert f"<p>{BASIS}</p>" in html
+    # The teammate explanation stays in the tool text; the card no longer draws it (crf04/statsplus#155).
+    assert BASIS not in html
     assert bool(structured["games"]) == (via is None)
 
 

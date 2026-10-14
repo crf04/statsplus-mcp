@@ -59,25 +59,35 @@ async def test_a_slice_without_an_opponent_row_is_untinted_and_says_so(call):
     ) in html
 
 
-@pytest.mark.parametrize("provenance", ["stale", "unavailable"])
-async def test_the_footer_gives_only_the_season_and_how_a_score_is_built(call, provenance):
+@pytest.mark.parametrize(
+    ("provenance", "summary"),
+    [
+        ("stale", 'Data as of Sep 15 <span class="stale">· stale</span>'),
+        ("unavailable", 'Data as of Sep 22 <span class="stale">· stale</span>'),
+    ],
+)
+async def test_the_card_ends_with_one_data_age_line_and_no_definitions(call, provenance, summary):
+    # crf04/statsplus#155: no season or score-rule footnote; one data-age line instead, over the Slate and
+    # its Matchups' reads: stale Diets cut off 2026-09-15; or, with team defense and injuries unavailable,
+    # the oldest dated read is the 2026-09-22 play-type defense, and an Unavailable line makes it stale.
     result = await call("get_slate", {"date": DATE}, via=FixtureTransport(provenance=provenance))
     assert result.structured_content["limits"]
     html = render_card("slate", result.structured_content)
-    assert html.endswith(
-        '<div class="foot">\n        <p>2025-26 season</p>\n        <p>Matchup Score: in each Base, the sum over '
-        "his Diet of his share × (opponent allows per 48 ÷ league average − 1); the PTS score is the average of "
-        "his Shot types, Shot zones and Play types scores.</p>\n      </div>"
-    )
-    # The lists run straight into the footer: no row of the day's games.
-    assert '</div>\n      </div>\n      <div class="foot">' in html
+    assert html.count('class="as-of') == 1
+    assert html.endswith("</details>")
+    assert f'<details class="as-of rule"><summary>{summary}</summary>' in html
     assert "<span>DET @ CHA</span>" not in html
-    # No limits, thin-score count or as-of footer: the tool text still carries them for Claude.
-    for gone in ("as-of", "Data as of", "Stale:", "Unavailable:", "low-confidence score", "Top 10 players"):
+    for gone in (
+        'class="foot"',
+        "Matchup Score: in each Base",
+        "2025-26 season",
+        "low-confidence score",
+        "State this once",
+    ):
         assert gone not in html
 
 
-async def test_an_empty_slate_shows_no_as_of_footer(call):
+async def test_an_empty_slate_still_shows_its_data_age_line(call):
     transport = FixtureTransport(
         {"/games/slate": lambda request: httpx.Response(200, json={"slate_date": "2026-10-28", "games": []})},
         provenance="fresh",
@@ -85,7 +95,10 @@ async def test_an_empty_slate_shows_no_as_of_footer(call):
     result = await call("get_slate", {"date": "2026-10-28"}, via=transport)
     html = render_card("slate", result.structured_content)
     assert "No games on this date." in html
-    assert "as-of" not in html
+    assert (
+        '<details class="as-of rule"><summary>Data as of Sep 24 <span class="fresh">· fresh</span></summary>'
+        in html
+    )
 
 
 async def test_a_slate_with_only_unfavourable_scores_still_shows_its_bottom_list(call):

@@ -88,13 +88,24 @@ window.sp = {
     return `background: rgba(var(${v > 0 ? "--up-rgb" : "--down-rgb"}), ${a})`;
   },
   day: (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
-  // The as-of footer: the tool text's own footer lines (`data_as_of`), verbatim; nothing from an
-  // older backend that sends no provenance. Stale and unavailable lines are marked for emphasis.
+  // The sentence the footer addresses to Claude (provenance.STALE_ADVICE): a card never shows it.
+  STALE_ADVICE: "State this once, in a closing line of any answer that uses them.",
+  // The as-of footer as one line (crf04/statsplus#155): "Data as of Aug 21 · stale" from the server's
+  // structured `data_age` (its oldest date and the backend's fresh/stale verdict, never read from the
+  // prose). Tapping it opens the tool text's own footer lines (`data_as_of`), verbatim but for the
+  // sentence addressed to Claude. Nothing from an older backend that sends no provenance.
   asOf: (d) => {
+    const { esc, STALE_ADVICE } = window.sp;
     const lines = d && Array.isArray(d.data_as_of) ? d.data_as_of : [];
     if (!lines.length) return "";
-    const p = (l) => `<p${/^(Stale|Unavailable):/.test(l) ? ' class="warn"' : ""}>${window.sp.esc(l)}</p>`;
-    return `<div class="as-of rule">${lines.map(p).join("")}</div>`;
+    const age = d.data_age || {};
+    const date = age.as_of
+      ? new Date(`${age.as_of}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })
+      : null;
+    const state = age.state === "stale" ? ' <span class="stale">· stale</span>' : age.state === "fresh" ? ' <span class="fresh">· fresh</span>' : "";
+    const shown = lines.map((l) => l.replace(` ${STALE_ADVICE}`, "").replace(STALE_ADVICE, "").trim()).filter(Boolean);
+    const p = (l) => `<p${/^(Stale|Unavailable):/.test(l) ? ' class="warn"' : ""}>${esc(l)}</p>`;
+    return `<details class="as-of rule"><summary>${date ? `Data as of ${esc(date)}` : "Data age"}${state}</summary>${shown.map(p).join("")}</details>`;
   },
   // Short Base labels for narrow cards (Slate and Matchup both show these).
   SHORT: { "Shot types": "Shot", "Shot zones": "Zone", "Play types": "Play", "Assist locations": "Assist", "Traditional": "Trad" },

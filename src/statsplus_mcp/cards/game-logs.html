@@ -114,7 +114,6 @@
     const otherWords = [a.minutes, a.location, a.opponent, ...(a.with || []), ...(a.without || [])]
       .filter(Boolean).map((f) => f.words);
     const otherChips = otherWords.map((w) => `<span class="chip main">${esc(w)}</span>`).join("");
-    const basis = a.teammate_basis ? `<p>${esc(a.teammate_basis)}</p>` : "";
     const chips = `<div class="chips">
         ${a.filters.length || !otherWords.length ? filterChips : ""}${otherChips}
         <span class="chip">${esc(a.season)}${a.through ? ` · thru ${thru(a.through)}` : ""}</span>
@@ -130,7 +129,6 @@
         : "";
       root.innerHTML = `${header}${chips}
         <p class="sub" style="margin:12px 0 0">No games match. ${seasonLine}</p>
-        <div class="foot">${basis}${(d.limits || []).map((l) => `<p>${esc(l)}</p>`).join("")}</div>
         ${window.sp.asOf(d)}`;
       return;
     }
@@ -163,7 +161,6 @@
       <div class="chart" id="chart"></div>
       ${others ? `<div class="others">${others}</div>` : ""}
       <div class="others-note">Filtered vs season, per 36 minutes (MIN per game). Teams: ${a.teams_matched.length ? a.teams_matched.map(esc).join(", ") : "none reported"}.</div>
-      <div class="foot">${basis}${(d.limits || []).map((l) => `<p>${esc(l)}</p>`).join("")}${d.line ? `<p>${esc(d.line.note)}</p>` : ""}</div>
       ${window.sp.asOf(d)}`;
     chart(games, stat, line, document.getElementById("chart"));
   };
