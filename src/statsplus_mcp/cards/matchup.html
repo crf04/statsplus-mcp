@@ -61,7 +61,12 @@
   .rl.rot b { font-size: clamp(9px, 3.2cqw, 11px); }
   .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; font-size: 11px; color: var(--faint); }
   .legend .grad { width: 90px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, rgba(var(--down-rgb), 0.7), var(--tint), rgba(var(--up-rgb), 0.75)); }
-  .legend + .sub { margin-top: 2px; font-size: 11px; color: var(--faint); }
+  .legend b, .bfkey b { font-weight: 600; color: var(--fg); opacity: 0.75; }
+  .zkey { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 11px; color: var(--faint); }
+  .zkey .rl { position: static; transform: none; padding: 3px 8px; border-radius: 4px; background: var(--tint); color: var(--fg); }
+  .zkey .rl b { font-size: 13px; }
+  .zkey .lines { display: grid; gap: 3px; line-height: 1.25; }
+  .zkey .none { justify-self: center; width: 22px; height: 12px; border-radius: 3px; background: var(--tint); outline: 1px solid var(--line-strong); outline-offset: -1px; }
 
   /* Butterfly: his share (tick = league average) left of the label, the opponent's % vs league right of it. */
   .bf { display: grid; grid-template-columns: 32px minmax(0, 1fr) minmax(64px, 104px) minmax(0, 1fr) 78px; gap: 4px 8px; align-items: center; font-size: 11.5px; }
@@ -166,6 +171,21 @@
     return `<div class="courtbox">${svg}${labels}</div>`;
   }
 
+  // Reads a court cell: a real cell (his largest slice) beside what its two lines mean.
+  function courtKey(m, base, opp) {
+    const { esc, minus, ordinal } = window.sp;
+    const slices = joined(m, base);
+    const s = slices.reduce((a, b) => (num(b.share) > num(a.share) ? b : a), slices[0]);
+    if (!s) return "";
+    const noun = base.base === "Assist locations" ? "assists" : "shots";
+    const gap = Object.values(REGIONS[base.base]).some((label) => !slices.some((x) => x.slice === label && x.vs_league != null));
+    return `<div class="zkey">
+      <div class="rl" style="background:${soft(num(s.vs_league))}"><b>${esc(s.share)}</b><small>${s.opponent_rank == null ? "–" : ordinal(s.opponent_rank)} · ${s.vs_league == null ? "–" : esc(minus(s.vs_league))}</small></div>
+      <div class="lines"><span>Share of his ${noun} from this zone</span><span>${esc(opp)}'s rank (30th = most) · vs league</span></div>
+      ${gap ? '<i class="none"></i><span>No data for this zone</span>' : ""}
+    </div>`;
+  }
+
   function butterfly(m, base, opp) {
     const { esc, minus, ordinal, SHORT, pct } = window.sp;
     const slices = joined(m, base);
@@ -251,11 +271,11 @@
     const left = spatial
       ? `<div><div class="sec"><span>${esc(spatial.base)} · ${esc(m.market)}</span><span class="rk ${m.components[spatial.base] && m.components[spatial.base].value >= 0 ? "up" : "down"}">${m.components[spatial.base] ? pct(m.components[spatial.base].value) : ""}</span></div>
           ${court(m, spatial, opp)}
-          <div class="legend"><span>${esc(opp)} allows</span><span>less</span><span class="grad"></span><span>more than league</span></div>
-          <div class="sub">Number = his share of ${esc(spatial.base)}; under it, ${esc(opp)}'s rank (30th = allows the most) and % vs league. Grey = no slice.</div></div>`
+          <div class="legend"><b>${esc(opp)} allows vs league</b><span>Less</span><span class="grad"></span><span>More</span></div>
+          ${courtKey(m, spatial, opp)}</div>`
       : "";
     const key = others.length
-      ? `<div class="sub bfkey">Left: his share of the Base, │ = the league-average share. Right: what ${esc(opp)} allows vs league, then its rank (30th = allows the most).</div>`
+      ? `<div class="sub bfkey"><b>His Diet:</b> share of his volume; the tick marks the league average.<br><b>${esc(opp)} allows:</b> % vs league, then rank (30th = most).</div>`
       : "";
     const right = others.map((b) => butterfly(m, b, opp)).join("") + key + trad;
     const body = left || right
