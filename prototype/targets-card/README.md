@@ -22,6 +22,15 @@ Open for the implementation: the waffle needs per-game rows in the card's struct
 tool text (the web's weighted /36 and % aggregates vs the tool's current means). Web fonts (Barlow)
 need `_meta.ui.csp.resourceDomains` or inlined @font-face (see prototype/card-fonts).
 
-## Verdict
+## Verdict (Chris, 2026-10-13)
 
-(pending)
+**get_targets: T2, rows that expand.** One row per Target: opponent, Qualifiers, game chip, the
+players who fit, the graded stat with hit rate and a one-line distribution of every Backtest game;
+tapping a row opens the web app's full strip + waffle. T1 and T3 were not chosen.
+
+**backtest_draft_target: B1, the web Lab.** Draft rails (threshold vs league average), the web
+summary strip (click a tile to regrade), the waffle, and the newest-first Games list. B2 was not chosen.
+
+**Skin: Claude's host theme** (like the Slate and Matchup cards), not the fixed CourtAI dark palette.
+**Numbers: the web app's definitions** (weighted /36 and % aggregates, hit rate over player-games)
+in both the card and the tool text, so Claude, the card and the web page agree.
