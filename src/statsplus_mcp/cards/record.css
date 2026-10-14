@@ -28,7 +28,6 @@
 .none { color: var(--muted); font-size: 12px; }
 .more { all: unset; cursor: pointer; justify-self: start; border: 1px dashed var(--line-strong); border-radius: 6px; padding: 4px 10px; color: var(--muted); font: 11px var(--mono); }
 .more:hover, .more:focus-visible { color: var(--amber); border-color: var(--amber); }
-.foot { margin-top: 0; padding-top: 10px; border-top: 1px solid var(--line); display: grid; gap: 4px; }
 
 /* TargetRecord: the summary strip; a tile regrades the waffle. */
 .record { display: grid; gap: 12px; min-width: 0; }

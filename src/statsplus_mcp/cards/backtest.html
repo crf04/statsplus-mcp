@@ -89,8 +89,7 @@
         ${draft.qualifiers.map(rail).join("")}</div>
       ${btLabel(d.season_basis, d.games_considered, draft.opponent, draft.conditions)}
       ${record({ summary: d.summary.columns, playerGames: d.summary.games, graded: g, id: "draft", rec, proxy: d.proxy, empty: emptyText(draft.opponent, draft.conditions) })}
-      ${empty ? "" : gamesList(rec, rec.columns, g, state.all)}
-      <div class="foot"><p>Hit rate = share of player-games above his own season average</p></div>${window.sp.asOf(d)}`;
+      ${empty ? "" : gamesList(rec, rec.columns, g, state.all)}${window.sp.asOf(d)}`;
   }
   window.renderCard = function (d, meta) {
     state.d = d;

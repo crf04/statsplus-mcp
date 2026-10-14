@@ -246,3 +246,13 @@ async def test_the_card_rounds_a_games_value_once_like_the_web(call):
     html, tip = drive("backtest", result.structured_content, result.meta, [hover("draft", 0)])
     assert '<span class="line"><b>20.2</b> FGA/36' in html and "<b>20.3</b>" not in html
     assert tip.startswith("Jan 16 · LeBron James · 20.2 FGA/36 · ")
+
+
+async def test_neither_card_draws_a_definitions_footer(call):
+    # crf04/statsplus#155: the cards end with the data-age footer only; the text keeps the definitions.
+    targets = await call("get_targets", {"date": DATE})
+    lab = await call("backtest_draft_target", DRAFT)
+    for card, result in (("targets", targets), ("backtest", lab)):
+        (html,) = drive(card, result.structured_content, result.meta)
+        assert "Hit rate =" not in html and 'class="foot"' not in html and "Season Diet share" not in html
+        assert "hit rate = the share of player-games above his own season average" in result.content[0].text

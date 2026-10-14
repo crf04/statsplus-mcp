@@ -91,9 +91,8 @@
         ${open ? opened(t, i) : ""}
       </div>`;
     }).join("");
-    const limit = (d.limits || [])[0];
-    root.innerHTML = `${head}<div class="rows">${rows}</div>
-      <div class="foot"><p>Hit rate = share of player-games above his own season average${limit ? ` · ${esc(limit)}` : ""}</p></div>${window.sp.asOf(d)}`;
+    // No definitions footer (crf04/statsplus#155): the tool text keeps the hit-rate definition and limits.
+    root.innerHTML = `${head}<div class="rows">${rows}</div>${window.sp.asOf(d)}`;
   }
   window.renderCard = function (d, meta) {
     state.d = d;
