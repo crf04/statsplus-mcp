@@ -167,7 +167,9 @@ def _entries_missing(data: Any, lines: list[str], path: str, lo: int, hi: int) -
 # a fact of the answer; the facts it holds reach the text through the as-of footer, whose lines
 # (`data_as_of`) stay checked like any other value. Its ids name Publications, never a game or a
 # player, so "ids stay server-side" still holds.
-EXEMPT = {"provenance", "matchup_generation"}
+# `data_age` (crf04/statsplus#155) is the cards' one-line summary of the footer the text already states
+# (`data_as_of`, checked): its oldest date and its fresh/stale verdict, never a fact of its own.
+EXEMPT = {"provenance", "matchup_generation", "data_age"}
 EXEMPT_PER_GAME = {"matchup_provenance"}
 
 

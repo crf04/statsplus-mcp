@@ -52,7 +52,11 @@ missing data. A past season is named. The MCP never computes freshness itself,
 and a backend that sends no block gets no footer. For MCP Apps clients,
 `structuredContent` carries that block exactly as received (`provenance`, the
 Matchup's older stream-keyed entries included) and the footer lines
-(`data_as_of`), which the Slate, Matchup and Game-log cards show. `get_slate`
+(`data_as_of`), with `data_age: {as_of, state}` (crf04/statsplus#155): the oldest Publication date the
+footer names (the oldest source retrieval when it names none) and `stale` when it has a `Stale:` or
+`Unavailable:` line, else `fresh`. Each card ends with one line built from `data_age` ("Data as of Sep 9 ·
+stale"), which opens to the footer lines less the sentence addressed to Claude; the cards draw no other
+definitions or limits, which stay in the text. `get_slate`
 carries the Slate's own block unchanged at the top level. Its games' Matchup
 blocks are the one deliberate exception to carrying blocks unchanged: each is
 about 22,000 characters on a full Slate, and fifteen of them made the QA

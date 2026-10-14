@@ -340,12 +340,14 @@ async def run(
     _, wanted_team = split_team_suffix(player)
     # A traded player's rows carry every team he played for; only a team he never
     # played for in these rows shows the backend picked a different namesake.
+    identity_warning = None
     if wanted_team and rows and wanted_team not in _teams(rows):
         who = f"named {found.name}" if found.name else "CourtAI matched"
-        limits.append(
+        identity_warning = (
             f"CourtAI looks players up by name alone, and these logs are for the {team} player {who}, "
             f"not the {wanted_team} one; a namesake cannot be selected by team."
         )
+        limits.append(identity_warning)
     teams_matched = sorted({g["opp"] for g in games if g["opp"]}) if filters else []
 
     rankings_as_of = today().isoformat()
@@ -405,6 +407,10 @@ async def run(
     else:
         # The backend fuzzy-matched a name that is not in /players: never attribute the logs to it.
         player_data = {"name": None, "closest_match_to": found.query, "team": team, "name_confirmed": False}
+        identity_warning = identity_warning or f'{NAME_MATCHED_BY_STATSPLUS}, not necessarily "{found.query}"'
+    # The one limit a card keeps beside its title (crf04/statsplus#155): whose logs these are not.
+    if identity_warning:
+        player_data["identity_warning"] = identity_warning
     data = {
         "player": player_data,
         "applied": {

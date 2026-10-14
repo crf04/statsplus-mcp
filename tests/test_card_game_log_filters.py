@@ -43,7 +43,8 @@ async def test_the_card_shows_each_new_filter_and_the_teammate_explanation(call,
     html = render_card("game-logs", structured)
     for words in CHIPS:
         assert f'<span class="chip main">{words}</span>' in html
-    assert f"<p>{BASIS}</p>" in html
+    # The teammate explanation stays in the tool text; the card no longer draws it (crf04/statsplus#155).
+    assert BASIS not in html
     assert bool(structured["games"]) == (via is None)
 
 
@@ -85,3 +86,24 @@ async def test_fewer_than_five_games_show_one_tally(call):
     assert structured["display"]["over_line_last5"] == structured["display"]["over_line_last10"]
     html = render_card("game-logs", structured)
     assert html.count("L<b>3/3</b>") == 1
+
+
+async def test_an_identity_warning_stays_beside_the_title(call):
+    # crf04/statsplus#155 drops the card's limits, but never the one that says whose logs these are not.
+    namesake = (await call("query_game_logs", {"player": "Cade Cunningham (MEM)"})).structured_content
+    html = render_card("game-logs", namesake)
+    assert (
+        '<div class="title">Cade Cunningham <span class="sub">PTS game logs</span></div>\n'
+        '        <div class="brand">CourtAI</div>\n'
+        '      </div><p class="identity">CourtAI looks players up by name alone, and these logs are for the DET '
+        "player named Cade Cunningham, not the MEM one; a namesake cannot be selected by team.</p>"
+    ) in html
+    typo = (await call("query_game_logs", {"player": "Cade Cuningham"})).structured_content
+    html = render_card("game-logs", typo)
+    assert (
+        '<p class="identity">CourtAI matched this name itself; these logs may be for the closest catalog name, '
+        "not necessarily &quot;Cade Cuningham&quot;</p>"
+    ) in html
+    # The routine limits stay in the tool text only, and a confirmed player gets no warning line.
+    plain = (await call("query_game_logs", {"player": "Cade Cunningham"})).structured_content
+    assert 'class="identity"' not in render_card("game-logs", plain)

@@ -44,10 +44,14 @@ body {
 .down { color: var(--down); }
 .pill { font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: var(--font-weight-semibold, 600); text-align: center; border-radius: var(--border-radius-sm, 6px); padding: 1px 6px; }
 .flag { display: inline-block; font-size: 10px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--faint); border: 1px solid var(--line-strong); border-radius: 4px; padding: 0 4px; line-height: 15px; }
-.foot { margin-top: 10px; color: var(--faint); font-size: var(--font-text-xs-size, 12px); }
-.foot p { margin: 0; }
 .rule { border-top: 1px solid var(--line); }
 .as-of { margin-top: 10px; padding-top: 8px; color: var(--muted); font-size: var(--font-text-xs-size, 12px); }
-.as-of p { margin: 0; }
+.as-of p { margin: 4px 0 0; }
+.as-of summary { cursor: pointer; list-style: none; }
+.as-of summary::-webkit-details-marker { display: none; }
+.as-of summary::after { content: " ▸"; color: var(--faint); }
+.as-of[open] summary::after { content: " ▾"; }
+.as-of summary:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 3px; }
+.as-of .stale { color: var(--amber); font-weight: var(--font-weight-medium, 500); }
 .as-of p.warn { color: var(--fg); font-weight: var(--font-weight-medium, 500); }
 .as-of p.warn::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-right: 6px; vertical-align: 1px; }

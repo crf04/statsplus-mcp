@@ -1,5 +1,6 @@
-"""The Matchup and game-log cards show the tool text's as-of footer (crf04/statsplus#107): a real tool call's
-structuredContent rendered by the served card, in each of its branches, under Node."""
+"""The cards end with one data-age line (crf04/statsplus#155) that opens to the tool text's as-of footer
+(crf04/statsplus#107), less the sentence addressed to Claude: a real tool call's structuredContent rendered by
+the served card, in each of its branches, under Node. The line's date and verdict are the server's `data_age`."""
 
 from __future__ import annotations
 
@@ -21,18 +22,19 @@ def empty(path: str, body: dict) -> dict:
     return {path: lambda request: httpx.Response(200, json=body)}
 
 
+# The Slate block names no Publication: its date is the oldest source retrieval, 2026-09-24 12:00 UTC (US Eastern).
 SLATE_ONLY = (
-    '<div class="as-of rule">'
+    '<details class="as-of rule"><summary>Data as of Sep 24 <span class="fresh">· fresh</span></summary>'
     "<p>Data as of: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago, injuries retrieved 1 hour "
     "ago.</p>"
-    "</div>"
+    "</details>"
 )
 MATCHUP_FRESH = (
-    '<div class="as-of rule">'
+    '<details class="as-of rule"><summary>Data as of Sep 22 <span class="fresh">· fresh</span></summary>'
     "<p>Data as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the 2026-09-22 "
     "play-type defense, shot-zone defense and shot-type defense. Sources outside Publications: schedule retrieved 4 "
     "hours ago, player pool retrieved 2 hours ago, injuries retrieved 1 hour ago.</p>"
-    "</div>"
+    "</details>"
 )
 
 CASES = [
@@ -41,14 +43,14 @@ CASES = [
         "get_matchup",
         {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"},
         FixtureTransport(provenance="stale"),
-        '<div class="as-of rule">'
+        # The oldest date is the stale Diets' cutoff; the sentence addressed to Claude is left out.
+        '<details class="as-of rule"><summary>Data as of Sep 15 <span class="stale">· stale</span></summary>'
         "<p>Data as of the 2026-09-23 per-36 rates, team defense and assist-location defense, the 2026-09-22 "
         "play-type defense, shot-zone defense and shot-type defense, and the 2026-09-15 Diets. Sources outside "
         "Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago, injuries retrieved 1 "
         "hour ago.</p>"
-        '<p class="warn">Stale: Diets (9 days old). State this once, in a closing line of any answer that uses '
-        "them.</p>"
-        "</div>",
+        '<p class="warn">Stale: Diets (9 days old).</p>'
+        "</details>",
         id="matchup-stale",
     ),
     pytest.param(
@@ -80,11 +82,10 @@ CASES = [
         "query_game_logs",
         LOGS,
         FixtureTransport(provenance="stale"),
-        '<div class="as-of rule">'
+        '<details class="as-of rule"><summary>Data as of Sep 9 <span class="stale">· stale</span></summary>'
         "<p>Data as of the 2026-09-23 Diets, the 2026-09-22 play-type defense, and the 2026-09-09 game logs.</p>"
-        '<p class="warn">Stale: game logs (15 days old). State this once, in a closing line of any answer that uses '
-        "them.</p>"
-        "</div>",
+        '<p class="warn">Stale: game logs (15 days old).</p>'
+        "</details>",
         id="game-logs-stale",
     ),
     pytest.param(
@@ -92,9 +93,9 @@ CASES = [
         "query_game_logs",
         LOGS,
         FixtureTransport(empty("/games/game_logs", NO_LOGS), provenance="fresh"),
-        '<div class="as-of rule">'
+        '<details class="as-of rule"><summary>Data as of Sep 22 <span class="fresh">· fresh</span></summary>'
         "<p>Data as of the 2026-09-23 game logs and Diets, and the 2026-09-22 play-type defense.</p>"
-        "</div>",
+        "</details>",
         id="game-logs-empty-fresh",
     ),
 ]
@@ -106,6 +107,7 @@ async def test_the_card_shows_the_tool_texts_as_of_footer(call, card, tool, argu
     html = render_card(card, result.structured_content)
     assert html.count('class="as-of') == 1
     assert expected in html
+    assert "State this once" not in html
 
 
 @pytest.mark.parametrize("card", ["matchup", "game-logs"])
@@ -169,6 +171,17 @@ async def test_the_card_escapes_the_footer_it_is_given(call):
         "get_matchup", {"game": "ZZZ @ YYY", "date": DATE, "player": "Cade Cunningham"}, via=transport
     )
     html = render_card("matchup", result.structured_content)
+    # No Publication and no retrieval time to date it: the line names the data age without a date.
     assert html.endswith(
-        '<div class="as-of rule"><p class="warn">Unavailable: &lt;b&gt;feed&lt;/b&gt;&amp;co.</p></div>'
+        '<details class="as-of rule"><summary>Data age <span class="stale">· stale</span></summary>'
+        '<p class="warn">Unavailable: &lt;b&gt;feed&lt;/b&gt;&amp;co.</p></details>'
     )
+
+
+async def test_the_line_shows_the_servers_date_not_one_read_from_the_prose(call):
+    # The card's date is `data_age.as_of`; the footer prose naming other dates never moves it.
+    result = await call("query_game_logs", LOGS, via=FixtureTransport(provenance="stale"))
+    data = {**result.structured_content, "data_age": {"as_of": "2026-08-21", "state": "stale"}}
+    html = render_card("game-logs", data)
+    assert '<summary>Data as of Aug 21 <span class="stale">· stale</span></summary>' in html
+    assert "2026-09-09 game logs" in html  # the prose still names its own dates in the body
