@@ -75,7 +75,8 @@ NEAREST_LIMIT = (
 
 async def _fetch_matchups(api: StatsPlusAPI, games: list[dict[str, Any]]) -> list[dict[str, Any] | APIError]:
     """Every game's Matchup in parallel. A game whose Matchup fails with an /api error becomes that error
-    (reported as a limit); any other failure cancels the sibling requests and is raised as itself."""
+    (reported as a limit), unless the backend refused the account (rate_limited, waitlisted), which like
+    any other failure cancels the sibling requests and is raised as itself."""
 
     semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
 
@@ -84,6 +85,8 @@ async def _fetch_matchups(api: StatsPlusAPI, games: list[dict[str, Any]]) -> lis
             try:
                 return await api.matchup(str(game["game_id"]))
             except APIError as error:
+                if error.refuses_the_account:
+                    raise
                 return error
 
     try:

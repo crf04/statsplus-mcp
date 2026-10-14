@@ -160,6 +160,16 @@ def _owner_api_factory() -> Callable[[], StatsPlusAPI]:
     return factory
 
 
+def account_gate_text(error: APIError) -> str:
+    """The tool result for a `rate_limited` or `waitlisted` answer (crf04/statsplus#157). The
+    connector never retries by itself, so a rate limit says when to try again."""
+
+    if error.code == "waitlisted":
+        return f"Your CourtAI account is on the beta waitlist: {error.message}"
+    wait = f"Retry in {error.retry_after} seconds; this" if error.retry_after is not None else "This"
+    return f"CourtAI rate limit reached: {error.message} {wait} connector does not retry automatically."
+
+
 def build_server(
     api_factory: Callable[[], StatsPlusAPI | Awaitable[StatsPlusAPI]] | None = None,
     *,
@@ -273,6 +283,8 @@ def build_server(
             error_text = f"CourtAI returned an error ({error.status} {error.code}): {error.message}"
             if error.code == "season_unavailable":
                 error_text = backtest.season_unavailable_text(error)
+            elif error.refuses_the_account:
+                error_text = account_gate_text(error)
         except Exception:
             log(response_size=0, cache_hit=cache_hit, outcome="error")
             raise
