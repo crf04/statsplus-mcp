@@ -1,7 +1,7 @@
 # StatsPlus MCP agent guide
 
 This repository is the StatsPlus MCP server. It answers Claude's questions about a
-Slate, a player's Matchup, his game logs, the user's Targets and Draft Target
+Slate, a player's Matchup, his game logs, the user's Targets and their Backtests, and Draft Target
 Backtests. It reads only the
 StatsPlus backend `/api` and turns those payloads into short, relabelled tool
 results. The server trims, sorts and relabels; it never computes a statistic.
@@ -30,7 +30,7 @@ simpler; ask for one only when a number would otherwise be wrong.
 
 | Path | Role |
 | --- | --- |
-| `src/statsplus_mcp/server.py` | Builds the `MCPServer`: the five tools and the `statsplus://vocabulary` resource. Its `call()` dispatch owns limits -> cache -> run -> log for every tool call, and passes the OAuth kwargs (`auth_server_provider`/`auth`/`auth_errors`/`auth_error_text`) through to `MCPServer` and the remote server |
+| `src/statsplus_mcp/server.py` | Builds the `MCPServer`: the five tools (each with its `ui://` card) and the `statsplus://vocabulary` resource. Its `call()` dispatch owns limits -> cache -> run -> log for every tool call, and passes the OAuth kwargs (`auth_server_provider`/`auth`/`auth_errors`/`auth_error_text`) through to `MCPServer` and the remote server |
 | `src/statsplus_mcp/api.py` | The `/api` client, the endpoint allowlist and the backend error shape |
 | `src/statsplus_mcp/envutil.py` | The env-var parsers (`flag`, `required`, `env_int`, `env_float`) shared by `api.Settings`, `remote.settings.RemoteSettings` and `ops`' settings |
 | `src/statsplus_mcp/auth_local.py` | The owner's Firebase refresh token exchanged for a cached ID token (stdio) |
@@ -38,10 +38,10 @@ simpler; ask for one only when a number would otherwise be wrong.
 | `src/statsplus_mcp/__main__.py` | `python -m statsplus_mcp` entry point; calls `server.main` |
 | `src/statsplus_mcp/vocabulary.py` | Filter labels, Bases, the 1-30 rank scale, rank encoding, score labels, the resource text |
 | `src/statsplus_mcp/resolve.py` | Game names and player names mapped to backend identities, or `needs_choice` |
-| `src/statsplus_mcp/results.py` | The `CallToolResult` wrapper: text always (with the as-of footer), `structuredContent` only for MCP Apps clients |
+| `src/statsplus_mcp/results.py` | The `CallToolResult` wrapper: text always (with the as-of footer), `structuredContent` and card-only `_meta` (`ToolOutput.meta`) only for MCP Apps clients |
 | `src/statsplus_mcp/provenance.py` | The backend `provenance` block read from an `/api` body, the as-of footer rendered from it (crf04/statsplus#107), and the cards' one-line `data_age` (crf04/statsplus#155); freshness labels are the backend's, never computed here |
-| `src/statsplus_mcp/tools/` | One module per tool, plus `matchup_reading.py`, shared by Slate and Matchup |
-| `src/statsplus_mcp/cards/` | The Slate, Matchup and Game-log `ui://` cards (crf04/statsplus-mcp#2): `shared.css` and `bridge.js` are inlined into each card at serve time |
+| `src/statsplus_mcp/tools/` | One module per tool, plus `matchup_reading.py`, shared by Slate and Matchup, and `backtest_record.py`, the web app's Backtest arithmetic (statsplus-frontend `statValues.js`/`TargetRecord.js`) and card record shared by `get_targets` and `backtest_draft_target` |
+| `src/statsplus_mcp/cards/` | The Slate, Matchup and Game-log `ui://` cards (crf04/statsplus-mcp#2) and the Targets (`targets.html`, T2) and Backtest (`backtest.html`, B1) cards (crf04/statsplus#154): `shared.css` and `bridge.js` are inlined into each card at serve time, and `record.css`/`record.js` (the web app's Target record) into the Targets and Backtest cards |
 | `src/statsplus_mcp/ops/` | Per-uid limits (`limits.py`), the shared Slate/Matchup cache (`cache.py`) and the structured tool-call log (`call_log.py`), wired into `server.py`'s dispatch (crf04/statsplus-mcp#4) |
 | `src/statsplus_mcp/remote/` | The remote (Streamable HTTP) server (crf04/statsplus-mcp#3): `app.py` builds it over `server.build_server`; `provider.py` is the OAuth authorization server (DCR, `/authorize` -> `/login`, the token endpoint); `issuer_identification.py` adds RFC 9207 issuer identification (the discovery flag and `iss` on `/authorize` redirects) to the SDK's own routes; `login.py` serves the Firebase sign-in page; `firebase.py` verifies ID tokens against Google's JWKS; `grants.py`/`postgres_grants.py` and `clients.py`/`postgres_clients.py` are the grant and DCR-client stores (`GrantStore`/`ClientStore`, each with an in-memory test impl and the Postgres one Railway runs); `token_provider.py` is the per-grant `TokenProvider` for `/api`; `crypto.py` encrypts/hashes what those stores hold at rest; `oauth_models.py`/`tokens.py`/`settings.py` are the SDK model subclasses, random-token generation and env-var configuration |
 | `migrations/` | `*.sql`, applied in filename order by `scripts/migrate.py`; each is idempotent (`CREATE TABLE IF NOT EXISTS`) |
@@ -60,8 +60,9 @@ simpler; ask for one only when a number would otherwise be wrong.
 
 - **Allowlist.** Only `api.ALLOWED_ENDPOINTS` may be called, each as its own
   method and path: GET `/games/slate`, `/games/matchup`, `/games/game_logs`,
-  `/matchups/unscheduled`, `/players`, `/user/targets/resolve` and
-  `/teams/<tricode>/season-minutes` (the defender roster), and the one POST,
+  `/matchups/unscheduled`, `/players`, `/user/targets/resolve`,
+  `/user/targets/backtests` and `/user/targets/<id>/backtest` (an integer id; the saved-Target Backtests,
+  crf04/statsplus#154), `/teams/<tricode>/season-minutes` (the defender roster), and the one POST,
   `/user/targets/preview`, which backtests a Draft Target and writes nothing
   (crf04/statsplus#103). `StatsPlusAPI` refuses any other method or path before
   it sends a request.
@@ -94,8 +95,9 @@ simpler; ask for one only when a number would otherwise be wrong.
   and never as the player the logs belong to (crf04/statsplus#91, 2026-09-24).
 - **No computed statistics.** The only exception is display arithmetic that the
   web app also does in the browser (per 36, games over a line, and a Backtest's
-  game-vs-own-season-average margins for columns the backend summary lacks,
-  following statsplus-frontend `src/targets/statValues.js`). Whenever the
+  game-vs-own-season-average margins and their summary for every stat-preference
+  column, following statsplus-frontend `src/targets/statValues.js` and
+  `TargetRecord.js`, ported in `tools/backtest_record.py`). Whenever the
   structured data carries it, the text must state it too.
 - **Text parity.** A tool's text states every value in its structured data. Claude
   reasons from the text, and `tests/parity.py` enforces this. Its one exemption is
@@ -113,25 +115,33 @@ simpler; ask for one only when a number would otherwise be wrong.
   game to the first game's Publication).
 - **Ids stay server-side.** Game ids and canonical player ids never appear in a
   result.
-- **SDK traps (crf04/statsplus#79).** `get_slate`, `get_matchup` and
-  `query_game_logs` are registered on the `Apps` extension with
+- **Card-only `_meta`.** The Targets and Backtest cards' per-game record goes only in the
+  result's `_meta["courtai/record"]` (`ToolOutput.meta`), sent to an MCP Apps client only.
+  It is exempt from text parity and never in `structuredContent`; the text states every
+  summary figure and points to `query_game_logs` for game rows (crf04/statsplus#154).
+- **SDK traps (crf04/statsplus#79).** Every tool is registered on the `Apps` extension with
   `apps.tool(resource_uri=...)` before `MCPServer(extensions=[apps])` is built;
-  a UI tool registered afterwards would be silently dropped. `get_targets` and
-  `backtest_draft_target` carry no card, so they are added with
-  `server.add_tool` after construction.
+  a UI tool registered afterwards would be silently dropped.
   Never annotate a tool as returning a bare `dict`.
 
 ## Cards
 
 Slate, Matchup and Game-log cards (crf04/statsplus-mcp#2, design in
 crf04/statsplus#83) render `structuredContent` only; the tool text states every
-fact a card shows, so a non-Apps client reads the same answer. `get_targets`,
-`backtest_draft_target` and `get_matchup` without a player stay text-only, by
-design.
+fact a card shows, so a non-Apps client reads the same answer. The Targets (T2)
+and Backtest (B1) cards (crf04/statsplus#154, prototype on branch
+`prototype/targets-card`) also read the per-game record from the result's
+`_meta["courtai/record"]` (`renderCard(structuredContent, meta)`); their summary
+figures come from `structuredContent`, never recomputed in JS. `get_matchup`
+without a player stays text-only, by design.
 
-- The cards are self-contained: no CDN, no network, no dependency beyond
-  `cards/shared.css` and `cards/bridge.js`, both inlined at serve time
-  (`server.build_card`).
+- The cards are self-contained: no CDN and no dependency beyond
+  `cards/shared.css` and `cards/bridge.js` (and `record.css`/`record.js` for
+  the Targets and Backtest cards), all inlined at serve time
+  (`server.build_card`). The one network read is the Targets and Backtest
+  cards' Barlow Condensed stylesheet from Google Fonts, declared in their
+  resource's `_meta.ui.csp.resourceDomains` (`server.FONT_CSP`); without it
+  the tricodes fall back to `Arial Narrow`.
 - A card renders defensively: a Matchup driver's `vs_league` or `diet_share`
   can be null, a Slate entry's `driver` can be null, and a game-log's
   `averages` / `season_averages` / `display` can be null (no games matched).
@@ -146,12 +156,16 @@ design.
   1. `.venv/bin/python harness/build_fixtures.py` — builds real, tool-shaped
      `structuredContent` fixtures for the empty and thin (<5 games) game-log
      states, which the fixture `/api` cannot produce on its own, and for the
-     Unscheduled Matchup variant of the Matchup card.
+     Unscheduled Matchup variant of the Matchup card, and the Targets and Backtest
+     cards' edge states (an unavailable Backtest, 15 games, empty, `needs_choice`).
   2. `.venv/bin/python harness/smoke_stdio.py` — drives the real server over
      real stdio and saves each served card (`harness/out/`, gitignored).
   3. `cd harness && npm install && npm run render` — renders every card at
      640px and 340px, light and dark, through the real `AppBridge`; fails on
-     any console error or horizontal overflow. Needs Node and a Chromium/Chrome
+     any console error or horizontal overflow. For the Targets and Backtest cards it
+     also opens a row, hovers the waffle, regrades it from a tile, checks the tiles
+     wrap two per row at phone width and expands the Games list (`*-open.png`,
+     `*-all.png`). Needs Node and a Chromium/Chrome
      binary; set `CHROMIUM_PATH` if `playwright-core` cannot find one.
      Screenshots land in `harness/screenshots/` (gitignored).
 
