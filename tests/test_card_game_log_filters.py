@@ -51,3 +51,26 @@ async def test_a_rank_chip_shows_the_range_alone(call):
         "game-logs", (await call("query_game_logs", {"player": "Cade Cunningham", **vs})).structured_content
     )
     assert "</b> · ranked 1–8</span>" in html
+
+
+async def test_the_over_line_tally_reads_as_hits_over_window(call):
+    structured = (await call("query_game_logs", {"player": "Cade Cunningham"})).structured_content
+    disp = structured["display"]
+    html = render_card("game-logs", structured)
+    assert f"· L<b>{disp['over_line_last5']}</b> · L<b>{disp['over_line_last10']}</b></div>" in html
+    assert (disp["over_line_last5"], disp["over_line_last10"]) == ("4/5", "8/10")
+
+
+async def test_fewer_than_five_games_show_one_tally(call):
+    body = load("game-logs-cade-cunningham.json")
+    three = FixtureTransport(
+        {
+            "/games/game_logs": lambda r: httpx.Response(
+                200, json={**body, "game_logs": body["game_logs"][-3:]}
+            )
+        }
+    )
+    structured = (await call("query_game_logs", {"player": "Cade Cunningham"}, via=three)).structured_content
+    assert structured["display"]["over_line_last5"] == structured["display"]["over_line_last10"]
+    html = render_card("game-logs", structured)
+    assert html.count("L<b>3/3</b>") == 1
