@@ -367,8 +367,8 @@ async def test_a_column_without_games_says_so_beside_columns_with_values(call):
     assert text_of(result).splitlines()[2] == (
         "2025-26 summary (graded by PTS; columns PTS, PTS/36, 3PA, 3PA/36; hit rate = the share of player-games "
         "above his own season average): PTS 0.0 vs own average (0% vs baseline; hit rate 33%); PTS/36 +0.4 vs "
-        "own average (+1.7% vs baseline; hit rate 33%); 3PA has no games to compare with own average; 3PA/36 has "
-        "no games to compare with own average."
+        "own average (+1.7% vs baseline; hit rate 33%); 3PA has no games to compare with own average (0 of 3 "
+        "player-games used); 3PA/36 has no games to compare with own average (0 of 3 player-games used)."
     )
     assert result.structured_content["summary"]["columns"][2] == {
         "column": "3PA",
@@ -825,44 +825,38 @@ async def test_a_column_the_aggregate_cannot_use_every_game_for_says_how_many_it
 async def test_the_per_game_record_rides_in_meta_only(call):
     result = await call("backtest_draft_target", DRAFT)
 
-    # Oldest first, each player once with his season value per column; margins full precision.
+    # Oldest first, each player once with his season value per column, at full precision (the card
+    # rounds only for display): per 36 = a box line's points or attempts / minutes x 36; season values
+    # from totals (LeBron 1500 points, 360 3PA in 60 games and 2040 minutes; Bane 900, 330, 50, 1600).
+    lebron = {"PTS": 1500 / 60, "PTS/36": 1500 / 2040 * 36, "3PA": 360 / 60, "3PA/36": 360 / 2040 * 36}
+    bane = {"PTS": 900 / 50, "PTS/36": 900 / 1600 * 36, "3PA": 330 / 50, "3PA/36": 330 / 1600 * 36}
+
+    def game(date, player, season, pts, threes, minutes):
+        values = {"PTS": pts, "PTS/36": pts / minutes * 36, "3PA": threes, "3PA/36": threes / minutes * 36}
+        return {
+            "date": date,
+            "player": player,
+            "values": values,
+            "margins": {c: values[c] - season[c] for c in values},
+        }
+
     assert result.meta["courtai/record"] == {
         "columns": ["PTS", "PTS/36", "3PA", "3PA/36"],
         "players": [
-            {
-                "name": "LeBron James",
-                "team": "LAL",
-                "season": {"PTS": 25.0, "PTS/36": 26.470588, "3PA": 6.0, "3PA/36": 6.352941},
-            },
-            {
-                "name": "Desmond Bane",
-                "team": "MEM",
-                "season": {"PTS": 18.0, "PTS/36": 20.25, "3PA": 6.6, "3PA/36": 7.425},
-            },
+            {"name": "LeBron James", "team": "LAL", "season": lebron},
+            {"name": "Desmond Bane", "team": "MEM", "season": bane},
         ],
         "games": [
-            {
-                "date": "2025-11-03",
-                "player": 0,
-                "values": {"PTS": 22.0, "PTS/36": 23.294118, "3PA": 5.0, "3PA/36": 5.294118},
-                "margins": {"PTS": -3.0, "PTS/36": -3.176471, "3PA": -1.0, "3PA/36": -1.058824},
-            },
-            {
-                "date": "2025-12-08",
-                "player": 1,
-                "values": {"PTS": 16.0, "PTS/36": 19.2, "3PA": 9.0, "3PA/36": 10.8},
-                "margins": {"PTS": -2.0, "PTS/36": -1.05, "3PA": 2.4, "3PA/36": 3.375},
-            },
-            {
-                "date": "2026-01-16",
-                "player": 0,
-                "values": {"PTS": 30.0, "PTS/36": 31.764706, "3PA": 8.0, "3PA/36": 8.470588},
-                "margins": {"PTS": 5.0, "PTS/36": 5.294118, "3PA": 2.0, "3PA/36": 2.117647},
-            },
+            game("2025-11-03", 0, lebron, 22.0, 5.0, 34.0),
+            game("2025-12-08", 1, bane, 16.0, 9.0, 30.0),
+            game("2026-01-16", 0, lebron, 30.0, 8.0, 34.0),
         ],
     }
+    assert (
+        result.meta["courtai/record"]["games"][1]["margins"]["3PA"] == 2.4000000000000004
+    )  # 9 - 6.6, unrounded
     blob = text_of(result) + json.dumps(result.structured_content)
-    assert "courtai/record" not in blob and "2025-12-08" not in blob and "31.764706" not in blob
+    assert "courtai/record" not in blob and "2025-12-08" not in blob and "31.7647" not in blob
     without_apps = await call("backtest_draft_target", DRAFT, apps=False)
     assert without_apps.structured_content is None
     assert not without_apps.meta or "courtai/record" not in without_apps.meta
@@ -902,3 +896,55 @@ async def test_a_game_exactly_on_his_average_is_not_a_hit(call):
             "used": None,
         }
     ]
+
+
+async def test_legacy_games_without_box_lines_still_state_hit_rate_and_usage_in_the_lab(call):
+    # Without box lines no game can join a /36 aggregate, but each game's margin from the backend's
+    # `stats` against his season totals still counts: LeBron 31.76 and 23.29 against 26.47, Bane 19.2
+    # against 20.25, so one of three above.
+    body = load("targets-preview-okc.json")
+    for player in body["players"]:
+        for game in player["games"]:
+            del game["line"]
+    via = FixtureTransport({"/user/targets/preview": lambda request: httpx.Response(200, json=body)})
+
+    result = await call("backtest_draft_target", {**DRAFT, "columns": ["PTS/36"]}, via=via)
+
+    assert result.structured_content["summary"]["columns"] == [
+        {
+            "column": "PTS/36",
+            "mean_difference": None,
+            "relative_difference": None,
+            "hit_rate": "33%",
+            "used": 0,
+        }
+    ]
+    assert text_of(result).splitlines()[2] == (
+        "2025-26 summary (graded by PTS/36; columns PTS/36; hit rate = the share of player-games above his own "
+        "season average): PTS/36 has no games to compare with own average (hit rate 33%; 0 of 3 player-games "
+        "used)."
+    )
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_league_share_is_read_from_the_qualifiers_own_slice(call):
+    # Each player lists another slice first, with a different league share; the Qualifier's own slice
+    # (Corner 3, league 20%) comes later in his shares.
+    body = load("targets-preview-okc.json")
+    for player in body["players"]:
+        player["shares"] = [
+            {
+                "base": "shot_zones",
+                "slice_key": "Above the Break 3",
+                "share": 0.3,
+                "league_average_share": 0.31,
+            },
+            {"base": "play_types", "slice_key": "Corner 3", "share": 0.1, "league_average_share": 0.05},
+            *player["shares"],
+        ]
+    via = FixtureTransport({"/user/targets/preview": lambda request: httpx.Response(200, json=body)})
+
+    result = await call("backtest_draft_target", DRAFT, via=via)
+
+    assert result.structured_content["draft"]["qualifiers"][0]["league_share"] == "20%"
+    assert "Corner 3 ≥ 40% (league average 20%)" in text_of(result)

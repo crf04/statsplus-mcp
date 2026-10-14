@@ -70,8 +70,6 @@ RECORD_LINE = (
     "The per-game record (each player-game's value and margin) is drawn on the card, not listed here: use "
     "query_game_logs for a player's game rows."
 )
-# The card's per-game values are kept to this many decimals: far below any shown digit or grade step.
-_META_DECIMALS = 6
 
 
 def _finite(value: Any) -> bool:
@@ -282,18 +280,21 @@ def column_summary(rows: list[Row], column: str) -> dict[str, Any]:
 
 
 def summary_text(c: dict[str, Any], player_games: int) -> str:
-    """One `column_summary` in words, every value it carries."""
+    """One `column_summary` in words, every value it carries. The hit rate and the player-games used
+    stand on their own: a column whose aggregate can use no game (legacy rows without a box line) still
+    has its margins' hit rate."""
 
-    if c["mean_difference"] is None:
-        return f"{c['column']} has no games to compare with own average"
     details = [f"{c['relative_difference']} vs baseline"] if c["relative_difference"] else []
     if c["hit_rate"]:
         details.append(f"hit rate {c['hit_rate']}")
     if c["used"] is not None:
         details.append(f"{c['used']} of {player_games} player-games used")
-    return f"{c['column']} {c['mean_difference']} vs own average" + (
-        f" ({'; '.join(details)})" if details else ""
+    head = (
+        f"{c['column']} has no games to compare with own average"
+        if c["mean_difference"] is None
+        else f"{c['column']} {c['mean_difference']} vs own average"
     )
+    return head + (f" ({'; '.join(details)})" if details else "")
 
 
 def shown_columns(
@@ -310,8 +311,11 @@ def shown_columns(
     return columns, graded
 
 
-def _rounded(value: float | None) -> float | None:
-    return round(value, _META_DECIMALS) if _finite(value) else None
+def _full(value: float | None) -> float | None:
+    """A value for the card at full precision: the card rounds only for display, as the web does
+    (rounding here first would turn 20.249999746875 into 20.25 and display 20.3 where the web says 20.2)."""
+
+    return value if _finite(value) else None
 
 
 def card_record(rows: list[Row], columns: list[str]) -> dict[str, Any]:
@@ -330,15 +334,15 @@ def card_record(rows: list[Row], columns: list[str]) -> dict[str, Any]:
                 {
                     "name": row.player.get("name"),
                     "team": row.player.get("tricode"),
-                    "season": {c: _rounded(season_stat(row.player, c)) for c in columns},
+                    "season": {c: _full(season_stat(row.player, c)) for c in columns},
                 }
             )
         games.append(
             {
                 "date": row.game.get("game_date"),
                 "player": index[key],
-                "values": {c: _rounded(game_stat(row.game, c)) for c in columns},
-                "margins": {c: _rounded(row.margins[c]) for c in columns},
+                "values": {c: _full(game_stat(row.game, c)) for c in columns},
+                "margins": {c: _full(row.margins[c]) for c in columns},
             }
         )
     return {"columns": columns, "players": players, "games": games}

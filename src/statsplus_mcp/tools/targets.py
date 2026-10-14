@@ -12,6 +12,7 @@ import asyncio
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.provenance import block_of, merged
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools import backtest_record as record
 from statsplus_mcp.vocabulary import (
@@ -78,6 +79,9 @@ async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
         "limits": limits,
     }
     output = read_from(body, ToolOutput(data, _lines(data), card=True))
+    # The footer covers every read the answer used: Resolve and each Backtest it read (one stale
+    # Backtest stream must not hide behind a fresh Resolve), merged as get_slate merges its Matchups.
+    output.as_of = merged([block_of(body), *(block_of(b) for b in backtests.values() if isinstance(b, dict))])
     # One failed Backtest is a transient backend problem, not the answer: never worth keeping.
     output.degraded = any("unavailable" in t["backtest"] for t in targets)
     if any(r is not None for r in records):

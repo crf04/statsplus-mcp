@@ -229,3 +229,20 @@ async def test_a_result_that_is_not_a_backtest_renders_no_broken_card(call):
     ]
     assert drive("backtest", unknown.structured_content) == ['"Gotham" does not name one NBA team.']
     assert drive("backtest", None) == ["No Backtest."]
+
+
+async def test_the_card_rounds_a_games_value_once_like_the_web(call):
+    # Bobby Portis's real 2025-11-24 line against POR: 15 FGA in 26.666667 minutes = 20.249999746875
+    # FGA/36, which the web's toFixed(1) shows as 20.2. Rounding it in `_meta` first (20.25) would show 20.3.
+    body = load("targets-preview-okc.json")
+    portis = body["players"][0]
+    portis["games"] = portis["games"][:1]
+    portis["games"][0]["line"].update(field_goals_attempted=15.0, minutes=26.666667)
+    body["players"] = [portis]
+    via = FixtureTransport({"/user/targets/preview": lambda r: httpx.Response(200, json=body)})
+    result = await call("backtest_draft_target", {**DRAFT, "columns": ["FGA/36"]}, via=via)
+
+    assert result.meta["courtai/record"]["games"][0]["values"]["FGA/36"] == 20.249999746875
+    html, tip = drive("backtest", result.structured_content, result.meta, [hover("draft", 0)])
+    assert '<span class="line"><b>20.2</b> FGA/36' in html and "<b>20.3</b>" not in html
+    assert tip.startswith("Jan 16 · LeBron James · 20.2 FGA/36 · ")

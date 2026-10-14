@@ -23,6 +23,15 @@ pytestmark = pytest.mark.anyio
 
 DATE = "2026-04-10"
 PROXY = load("targets-backtest-7.json")["proxy"]
+# Resolve's fresh Targets block merged with the CHA Backtest's stale reads (see the as-of test below).
+FOOTER = [
+    "Data as of the 2026-09-23 per-36 rates, play-type Diets, shot-zone Diets, shot-type Diets, assist-location "
+    "Diets, team defense and assist-location defense, the 2026-09-22 play-type defense, shot-zone defense and "
+    "shot-type defense, and the 2026-09-09 game logs. Sources outside Publications: schedule retrieved 4 hours "
+    "ago, player pool retrieved 2 hours ago, injuries retrieved 1 hour ago.",
+    "Stale: game logs (15 days old), play-type Diets (9 days old). State this once, in a closing line of any "
+    "answer that uses them.",
+]
 
 
 def text_of(result) -> str:
@@ -249,3 +258,64 @@ async def test_a_client_without_apps_gets_no_record(call):
     result = await call("get_targets", {"date": DATE}, apps=False)
     assert result.structured_content is None
     assert not result.meta or "courtai/record" not in result.meta
+
+
+def _read(like: str, **changes) -> dict:
+    """A Publication read shaped like the fresh Targets block's read of `like`, with `changes`."""
+
+    base = next(r for r in load("provenance-fresh.json")["targets"]["generation"] if r["stream_key"] == like)
+    return {**base, **changes}
+
+
+async def test_the_as_of_footer_covers_every_backtest_read(call):
+    # Resolve is fresh. The CHA Backtest read its own game-log Publication, stale since 2026-09-09, and
+    # the same play-type Diet Publication Resolve read, but its read was stale: the least fresh read wins.
+    batch = target_backtests()
+    batch["backtests"][0]["backtest"]["provenance"] = {
+        "generation": [
+            _read(
+                "player_per36",
+                stream_key="player_game_logs",
+                publication_id="pub-game-logs-0909",
+                payload_checksum="sha256-player_game_logs-0909",
+                coverage_cutoff="2026-09-09T09:00:00+00:00",
+                freshness="stale",
+                age_seconds=15 * 86400 + 25200,
+            ),
+            _read("synergy_play_types", freshness="stale", age_seconds=9 * 86400),
+        ],
+        "sources": {},
+    }
+    transport = FixtureTransport(
+        {"/user/targets/backtests": lambda request: httpx.Response(200, json=batch)}, provenance="fresh"
+    )
+    fresh_only = await call("get_targets", {"date": DATE}, via=FixtureTransport(provenance="fresh"))
+    result = await call("get_targets", {"date": DATE}, via=transport)
+
+    assert not any(line.startswith("Stale:") for line in fresh_only.structured_content["data_as_of"])
+    footer = result.structured_content["data_as_of"]
+    assert footer == FOOTER
+    assert text_of(result).splitlines()[-len(footer) :] == footer
+    # The structured `provenance` stays Resolve's block exactly as received.
+    assert result.structured_content["provenance"] == fresh_only.structured_content["provenance"]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_legacy_games_without_box_lines_still_state_hit_rate_and_usage(call):
+    # A /36 column needs each game's box line; without one the aggregate uses no game, but each game's
+    # margin (the backend's `stats` against the season totals) still has a hit rate.
+    body = load("targets-backtest-8.json")
+    for player in body["players"]:
+        for game in player["games"]:
+            del game["line"]
+    transport = FixtureTransport({"/user/targets/8/backtest": lambda request: httpx.Response(200, json=body)})
+    result = await call("get_targets", {"date": DATE}, via=transport)
+
+    mia = result.structured_content["targets"][1]["backtest"]["summary"]
+    per36 = next(c for c in mia if c["column"] == "PTS/36")
+    assert per36["mean_difference"] is None and per36["used"] == 0 and per36["hit_rate"] is not None
+    assert (
+        f"  Backtest PTS/36 has no games to compare with own average (hit rate {per36['hit_rate']}; "
+        "0 of 12 player-games used)."
+    ) in text_of(result).splitlines()
+    assert missing_from_text(result.structured_content, text_of(result)) == []
