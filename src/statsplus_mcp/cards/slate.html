@@ -65,7 +65,7 @@
     const bottom = d.bottom || [];
     if (!d.top.length && !bottom.length) {
       root.innerHTML = `<div class="head"><div class="title">${esc(day(d.date))} Slate</div><div class="brand">CourtAI</div></div>
-        <p class="sub">${d.games.length ? `${d.games.length} games, but no scores that are not thin or exactly 0.` : "No games on this date."}</p>`;
+        <p class="sub">${d.games.length ? `${d.games.length} games, but no scores that are not low confidence or exactly 0.` : "No games on this date."}</p>`;
       return;
     }
     const seg = (s, opp) => {

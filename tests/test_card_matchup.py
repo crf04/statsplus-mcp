@@ -177,7 +177,7 @@ async def test_last_15_shows_on_the_tile_when_it_disagrees(call):
     transport.matchups["0022501151"] = matchup
     html = render_card("matchup", (await call("get_matchup", GAME, via=transport)).structured_content)
     assert '<span class="l15">L15 −3%</span>' in html
-    assert "Last 15 <b>−3%</b><em>thin</em>" in html
+    assert "Last 15 <b>−3%</b><em>low conf.</em>" in html
 
 
 async def test_unscheduled_header_and_closest_match_are_kept(call):
@@ -213,3 +213,17 @@ async def test_the_card_leaves_the_limits_to_the_tool_text(call):
     for limit in limits:
         assert limit not in html
     assert "hindsight" not in html
+
+
+async def test_a_low_confidence_blend_is_labelled_low_confidence_not_thin(call):
+    """crf04/statsplus#143: thin Diet evidence reads as low confidence, never as a small sample."""
+
+    matchup = load("matchup-0022501151.json")
+    cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
+    cade["scores"]["PTS"]["season"]["blend"]["thin"] = True
+    transport = FixtureTransport()
+    transport.matchups["0022501151"] = matchup
+    html = render_card("matchup", (await call("get_matchup", GAME, via=transport)).structured_content)
+    assert "PTS Matchup Score · low confidence" in html
+    assert '<div class="key"><i></i>low confidence</div>' in html
+    assert "thin" not in re.sub(r'class="[^"]*"', "", html)
