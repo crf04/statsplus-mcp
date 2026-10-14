@@ -1,0 +1,127 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>CourtAI Targets card</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&display=swap">
+<style>
+/*SHARED_CSS*/
+/*RECORD_CSS*/
+  /* T2 (crf04/statsplus#154): one row per Target, tapping a row opens the web app's record. */
+  .rows { display: grid; }
+  .row { border-top: 1px solid var(--line); padding: 12px 0; display: grid; gap: 8px; }
+  .row:first-child { border-top: 0; padding-top: 2px; }
+  .row-top { display: flex; align-items: center; gap: 12px; cursor: pointer; border-radius: 6px; }
+  .row-top:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+  .row-top .opp { min-width: 52px; }
+  .row-top .quals { flex: 1; min-width: 0; }
+  .caret { color: var(--muted); font: 12px var(--mono); transition: transform 0.15s; }
+  .row.open .caret { transform: rotate(90deg); }
+  .row-mid { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-left: 64px; }
+  .mini { font: 12px var(--mono); white-space: nowrap; }
+  .mini b { font-weight: 700; }
+  .dist { display: flex; height: 10px; flex: 1 1 140px; min-width: 120px; border-radius: 2px; overflow: hidden; gap: 1px; }
+  .dist i { flex: 1 1 0; min-width: 1px; }
+  .fitline { padding-left: 64px; font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  .fitline b { font-weight: 600; }
+  .fitline .num { font-size: 11px; color: var(--muted); }
+  .row-open { padding: 4px 0 2px 64px; display: grid; gap: 8px; }
+  @container card (max-width: 520px) {
+    .row-mid, .fitline, .row-open { padding-left: 0; }
+    .row-top { flex-wrap: wrap; }
+    .row-top .quals { flex-basis: calc(100% - 90px); }
+  }
+</style>
+</head>
+<body>
+<div id="root" class="empty">Loading Targets…</div>
+<script>
+/*RECORD_JS*/
+  const state = { d: null, records: [], open: new Set(), graded: {} };
+  const SIGNS = { "≥": true, "≤": true };
+  const gradedOf = (i) => state.graded[i] || (state.d.targets[i].backtest || {}).graded_by;
+  const quals = (t) => t.qualifiers.map((q) => {
+    const [sign] = q.rule.split(" ");
+    const bound = SIGNS[sign] ? `<b>${window.rec.esc(q.rule)}</b>` : window.rec.esc(q.rule);
+    return `<span>${window.rec.esc(q.slice)} ${bound}</span>`;
+  }).join("");
+  const gameChip = (g) => {
+    const { esc } = window.rec;
+    if (!g) return `<span class="nogame">no game</span>`;
+    const state = g.tip || (g.state ? g.state[0].toUpperCase() + g.state.slice(1) : "");
+    return `<span class="gchip">${esc(g.label)}${state ? ` <small>· ${esc(state)}</small>` : ""}</span>`;
+  };
+  function fitLine(t) {
+    const { esc } = window.rec;
+    if (!t.fits.length) return `<span class="dim">nobody fits every Qualifier tonight</span>`;
+    return t.fits.map((f) => `<span><b>${esc(f.name)}</b> <span class="num">${esc(f.team)} · ${f.shares.map((s) => esc(s.share)).join(" / ")}${f.thin ? " · low confidence" : ""}</span></span>`).join("");
+  }
+  function miniLine(t, i) {
+    const { esc, tone, unit } = window.rec, b = t.backtest;
+    if (!b || b.unavailable) return `<p class="unavailable">Backtest unavailable: ${esc(b ? b.unavailable : "")}</p>`;
+    const g = gradedOf(i), s = b.summary.find((c) => c.column === g) || {};
+    return `<span class="mini"><b class="${tone(s.mean_difference)}">${esc(s.mean_difference || "—")}</b> ${esc(unit(g))} · hit <b>${esc(s.hit_rate || "—")}</b> <span class="dim">· ${b.player_games} games</span></span>${window.rec.dist(state.records[i], g)}`;
+  }
+  function opened(t, i) {
+    const { esc, condChips, btLabel, record, emptyText } = window.rec, b = t.backtest;
+    const head = `${condChips(t.conditions)}${t.note ? `<p class="note">${esc(t.note)}</p>` : ""}`;
+    if (!b || b.unavailable) return `<div class="row-open">${head}<p class="unavailable">Backtest unavailable: ${esc(b ? b.unavailable : "")}</p></div>`;
+    const season = `${b.season} season${b.season_reason && b.season_reason !== "default" ? ` (${b.season_reason})` : ""}`;
+    return `<div class="row-open">${head}${btLabel(season, b.games_considered, t.opponent, t.conditions)}${record({
+      summary: b.summary, playerGames: b.player_games, graded: gradedOf(i), id: i, rec: state.records[i], proxy: b.proxy,
+      empty: emptyText(t.opponent, t.conditions),
+    })}</div>`;
+  }
+  function draw() {
+    const { esc, day } = window.rec, d = state.d, root = document.getElementById("root");
+    if (!d || !Array.isArray(d.targets)) { root.className = "empty"; root.innerHTML = "No Targets data."; return; }
+    root.className = "card";
+    const fits = d.targets.reduce((n, t) => n + t.fits.length, 0);
+    const head = `<div class="chead"><div><div class="eyebrow">Targets</div><div class="ctitle">${esc(day(d.date))} · ${d.live_count} of ${d.targets.length} playing · ${fits} ${fits === 1 ? "player fits" : "players fit"}</div></div><div class="brand">CourtAI</div></div>`;
+    if (!d.targets.length) { root.innerHTML = `${head}<p class="none">You have no Targets.</p>${window.sp.asOf(d)}`; return; }
+    // Targets with players who fit come first, most fits first, as the prototype's T2.
+    const order = d.targets.map((t, i) => [t, i]).sort((a, b) => b[0].fits.length - a[0].fits.length);
+    const rows = order.map(([t, i]) => {
+      const open = state.open.has(i);
+      return `<div class="row${open ? " open" : ""}">
+        <div class="row-top" role="button" tabindex="0" aria-expanded="${open}" data-row="${i}"><span class="opp">${esc(t.opponent)}</span><div class="quals">${quals(t)}</div>${gameChip(t.game)}<span class="caret" aria-hidden="true">▸</span></div>
+        <div class="fitline">${fitLine(t)}</div>
+        <div class="row-mid">${miniLine(t, i)}</div>
+        ${open ? opened(t, i) : ""}
+      </div>`;
+    }).join("");
+    // No definitions footer (crf04/statsplus#155): the tool text keeps the hit-rate definition and limits.
+    root.innerHTML = `${head}<div class="rows">${rows}</div>${window.sp.asOf(d)}`;
+  }
+  window.renderCard = function (d, meta) {
+    state.d = d;
+    const records = meta && meta["courtai/record"];
+    state.records = Array.isArray(records) ? records : [];
+    draw();
+  };
+  window.rec.wireTips((id) => state.records[+id], (id) => gradedOf(+id));
+  document.addEventListener("click", (event) => {
+    const el = event.target.closest && event.target.closest("[data-row],[data-grade]");
+    if (!el || !state.d) return;
+    if (el.dataset.grade) {
+      const [i, column] = el.dataset.grade.split("|");
+      state.graded[+i] = column;
+    } else {
+      const i = +el.dataset.row;
+      state.open.has(i) ? state.open.delete(i) : state.open.add(i);
+    }
+    draw();
+  });
+  document.addEventListener("keydown", (event) => {
+    if ((event.key === "Enter" || event.key === " ") && event.target.dataset && event.target.dataset.row !== undefined) {
+      event.preventDefault();
+      event.target.click();
+    }
+  });
+</script>
+<script>
+/*BRIDGE_JS*/
+</script>
+</body>
+</html>

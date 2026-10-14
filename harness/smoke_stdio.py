@@ -32,6 +32,14 @@ CALLS = {
         "vs": [{"filter": "Play type: PnR ball handler", "ranks": [1, 8]}],
         "date": "2026-04-10",
     },
+    "get_targets": {"date": "2026-04-10"},
+    "backtest_draft_target": {
+        "opponent": "OKC",
+        "qualifiers": [
+            {"base": "shot_zones", "slice_key": "Corner 3", "comparator": "at_or_above", "threshold": 0.4}
+        ],
+        "defender": {"name": "Chet Holmgren", "comparator": "under", "minutes": 20},
+    },
 }
 
 
@@ -56,6 +64,9 @@ async def run(extensions: dict | None) -> None:
             assert content.mime_type == "text/html;profile=mcp-app", content.mime_type
             assert listed[uri].meta == content.meta, (listed[uri].meta, content.meta)
             assert (call.structured_content is not None) == bool(extensions)
+            # The Targets and Backtest cards' per-game record is card-only `_meta` (crf04/statsplus#154).
+            if name in ("get_targets", "backtest_draft_target"):
+                assert bool(call.meta and "courtai/record" in call.meta) == bool(extensions)
             print(
                 f"{name}: {uri} html={len(content.text)}B meta={content.meta} "
                 f"structured={call.structured_content is not None} text={len(text)} chars"
@@ -65,10 +76,8 @@ async def run(extensions: dict | None) -> None:
                 card = uri.removeprefix("ui://statsplus/").removesuffix(".html")
                 (OUT / f"{card}.html").write_text(content.text)
                 (OUT / f"{card}.json").write_text(
-                    json.dumps({"structured": call.structured_content, "text": text})
+                    json.dumps({"structured": call.structured_content, "text": text, "meta": call.meta})
                 )
-        targets_meta = tools["get_targets"].meta
-        assert not targets_meta or "ui" not in targets_meta, "get_targets must carry no card"
 
 
 asyncio.run(run(APPS))

@@ -4,7 +4,8 @@ Only the read endpoints the MCP needs can be called, each with its own method.
 Any other method or path raises `EndpointNotAllowed` before a request is built,
 so no tool can reach a write, admin or unrelated route even by mistake. The one
 POST, `/user/targets/preview`, backtests a Draft Target and writes nothing
-(crf04/statsplus#103).
+(crf04/statsplus#103). The two saved-Target Backtest reads (`/user/targets/backtests` and
+`/user/targets/<id>/backtest`) serve `get_targets` (crf04/statsplus#154).
 """
 
 from __future__ import annotations
@@ -28,15 +29,20 @@ ALLOWED_ENDPOINTS = frozenset(
         ("GET", "/matchups/unscheduled"),
         ("GET", "/players"),
         ("GET", "/user/targets/resolve"),
+        ("GET", "/user/targets/backtests"),
+        ("GET", "/user/targets/<id>/backtest"),
         ("GET", "/teams/<tricode>/season-minutes"),
         ("POST", "/user/targets/preview"),
     }
 )
-_TEAM_PATH = re.compile(r"/teams/[A-Z]{3}/season-minutes")
+_TEMPLATES = (
+    (re.compile(r"/teams/[A-Z]{3}/season-minutes"), "/teams/<tricode>/season-minutes"),
+    (re.compile(r"/user/targets/[1-9][0-9]*/backtest"), "/user/targets/<id>/backtest"),
+)
 
 
 def endpoint_allowed(method: str, path: str) -> bool:
-    template = "/teams/<tricode>/season-minutes" if _TEAM_PATH.fullmatch(path) else path
+    template = next((t for pattern, t in _TEMPLATES if pattern.fullmatch(path)), path)
     return "<" not in path and (method, template) in ALLOWED_ENDPOINTS
 
 
@@ -182,6 +188,19 @@ class StatsPlusAPI:
 
     async def targets_resolve(self, date: str | None) -> dict[str, Any]:
         return await self.get("/user/targets/resolve", [("date", date)] if date else [])
+
+    async def target_backtests(self) -> dict[str, Any]:
+        """Every Target's Backtest the backend's result cache holds, in its default season; a Target
+        not held comes back `uncached` (read it with `target_backtest`)."""
+
+        return await self.get("/user/targets/backtests")
+
+    async def target_backtest(self, target_id: int) -> dict[str, Any]:
+        """One saved Target's Backtest, in the backend's default season."""
+
+        if isinstance(target_id, bool) or not isinstance(target_id, int):
+            raise EndpointNotAllowed(f"A Target id must be an integer, got {target_id!r}.")
+        return await self.get(f"/user/targets/{target_id}/backtest")
 
     async def team_season_minutes(self, tricode: str, season: str | None = None) -> dict[str, Any]:
         return await self.get(f"/teams/{tricode}/season-minutes", [("season", season)] if season else [])

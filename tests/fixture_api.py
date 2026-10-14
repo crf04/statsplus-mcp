@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import Callable
 from copy import deepcopy
 from datetime import UTC, date, datetime
@@ -172,6 +173,13 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             return httpx.Response(200, json=load("players.json"))
         if path == "/user/targets/resolve":
             return httpx.Response(200, json=load("targets-resolve-2026-04-10.json"))
+        if path == "/user/targets/backtests":
+            return httpx.Response(200, json=target_backtests())
+        if (backtest := re.fullmatch(r"/user/targets/(\d+)/backtest", path)) is not None:
+            file = FIXTURES / f"targets-backtest-{backtest.group(1)}.json"
+            if not file.exists():
+                return _not_found("The requested target was not found.")
+            return httpx.Response(200, json=load(file.name))
         if path == "/user/targets/preview" and request.method == "POST":
             return httpx.Response(200, json=load("targets-preview-okc.json"))
         if path == "/teams/OKC/season-minutes":
@@ -199,6 +207,35 @@ class FixtureTransport(httpx.AsyncBaseTransport):
         return [
             list(r.url.params.multi_items()) for r in self.requests if r.url.path == "/api/games/game_logs"
         ]
+
+
+# The batch route's view of the resolve fixture's two Targets (newest first, as `GET /user/targets`
+# lists them): the CHA Target (7) held in the backend's result cache, the MIA Target (8) not.
+CACHED_TARGETS = (7,)
+UNCACHED_TARGETS = (8,)
+
+
+def target_backtests(
+    cached: tuple[int, ...] = CACHED_TARGETS, uncached: tuple[int, ...] = UNCACHED_TARGETS
+) -> dict[str, Any]:
+    """`GET /api/user/targets/backtests`: each cached item is exactly its single-route body minus
+    `success`, as the backend documents; the season fields are the request's own."""
+
+    items: list[dict[str, Any]] = []
+    for target_id in (*cached, *uncached):
+        if target_id in uncached:
+            items.append({"target_id": target_id, "status": "uncached"})
+            continue
+        body = load(f"targets-backtest-{target_id}.json")
+        body.pop("success")
+        items.append({"target_id": target_id, "status": "ok", "backtest": body})
+    return {
+        "success": True,
+        "season": "2025-26",
+        "season_reason": "default",
+        "published_season": "2025-26",
+        "backtests": items,
+    }
 
 
 def _not_found(message: str, reason: str | None = None) -> httpx.Response:

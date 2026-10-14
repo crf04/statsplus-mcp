@@ -25,7 +25,12 @@ pytestmark = pytest.mark.anyio
     [
         "/games/matchup/selection",
         "/user/targets",
-        "/user/targets/7/backtest",
+        "/user/targets/7",
+        "/user/targets/07/backtest",
+        "/user/targets/-7/backtest",
+        "/user/targets/7/backtest/../../preview",
+        "/user/targets/abc/backtest",
+        "/user/targets/backtests/7",
         "/data/refresh",
         "/players/fetch",
         "/teams/stats",
@@ -53,6 +58,8 @@ async def test_allowlist_refuses_other_paths_before_any_request(path):
         ("GET", "/matchups/unscheduled"),
         ("GET", "/players"),
         ("GET", "/user/targets/resolve"),
+        ("GET", "/user/targets/backtests"),
+        ("GET", "/user/targets/7/backtest"),
         ("GET", "/teams/OKC/season-minutes"),
         ("POST", "/user/targets/preview"),
     ],
@@ -100,6 +107,10 @@ async def test_allowlist_refuses_any_other_post_before_any_request(path):
         ("GET", "/teams/OKC/season-minutes/../../data/refresh"),
         ("GET", "/teams/OKCX/season-minutes"),
         ("GET", "/teams/<tricode>/season-minutes"),
+        ("GET", "/user/targets/<id>/backtest"),
+        ("POST", "/user/targets/7/backtest"),
+        ("POST", "/user/targets/backtests"),
+        ("DELETE", "/user/targets/7/backtest"),
         ("DELETE", "/games/slate"),
     ],
 )
@@ -119,6 +130,20 @@ async def test_the_preview_post_sends_its_json_body_with_the_bearer_token():
     assert (request.method, str(request.url)) == ("POST", "https://statsplus.test/api/user/targets/preview")
     assert request.headers["Authorization"] == "Bearer test-id-token"
     assert transport.preview_bodies() == [{"opponent": "OKC", "qualifiers": []}]
+
+
+async def test_the_backtest_reads_take_an_integer_target_id_only():
+    transport = FixtureTransport()
+    api = make_api(transport)
+    await api.target_backtests()
+    await api.target_backtest(8)
+    for bad in ("8", "../resolve", True, 8.0):
+        with pytest.raises(EndpointNotAllowed):
+            await api.target_backtest(bad)  # type: ignore[arg-type]
+    assert [str(r.url) for r in transport.requests] == [
+        "https://statsplus.test/api/user/targets/backtests",
+        "https://statsplus.test/api/user/targets/8/backtest",
+    ]
 
 
 async def test_allowlisted_calls_send_the_bearer_token_under_api():

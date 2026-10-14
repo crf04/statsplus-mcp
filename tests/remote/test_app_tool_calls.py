@@ -655,11 +655,14 @@ async def test_card_tools_expose_a_ui_resource_uri_and_the_card_resources_are_li
     assert tools["get_slate"].meta["ui"]["resourceUri"] == "ui://statsplus/slate.html"
     assert tools["get_matchup"].meta["ui"]["resourceUri"] == "ui://statsplus/matchup.html"
     assert tools["query_game_logs"].meta["ui"]["resourceUri"] == "ui://statsplus/game-logs.html"
-    assert tools["get_targets"].meta is None or "ui" not in tools["get_targets"].meta
+    assert tools["get_targets"].meta["ui"]["resourceUri"] == "ui://statsplus/targets.html"
+    assert tools["backtest_draft_target"].meta["ui"]["resourceUri"] == "ui://statsplus/backtest.html"
     assert {
         "ui://statsplus/slate.html",
         "ui://statsplus/matchup.html",
         "ui://statsplus/game-logs.html",
+        "ui://statsplus/targets.html",
+        "ui://statsplus/backtest.html",
     } <= resources
 
 

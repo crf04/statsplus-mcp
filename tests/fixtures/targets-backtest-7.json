@@ -1,0 +1,944 @@
+{
+  "success": true,
+  "target": {
+    "id": 7,
+    "opponent": "CHA",
+    "title": "CHA vs P&R ball handler ≥ 30%",
+    "note": "Leaks PnR",
+    "qualifiers": [
+      {
+        "base": "play_types",
+        "slice_key": "PRBallHandler",
+        "comparator": "at_or_above",
+        "threshold": 0.3
+      }
+    ],
+    "created_at": "2026-03-01T12:00:00+00:00",
+    "updated_at": "2026-03-01T12:00:00+00:00",
+    "conditions": {
+      "defender": {
+        "player_id": 1628970,
+        "comparator": "at_least",
+        "minutes": 25
+      },
+      "from": "2026-01-01",
+      "to": null,
+      "player_minutes": 10
+    },
+    "stat_preferences": {
+      "columns": [
+        "PTS/36",
+        "TS%"
+      ],
+      "graded_by": "PTS/36"
+    }
+  },
+  "season": "2025-26",
+  "season_reason": "default",
+  "published_season": "2025-26",
+  "proxy": "Outcomes are box-score proxies for the Qualifier slices, not slice-level results. Base columns are whole-game box-score stats, and /36 columns are derived from minutes. A Corner 3 Qualifier therefore reads as points and three-point attempts rather than as corner threes.",
+  "stat_columns": [
+    "PTS",
+    "FGA",
+    "PTS/36",
+    "FGA/36"
+  ],
+  "summary": {
+    "players": 10,
+    "games": 15,
+    "columns": {
+      "PTS": {
+        "mean_difference": 5.725015,
+        "over_average_share": 0.8
+      },
+      "FGA": {
+        "mean_difference": 3.90971,
+        "over_average_share": 0.666667
+      },
+      "PTS/36": {
+        "mean_difference": 6.217496,
+        "over_average_share": 0.866667
+      },
+      "FGA/36": {
+        "mean_difference": 4.308873,
+        "over_average_share": 0.8
+      }
+    }
+  },
+  "players": [
+    {
+      "canonical_id": 1629029,
+      "games": [
+        {
+          "game_date": "2026-03-25",
+          "game_id": "0022501052",
+          "line": {
+            "assists": 7.0,
+            "blocks": 0.0,
+            "defensive_rebounds": 5.0,
+            "field_goals_attempted": 30.0,
+            "field_goals_made": 15.0,
+            "fouls": 5.0,
+            "free_throws_attempted": 10.0,
+            "free_throws_made": 9.0,
+            "minutes": 37.5,
+            "offensive_rebounds": 1.0,
+            "points": 43.0,
+            "rebounds": 6.0,
+            "steals": 1.0,
+            "threes_attempted": 11.0,
+            "threes_made": 4.0,
+            "turnovers": 5.0
+          },
+          "matchup": "LAL @ CHA",
+          "minutes": 37.5,
+          "stats": {
+            "FGA": 30.0,
+            "FGA/36": 28.8,
+            "PTS": 43.0,
+            "PTS/36": 41.28
+          }
+        },
+        {
+          "game_date": "2026-03-06",
+          "game_id": "0022500914",
+          "line": {
+            "assists": 5.0,
+            "blocks": 2.0,
+            "defensive_rebounds": 9.0,
+            "field_goals_attempted": 25.0,
+            "field_goals_made": 14.0,
+            "fouls": 1.0,
+            "free_throws_attempted": 10.0,
+            "free_throws_made": 9.0,
+            "minutes": 31.683333,
+            "offensive_rebounds": 0.0,
+            "points": 44.0,
+            "rebounds": 9.0,
+            "steals": 3.0,
+            "threes_attempted": 14.0,
+            "threes_made": 7.0,
+            "turnovers": 3.0
+          },
+          "matchup": "LAL vs. CHA",
+          "minutes": 31.683333,
+          "stats": {
+            "FGA": 25.0,
+            "FGA/36": 28.406102,
+            "PTS": 44.0,
+            "PTS/36": 49.99474
+          }
+        }
+      ],
+      "name": "Luka Dončić",
+      "season_averages": {
+        "FGA": 22.765625,
+        "FGA/36": 22.920484,
+        "PTS": 33.484375,
+        "PTS/36": 33.712147
+      },
+      "season_games": 64,
+      "season_scoring": 33.484375,
+      "season_totals": {
+        "assists": 530.0,
+        "blocks": 34.0,
+        "defensive_rebounds": 454.0,
+        "field_goals_attempted": 1457.0,
+        "field_goals_made": 693.0,
+        "fouls": 153.0,
+        "free_throws_attempted": 645.0,
+        "free_throws_made": 503.0,
+        "minutes": 2288.433333,
+        "offensive_rebounds": 41.0,
+        "points": 2143.0,
+        "rebounds": 495.0,
+        "steals": 105.0,
+        "threes_attempted": 694.0,
+        "threes_made": 254.0,
+        "turnovers": 255.0
+      },
+      "shares": [
+        {
+          "base": "play_types",
+          "league_average_share": 0.176907,
+          "share": 0.347,
+          "slice_key": "PRBallHandler"
+        }
+      ],
+      "team_id": 1610612747,
+      "tricode": "LAL"
+    },
+    {
+      "canonical_id": 1628983,
+      "games": [
+        {
+          "game_date": "2026-01-23",
+          "game_id": "0022500641",
+          "line": {
+            "assists": 4.0,
+            "blocks": 1.0,
+            "defensive_rebounds": 3.0,
+            "field_goals_attempted": 28.0,
+            "field_goals_made": 17.0,
+            "fouls": 2.0,
+            "free_throws_attempted": 12.0,
+            "free_throws_made": 12.0,
+            "minutes": 34.7,
+            "offensive_rebounds": 1.0,
+            "points": 47.0,
+            "rebounds": 4.0,
+            "steals": 1.0,
+            "threes_attempted": 4.0,
+            "threes_made": 1.0,
+            "turnovers": 1.0
+          },
+          "matchup": "OKC vs. CHA",
+          "minutes": 34.7,
+          "stats": {
+            "FGA": 28.0,
+            "FGA/36": 29.048991,
+            "PTS": 47.0,
+            "PTS/36": 48.760807
+          }
+        }
+      ],
+      "name": "Shai Gilgeous-Alexander",
+      "season_averages": {
+        "FGA": 19.426471,
+        "FGA/36": 21.053657,
+        "PTS": 31.132353,
+        "PTS/36": 33.740039
+      },
+      "season_games": 68,
+      "season_scoring": 31.132353,
+      "season_totals": {
+        "assists": 448.0,
+        "blocks": 52.0,
+        "defensive_rebounds": 254.0,
+        "field_goals_attempted": 1321.0,
+        "field_goals_made": 731.0,
+        "fouls": 139.0,
+        "free_throws_attempted": 614.0,
+        "free_throws_made": 540.0,
+        "minutes": 2258.8,
+        "offensive_rebounds": 38.0,
+        "points": 2117.0,
+        "rebounds": 292.0,
+        "steals": 95.0,
+        "threes_attempted": 298.0,
+        "threes_made": 115.0,
+        "turnovers": 151.0
+      },
+      "shares": [
+        {
+          "base": "play_types",
+          "league_average_share": 0.176907,
+          "share": 0.36,
+          "slice_key": "PRBallHandler"
+        }
+      ],
+      "team_id": 1610612760,
+      "tricode": "OKC"
+    },
+    {
+      "canonical_id": 1628378,
+      "games": [
+        {
+          "game_date": "2026-04-05",
+          "game_id": "0022501136",
+          "line": {
+            "assists": 6.0,
+            "blocks": 0.0,
+            "defensive_rebounds": 5.0,
+            "field_goals_attempted": 27.0,
+            "field_goals_made": 16.0,
+            "fouls": 3.0,
+            "free_throws_attempted": 5.0,
+            "free_throws_made": 4.0,
+            "minutes": 32.85,
+            "offensive_rebounds": 1.0,
+            "points": 38.0,
+            "rebounds": 6.0,
+            "steals": 1.0,
+            "threes_attempted": 7.0,
+            "threes_made": 2.0,
+            "turnovers": 3.0
+          },
+          "matchup": "CLE vs. CHA",
+          "minutes": 32.85,
+          "stats": {
+            "FGA": 27.0,
+            "FGA/36": 29.589041,
+            "PTS": 38.0,
+            "PTS/36": 41.643836
+          }
+        }
+      ],
+      "name": "Donovan Mitchell",
+      "season_averages": {
+        "FGA": 20.042857,
+        "FGA/36": 21.566797,
+        "PTS": 27.885714,
+        "PTS/36": 30.005978
+      },
+      "season_games": 70,
+      "season_scoring": 27.885714,
+      "season_totals": {
+        "assists": 398.0,
+        "blocks": 20.0,
+        "defensive_rebounds": 266.0,
+        "field_goals_attempted": 1403.0,
+        "field_goals_made": 678.0,
+        "fouls": 163.0,
+        "free_throws_attempted": 430.0,
+        "free_throws_made": 372.0,
+        "minutes": 2341.933333,
+        "offensive_rebounds": 50.0,
+        "points": 1952.0,
+        "rebounds": 316.0,
+        "steals": 104.0,
+        "threes_attempted": 616.0,
+        "threes_made": 224.0,
+        "turnovers": 198.0
+      },
+      "shares": [
+        {
+          "base": "play_types",
+          "league_average_share": 0.176907,
+          "share": 0.335,
+          "slice_key": "PRBallHandler"
+        }
+      ],
+      "team_id": 1610612739,
+      "tricode": "CLE"
+    },
+    {
+      "canonical_id": 1626164,
+      "games": [
+        {
+          "game_date": "2026-03-12",
+          "game_id": "0022500954",
+          "line": {
+            "assists": 5.0,
+            "blocks": 1.0,
+            "defensive_rebounds": 6.0,
+            "field_goals_attempted": 31.0,
+            "field_goals_made": 14.0,
+            "fouls": 2.0,
+            "free_throws_attempted": 11.0,
+            "free_throws_made": 11.0,
+            "minutes": 34.666667,
+            "offensive_rebounds": 1.0,
+            "points": 43.0,
+            "rebounds": 7.0,
+            "steals": 1.0,
+            "threes_attempted": 7.0,
+            "threes_made": 4.0,
+            "turnovers": 2.0
+          },
+          "matchup": "PHX @ CHA",
+          "minutes": 34.666667,
+          "stats": {
+            "FGA": 31.0,
+            "FGA/36": 32.192308,
+            "PTS": 43.0,
+            "PTS/36": 44.653846
+          }
+        }
+      ],
+      "name": "Devin Booker",
+      "season_averages": {
+        "FGA": 18.71875,
+        "FGA/36": 20.095364,
+        "PTS": 26.0625,
+        "PTS/36": 27.979188
+      },
+      "season_games": 64,
+      "season_scoring": 26.0625,
+      "season_totals": {
+        "assists": 386.0,
+        "blocks": 18.0,
+        "defensive_rebounds": 200.0,
+        "field_goals_attempted": 1198.0,
+        "field_goals_made": 546.0,
+        "fouls": 168.0,
+        "free_throws_attempted": 520.0,
+        "free_throws_made": 454.0,
+        "minutes": 2146.166667,
+        "offensive_rebounds": 48.0,
+        "points": 1668.0,
+        "rebounds": 248.0,
+        "steals": 51.0,
+        "threes_attempted": 370.0,
+        "threes_made": 122.0,
+        "turnovers": 202.0
+      },
+      "shares": [
+        {
+          "base": "play_types",
+          "league_average_share": 0.176907,
+          "share": 0.322,
+          "slice_key": "PRBallHandler"
+        }
+      ],
+      "team_id": 1610612756,
+      "tricode": "PHX"
+    },
+    {
+      "canonical_id": 1628973,
+      "games": [
+        {
+          "game_date": "2026-03-13",
+          "game_id": "0022500962",
+          "line": {
+            "assists": 9.0,
+            "blocks": 0.0,
+            "defensive_rebounds": 5.0,
+            "field_goals_attempted": 25.0,
+            "field_goals_made": 11.0,
+            "fouls": 3.0,
+            "free_throws_attempted": 8.0,
+            "free_throws_made": 7.0,
+            "minutes": 36.7,
+            "offensive_rebounds": 0.0,
+            "points": 29.0,
+            "rebounds": 5.0,
+            "steals": 1.0,
+            "threes_attempted": 3.0,
+            "threes_made": 0.0,
+            "turnovers": 2.0
+          },
+          "matchup": "NYK @ CHA",
+          "minutes": 36.7,
+          "stats": {
+            "FGA": 25.0,
+            "FGA/36": 24.523161,
+            "PTS": 29.0,
+            "PTS/36": 28.446866
+          }
+        },
+        {
+          "game_date": "2026-02-10",
+          "game_id": "0022500771",
+          "line": {
+            "assists": 8.0,
+            "blocks": 0.0,
+            "defensive_rebounds": 3.0,
+            "field_goals_attempted": 31.0,
+            "field_goals_made": 15.0,
+            "fouls": 3.0,
+            "free_throws_attempted": 8.0,
+            "free_throws_made": 6.0,
+            "minutes": 41.783333,
+            "offensive_rebounds": 2.0,
+            "points": 40.0,
+            "rebounds": 5.0,
+            "steals": 1.0,
+            "threes_attempted": 14.0,
+            "threes_made": 4.0,
+            "turnovers": 1.0
+          },
+          "matchup": "NYK vs. CHA",
+          "minutes": 41.783333,
+          "stats": {
+            "FGA": 31.0,
+            "FGA/36": 26.709214,
+            "PTS": 40.0,
+            "PTS/36": 34.463502
+          }
+        }
+      ],
+      "name": "Jalen Brunson",
+      "season_averages": {
+        "FGA": 19.932432,
+        "FGA/36": 20.506153,
+        "PTS": 26.040541,
+        "PTS/36": 26.790073
+      },
+      "season_games": 74,
+      "season_scoring": 26.040541,
+      "season_totals": {
+        "assists": 503.0,
+        "blocks": 8.0,
+        "defensive_rebounds": 216.0,
+        "field_goals_attempted": 1475.0,
+        "field_goals_made": 689.0,
+        "fouls": 171.0,
+        "free_throws_attempted": 421.0,
+        "free_throws_made": 354.0,
+        "minutes": 2589.466667,
+        "offensive_rebounds": 31.0,
+        "points": 1927.0,
+        "rebounds": 247.0,
+        "steals": 57.0,
+        "threes_attempted": 528.0,
+        "threes_made": 195.0,
+        "turnovers": 175.0
+      },
+      "shares": [
+        {
+          "base": "play_types",
+          "league_average_share": 0.176907,
+          "share": 0.34,
+          "slice_key": "PRBallHandler"
+        }
+      ],
+      "team_id": 1610612752,
+      "tricode": "NYK"
+    },
+    {
+      "canonical_id": 1630595,
+      "games": [
+        {
+          "game_date": "2026-01-17",
+          "game_id": "0022500595",
+          "line": {
+            "assists": 5.0,
+            "blocks": 0.0,
+            "defensive_rebounds": 3.0,
+            "field_goals_attempted": 14.0,
+            "field_goals_made": 6.0,
+            "fouls": 3.0,
+            "free_throws_attempted": 2.0,
+            "free_throws_made": 2.0,
+            "minutes": 21.233333,
+            "offensive_rebounds": 0.0,
+            "points": 16.0,
+            "rebounds": 3.0,
+            "steals": 0.0,
+            "threes_attempted": 3.0,
+            "threes_made": 2.0,
+            "turnovers": 2.0
+          },
+          "matchup": "DET vs. CHA",
+          "minutes": 21.233333,
+          "stats": {
+            "FGA": 14.0,
+            "FGA/36": 23.736264,
+            "PTS": 16.0,
+            "PTS/36": 27.127159
+          }
+        }
+      ],
+      "name": "Cade Cunningham",
+      "season_averages": {
+        "FGA": 18.578125,
+        "FGA/36": 19.712174,
+        "PTS": 23.921875,
+        "PTS/36": 25.382118
+      },
+      "season_games": 64,
+      "season_scoring": 23.921875,
+      "season_totals": {
+        "assists": 634.0,
+        "blocks": 54.0,
+        "defensive_rebounds": 299.0,
+        "field_goals_attempted": 1189.0,
+        "field_goals_made": 548.0,
+        "fouls": 196.0,
+        "free_throws_attempted": 382.0,
+        "free_throws_made": 310.0,
+        "minutes": 2171.45,
+        "offensive_rebounds": 56.0,
+        "points": 1531.0,
+        "rebounds": 355.0,
+        "steals": 92.0,
+        "threes_attempted": 366.0,
+        "threes_made": 125.0,
+        "turnovers": 236.0
+      },
+      "shares": [
+        {
+          "base": "play_types",
+          "league_average_share": 0.176907,
+          "share": 0.369,
+          "slice_key": "PRBallHandler"
+        }
+      ],
+      "team_id": 1610612765,
+      "tricode": "DET"
+    },
+    {
+      "canonical_id": 1629645,
+      "games": [
+        {
+          "game_date": "2026-02-06",
+          "game_id": "0022500743",
+          "line": {
+            "assists": 8.0,
+            "blocks": 0.0,
+            "defensive_rebounds": 5.0,
+            "field_goals_attempted": 20.0,
+            "field_goals_made": 10.0,
+            "fouls": 3.0,
+            "free_throws_attempted": 3.0,
+            "free_throws_made": 3.0,
+            "minutes": 34.116667,
+            "offensive_rebounds": 2.0,
+            "points": 23.0,
+            "rebounds": 7.0,
+            "steals": 3.0,
+            "threes_attempted": 6.0,
+            "threes_made": 0.0,
+            "turnovers": 2.0
+          },
+          "matchup": "MIL vs. CHA",
+          "minutes": 34.116667,
+          "stats": {
+            "FGA": 20.0,
+            "FGA/36": 21.104055,
+            "PTS": 23.0,
+            "PTS/36": 24.269663
+          }
+        }
+      ],
+      "name": "Kevin Porter Jr.",
+      "season_averages": {
+        "FGA": 13.526316,
+        "FGA/36": 14.674456,
+        "PTS": 17.394737,
+        "PTS/36": 18.871236
+      },
+      "season_games": 38,
+      "season_scoring": 17.394737,
+      "season_totals": {
+        "assists": 280.0,
+        "blocks": 19.0,
+        "defensive_rebounds": 164.0,
+        "field_goals_attempted": 514.0,
+        "field_goals_made": 239.0,
+        "fouls": 87.0,
+        "free_throws_attempted": 156.0,
+        "free_throws_made": 137.0,
+        "minutes": 1260.966667,
+        "offensive_rebounds": 34.0,
+        "points": 661.0,
+        "rebounds": 198.0,
+        "steals": 83.0,
+        "threes_attempted": 143.0,
+        "threes_made": 46.0,
+        "turnovers": 110.0
+      },
+      "shares": [
+        {
+          "base": "play_types",
+          "league_average_share": 0.176907,
+          "share": 0.439,
+          "slice_key": "PRBallHandler"
+        }
+      ],
+      "team_id": 1610612749,
+      "tricode": "MIL"
+    },
+    {
+      "canonical_id": 1631157,
+      "games": [
+        {
+          "game_date": "2026-03-15",
+          "game_id": "0022500979",
+          "line": {
+            "assists": 7.0,
+            "blocks": 0.0,
+            "defensive_rebounds": 2.0,
+            "field_goals_attempted": 12.0,
+            "field_goals_made": 8.0,
+            "fouls": 2.0,
+            "free_throws_attempted": 2.0,
+            "free_throws_made": 1.0,
+            "minutes": 36.816667,
+            "offensive_rebounds": 0.0,
+            "points": 20.0,
+            "rebounds": 2.0,
+            "steals": 3.0,
+            "threes_attempted": 5.0,
+            "threes_made": 3.0,
+            "turnovers": 3.0
+          },
+          "matchup": "MIL vs. CHA",
+          "minutes": 36.816667,
+          "stats": {
+            "FGA": 12.0,
+            "FGA/36": 11.733816,
+            "PTS": 20.0,
+            "PTS/36": 19.55636
+          }
+        },
+        {
+          "game_date": "2026-02-06",
+          "game_id": "0022500743",
+          "line": {
+            "assists": 4.0,
+            "blocks": 0.0,
+            "defensive_rebounds": 4.0,
+            "field_goals_attempted": 19.0,
+            "field_goals_made": 9.0,
+            "fouls": 4.0,
+            "free_throws_attempted": 0.0,
+            "free_throws_made": 0.0,
+            "minutes": 33.933333,
+            "offensive_rebounds": 0.0,
+            "points": 22.0,
+            "rebounds": 4.0,
+            "steals": 0.0,
+            "threes_attempted": 8.0,
+            "threes_made": 4.0,
+            "turnovers": 4.0
+          },
+          "matchup": "MIL vs. CHA",
+          "minutes": 33.933333,
+          "stats": {
+            "FGA": 19.0,
+            "FGA/36": 20.157171,
+            "PTS": 22.0,
+            "PTS/36": 23.339882
+          }
+        }
+      ],
+      "name": "Ryan Rollins",
+      "season_averages": {
+        "FGA": 13.918919,
+        "FGA/36": 15.610222,
+        "PTS": 17.310811,
+        "PTS/36": 19.414266
+      },
+      "season_games": 74,
+      "season_scoring": 17.310811,
+      "season_totals": {
+        "assists": 414.0,
+        "blocks": 31.0,
+        "defensive_rebounds": 284.0,
+        "field_goals_attempted": 1030.0,
+        "field_goals_made": 486.0,
+        "fouls": 193.0,
+        "free_throws_attempted": 157.0,
+        "free_throws_made": 125.0,
+        "minutes": 2375.366667,
+        "offensive_rebounds": 54.0,
+        "points": 1281.0,
+        "rebounds": 338.0,
+        "steals": 110.0,
+        "threes_attempted": 453.0,
+        "threes_made": 184.0,
+        "turnovers": 201.0
+      },
+      "shares": [
+        {
+          "base": "play_types",
+          "league_average_share": 0.176907,
+          "share": 0.396,
+          "slice_key": "PRBallHandler"
+        }
+      ],
+      "team_id": 1610612749,
+      "tricode": "MIL"
+    },
+    {
+      "canonical_id": 201950,
+      "games": [
+        {
+          "game_date": "2026-03-18",
+          "game_id": "0022501001",
+          "line": {
+            "assists": 8.0,
+            "blocks": 0.0,
+            "defensive_rebounds": 1.0,
+            "field_goals_attempted": 13.0,
+            "field_goals_made": 5.0,
+            "fouls": 1.0,
+            "free_throws_attempted": 2.0,
+            "free_throws_made": 1.0,
+            "minutes": 32.033333,
+            "offensive_rebounds": 2.0,
+            "points": 15.0,
+            "rebounds": 3.0,
+            "steals": 2.0,
+            "threes_attempted": 8.0,
+            "threes_made": 4.0,
+            "turnovers": 1.0
+          },
+          "matchup": "POR @ CHA",
+          "minutes": 32.033333,
+          "stats": {
+            "FGA": 13.0,
+            "FGA/36": 14.609781,
+            "PTS": 15.0,
+            "PTS/36": 16.85744
+          }
+        },
+        {
+          "game_date": "2026-03-08",
+          "game_id": "0022500929",
+          "line": {
+            "assists": 3.0,
+            "blocks": 1.0,
+            "defensive_rebounds": 3.0,
+            "field_goals_attempted": 10.0,
+            "field_goals_made": 7.0,
+            "fouls": 2.0,
+            "free_throws_attempted": 2.0,
+            "free_throws_made": 2.0,
+            "minutes": 25.366667,
+            "offensive_rebounds": 0.0,
+            "points": 21.0,
+            "rebounds": 3.0,
+            "steals": 0.0,
+            "threes_attempted": 8.0,
+            "threes_made": 5.0,
+            "turnovers": 2.0
+          },
+          "matchup": "POR vs. CHA",
+          "minutes": 25.366667,
+          "stats": {
+            "FGA": 10.0,
+            "FGA/36": 14.191853,
+            "PTS": 21.0,
+            "PTS/36": 29.802891
+          }
+        }
+      ],
+      "name": "Jrue Holiday",
+      "season_averages": {
+        "FGA": 13.377358,
+        "FGA/36": 16.358218,
+        "PTS": 16.320755,
+        "PTS/36": 19.957487
+      },
+      "season_games": 53,
+      "season_scoring": 16.320755,
+      "season_totals": {
+        "assists": 322.0,
+        "blocks": 6.0,
+        "defensive_rebounds": 174.0,
+        "field_goals_attempted": 709.0,
+        "field_goals_made": 320.0,
+        "fouls": 78.0,
+        "free_throws_attempted": 105.0,
+        "free_throws_made": 88.0,
+        "minutes": 1560.316667,
+        "offensive_rebounds": 71.0,
+        "points": 865.0,
+        "rebounds": 245.0,
+        "steals": 54.0,
+        "threes_attempted": 362.0,
+        "threes_made": 137.0,
+        "turnovers": 146.0
+      },
+      "shares": [
+        {
+          "base": "play_types",
+          "league_average_share": 0.176907,
+          "share": 0.302,
+          "slice_key": "PRBallHandler"
+        }
+      ],
+      "team_id": 1610612757,
+      "tricode": "POR"
+    },
+    {
+      "canonical_id": 1642267,
+      "games": [
+        {
+          "game_date": "2026-02-20",
+          "game_id": "0022500803",
+          "line": {
+            "assists": 7.0,
+            "blocks": 0.0,
+            "defensive_rebounds": 5.0,
+            "field_goals_attempted": 8.0,
+            "field_goals_made": 3.0,
+            "fouls": 0.0,
+            "free_throws_attempted": 0.0,
+            "free_throws_made": 0.0,
+            "minutes": 21.816667,
+            "offensive_rebounds": 0.0,
+            "points": 6.0,
+            "rebounds": 5.0,
+            "steals": 1.0,
+            "threes_attempted": 4.0,
+            "threes_made": 0.0,
+            "turnovers": 2.0
+          },
+          "matchup": "WAS vs. CHA",
+          "minutes": 21.816667,
+          "stats": {
+            "FGA": 8.0,
+            "FGA/36": 13.200917,
+            "PTS": 6.0,
+            "PTS/36": 9.900688
+          }
+        },
+        {
+          "game_date": "2026-02-19",
+          "game_id": "0022500795",
+          "line": {
+            "assists": 3.0,
+            "blocks": 0.0,
+            "defensive_rebounds": 3.0,
+            "field_goals_attempted": 14.0,
+            "field_goals_made": 5.0,
+            "fouls": 2.0,
+            "free_throws_attempted": 2.0,
+            "free_throws_made": 0.0,
+            "minutes": 27.966667,
+            "offensive_rebounds": 1.0,
+            "points": 13.0,
+            "rebounds": 4.0,
+            "steals": 2.0,
+            "threes_attempted": 9.0,
+            "threes_made": 3.0,
+            "turnovers": 2.0
+          },
+          "matchup": "WAS vs. CHA",
+          "minutes": 27.966667,
+          "stats": {
+            "FGA": 14.0,
+            "FGA/36": 18.021454,
+            "PTS": 13.0,
+            "PTS/36": 16.734207
+          }
+        }
+      ],
+      "name": "Bub Carrington",
+      "season_averages": {
+        "FGA": 9.036585,
+        "FGA/36": 11.749213,
+        "PTS": 10.707317,
+        "PTS/36": 13.921469
+      },
+      "season_games": 82,
+      "season_scoring": 10.707317,
+      "season_totals": {
+        "assists": 381.0,
+        "blocks": 17.0,
+        "defensive_rebounds": 243.0,
+        "field_goals_attempted": 741.0,
+        "field_goals_made": 314.0,
+        "fouls": 182.0,
+        "free_throws_attempted": 111.0,
+        "free_throws_made": 81.0,
+        "minutes": 2270.45,
+        "offensive_rebounds": 33.0,
+        "points": 878.0,
+        "rebounds": 276.0,
+        "steals": 52.0,
+        "threes_attempted": 414.0,
+        "threes_made": 169.0,
+        "turnovers": 191.0
+      },
+      "shares": [
+        {
+          "base": "play_types",
+          "league_average_share": 0.176907,
+          "share": 0.319,
+          "slice_key": "PRBallHandler"
+        }
+      ],
+      "team_id": 1610612764,
+      "tricode": "WAS"
+    }
+  ],
+  "games_considered": {
+    "played": 82,
+    "kept": 29
+  }
+}

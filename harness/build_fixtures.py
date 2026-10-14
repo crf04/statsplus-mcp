@@ -8,7 +8,9 @@ own since it always serves the same 11-row fixture regardless of the query.
 It also writes the Unscheduled Matchup variant of the Matchup card, which the
 stdio smoke run (a dated game Matchup) does not produce, and the as-served
 variants of each card carrying the as-of footer (`<card>-as-of-<scenario>.json`)
-under the fresh, stale and unavailable provenance scenarios (crf04/statsplus#107).
+under the fresh, stale and unavailable provenance scenarios (crf04/statsplus#107). For the Targets and
+Backtest cards (crf04/statsplus#154) it writes a Target whose Backtest is unavailable, a Draft
+Backtest of 15 player-games (the Games list's "Show all"), an empty one, and a defender to choose.
 
 Run: `.venv/bin/python harness/build_fixtures.py`. Writes harness/fixtures/*.json.
 """
@@ -31,7 +33,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from fixture_api import NOW, TODAY, FixtureTransport, full_slate, load, make_api  # noqa: E402
 from statsplus_mcp.results import ToolOutput, to_result  # noqa: E402
-from statsplus_mcp.tools import game_logs, matchup, slate  # noqa: E402
+from statsplus_mcp.tools import backtest, game_logs, matchup, slate, targets  # noqa: E402
 from statsplus_mcp.tools.game_logs import VsFilter  # noqa: E402
 
 OUT = HERE / "fixtures"
@@ -45,7 +47,8 @@ def _write(name: str, output: ToolOutput) -> None:
     """The same {structured, text} shape harness/smoke_stdio.py saves to out/*.json."""
 
     OUT.mkdir(exist_ok=True)
-    (OUT / name).write_text(json.dumps({"structured": output.data, "text": output.text}, indent=2) + "\n")
+    payload = {"structured": output.data, "text": output.text, "meta": output.meta}
+    (OUT / name).write_text(json.dumps(payload, indent=2) + "\n")
 
 
 def _write_as_served(name: str, output: ToolOutput) -> None:
@@ -54,7 +57,7 @@ def _write_as_served(name: str, output: ToolOutput) -> None:
 
     result = to_result(output, structured=True, now=NOW)
     OUT.mkdir(exist_ok=True)
-    payload = {"structured": result.structured_content, "text": result.content[0].text}
+    payload = {"structured": result.structured_content, "text": result.content[0].text, "meta": result.meta}
     (OUT / name).write_text(json.dumps(payload, indent=2) + "\n")
 
 
@@ -162,9 +165,58 @@ async def build() -> None:
         "matchup-as-of-empty-slate.json",
         await matchup.run(make_api(empty), "CHA @ DET", "2026-10-28", PLAYER, sheet_filters=False),
     )
+    await _targets_and_backtests()
+
     # A full 15-game Slate (crf04/statsplus#107 round 2): it must fit the result cap.
     _write_as_served(
         "slate-as-of-full.json", await slate.run(make_api(full_slate()), DATE, sheet_filters=False)
+    )
+
+
+CORNER_3 = backtest.ShotZoneQualifier(
+    base="shot_zones", slice_key="Corner 3", comparator="at_or_above", threshold=0.4
+)
+
+
+def _serving(path: str, body: Any, status: int = 200) -> FixtureTransport:
+    return FixtureTransport({path: lambda _request: httpx.Response(status, json=deepcopy(body))})
+
+
+async def _targets_and_backtests() -> None:
+    """The Targets and Backtest cards' edge states, as served (crf04/statsplus#154)."""
+
+    failed = {"error": {"code": "operation_failed", "message": "Failed to backtest the target."}}
+    _write_as_served(
+        "targets-unavailable.json",
+        await targets.run(make_api(_serving("/user/targets/8/backtest", failed, 500)), DATE),
+    )
+    _write_as_served(
+        "targets-as-of-stale.json", await targets.run(make_api(FixtureTransport(provenance="stale")), DATE)
+    )
+    # The CHA Target's saved Backtest (15 player-games) served as a Draft's preview.
+    full = load("targets-backtest-7.json")
+    full["target"]["stat_preferences"] = {"columns": ["PTS", "PRA", "PTS/36", "TS%"], "graded_by": "PTS"}
+    _write_as_served(
+        "backtest-full.json",
+        await backtest.run(
+            make_api(_serving("/user/targets/preview", full)), opponent="CHA", qualifiers=[CORNER_3]
+        ),
+    )
+    empty = {**load("targets-preview-okc.json"), "players": [], "games_considered": {"played": 12, "kept": 0}}
+    _write_as_served(
+        "backtest-empty.json",
+        await backtest.run(
+            make_api(_serving("/user/targets/preview", empty)), opponent="OKC", qualifiers=[CORNER_3]
+        ),
+    )
+    _write_as_served(
+        "backtest-needs-choice.json",
+        await backtest.run(
+            make_api(),
+            opponent="OKC",
+            qualifiers=[CORNER_3],
+            defender=backtest.Defender(name="Williams", comparator="under", minutes=20),
+        ),
     )
 
 

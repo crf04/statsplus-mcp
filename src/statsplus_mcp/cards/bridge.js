@@ -2,7 +2,8 @@
 // Minimal MCP Apps View bridge (spec 2026-01-26): JSON-RPC 2.0 over
 // postMessage. Only what a display-only card needs (#83): the ui/initialize
 // handshake, host theming, tool results and size reports. Each card defines
-// window.renderCard(structuredContent) before this script runs.
+// window.renderCard(structuredContent, meta) before this script runs; `meta` is the result's
+// `_meta`, which carries card-only data (the Targets and Backtest cards' per-game record).
 (function () {
   const PROTOCOL = "2026-01-26";
   let nextId = 1;
@@ -32,7 +33,7 @@
       pending.delete(msg.id);
       msg.error ? reject(msg.error) : resolve(msg.result);
     } else if (msg.method === "ui/notifications/tool-result") {
-      window.renderCard(msg.params && msg.params.structuredContent);
+      window.renderCard(msg.params && msg.params.structuredContent, msg.params && msg.params._meta);
     } else if (msg.method === "ui/notifications/host-context-changed") {
       applyHost(msg.params);
     } else if (msg.method === "ui/resource-teardown" && msg.id !== undefined) {

@@ -35,6 +35,9 @@ set on purpose so that tests can pin behavior:
 | `players.json` | `GET /api/players` |
 | `targets-resolve-2026-04-10.json` | `GET /api/user/targets/resolve?date=2026-04-10` (the CHA Target carries Conditions and stat preferences; the MIA Target has neither) |
 | `targets-preview-okc.json` | `POST /api/user/targets/preview` (any body: a Corner 3 ≥ 40% Draft against OKC with a Chet Holmgren `under 20` defender Condition) |
+| `targets-backtest-7.json` | `GET /api/user/targets/7/backtest` (the CHA Target: 10 players, 15 player-games) |
+| `targets-backtest-8.json` | `GET /api/user/targets/8/backtest` (the MIA Target: 5 players, 12 player-games) |
+| (built by `fixture_api.target_backtests`) | `GET /api/user/targets/backtests`: Target 7 `ok` (its single-route body minus `success`), Target 8 `uncached` |
 | `teams-season-minutes-okc.json` | `GET /api/teams/OKC/season-minutes` |
 | `teams-season-minutes-cha.json` | `GET /api/teams/CHA/season-minutes` (names the CHA Target's defender Condition) |
 | `provenance-<scenario>.json` | The `provenance` block each route returns in one scenario (below) |
@@ -144,6 +147,23 @@ invented, relative to the tests' "now", 2026-09-24 12:00 US Eastern
 
 When a real response turns up, replace the fixture, update this README, and keep
 the tests green.
+
+The two saved-Target Backtest fixtures (crf04/statsplus#154) are the exception to "not recorded": they
+are trimmed from real preview bodies the production backend served for the owner's Targets on the
+2026-04-10 Slate (`prototype/targets-card/mock/raw-2026-04-10.json` on branch `prototype/targets-card`,
+not committed). A preview body has the saved-Target route's shape ("Backtest one Target over the season
+to date" and "Backtest every Target" in `docs/API_DOCUMENTATION.md`).
+
+- `targets-backtest-7.json` keeps ten real players' real box lines, `season_totals`, `season_averages`
+  and `stats` from the IND PnR ball handler preview, with games on or after 2026-01-01; each player's
+  real PnR ball handler share is his only share. `matchup` strings name CHA instead of IND, and `target`
+  echoes the resolve fixture's CHA Target. `games_considered` (82 played, 29 kept) is invented.
+- `targets-backtest-8.json` keeps five real players' lines and averages from the DET Spot up preview;
+  `matchup` names MIA, and the Transition shares (and their 16.3% league average) are invented.
+- In both, `summary` is recomputed from the kept games by the documented rule (mean of `stats` minus
+  `season_averages`; share of games at or above), and the provenance block is dropped. The MCP no longer
+  reads `summary.columns`: its figures are the web app's, from the lines and season totals.
+- Ids (`canonical_id`, `team_id`, `game_id`) are the real ones; the tests check none reaches a result.
 
 The two Draft Target fixtures (crf04/statsplus-mcp#10) follow the backend's
 "Preview a Draft Target", "Target Conditions and Opponent Roster Minutes" and
