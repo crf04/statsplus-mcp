@@ -54,3 +54,11 @@ async def test_the_scope_chip_is_the_season_and_its_last_day(call):
     html = render_card("game-logs", structured)
     assert '<span class="chip">2025-26 · thru 4/9/26</span>' in html
     assert "the day before" not in html and not re.search(r"\d+ games?</span>", html)
+
+
+async def test_a_rank_chip_shows_the_range_alone(call):
+    vs = {"vs": [{"filter": "Play type: PnR ball handler", "ranks": [1, 8]}]}
+    html = render_card(
+        "game-logs", (await call("query_game_logs", {"player": "Cade Cunningham", **vs})).structured_content
+    )
+    assert "</b> · ranked 1–8</span>" in html

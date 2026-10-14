@@ -51,14 +51,14 @@
   .sec .rk { font-family: var(--mono); letter-spacing: 0; text-transform: none; font-size: 11.5px; }
 
   /* The court sizes by its container; labels are HTML over it so their type stays readable at any width. */
-  .courtbox { position: relative; }
+  .courtbox { position: relative; container-type: inline-size; }
   .court { display: block; width: 100%; height: auto; color: var(--fg); }
   .court [data-region] { stroke: none; }
   .rl { position: absolute; transform: translate(-50%, -50%); text-align: center; line-height: 1.15; white-space: nowrap; pointer-events: auto; }
-  .rl b { display: block; font-family: var(--mono); font-size: 15px; font-weight: 700; }
-  .rl small { display: block; font-family: var(--mono); font-size: 10px; color: var(--fg); opacity: 0.8; }
+  .rl b { display: block; font-family: var(--mono); font-size: clamp(12px, 4.4cqw, 15px); font-weight: 700; }
+  .rl small { display: block; font-family: var(--mono); font-size: clamp(8px, 3cqw, 10px); color: var(--fg); opacity: 0.8; }
   .rl.rot { transform: translate(-50%, -50%) rotate(-90deg); }
-  .rl.rot b { font-size: 11px; }
+  .rl.rot b { font-size: clamp(9px, 3.2cqw, 11px); }
   .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; font-size: 11px; color: var(--faint); }
   .legend .grad { width: 90px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, rgba(var(--down-rgb), 0.7), var(--tint), rgba(var(--up-rgb), 0.75)); }
   .legend + .sub { margin-top: 2px; font-size: 11px; color: var(--faint); }
@@ -89,9 +89,6 @@
   @media (max-width: 520px) {
     .layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
     .mh .nm { font-size: 17px; }
-    .rl b { font-size: 13px; }
-    .rl small { font-size: 9px; }
-    .rl.rot b { font-size: 10px; }
     .bf { grid-template-columns: 30px minmax(0, 1fr) minmax(70px, 96px) minmax(0, 1fr) 74px; gap: 4px 6px; }
   }
 </style>
@@ -142,8 +139,8 @@
     const by = Object.fromEntries(joined(m, base).map((s) => [s.slice, s]));
     const at = (region) => by[map[region]];
     const fill = (region) => { const s = at(region); return soft(s ? num(s.vs_league) : null); };
-    const hy = 52.5, R3 = 237.5;
-    const arc = `M30 0 L30 140 A${R3} ${R3} 0 0 0 470 140 L470 0`, ra = `M210 0 L210 ${hy} A40 40 0 0 0 290 ${hy} L290 0`;
+    const hy = 75, R3 = 237.5, hoop = 40.5;
+    const arc = `M30 0 L30 140 A${R3} ${R3} 0 0 0 470 140 L470 0`, ra = `M190 0 L190 ${hy} A60 60 0 0 0 310 ${hy} L310 0`;
     const shape = (region, el) => el.replace("/>", ` data-region="${region}" style="fill:${fill(region)}"/>`);
     const ground = (el) => el.replace("/>", ' style="fill:var(--ground)"/>');
     const svg = `<svg class="court" viewBox="0 0 500 400" role="img" aria-label="${esc(base.base)} half court">
@@ -154,8 +151,8 @@
       ${ground(`<path d="${ra} Z"/>`)}${shape("rim", `<path d="${ra} Z"/>`)}
       <g fill="none" stroke="var(--ground)" stroke-width="3"><path d="${arc}"/><rect x="170" width="160" height="190"/><path d="${ra}"/></g>
       <rect width="500" height="400" fill="none" stroke="var(--line-strong)" stroke-width="2"/>
-      <circle cx="250" cy="${hy - 12}" r="7.5" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-width="2"/>
-      <line x1="220" x2="280" y1="${hy - 22}" y2="${hy - 22}" stroke="currentColor" stroke-opacity=".5" stroke-width="3"/>
+      <circle cx="250" cy="${hoop}" r="7.5" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-width="2"/>
+      <line x1="220" x2="280" y1="${hoop - 10}" y2="${hoop - 10}" stroke="currentColor" stroke-opacity=".5" stroke-width="3"/>
     </svg>`;
     const label = (region, x, y, rot) => {
       const s = at(region);
@@ -164,7 +161,7 @@
       const second = rot ? "" : `<small>${s.opponent_rank == null ? "–" : ordinal(s.opponent_rank)} · ${s.vs_league == null ? "–" : esc(minus(s.vs_league))}</small>`;
       return `<div class="rl${rot ? " rot" : ""}" data-region="${region}" style="left:${(x / 5).toFixed(1)}%;top:${(y / 4).toFixed(1)}%" title="${esc(s.slice)}: ${esc(s.share)} of his ${esc(base.base)} Diet · ${rank}"><b>${esc(s.share)}</b>${second}</div>`;
     };
-    const labels = label("rim", 250, 72) + label("paint", 250, 152) + label("mid", 250, 242) + label("arc", 250, 337)
+    const labels = label("rim", 250, 86) + label("paint", 250, 162) + label("mid", 250, 242) + label("arc", 250, 337)
       + label("corner", 18, 70, true) + label("corner", 483, 70, true);
     return `<div class="courtbox">${svg}${labels}</div>`;
   }

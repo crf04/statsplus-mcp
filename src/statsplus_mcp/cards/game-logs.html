@@ -108,7 +108,7 @@
     const name = d.player.name || `closest match to "${esc(d.player.closest_match_to)}"`;
 
     const filterChips = (a.filters.length ? a.filters : [null]).map((f) => f
-      ? `<span class="chip main"><b>${esc(filterLabel(f))}</b> · ranked ${f.ranks[0]}–${f.ranks[1]} of 30</span>`
+      ? `<span class="chip main"><b>${esc(filterLabel(f))}</b> · ranked ${f.ranks[0]}–${f.ranks[1]}</span>`
       : '<span class="chip main">All games</span>'
     ).join("");
     const otherWords = [a.minutes, a.location, a.opponent, ...(a.with || []), ...(a.without || [])]

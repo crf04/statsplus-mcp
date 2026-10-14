@@ -32,7 +32,7 @@ def down(alpha):
 ARC = '<rect width="500" height="400"'
 MID = '<path d="M30 0 L30 140 A237.5 237.5 0 0 0 470 140 L470 0 Z"'
 PAINT = '<rect x="170" width="160" height="190"'
-RIM = '<path d="M210 0 L210 52.5 A40 40 0 0 0 290 52.5 L290 0 Z"'
+RIM = '<path d="M190 0 L190 75 A60 60 0 0 0 310 75 L310 0 Z"'
 LEFT = '<rect width="30" height="140"'
 RIGHT = '<rect x="470" width="30" height="140"'
 
