@@ -887,3 +887,18 @@ async def test_a_needs_choice_or_unknown_team_carries_no_record(call):
     for result in (ambiguous, unknown):
         assert not result.meta or "courtai/record" not in result.meta
     assert "needs_choice" in ambiguous.structured_content and "team_not_found" in unknown.structured_content
+
+
+async def test_a_game_exactly_on_his_average_is_not_a_hit(call):
+    # The web's hit rate counts margins > 0; the backend's at-or-above share would count this game.
+    result = await call("backtest_draft_target", {**DRAFT, "columns": ["PTS"]}, via=_one_game_preview(0.0))
+
+    assert result.structured_content["summary"]["columns"] == [
+        {
+            "column": "PTS",
+            "mean_difference": "0.0",
+            "relative_difference": "0%",
+            "hit_rate": "0%",
+            "used": None,
+        }
+    ]
