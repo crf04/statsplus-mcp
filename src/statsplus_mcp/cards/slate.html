@@ -29,6 +29,12 @@
   .seg > span { display: flex; align-items: center; justify-content: center; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 10px; color: var(--fg); padding: 0; }
   /* No padding or min-width on the segment itself: its width is exactly its share. */
   .seg > span > i { font-style: normal; min-width: 0; padding: 0 3px; overflow: hidden; text-overflow: ellipsis; }
+  .seg > span[data-tip] { cursor: default; }
+  .seg > span[data-tip]:hover { box-shadow: inset 0 0 0 1.5px var(--fg); }
+  /* Hover text for every segment, labelled or not: the host iframe shows no native title tooltip. */
+  .tip { position: fixed; z-index: 1; max-width: 240px; padding: 4px 7px; border-radius: 6px; pointer-events: none;
+    font-size: 11px; line-height: 1.35; color: var(--color-background-primary, #fff); background: var(--fg); }
+  .tip[hidden] { display: none; }
   .item .pill { line-height: 26px; }
   /* A narrow column (phone, or each half of a side-by-side card): the strips drop under the name and score. */
   @container (max-width: 520px) {
@@ -39,6 +45,7 @@
 </head>
 <body>
 <div id="root" class="empty">Loading Slate…</div>
+<div id="tip" class="tip" role="tooltip" hidden></div>
 <script>
   // Short slice names for the labels inside segments; any other slice shows its first word.
   const SLICE_SHORT = {
@@ -57,6 +64,20 @@
   // Fill for what the opponent allows in a slice (percent vs league): green = more, red = less.
   const soft = (p) => p == null ? "var(--tint)"
     : `rgba(var(${p >= 0 ? "--up-rgb" : "--down-rgb"}), ${Math.min(0.8, 0.12 + Math.abs(p) / 28).toFixed(2)})`;
+  // One floating tip, placed above the hovered (or tapped) segment and kept inside the card's frame.
+  const showTip = (el) => {
+    const tip = document.getElementById("tip");
+    if (!el) { tip.hidden = true; return; }
+    tip.textContent = el.dataset.tip;
+    tip.hidden = false;
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    const left = Math.max(4, Math.min(r.left + r.width / 2 - w / 2, document.documentElement.clientWidth - w - 4));
+    tip.style.left = `${left}px`;
+    tip.style.top = `${r.top - h - 6 >= 4 ? r.top - h - 6 : r.bottom + 6}px`;
+  };
+  document.addEventListener("pointerover", (e) => showTip(e.target.closest && e.target.closest("[data-tip]")));
+  document.addEventListener("pointerout", (e) => { if (!e.relatedTarget) showTip(null); }); // left the frame
+  window.addEventListener("scroll", () => showTip(null), true);
   window.renderCard = function (d) {
     const { esc, pct, day, wash, ordinal, SHORT } = window.sp;
     const root = document.getElementById("root");
@@ -72,7 +93,7 @@
       const share = num(s.share), vs = num(s.vs_league);
       const rank = s.opponent_rank == null ? "no opponent row" : `${esc(opp)} ${ordinal(s.opponent_rank)} (${esc(s.vs_league)} vs league)`;
       const label = share > LABEL_MIN_SHARE ? `<i>${esc(SLICE_SHORT[s.slice] || s.slice.split(" ")[0])} ${esc(s.share)}</i>` : "";
-      return `<span style="flex:${share};background:${soft(vs)}" title="${esc(s.slice)}: ${esc(s.share)} of his Diet · ${rank}">${label}</span>`;
+      return `<span style="flex:${share};background:${soft(vs)}" data-tip="${esc(s.slice)}: ${esc(s.share)} of his Diet · ${rank}">${label}</span>`;
     };
     const items = (list) => list.map((t, i) => {
       const strips = t.bases.map((b) => `<div class="strip"><span class="bl">${esc(SHORT[b.base] || b.base)}</span><div class="seg">${b.slices.map((s) => seg(s, t.opponent)).join("")}</div></div>`).join("");
