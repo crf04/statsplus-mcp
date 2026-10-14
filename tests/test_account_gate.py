@@ -156,3 +156,17 @@ async def test_a_refused_defender_roster_read_is_the_whole_result(call, gate, te
     result = await call("get_targets", {"date": DATE}, via=transport)
     assert result.is_error
     assert result.content[0].text == text
+
+
+@pytest.mark.parametrize(("gate", "text"), GATES)
+async def test_a_refused_player_list_check_after_game_logs_is_the_whole_result(call, gate, text):
+    """Game logs answered, then the name check on /players is refused: not a logs answer with a
+    'could not be checked' caveat."""
+
+    result = await call(
+        "query_game_logs",
+        {"player": "Cade Cunningham", "market": "PTS"},
+        via=FixtureTransport({"/players": gate()}),
+    )
+    assert result.is_error
+    assert result.content[0].text == text
