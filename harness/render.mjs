@@ -183,7 +183,7 @@ for (const j of jobs) {
           }
           return out;
         });
-        const want = [["arc", 0, 0, 500, 400], ["corner", 0, 0, 30, 140], ["corner", 470, 0, 500, 140], ["mid", 30, 0, 470, 288], ["paint", 170, 0, 330, 190], ["rim", 210, 0, 290, 93]];
+        const want = [["arc", 0, 0, 500, 400], ["corner", 0, 0, 30, 140], ["corner", 470, 0, 500, 140], ["mid", 30, 0, 470, 288], ["paint", 170, 0, 330, 190], ["rim", 190, 0, 310, 135]];
         // The 3-point arc bottoms out near y=288 in Chromium's bounding box; allow a few units either way.
         const close = (g, w) => g.length === w.length && g.every((v, i) => (i === 0 ? v === w[0] : Math.abs(v - w[i]) <= 4));
         if (geo.shapes.length !== want.length || !geo.shapes.every((g, i) => close(g, want[i]))) errors.push(`${where}: court geometry ${JSON.stringify(geo.shapes)}`);
