@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import httpx
 import pytest
 
@@ -43,3 +45,12 @@ async def test_the_card_shows_each_new_filter_and_the_teammate_explanation(call,
         assert f'<span class="chip main">{words}</span>' in html
     assert f"<p>{BASIS}</p>" in html
     assert bool(structured["games"]) == (via is None)
+
+
+async def test_the_scope_chip_is_the_season_and_its_last_day(call):
+    structured = (
+        await call("query_game_logs", {"player": "Cade Cunningham", "date": "2026-04-10"}, send_date_to=True)
+    ).structured_content
+    html = render_card("game-logs", structured)
+    assert '<span class="chip">2025-26 · thru 4/9/26</span>' in html
+    assert "the day before" not in html and not re.search(r"\d+ games?</span>", html)

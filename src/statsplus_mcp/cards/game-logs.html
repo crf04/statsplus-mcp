@@ -84,6 +84,9 @@
     el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${stat} by game against the chart line">${s}</svg>`;
   }
 
+  // 2026-03-07 → 3/7/26
+  const thru = (iso) => { const [y, m, d] = iso.split("-").map(Number); return `${m}/${d}/${String(y).slice(2)}`; };
+
   const LINE_SOURCE_LABEL = { season_average: "Season avg", posted_line: "Line" };
   const lineSourceLabel = (source) => LINE_SOURCE_LABEL[source] || source.replace(/_/g, " ");
 
@@ -114,8 +117,7 @@
     const basis = a.teammate_basis ? `<p>${esc(a.teammate_basis)}</p>` : "";
     const chips = `<div class="chips">
         ${a.filters.length || !otherWords.length ? filterChips : ""}${otherChips}
-        <span class="chip">${esc(a.season)} · ${esc(a.through_words)}</span>
-        <span class="chip">${n} ${n === 1 ? "game" : "games"}${n && n < 5 ? " · thin" : ""}</span>
+        <span class="chip">${esc(a.season)}${a.through ? ` · thru ${thru(a.through)}` : ""}</span>
       </div>`;
     const header = `
       <div class="head">
