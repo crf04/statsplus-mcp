@@ -1,11 +1,19 @@
-"""get_targets: the user's Targets, resolved against one Slate."""
+"""get_targets: the user's Targets, resolved against one Slate, each with its Backtest.
+
+The Backtests are the saved-Target reads the web app's Targets page makes (crf04/statsplus#154): one
+`GET /user/targets/backtests` for every Backtest the backend's result cache holds, then
+`GET /user/targets/<id>/backtest` for each `uncached` Target, at most four at a time. A Target whose
+Backtest fails says so with the backend's message; no other Target is blanked.
+"""
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
+from statsplus_mcp.tools import backtest_record as record
 from statsplus_mcp.vocabulary import (
     BASE_LABELS,
     RANK_SCALE,
@@ -24,8 +32,13 @@ DESCRIPTION = (
     "their Diet shares, the league average share and the opponent's rank on each Qualifier's slice (1-30, "
     "30 = allows the most). `date` is the Slate date (YYYY-MM-DD); omit it for today. Cannot answer: picks, "
     "predictions or probabilities; creating or editing Targets (read-only). Each Target also shows its "
-    "Conditions and stat preferences; its player-minutes Condition narrows Backtests only, not these Fits."
+    "Conditions and stat preferences; its player-minutes Condition narrows Backtests only, not these Fits. "
+    "Each Target also carries its Backtest over the 2025-26 default season (the web app's Targets figures for "
+    "every stat-preference column: mean difference from each player's own season average, /36 and % columns "
+    "weighted by minutes and attempts, relative difference and hit rate = player-games above his own "
+    "average). Per-game rows are drawn on the card only; use query_game_logs for them."
 )
+MAX_CONCURRENCY = 4  # the web app's Targets page reads at most four uncached Backtests at a time
 
 _COMPARATOR = {"at_or_above": "≥", "at_or_below": "≤"}
 _REASONS = {
@@ -45,10 +58,18 @@ async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
     body = await api.targets_resolve(date)
     items = body.get("targets") or []
     rosters = await _defender_rosters(api, items)
-    targets = [_target(item, rosters) for item in items]
+    backtests = await _backtests(api, items)
+    targets, records = [], []
+    for item in items:
+        target = _target(item, rosters)
+        target["backtest"], rows_record = _backtest(backtests.get((item.get("target") or {}).get("id")))
+        targets.append(target)
+        records.append(rows_record)
     limits = ["Fits use each player's Season Diet share; low-confidence players are flagged, never removed."]
     if any(DEFENDER_UNNAMED in c for t in targets for c in t["conditions"]):
         limits.append("A defender Condition's player could not be named from the opponent's roster.")
+    if any("summary" in t["backtest"] for t in targets):
+        limits.append(f"Backtest {record.HIT_RATE}.")
     data = {
         "date": body.get("slate_date") or date,
         "rank_scale": RANK_SCALE,
@@ -56,7 +77,78 @@ async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
         "targets": targets,
         "limits": limits,
     }
-    return read_from(body, ToolOutput(data, _lines(data)))
+    output = read_from(body, ToolOutput(data, _lines(data), card=True))
+    # One failed Backtest is a transient backend problem, not the answer: never worth keeping.
+    output.degraded = any("unavailable" in t["backtest"] for t in targets)
+    if any(r is not None for r in records):
+        output.meta = {record.META_KEY: records}
+    return output
+
+
+async def _backtests(api: StatsPlusAPI, items: list[dict[str, Any]]) -> dict[int, dict[str, Any] | str]:
+    """Each Target's Backtest body by Target id, or the backend's message for why it is unavailable.
+
+    The batch read serves what the backend's result cache holds; an `uncached` Target, one the batch
+    does not list, or every Target when the batch itself fails (a backend from before the route answers
+    404) is read through the single-Target route, at most `MAX_CONCURRENCY` at a time.
+    """
+
+    ids = [i for item in items if isinstance(i := (item.get("target") or {}).get("id"), int)]
+    if not ids:
+        return {}
+    try:
+        listed = {e.get("target_id"): e for e in (await api.target_backtests()).get("backtests") or []}
+    except APIError:
+        listed = {}
+    found: dict[int, dict[str, Any] | str] = {}
+    for target_id in ids:
+        entry = listed.get(target_id) or {}
+        if entry.get("status") == "ok" and isinstance(entry.get("backtest"), dict):
+            found[target_id] = entry["backtest"]
+        elif entry.get("status") == "error":
+            found[target_id] = str(
+                (entry.get("error") or {}).get("message") or "CourtAI could not backtest it."
+            )
+    semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
+
+    async def single(target_id: int) -> None:
+        async with semaphore:
+            try:
+                found[target_id] = await api.target_backtest(target_id)
+            except APIError as error:
+                found[target_id] = (
+                    error.message or f"CourtAI returned an error ({error.status} {error.code})."
+                )
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            for target_id in ids:
+                if target_id not in found:
+                    group.create_task(single(target_id))
+    except BaseExceptionGroup as failure:
+        raise failure.exceptions[0] from None
+    return found
+
+
+def _backtest(body: dict[str, Any] | str | None) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """A Target's Backtest summary for the structured content and text, and its card-only record."""
+
+    if not isinstance(body, dict):
+        return {"unavailable": body or "CourtAI returned no Backtest for this Target."}, None
+    columns, graded = record.shown_columns(body)
+    rows = record.record_rows(body, columns)
+    considered = body.get("games_considered") or {}
+    summary = {
+        "season": body.get("season"),
+        "season_reason": body.get("season_reason"),
+        "games_considered": {"played": considered.get("played"), "kept": considered.get("kept")},
+        "proxy": body.get("proxy"),
+        "columns": columns,
+        "graded_by": graded,
+        "player_games": len(rows),
+        "summary": [record.column_summary(rows, column) for column in columns],
+    }
+    return summary, record.card_record(rows, columns)
 
 
 async def _defender_rosters(api: StatsPlusAPI, items: list[dict[str, Any]]) -> dict[str, dict[int, str]]:
@@ -206,17 +298,20 @@ def _lines(d: dict[str, Any]) -> list[str]:
             head += (
                 f"; stat preferences: columns {', '.join(prefs['columns'])}, graded_by {prefs['graded_by']}"
             )
+        backtest = _backtest_head(t["backtest"], t["opponent"])
         if t["game"] is None:
             lines.append(
-                f"{head}: {t['status']}, {t['unavailable_reason'] or 'opponent idle'}; evidence {t['evidence']}."
+                f"{head}: {t['status']}, {t['unavailable_reason'] or 'opponent idle'}; evidence {t['evidence']}. "
+                f"{backtest}"
             )
+            lines += _backtest_lines(t["backtest"])
             continue
         g = t["game"]
         lines.append(
             f"{head}: {t['status']} in {g['label']} ({g['state']}{', ' + g['tip'] if g['tip'] else ''}); opposing team {g['opposing_team']}; "
             f"evidence {t['evidence']}"
             + (f" ({t['unavailable_reason']})" if t["unavailable_reason"] else "")
-            + "."
+            + f". {backtest}"
         )
         for c in t["context"]:
             for m in c["metrics"]:
@@ -234,4 +329,28 @@ def _lines(d: dict[str, Any]) -> list[str]:
             lines.append(
                 f"  Fit: {p['name']} ({p['team']}){' [low confidence]' if p['thin'] else ''}: {shares}; posted markets {markets}."
             )
+        lines += _backtest_lines(t["backtest"])
+    if any("summary" in t["backtest"] for t in d["targets"]):
+        lines.append(record.RECORD_LINE)
     return lines + limit_lines(d["limits"])
+
+
+def _backtest_head(b: dict[str, Any], opponent: str | None) -> str:
+    """A Target's Backtest on its own line: the season, the games behind it and the proxy note."""
+
+    if "unavailable" in b:
+        return f"Backtest unavailable: {b['unavailable']}"
+    considered = b["games_considered"]
+    return (
+        f"{b['season']} Backtest (season reason: {b['season_reason']}): {b['player_games']} player-games; "
+        f"{opponent} games played {considered['played']}, kept {considered['kept']}; graded by {b['graded_by']}; "
+        f"proxy: {b['proxy']}"
+    )
+
+
+def _backtest_lines(b: dict[str, Any]) -> list[str]:
+    if "unavailable" in b:
+        return []
+    if not b["player_games"]:
+        return ["  Backtest: no player-games, so no difference from own averages."]
+    return [f"  Backtest {record.summary_text(c, b['player_games'])}." for c in b["summary"]]

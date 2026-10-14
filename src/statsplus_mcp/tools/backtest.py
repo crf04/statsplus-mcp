@@ -8,9 +8,6 @@ picker reads.
 
 from __future__ import annotations
 
-import math
-from collections.abc import Callable
-from decimal import ROUND_HALF_UP, Decimal
 from difflib import get_close_matches
 from typing import Annotated, Any, Literal, get_args
 
@@ -26,13 +23,14 @@ from statsplus_mcp.resolve import (
     valid_date,
 )
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
+from statsplus_mcp.tools import backtest_record as record
 from statsplus_mcp.tools.targets import qualifier_display, share_display
 from statsplus_mcp.vocabulary import (
     AssistLocationSlice,
     PlayTypeSlice,
     ShotTypeSlice,
     ShotZoneSlice,
-    share_text,
+    threshold_text,
     tip_text,
 )
 
@@ -42,13 +40,14 @@ DESCRIPTION = (
     "(a date range, a defender's minutes, each player's own minutes). Returns the season the Backtest covers, "
     "every player who faced the opponent that season and meets every Qualifier on his season Diet shares, "
     "his games against it and his mean difference from his own season average in each stat column, the "
-    "summary over all those games, how many of the opponent's games the Conditions kept, and how many "
+    "summary over all those games (the web app's Targets figures: /36 and % columns weighted by minutes and "
+    "attempts, hit rate = games above his own average), how many of the opponent's games the Conditions kept, and how many "
     "opposing players fit on today's Slate. `season` is '2025-26' or '2026-27' (no other season is "
     "available); omitted, the Backtest reads the 2025-26 default season, and says which season and why. A "
     "past-season Backtest uses that season's shares, games "
     "and averages throughout and says nothing about today's players. To tune a Draft, call again with one "
     "thing changed. Per-game "
-    "rows are not listed; use query_game_logs for them. Cannot answer: picks, predictions or "
+    "rows are drawn on the card only, never in the text; use query_game_logs for them. Cannot answer: picks, predictions or "
     "probabilities; creating, editing or saving Targets; sweeping or ranking many Drafts (one Draft per "
     "call)."
 )
@@ -159,8 +158,12 @@ async def run(
     if not season and roster.get("season") == body.get("season") and roster.get("season_reason"):
         body = {**body, "season_reason": roster["season_reason"]}
         body.setdefault("published_season", roster.get("published_season"))
-    data = _data(body, defender_name, columns, graded_by)
-    return read_from(body, ToolOutput(data, _lines(data)))
+    shown, _ = record.shown_columns(body, columns, graded_by)
+    rows = record.record_rows(body, shown)
+    data = _data(body, defender_name, columns, graded_by, rows)
+    output = read_from(body, ToolOutput(data, _lines(data), card=True))
+    output.meta = {record.META_KEY: record.card_record(rows, shown)}
+    return output
 
 
 def season_unavailable_text(error: APIError) -> str:
@@ -218,125 +221,6 @@ async def _defender(
         data["suggestions"] = suggestions
         lines.append(f"{tricode} players with close names in {season}: {', '.join(suggestions)}.")
     return ToolOutput(data, lines)
-
-
-# ---------------------------------------------------------------------------
-# Stat columns: the Lab's game-vs-own-season-average margin (statsplus-frontend
-# `src/targets/statValues.js`), for a requested column the backend's default
-# `stat_columns` do not carry. A default column uses the backend's own `stats`
-# and `season_averages`, so its rows agree with the backend's `summary`.
-# ---------------------------------------------------------------------------
-
-_BOX_FIELDS = {
-    "PTS": "points",
-    "REB": "rebounds",
-    "AST": "assists",
-    "3PM": "threes_made",
-    "3PA": "threes_attempted",
-    "FGM": "field_goals_made",
-    "FGA": "field_goals_attempted",
-    "FTM": "free_throws_made",
-    "FTA": "free_throws_attempted",
-    "STL": "steals",
-    "BLK": "blocks",
-    "TOV": "turnovers",
-    "OREB": "offensive_rebounds",
-    "DREB": "defensive_rebounds",
-    "PF": "fouls",
-    "MIN": "minutes",
-}
-_COMBINATIONS = {
-    "PA": ("PTS", "AST"),
-    "PR": ("PTS", "REB"),
-    "RA": ("REB", "AST"),
-    "PRA": ("PTS", "REB", "AST"),
-    "SB": ("STL", "BLK"),
-}
-_RatioParts = Callable[[dict[str, Any]], tuple[Any, Any, float]]
-_EFFICIENCY: dict[str, _RatioParts] = {
-    "FG%": lambda line: (line.get("field_goals_made"), line.get("field_goals_attempted"), 100),
-    "3P%": lambda line: (line.get("threes_made"), line.get("threes_attempted"), 100),
-    "TS%": lambda line: (
-        line.get("points"),
-        2 * (_num(line.get("field_goals_attempted")) + 0.44 * _num(line.get("free_throws_attempted"))),
-        100,
-    ),
-    "PTS/FGA": lambda line: (line.get("points"), line.get("field_goals_attempted"), 1),
-}
-
-
-def _finite(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-
-
-def _num(value: Any) -> float:
-    return float(value) if _finite(value) else math.nan
-
-
-def _ratio(numerator: Any, denominator: Any, multiplier: float = 1) -> float | None:
-    if _finite(numerator) and _finite(denominator) and denominator > 0:
-        return numerator / denominator * multiplier
-    return None
-
-
-def _line_stat(line: dict[str, Any] | None, key: str) -> float | None:
-    if not line:
-        return None
-    if key.endswith("/36"):
-        return _ratio(_line_stat(line, key[:-3]), line.get("minutes"), 36)
-    if key in _EFFICIENCY:
-        return _ratio(*_EFFICIENCY[key](line))
-    if key in _COMBINATIONS:
-        values = [_line_stat(line, part) for part in _COMBINATIONS[key]]
-        return sum(values) if all(_finite(v) for v in values) else None  # type: ignore[arg-type]
-    if key == "FG2A":
-        attempts, threes_attempted = _line_stat(line, "FGA"), _line_stat(line, "3PA")
-        if _finite(attempts) and _finite(threes_attempted):
-            return attempts - threes_attempted  # type: ignore[operator]
-        return None
-    value = line.get(_BOX_FIELDS.get(key, ""))
-    return value if _finite(value) else None
-
-
-def _season_stat(player: dict[str, Any], key: str) -> float | None:
-    totals = player.get("season_totals")
-    if not totals:
-        value = (player.get("season_averages") or {}).get(key)
-        return value if _finite(value) else None
-    value = _line_stat(totals, key)
-    if key.endswith("/36") or key in _EFFICIENCY:
-        return value
-    return _ratio(value, player.get("season_games"))
-
-
-def _margin(player: dict[str, Any], game: dict[str, Any], column: str, defaults: list[str]) -> float | None:
-    if column in defaults:
-        value, average = (
-            (game.get("stats") or {}).get(column),
-            (player.get("season_averages") or {}).get(column),
-        )
-    else:
-        value, average = _line_stat(game.get("line"), column), _season_stat(player, column)
-    return value - average if _finite(value) and _finite(average) else None
-
-
-def _signed(value: float | None) -> str | None:
-    """The Lab's one-decimal signed margin: +1.0, -0.3, 0.0 (never -0.0).
-
-    JavaScript's `toFixed(1)` rounds the float's exact value half away from zero, so 1.25 -> 1.3
-    where Python's `round` gives 1.2; `Decimal(value)` is that exact value.
-    """
-
-    if not _finite(value):
-        return None
-    display = Decimal(value).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)  # type: ignore[arg-type]
-    if display == 0:
-        return "0.0"
-    return f"{'+' if display > 0 else ''}{display}"
-
-
-def _mean(values: list[float]) -> float | None:
-    return sum(values) / len(values) if values else None
 
 
 # ---------------------------------------------------------------------------
@@ -416,56 +300,34 @@ def _data(
     defender_name: str | None,
     columns: list[str] | None,
     graded_by: str | None,
+    rows: list[record.Row],
 ) -> dict[str, Any]:
     target = body.get("target") or {}
     season = body.get("season")
     opponent = target.get("opponent")
-    defaults = list(body.get("stat_columns") or [])
-    # The backend's canonical echo (duplicate columns kept at their first occurrence) wins.
-    preferences = target.get("stat_preferences") or {}
-    shown = list(preferences.get("columns") or dict.fromkeys(columns or defaults))
-    graded = preferences.get("graded_by") or graded_by or (shown[0] if shown else None)
+    shown, graded = record.shown_columns(body, columns, graded_by)
     raw_players = body.get("players") or []
 
     players = []
     for player in raw_players:
-        games = player.get("games") or []
-        margins = {
-            column: _mean([m for g in games if (m := _margin(player, g, column, defaults)) is not None])
-            for column in shown
-        }
+        own = [row for row in rows if row.player is player]
+        # Each player's own aggregate over his games, the web's per-column figure for one player.
+        aggregates = {column: record.aggregate(own, column).difference for column in shown}
         players.append(
             {
                 "name": player.get("name"),
                 "team": player.get("tricode"),
-                "games": len(games),
+                "games": len(player.get("games") or []),
                 "shares": [share_display(s) for s in player.get("shares") or []],
-                "vs_own_average": [{"column": c, "mean_difference": _signed(margins[c])} for c in shown],
-                "_graded": margins.get(graded) if graded else None,
+                "vs_own_average": [
+                    {"column": c, "mean_difference": record.signed(aggregates[c])} for c in shown
+                ],
+                "_graded": aggregates.get(graded) if graded else None,
             }
         )
     players.sort(key=lambda p: (p["_graded"] is None, -(p["_graded"] or 0), p["name"] or ""))
     for p in players:
         del p["_graded"]
-
-    backend_summary = (body.get("summary") or {}).get("columns") or {}
-    summary_columns = []
-    for column in shown:
-        if column in defaults and column in backend_summary:
-            mean = backend_summary[column].get("mean_difference")
-            share = backend_summary[column].get("over_average_share")
-        else:
-            margins = [
-                m
-                for p in raw_players
-                for g in p.get("games") or []
-                if (m := _margin(p, g, column, defaults)) is not None
-            ]
-            mean = _mean(margins)
-            share = sum(m >= 0 for m in margins) / len(margins) if margins else None
-        summary_columns.append(
-            {"column": column, "mean_difference": _signed(mean), "games_at_or_above": share_text(share)}
-        )
 
     kept_played = body.get("games_considered") or {}
     today = body.get("today")
@@ -477,7 +339,10 @@ def _data(
         "draft": {
             "title": target.get("title"),
             "opponent": opponent,
-            "qualifiers": [qualifier_display(q) for q in target.get("qualifiers") or []],
+            "qualifiers": [
+                {**qualifier_display(q), "league_share": league_share(q, raw_players)}
+                for q in target.get("qualifiers") or []
+            ],
             "conditions": _condition_words(target.get("conditions"), defender_name, opponent),
         },
         "columns": shown,
@@ -485,7 +350,7 @@ def _data(
         "summary": {
             "players": (body.get("summary") or {}).get("players", len(players)),
             "games": (body.get("summary") or {}).get("games", sum(p["games"] for p in players)),
-            "columns": summary_columns,
+            "columns": [record.column_summary(rows, column) for column in shown],
         },
         "games_considered": {"played": kept_played.get("played"), "kept": kept_played.get("kept")},
         "players": players,
@@ -495,6 +360,17 @@ def _data(
         "limits": limits,
     }
     return data
+
+
+def league_share(qualifier: dict[str, Any], players: list[dict[str, Any]]) -> str | None:
+    """The league average share of a Qualifier's slice, from the first Backtest player carrying it."""
+
+    for player in players:
+        for share in player.get("shares") or []:
+            same = (share.get("base"), share.get("slice_key")) == (qualifier["base"], qualifier["slice_key"])
+            if same and share.get("league_average_share") is not None:
+                return threshold_text(share["league_average_share"])
+    return None
 
 
 def _today(today: dict[str, Any]) -> dict[str, Any]:
@@ -542,17 +418,14 @@ def _count(n: Any, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
-def _summary_stat(c: dict[str, Any]) -> str:
-    if c["mean_difference"] is None:
-        return f"{c['column']} has no games to compare with own average"
-    share = f" ({c['games_at_or_above']} of games at or above it)" if c["games_at_or_above"] else ""
-    return f"{c['column']} {c['mean_difference']} vs own average{share}"
-
-
 def _lines(d: dict[str, Any]) -> list[str]:
     draft, summary, considered = d["draft"], d["summary"], d["games_considered"]
     season, opponent = d["season"], draft["opponent"]
-    rules = "; ".join(f"{q['base']} {q['slice']} {q['rule']}" for q in draft["qualifiers"])
+    rules = "; ".join(
+        f"{q['base']} {q['slice']} {q['rule']}"
+        + (f" (league average {q['league_share']})" if q["league_share"] else "")
+        for q in draft["qualifiers"]
+    )
     conditions = "; ".join(draft["conditions"]) or "none"
     lines = [
         f"{season} Backtest of the Draft Target '{draft['title']}' (opponent {opponent}; Qualifiers: {rules}; "
@@ -563,11 +436,12 @@ def _lines(d: dict[str, Any]) -> list[str]:
     ]
     if summary["columns"]:
         if any(c["mean_difference"] is not None for c in summary["columns"]):
-            stats = "; ".join(_summary_stat(c) for c in summary["columns"])
+            stats = "; ".join(record.summary_text(c, summary["games"]) for c in summary["columns"])
         else:
             stats = "no games to compare with own averages"
         lines.append(
-            f"{season} summary (graded by {d['graded_by']}; columns {', '.join(d['columns'])}): {stats}."
+            f"{season} summary (graded by {d['graded_by']}; columns {', '.join(d['columns'])}; {record.HIT_RATE}): "
+            f"{stats}."
         )
     for p in d["players"]:
         shares = "; ".join(f"{s['slice']} {s['share']} (league {s['league_average']})" for s in p["shares"])
@@ -588,5 +462,5 @@ def _lines(d: dict[str, Any]) -> list[str]:
             f"{_count(today['fit_count'], 'opposing player')} fitting every Qualifier."
         )
     lines.append(f"Proxy: {d['proxy']}")
-    lines.append("Per-game rows are not listed: use query_game_logs for a player's games.")
+    lines.append(record.RECORD_LINE)
     return lines + limit_lines(d["limits"])

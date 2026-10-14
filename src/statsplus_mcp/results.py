@@ -2,7 +2,7 @@
 
 Claude reasons from the text, never from a card, so the text states every fact
 in the structured data (crf04/statsplus#83). `structuredContent` goes only to a
-client that negotiated MCP Apps.
+client that negotiated MCP Apps, and so does a card's card-only `_meta` (`ToolOutput.meta`).
 """
 
 from __future__ import annotations
@@ -46,6 +46,11 @@ class ToolOutput:
     reading: str | None = None
     # The tool renders a card: an MCP Apps client is told so per call (`to_result`), never in the cache.
     card: bool = False
+    # Card-only data (crf04/statsplus#154): sent as the result's `_meta` to an MCP Apps client only, and
+    # never in the text or `structuredContent`, so it is exempt from text parity and from the result cap
+    # (e.g. `_meta["courtai/record"]`, a Backtest's per-game rows). Kept on the output, so a cached
+    # entry keeps it.
+    meta: dict[str, Any] | None = None
 
     @property
     def text(self) -> str:
@@ -81,6 +86,7 @@ def to_result(
     return CallToolResult(
         content=[TextContent(type="text", text=text)],
         structured_content=data if structured else None,
+        meta=output.meta if structured and output.meta else None,
     )
 
 
