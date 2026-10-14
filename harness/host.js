@@ -1,5 +1,5 @@
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
-window.mountCard = async ({ html, structured, text, theme, width }) => {
+window.mountCard = async ({ html, structured, text, meta, theme, width }) => {
   const log = (window.__log = { initialized: false, sizes: [], messages: [] });
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts");
@@ -18,7 +18,9 @@ window.mountCard = async ({ html, structured, text, theme, width }) => {
   bridge.oninitialized = async () => {
     log.initialized = true;
     await bridge.sendToolInput({ arguments: { game: "DET @ CHA", player: "Cade Cunningham" } });
-    await bridge.sendToolResult({ content: [{ type: "text", text }], structuredContent: structured });
+    const result = { content: [{ type: "text", text }], structuredContent: structured };
+    if (meta) result._meta = meta; // card-only data, e.g. the Targets and Backtest cards' per-game record
+    await bridge.sendToolResult(result);
   };
   // Like a real host: listen first, then load the View.
   await bridge.connect(new PostMessageTransport(frame.contentWindow, frame.contentWindow));

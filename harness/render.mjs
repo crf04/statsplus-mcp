@@ -16,7 +16,7 @@ const loadFixture = (card, name) => ({
   ...JSON.parse(read(`fixtures/${name}.json`)),
 });
 
-const base = ["slate", "matchup", "game-logs"].map(load);
+const base = ["slate", "matchup", "game-logs", "targets", "backtest"].map(load);
 const edges = [
   { ...loadFixture("matchup", "matchup-unscheduled"), name: "matchup-unscheduled" },
   { ...loadFixture("game-logs", "game-logs-empty"), name: "game-logs-empty" },
@@ -27,6 +27,9 @@ const edges = [
   ),
   { ...loadFixture("matchup", "matchup-as-of-empty-slate"), name: "matchup-as-of-empty-slate" },
   { ...loadFixture("slate", "slate-as-of-full"), name: "slate-as-of-full" },
+  // crf04/statsplus#154: the Targets (T2) and Backtest (B1) cards' edge states.
+  ...["targets-unavailable", "targets-as-of-stale"].map((name) => ({ ...loadFixture("targets", name), name })),
+  ...["backtest-full", "backtest-empty", "backtest-needs-choice"].map((name) => ({ ...loadFixture("backtest", name), name })),
 ];
 // DESKTOP_WIDTH / PHONE_WIDTH override the card widths (e.g. 1280 and 390 for PR evidence).
 const desktop = Number(process.env.DESKTOP_WIDTH) || 640;
@@ -41,6 +44,76 @@ const jobs = [
   ...base.flatMap((c) => variants.map((v) => ({ ...c, ...v, file: `${c.card}-${v.name}` }))),
   ...edges.flatMap((c) => variants.map((v) => ({ ...c, ...v, file: `${c.name}-${v.name}` }))),
 ];
+
+// crf04/statsplus#154: the Targets and Backtest cards draw the web app's Target record from the tool's
+// summary and its card-only `_meta["courtai/record"]`. A Targets row opens on a tap, a summary tile regrades
+// the waffle, the waffle has one square per player-game, the tiles wrap two per row on a phone, and the
+// Backtest's Games list shows 12 rows until "Show all".
+async function recordChecks(page, frame, j) {
+  const where = (step) => `${j.file} [${step}]`;
+  const overflow = async (step) => {
+    if (await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) errors.push(`${where(step)}: horizontal overflow`);
+  };
+  const shot = (suffix) => page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-${suffix}.png`, import.meta.url).pathname });
+  const twoPerRow = async (step) => {
+    const tops = await frame.evaluate(() => [...document.querySelectorAll(".strip .stat")].map((e) => Math.round(e.getBoundingClientRect().top)));
+    const rows = Object.values(tops.reduce((acc, t) => ((acc[t] = (acc[t] || 0) + 1), acc), {}));
+    const want = j.width < 520 ? (n) => n <= 2 : () => true;
+    if (tops.length >= 2 && (!rows.every(want) || (j.width < 520 && rows[0] !== 2))) errors.push(`${where(step)}: tiles per row ${JSON.stringify(rows)}`);
+  };
+  const regrade = async (step, record) => {
+    const tiles = frame.locator(".strip .stat button");
+    if ((await tiles.count()) < 2) return;
+    const before = await frame.locator(".waffle li").evaluateAll((l) => l.map((x) => x.className).join());
+    await tiles.nth(1).click();
+    if ((await tiles.nth(1).getAttribute("aria-pressed")) !== "true") errors.push(`${where(step)}: tile did not select`);
+    const after = await frame.locator(".waffle li").evaluateAll((l) => l.map((x) => x.className).join());
+    const columns = record && record.columns;
+    if (before === after && columns && record.games.some((g) => g.margins[columns[0]] !== g.margins[columns[1]])) errors.push(`${where(step)}: waffle did not regrade`);
+    await overflow(`${step} regraded`);
+    await tiles.nth(0).click();
+  };
+  const records = (j.meta && j.meta["courtai/record"]) || null;
+  if (j.card === "targets") {
+    const d = j.structured;
+    if ((await frame.locator(".row-top").count()) !== d.targets.length) errors.push(`${where("rows")}: one row per Target`);
+    // Open the first row (the Target with the most fits).
+    const order = d.targets.map((t, i) => [t, i]).sort((a, b) => b[0].fits.length - a[0].fits.length);
+    const [first, index] = order[0];
+    await frame.locator(".row-top").first().click();
+    if ((await frame.locator(".row.open").count()) !== 1) errors.push(`${where("open")}: row did not open`);
+    const b = first.backtest;
+    if (b && !b.unavailable) {
+      const squares = await frame.locator(".row.open .waffle li").count();
+      if (b.player_games && squares !== b.player_games) errors.push(`${where("open")}: ${squares} squares, expected ${b.player_games}`);
+      await frame.locator(".row.open .waffle li").first().hover();
+      const tip = await frame.locator(".row.open .tip").innerText();
+      if (b.player_games && !/ · season /.test(tip)) errors.push(`${where("open")}: waffle tip "${tip}"`);
+      await twoPerRow("open");
+      await regrade("open", Array.isArray(records) ? records[index] : null);
+    }
+    await overflow("open");
+    await page.waitForTimeout(150);
+    await shot("open");
+    await frame.locator(".row-top").first().click();
+    if ((await frame.locator(".row.open").count()) !== 0) errors.push(`${where("close")}: row did not close`);
+  } else if (j.structured.draft) {
+    const games = records ? records.games.length : 0;
+    if ((await frame.locator(".waffle li").count()) !== games) errors.push(`${where("waffle")}: one square per player-game`);
+    if ((await frame.locator(".qrow").count()) !== j.structured.draft.qualifiers.length) errors.push(`${where("rails")}: one rail per Qualifier`);
+    await twoPerRow("strip");
+    await regrade("strip", records);
+    const rows = await frame.locator(".games li").count();
+    if (rows !== Math.min(12, games)) errors.push(`${where("games")}: ${rows} rows, expected ${Math.min(12, games)}`);
+    if (games > 12) {
+      await frame.locator("[data-all]").click();
+      if ((await frame.locator(".games li").count()) !== games) errors.push(`${where("all")}: Show all did not list ${games}`);
+      await overflow("all");
+      await page.waitForTimeout(150);
+      await shot("all");
+    }
+  }
+}
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 const errors = [];
@@ -58,7 +131,7 @@ for (const j of jobs) {
   await page.setContent(
     `<!doctype html><body style="margin:0;padding:20px;background:${j.bg}"><div id="slot" style="border:1px solid rgba(127,127,127,.3);border-radius:12px;overflow:hidden;width:${j.width}px"></div><script>${bundle}</script></body>`
   );
-  await page.evaluate((a) => window.mountCard(a), { html: j.html, structured: j.structured, text: j.text, theme: j.theme, width: j.width });
+  await page.evaluate((a) => window.mountCard(a), { html: j.html, structured: j.structured, text: j.text, meta: j.meta, theme: j.theme, width: j.width });
   await page.waitForFunction(() => window.__log.initialized && window.__log.sizes.length > 0, null, { timeout: 5000 });
   await page.waitForTimeout(300);
   const frame = page.frames()[1];
@@ -221,6 +294,7 @@ for (const j of jobs) {
       }
     }
   }
+  if ((j.card === "targets" || j.card === "backtest") && j.structured) await recordChecks(page, frame, j);
   await page.close();
 }
 await browser.close();
