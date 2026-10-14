@@ -1,0 +1,72 @@
+/* Shared by the Targets and Backtest cards (crf04/statsplus#154): the web app's Target record
+   (statsplus-frontend TargetRecord.css, TargetsPage.css) on Claude's host theme. Inlined at serve
+   time after shared.css. Barlow Condensed is for tricodes only, with a system fallback. */
+:root { --display: "Barlow Condensed", "Arial Narrow", sans-serif; --amber-soft: rgba(201, 138, 40, 0.12); }
+:root[data-theme="dark"] { --amber-soft: rgba(232, 163, 61, 0.14); }
+#root { container: card / inline-size; }
+.card { display: grid; gap: 12px; padding: 14px 16px 16px; }
+.card p { margin: 0; }
+.card button { font: inherit; color: inherit; }
+.dim { color: var(--muted); }
+.hit { color: var(--up); }
+.miss { color: var(--down); }
+.chead { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
+.eyebrow { color: var(--amber); font: 600 11px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; }
+.ctitle { font-size: var(--font-heading-sm-size, 16px); font-weight: var(--font-weight-semibold, 600); }
+.opp { font: 800 26px/1 var(--display); letter-spacing: 0.02em; }
+.quals { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 14px; }
+.quals b { color: var(--amber); font: 600 13px var(--mono); }
+.conds { display: flex; flex-wrap: wrap; gap: 4px; }
+.cond { font: 10.5px var(--mono); color: var(--muted); border: 1px dashed var(--line-strong); border-radius: 999px; padding: 1px 8px; }
+.note { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gchip { display: inline-flex; align-items: baseline; gap: 6px; border: 1px solid var(--line-strong); border-radius: 999px; padding: 2px 10px; font: 12px var(--mono); white-space: nowrap; }
+.gchip small { color: var(--muted); font-size: 11px; }
+.nogame { color: var(--muted); font: 11px var(--mono); white-space: nowrap; }
+.btlabel { color: var(--muted); font-size: 12px; }
+.btlabel .num { font-size: 11.5px; }
+.unavailable { color: var(--muted); font-size: 12.5px; border-left: 2px solid var(--amber); padding-left: 8px; }
+.none { color: var(--muted); font-size: 12px; }
+.more { all: unset; cursor: pointer; justify-self: start; border: 1px dashed var(--line-strong); border-radius: 6px; padding: 4px 10px; color: var(--muted); font: 11px var(--mono); }
+.more:hover, .more:focus-visible { color: var(--amber); border-color: var(--amber); }
+.foot { margin-top: 0; padding-top: 10px; border-top: 1px solid var(--line); display: grid; gap: 4px; }
+
+/* TargetRecord: the summary strip; a tile regrades the waffle. */
+.record { display: grid; gap: 12px; min-width: 0; }
+.strip { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px 14px; margin: 0; padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); list-style: none; }
+.strip > li { display: grid; gap: 2px; min-width: 0; align-content: center; }
+.strip b { font: 1.1rem/1.1 var(--mono); font-variant-numeric: tabular-nums; }
+.strip small { color: var(--muted); font: 10px var(--mono); }
+.strip .sample { flex: 0 0 auto; }
+.strip .stat { flex: 1 1 100px; }
+.strip .stat > button { all: unset; box-sizing: border-box; width: 100%; display: grid; gap: 1px; border: 1px solid transparent; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.strip .stat > button:hover, .strip .stat > button:focus-visible { border-color: var(--line-strong); }
+.strip .stat > button[aria-pressed="true"] { border-color: var(--amber); background: var(--amber-soft); }
+.strip .stat > button[aria-pressed="true"] > small:first-child { color: var(--amber); }
+.strip .unit { font-size: inherit; }
+.strip .hr b { font-size: inherit; line-height: inherit; }
+.strip .brk { display: none; }
+
+/* TargetRecord: the waffle, one square per player-game, oldest to newest, and its grade key. */
+.waffle { display: flex; flex-wrap: wrap; gap: 2px; list-style: none; padding: 0; margin: 0; }
+.waffle li, .key i, .sq { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.waffle li { cursor: pointer; }
+.waffle li:hover, .waffle li:focus-visible, .waffle li.on { outline: 2px solid var(--amber); outline-offset: 1px; }
+.g-hit-1 { background: rgba(var(--up-rgb), 0.3); } .g-hit-2 { background: rgba(var(--up-rgb), 0.52); }
+.g-hit-3 { background: rgba(var(--up-rgb), 0.76); } .g-hit-4 { background: rgb(var(--up-rgb)); }
+.g-miss-1 { background: rgba(var(--down-rgb), 0.3); } .g-miss-2 { background: rgba(var(--down-rgb), 0.52); }
+.g-miss-3 { background: rgba(var(--down-rgb), 0.76); } .g-miss-4 { background: rgb(var(--down-rgb)); }
+.g-neutral { background: var(--line-strong); }
+.g-na { background: transparent; border: 1px dashed var(--muted); box-sizing: border-box; }
+.tip { min-height: 15px; font: 11px var(--mono); color: var(--muted); }
+.key { display: flex; gap: 2px; align-items: center; flex-wrap: wrap; color: var(--muted); font: 10px var(--mono); }
+.key > span { margin: 0 6px; }
+.key details { margin-left: 12px; }
+.key summary { cursor: pointer; }
+.key details p { margin: 6px 0 0; max-width: 520px; }
+
+@container card (max-width: 520px) {
+  .strip .brk { display: block; flex: 0 0 100%; height: 0; }
+  .strip .stat { flex: 1 1 calc(50% - 7px); min-width: calc(50% - 7px); }
+  .strip .stat b { font-size: 1rem; white-space: nowrap; }
+  .key details { margin-left: 0; flex-basis: 100%; }
+}

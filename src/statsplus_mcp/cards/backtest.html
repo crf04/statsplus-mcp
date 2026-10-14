@@ -1,0 +1,115 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>CourtAI Backtest card</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&display=swap">
+<style>
+/*SHARED_CSS*/
+/*RECORD_CSS*/
+  /* B1 (crf04/statsplus#154): the web app's Lab. Draft rails, record, then the Games list. */
+  .draft { border: 1px solid var(--line-strong); border-radius: 10px; padding: 12px 14px; display: grid; gap: 10px; }
+  .draft-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .draft-head .opp { font-size: 30px; }
+  .qrow { display: grid; grid-template-columns: 110px 1fr; gap: 4px 14px; align-items: center; padding: 8px 10px; border-radius: 8px; background: var(--amber-soft); }
+  .qrow .base { color: var(--muted); font: 10px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; }
+  .qrow .sl { font-weight: 600; font-size: 15px; }
+  .rail { grid-column: 1 / -1; position: relative; height: 26px; margin: 10px 8px 0; }
+  .rail::before { content: ""; position: absolute; left: 0; right: 0; top: 12px; height: 2px; background: var(--line-strong); border-radius: 1px; }
+  .rail .fill { position: absolute; top: 12px; height: 2px; background: var(--amber); }
+  .rail .dot { position: absolute; top: 7px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--amber); }
+  .rail .lg { position: absolute; top: 6px; width: 1px; height: 14px; background: var(--muted); }
+  .rail .lgt { position: absolute; top: 20px; transform: translateX(-50%); font: 9.5px var(--mono); color: var(--muted); white-space: nowrap; }
+  .rail .thr { position: absolute; top: -6px; transform: translateX(-50%); font: 600 11px var(--mono); color: var(--amber); white-space: nowrap; }
+  /* An end label is pinned inside the rail rather than centred past its edge. */
+  .rail .at-start { transform: none; }
+  .rail .at-end { transform: translateX(-100%); }
+
+  /* The web's TargetGameRows. */
+  .games { display: grid; gap: 6px; }
+  .games ol { margin: 0; padding: 0; list-style: none; }
+  .games li { display: grid; grid-template-columns: 10px 48px minmax(110px, 1fr) minmax(90px, 1fr) 48px; gap: 12px; align-items: baseline; padding: 7px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .games li > i { align-self: center; }
+  .games time { color: var(--muted); font: 10.5px var(--mono); white-space: nowrap; }
+  .games .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .games .who b { font-weight: 600; }
+  .games small { color: var(--muted); font-size: 11px; }
+  .games .line b, .games .mg { font: 700 13px var(--mono); }
+  .games .mg { text-align: right; }
+  .games em { font-style: normal; }
+  .games .rest { grid-column: 3 / -1; display: flex; flex-wrap: wrap; gap: 3px 12px; color: var(--muted); font: 10.5px var(--mono); }
+  .games .rest:empty { display: none; }
+  .gh { display: flex; align-items: baseline; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .gh span { font-weight: var(--font-weight-semibold, 600); font-size: 16px; }
+  .gh small { color: var(--muted); font: 10.5px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
+  @container card (max-width: 520px) {
+    .games li { grid-template-columns: 8px 44px minmax(0, 1fr) 44px; }
+    .games .line { grid-column: 3; }
+    .games .mg { grid-column: 4; }
+    .qrow { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div id="root" class="empty">Loading Backtest…</div>
+<script>
+/*RECORD_JS*/
+  const state = { d: null, rec: null, graded: null, all: false };
+  const pct = (text) => { const v = parseFloat(String(text || "")); return Number.isFinite(v) ? v / 100 : null; };
+  // One rail per Qualifier: threshold dot and the side it keeps, and the league average share.
+  function rail(q) {
+    const { esc } = window.rec;
+    const [sign] = q.rule.split(" "), thr = pct(q.rule.slice(sign.length)), lg = pct(q.league_share);
+    const max = Math.max(0.6, (thr || 0) * 1.5, (lg || 0) * 2), at = (v) => Math.min(100, (v / max) * 100);
+    const edge = (p) => (p < 8 ? " at-start" : p > 92 ? " at-end" : "");
+    const above = sign === "≥", t = at(thr || 0);
+    const league = lg == null ? "" : `<span class="lg" style="left:${at(lg)}%"></span><span class="lgt${edge(at(lg))}" style="left:${at(lg)}%">league ${esc(q.league_share)}</span>`;
+    return `<div class="qrow"><span class="base">${esc(q.base)}</span><span class="sl">${esc(q.slice)}</span>
+      <div class="rail" aria-label="${esc(`${q.slice} ${q.rule}${q.league_share ? `, league average ${q.league_share}` : ""}`)}"><span class="fill" style="${above ? `left:${t}%;right:0` : `left:0;width:${t}%`}"></span>${league}
+        <span class="dot" style="left:${t}%"></span><span class="thr${edge(t)}" style="left:${t}%">${esc(q.rule)}</span></div></div>`;
+  }
+  // A result that is not a Backtest (a defender to choose, a team not found, no defender logs).
+  function notBacktest(d) {
+    const { esc } = window.rec;
+    if (d && d.needs_choice) return "Several players match that defender; Claude will ask which one you mean.";
+    if (d && d.team_not_found) return `"${esc(d.team_not_found)}" does not name one NBA team.`;
+    if (d && d.defender_not_found) return esc((d.limits || [])[0] || "No defender to apply.");
+    return "No Backtest.";
+  }
+  function draw() {
+    const { esc, condChips, btLabel, record, gamesList, games, emptyText } = window.rec, d = state.d;
+    const root = document.getElementById("root");
+    if (!d || !d.draft || !d.summary) { root.className = "empty"; root.innerHTML = notBacktest(d); return; }
+    root.className = "card";
+    const draft = d.draft, g = state.graded || d.graded_by, rec = state.rec;
+    const empty = !games(rec).length;
+    root.innerHTML = `<div class="chead"><div><div class="eyebrow">Backtest · Draft Target</div><div class="ctitle">Not saved</div></div><div class="brand">CourtAI</div></div>
+      <div class="draft"><div class="draft-head"><span class="opp">${esc(draft.opponent)}</span>${condChips(draft.conditions)}</div>
+        ${draft.qualifiers.map(rail).join("")}</div>
+      ${btLabel(d.season_basis, d.games_considered, draft.opponent, draft.conditions)}
+      ${record({ summary: d.summary.columns, playerGames: d.summary.games, graded: g, id: "draft", rec, proxy: d.proxy, empty: emptyText(draft.opponent, draft.conditions) })}
+      ${empty ? "" : gamesList(rec, rec.columns, g, state.all)}
+      <div class="foot"><p>Hit rate = share of player-games above his own season average</p></div>${window.sp.asOf(d)}`;
+  }
+  window.renderCard = function (d, meta) {
+    state.d = d;
+    state.rec = (meta && meta["courtai/record"]) || null;
+    state.graded = null;
+    state.all = false;
+    draw();
+  };
+  window.rec.wireTips(() => state.rec, () => state.graded || state.d.graded_by);
+  document.addEventListener("click", (event) => {
+    const el = event.target.closest && event.target.closest("[data-grade],[data-all]");
+    if (!el || !state.d) return;
+    if (el.dataset.grade) state.graded = el.dataset.grade.split("|")[1];
+    else state.all = !state.all;
+    draw();
+  });
+</script>
+<script>
+/*BRIDGE_JS*/
+</script>
+</body>
+</html>

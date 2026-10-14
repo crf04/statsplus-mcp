@@ -31,7 +31,21 @@ CARD_TOOLS = {
             "vs": [{"filter": "Play type: PnR ball handler", "ranks": [1, 8]}],
         },
     ),
+    "get_targets": ("ui://statsplus/targets.html", {"date": "2026-04-10"}),
+    "backtest_draft_target": (
+        "ui://statsplus/backtest.html",
+        {
+            "opponent": "OKC",
+            "qualifiers": [
+                {"base": "shot_zones", "slice_key": "Corner 3", "comparator": "at_or_above", "threshold": 0.4}
+            ],
+        },
+    ),
 }
+# The cards whose per-game record is card-only `_meta` (crf04/statsplus#154), and which declare the
+# Google Fonts origins their Barlow Condensed tricodes load from.
+RECORD_CARDS = {"get_targets", "backtest_draft_target"}
+FONT_ORIGINS = {"resourceDomains": ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]}
 
 
 def params() -> StdioServerParameters:
@@ -66,12 +80,6 @@ async def test_stdio_lists_tools_and_resource_and_calls_a_tool(apps):
         assert (result.structured_content is not None) == apps
 
 
-async def test_get_targets_carries_no_ui_resource():
-    async with Client(params(), extensions=[APPS]) as client:
-        tools = {t.name: t for t in (await client.list_tools()).tools}
-        assert tools["get_targets"].meta is None or "ui" not in tools["get_targets"].meta
-
-
 @pytest.mark.parametrize("name", list(CARD_TOOLS))
 async def test_card_tool_carries_a_ui_resource_uri(name):
     uri, _ = CARD_TOOLS[name]
@@ -95,6 +103,10 @@ async def test_card_resource_is_mcp_app_html_with_identical_meta_on_list_and_rea
         # not just the shared CSS: a card missing it never completes the host handshake.
         assert "/*BRIDGE_JS*/" not in content.text
         assert "ui/initialize" in content.text
+        assert "/*RECORD_JS*/" not in content.text and "/*RECORD_CSS*/" not in content.text
+        # Only the two record cards load a web font, and they declare where it comes from.
+        assert content.meta["ui"].get("csp") == (FONT_ORIGINS if name in RECORD_CARDS else None)
+        assert ("fonts.googleapis.com" in content.text) == (name in RECORD_CARDS)
 
 
 @pytest.mark.parametrize("apps", [True, False])
@@ -105,6 +117,9 @@ async def test_card_tool_sends_structured_content_only_to_an_apps_client(name, a
         result = await client.call_tool(name, arguments)
         assert not result.is_error
         assert (result.structured_content is not None) == apps
+        # The per-game record reaches only a client that can draw the card.
+        has_record = bool(result.meta and "courtai/record" in result.meta)
+        assert has_record == (apps and name in RECORD_CARDS)
 
 
 async def test_the_real_entry_point_starts_without_credentials_and_says_what_is_missing():

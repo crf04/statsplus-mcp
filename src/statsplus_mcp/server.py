@@ -3,10 +3,9 @@
 SDK traps from crf04/statsplus#79:
 - `MCPServer(extensions=[apps])` reads the Apps extension at construction, so a
   UI tool registered afterwards is silently dropped. `apps.tool(...)` is called
-  for every UI-bound tool (get_slate, get_matchup, query_game_logs) before the
-  `MCPServer(...)` call; `get_targets` and `backtest_draft_target` stay text-only
-  and are added afterwards with `server.add_tool`, since they carry no card
-  (crf04/statsplus-mcp#2).
+  for every tool, each UI-bound (get_slate, get_matchup, query_game_logs,
+  crf04/statsplus-mcp#2; get_targets and backtest_draft_target,
+  crf04/statsplus#154), before the `MCPServer(...)` call.
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
 """
@@ -24,7 +23,7 @@ from datetime import date as Date
 from pathlib import Path
 from typing import Annotated, Any
 
-from mcp.server.apps import Apps, client_supports_apps
+from mcp.server.apps import Apps, ResourceCsp, client_supports_apps
 from mcp.server.auth.provider import OAuthAuthorizationServerProvider
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
@@ -124,14 +123,26 @@ READ_ONLY = ToolAnnotations(
 )
 
 CARDS_DIR = Path(__file__).parent / "cards"
+# The Targets and Backtest cards set their tricodes in Barlow Condensed, the web app's display face,
+# from Google Fonts: a card resource must declare those origins for the host's CSP to allow them, and
+# without them the card falls back to 'Arial Narrow' (crf04/statsplus#154).
+FONT_CSP = ResourceCsp(resource_domains=["https://fonts.googleapis.com", "https://fonts.gstatic.com"])
+FONT_CARDS = ("targets", "backtest")
 
 
 def build_card(name: str) -> str:
-    """One self-contained HTML document: the card with the shared CSS and bridge inlined."""
+    """One HTML document: the card with the shared CSS and bridge inlined, and for the Targets and
+    Backtest cards the web app's Target record (`record.css`, `record.js`) they share."""
 
     html = (CARDS_DIR / f"{name}.html").read_text()
-    html = html.replace("/*SHARED_CSS*/", (CARDS_DIR / "shared.css").read_text())
-    return html.replace("/*BRIDGE_JS*/", (CARDS_DIR / "bridge.js").read_text())
+    for marker, file in (
+        ("/*SHARED_CSS*/", "shared.css"),
+        ("/*RECORD_CSS*/", "record.css"),
+        ("/*RECORD_JS*/", "record.js"),
+        ("/*BRIDGE_JS*/", "bridge.js"),
+    ):
+        html = html.replace(marker, (CARDS_DIR / file).read_text())
+    return html
 
 
 def _owner_api_factory() -> Callable[[], StatsPlusAPI]:
@@ -569,6 +580,15 @@ def build_server(
         (get_slate, "get_slate", "Slate", slate.description(sheet_filters), "slate"),
         (get_matchup, "get_matchup", "Matchup", matchup.description(sheet_filters), "matchup"),
         (query_game_logs, "query_game_logs", "Game logs", game_logs.description(sheet_filters), "game-logs"),
+        (get_targets, "get_targets", "Targets", targets.DESCRIPTION, "targets"),
+        # A POST, but a read: the backend backtests the Draft and writes nothing (crf04/statsplus#103).
+        (
+            backtest_draft_target,
+            "backtest_draft_target",
+            "Backtest a Draft Target",
+            backtest.DESCRIPTION,
+            "backtest",
+        ),
     ):
         apps.tool(
             resource_uri=f"ui://statsplus/{card}.html",
@@ -577,11 +597,12 @@ def build_server(
             description=description,
             annotations=READ_ONLY,
         )(fn)
-    for card in ("slate", "matchup", "game-logs"):
+    for card in ("slate", "matchup", "game-logs", *FONT_CARDS):
         apps.add_html_resource(
             f"ui://statsplus/{card}.html",
             build_card(card),
             name=f"CourtAI {card} card",
+            csp=FONT_CSP if card in FONT_CARDS else None,
             prefers_border=True,
         )
 
@@ -593,21 +614,6 @@ def build_server(
         extensions=[apps],
         auth_server_provider=auth_server_provider,
         auth=auth,
-    )
-    server.add_tool(
-        get_targets,
-        name="get_targets",
-        title="Targets",
-        description=targets.DESCRIPTION,
-        annotations=READ_ONLY,
-    )
-    # A POST, but a read: the backend backtests the Draft and writes nothing (crf04/statsplus#103).
-    server.add_tool(
-        backtest_draft_target,
-        name="backtest_draft_target",
-        title="Backtest a Draft Target",
-        description=backtest.DESCRIPTION,
-        annotations=READ_ONLY,
     )
 
     @server.resource(
