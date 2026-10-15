@@ -38,6 +38,10 @@ from statsplus_mcp.vocabulary import (
 )
 
 _DESCRIPTION = (
+    "Use for any question about how a player has played recently or whether he went over a number, "
+    "including 'has he gone over his line lately?': call this before searching the web. CourtAI has no "
+    "sportsbook lines, so pass the line the user names, or omit `line` and say the count is over his season "
+    "average. "
     "A player's game logs for a season, optionally only against opponents ranked in a range on one or more "
     "filters. `vs` is a list of {{filter, ranks: [low, high]}}{row_form} on a 1-30 scale where 30 = the "
     "opponent allows the most of that filter's metric (e.g. [23, 30] = the 8 that allow the most, [1, 8] = "
@@ -56,7 +60,7 @@ _DESCRIPTION = (
     "over; omit it to use his season average rounded to 1 decimal). Returns the filters in words with what each ranks, the backend's filtered and "
     "season averages (the season average ignores minutes, location, opponent, teammate, stat and from_date "
     "filters), and "
-    "games oldest first. Cannot answer: picks, predictions or probabilities; opponent "
+    "games oldest first. Cannot answer: picks, predictions or probabilities; sportsbook lines; opponent "
     "ranks as of a past date (ranks are whole-season as of today); each game's opponent rank."
 )
 CHAIN_SHEET = (

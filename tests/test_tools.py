@@ -1727,6 +1727,23 @@ async def test_targets_name_opponent_metrics_in_words(call):
     assert "PRBallHandler" not in text_of(result)
 
 
+async def test_recent_form_and_line_questions_route_to_game_logs_before_the_web(server_for, transport):
+    # "Has Brunson gone over his line recently" was once answered from a web search alone.
+    from statsplus_mcp.server import instructions
+
+    tools = {t.name: t for t in await server_for(transport).list_tools()}
+    description = tools["query_game_logs"].description
+    assert description.startswith(
+        "Use for any question about how a player has played recently or whether he went over a number, "
+        "including 'has he gone over his line lately?': call this before searching the web."
+    )
+    assert "CourtAI has no sportsbook lines" in description
+    assert (
+        "whether he went over a number or his line, call query_game_logs before searching the web"
+        in instructions(sheet_filters=False)
+    )
+
+
 def test_the_server_instructions_say_favourable_tov_means_more_turnovers():
     from statsplus_mcp.server import instructions
 
