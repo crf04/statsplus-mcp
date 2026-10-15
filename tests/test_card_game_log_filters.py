@@ -114,3 +114,26 @@ async def test_the_legend_names_a_user_line_and_leaves_the_season_average_label_
     assert '<i class="dash"></i>Your line <b>27.5</b>' in render_card("game-logs", mine)
     default = (await call("query_game_logs", {"player": "Cade Cunningham"})).structured_content
     assert '<i class="dash"></i>Season avg <b>25.8</b>' in render_card("game-logs", default)
+
+
+async def test_a_user_line_is_shown_as_given_and_the_tally_is_headed_over_line(call):
+    for given, shown in ((26.96, "26.96"), (27.5, "27.5"), (28, "28")):
+        structured = (
+            await call("query_game_logs", {"player": "Cade Cunningham", "line": given})
+        ).structured_content
+        html = render_card("game-logs", structured)
+        assert f'<i class="dash"></i>Your line <b>{shown}</b>' in html
+        assert '<div class="k">Over line</div>' in html
+    default = render_card(
+        "game-logs", (await call("query_game_logs", {"player": "Cade Cunningham"})).structured_content
+    )
+    assert '<div class="k">Over avg</div>' in default
+
+
+async def test_a_line_far_beyond_the_scale_cannot_hang_the_chart(call):
+    structured = (
+        await call("query_game_logs", {"player": "Cade Cunningham", "line": 1000})
+    ).structured_content
+    structured["display"]["line"] = 1.7e308
+    html = render_card("game-logs", structured)
+    assert html.count('class="grid"') <= 45

@@ -525,7 +525,7 @@ async def test_a_line_with_zero_games_counts_zero_of_zero(call):
     assert any("PTS over the line 27.5 (user) in 0/0 games" in c.text for c in result.content)
 
 
-@pytest.mark.parametrize("line", [-1, -0.1, "-3", "inf", "Infinity", "NaN", "abc"])
+@pytest.mark.parametrize("line", [-1, -0.1, "-3", "inf", "Infinity", "NaN", "abc", 1000.5, 1.7e308])
 async def test_a_negative_or_non_finite_line_is_refused_naming_line(call, transport, line):
     result = await call("query_game_logs", {**PLAYER, "line": line})
     assert result.is_error
@@ -536,12 +536,12 @@ async def test_a_negative_or_non_finite_line_is_refused_naming_line(call, transp
 async def test_the_input_schema_describes_line_as_a_non_negative_number(server_for, transport):
     tool = {t.name: t for t in await server_for(transport).list_tools()}["query_game_logs"]
     prop = tool.input_schema["properties"]["line"]
-    assert prop["anyOf"][0] == {"minimum": 0, "type": "number"}
+    assert prop["anyOf"][0] == {"maximum": 1000, "minimum": 0, "type": "number"}
     assert "season average rounded to 1 decimal" in prop["description"]
     assert "`line`" in tool.description
 
 
-@pytest.mark.parametrize("line", [float("inf"), float("nan"), -0.5])
+@pytest.mark.parametrize("line", [float("inf"), float("nan"), -0.5, 1000.5, 1.7e308])
 async def test_run_refuses_a_non_finite_or_negative_line_before_any_request(transport, line):
     from fixture_api import TODAY, make_api
 
@@ -558,5 +558,26 @@ async def test_run_refuses_a_non_finite_or_negative_line_before_any_request(tran
         line=line,
     )
     assert result.error and result.data == {"error": "line"}
-    assert "line must be a finite number of at least 0" in result.lines[0]
+    assert "line must be a finite number from 0 to 1000" in result.lines[0]
     assert transport.requests == []
+
+
+async def test_a_line_of_zero_is_a_user_line_not_an_omitted_one(call):
+    data = (await call("query_game_logs", {**PLAYER, "line": 0})).structured_content
+    assert (data["line"]["source"], data["line"]["value"]) == ("user", 0.0)
+    assert data["display"]["over_line"] == "11/11"  # every game has PTS > 0
+
+
+async def test_the_largest_allowed_line_is_accepted(call):
+    data = (await call("query_game_logs", {**PLAYER, "line": 1000})).structured_content
+    assert (data["line"]["value"], data["display"]["over_line"]) == (1000.0, "0/11")
+
+
+@pytest.mark.parametrize("arguments", [{"line": 27.5}, {}], ids=["user-line", "season-average"])
+async def test_zero_games_keep_text_and_structure_in_parity(call, arguments):
+    result = await call("query_game_logs", {**PLAYER, **arguments}, via=logs_with(games=0))
+    disp = result.structured_content["display"]
+    assert disp["per36"] == {} and disp["others"] == {} and disp["raw_change_pct"] is None
+    assert (disp["over_line"], disp["over_line_last5"], disp["over_line_last10"]) == ("0/0",) * 3
+    text = "\n".join(c.text for c in result.content)
+    assert missing_from_text(result.structured_content, text) == []

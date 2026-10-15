@@ -452,8 +452,9 @@ def build_server(
             float | None,
             Field(
                 ge=0,
+                le=game_logs.MAX_LINE,
                 allow_inf_nan=False,
-                description="The line to count games over for `market` (a game exactly on it is not over); "
+                description="The line to count games over for `market`, 0 to 1000 (a game exactly on it is not over); "
                 "omit to use his season average rounded to 1 decimal.",
             ),
         ] = None,

@@ -52,7 +52,7 @@ _DESCRIPTION = (
     "range: a list of {{stat, min, max}} (inclusive; give min, max or both; e.g. {{stat: 'PTS', min: 30}} = 30+ "
     "points); FG_PCT is a 0-1 fraction. `last_n` keeps his last N games; "
     "`season` is 'YYYY-YY' (default: the date's season, else the current one); `market` picks the charted "
-    "stat (default PTS); `line` is the number to count that stat's games over (a game exactly on it is not "
+    "stat (default PTS); `line` (0 to 1000) is the number to count that stat's games over (a game exactly on it is not "
     "over; omit it to use his season average rounded to 1 decimal). Returns the filters in words with what each ranks, the backend's filtered and "
     "season averages (the season average ignores minutes, location, opponent, teammate, stat and from_date "
     "filters), and "
@@ -101,6 +101,7 @@ READING = (
     "Reading: give the filtered vs season average, the per-36 change and the games over the line; fewer "
     "than 8 games is thin. The game list is reference. End by offering one next step. Under 150 words, no extra sections."
 )
+MAX_LINE = 1000  # no market comes near it; a larger value only breaks the card's chart scale
 DEFAULT_MARKETS = ("PTS", "REB", "AST")
 SEASON_PATTERN = re.compile(r"^\d{4}-\d{2}$")
 
@@ -227,8 +228,8 @@ async def run(
     to_date: str | None = None,
     line: float | None = None,
 ) -> ToolOutput:
-    if line is not None and not (math.isfinite(line) and line >= 0):
-        return _error(f"line must be a finite number of at least 0, got {line!r}.", "line")
+    if line is not None and not (math.isfinite(line) and 0 <= line <= MAX_LINE):
+        return _error(f"line must be a finite number from 0 to {MAX_LINE}, got {line!r}.", "line")
     if season is not None and not SEASON_PATTERN.match(season):
         return _error(f"season must look like 2025-26, got {season!r}.", "season")
     days: dict[str, Date | None] = {}
@@ -729,6 +730,20 @@ def _display(
 
     if line is None and not (averages and season):
         return None
+    if not games:
+        # Nothing to compute per game or per 36: only the line and its 0/0 counts, so text and structure agree.
+        return {
+            "per36": {},
+            "season_per36": {},
+            "line": line,
+            "over_line": "0/0",
+            "over_line_last5": "0/0",
+            "over_line_last10": "0/0",
+            "raw_change_pct": None,
+            "per36_change_pct": None,
+            "over_line_pct": None,
+            "others": {},
+        }
     averages, season = averages or {}, season or {}
     column = MARKET_COLUMNS[chart]
 
