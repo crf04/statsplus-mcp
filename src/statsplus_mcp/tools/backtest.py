@@ -30,6 +30,7 @@ from statsplus_mcp.vocabulary import (
     PlayTypeSlice,
     ShotTypeSlice,
     ShotZoneSlice,
+    StatColumn,
     threshold_text,
     tip_text,
 )
@@ -101,6 +102,22 @@ class Defender(BaseModel):
     minutes: int = Field(ge=0, le=48)
 
 
+_STAT_COLUMNS = frozenset(get_args(StatColumn))
+
+
+def with_per_36(columns: list[str]) -> list[str]:
+    """Each requested column beside its raw or /36 twin, raw first, as the Qualifiers' defaults pair
+    them (PTS -> PTS, PTS/36): a Backtest always shows both where the catalogue has both."""
+
+    paired: list[str] = []
+    for column in columns:
+        raw = column.removesuffix("/36")
+        for key in (raw, f"{raw}/36"):
+            if key in _STAT_COLUMNS and key not in paired:
+                paired.append(key)
+    return paired
+
+
 _DEFENDER_WORDS = {"under": "under", "at_least": "at least"}
 
 
@@ -148,7 +165,9 @@ async def run(
     if any(value is not None for value in conditions.values()):
         draft["conditions"] = conditions
     if columns:
-        draft["stat_preferences"] = {"columns": list(columns), "graded_by": graded_by or columns[0]}
+        graded_by = graded_by or columns[0]
+        columns = with_per_36(columns)
+        draft["stat_preferences"] = {"columns": columns, "graded_by": graded_by}
     # The defender was resolved in the roster's selected season, so the Backtest reads that same
     # season even when the default rule chose it; its reason is then the roster's, not "requested".
     pinned = season or roster.get("season")
