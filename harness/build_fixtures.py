@@ -138,6 +138,9 @@ async def build() -> None:
         await _game_logs_with(None, vs=FILTER, date=DATE, **{**common, "player": "Cade Cunningham (MEM)"}),
     )
 
+    # A line the user names (crf04/statsplus-mcp#63): legend "Your line", tally "Over line".
+    _write("game-logs-user-line.json", await _game_logs_with(None, vs=None, date=None, line=27.5, **common))
+
     empty_body = {**body, "game_logs": [], "averages": []}
     _write("game-logs-empty.json", await _game_logs_with(empty_body, vs=FILTER, date=DATE, **common))
 
