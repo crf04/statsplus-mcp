@@ -200,6 +200,7 @@ async def test_dynamic_client_registration(client: httpx.AsyncClient) -> None:
     [
         "https://chatgpt.com/connector_platform_oauth_redirect",
         "https://claude.ai/api/mcp/auth_callback",
+        "https://www.cursor.com/agents/mcp/oauth/callback",
         "http://127.0.0.1:54123/callback",
     ],
 )
@@ -250,6 +251,7 @@ async def test_authorization_server_metadata_advertises_issuer_identification(
     [
         "https://chatgpt.com/connector_platform_oauth_redirect",
         "https://claude.ai/api/mcp/auth_callback",
+        "https://www.cursor.com/agents/mcp/oauth/callback",
         "http://127.0.0.1:54123/callback",
     ],
 )

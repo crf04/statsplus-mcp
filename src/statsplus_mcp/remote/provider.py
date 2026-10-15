@@ -44,7 +44,9 @@ from statsplus_mcp.remote.tokens import new_token
 CLAUDE_AI_CALLBACK = "https://claude.ai/api/mcp/auth_callback"
 # ChatGPT's stable connector callback (developers.openai.com/plugins/build/auth).
 CHATGPT_CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
-HTTPS_CALLBACKS = frozenset({CLAUDE_AI_CALLBACK, CHATGPT_CALLBACK})
+# Grok Bot's custom-connector callback (its agents run on Cursor's backend).
+GROK_BOT_CALLBACK = "https://www.cursor.com/agents/mcp/oauth/callback"
+HTTPS_CALLBACKS = frozenset({CLAUDE_AI_CALLBACK, CHATGPT_CALLBACK, GROK_BOT_CALLBACK})
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
 SCOPE = "statsplus.read"
 ACCESS_TOKEN_TTL = timedelta(hours=1)
@@ -72,7 +74,7 @@ class PendingAuthorization:
 
 
 def redirect_allowed(uri: AnyUrl) -> bool:
-    """Claude's and ChatGPT's callbacks, matched exactly, plus port-agnostic HTTP
+    """Claude's, ChatGPT's and Grok Bot's callbacks, matched exactly, plus port-agnostic HTTP
     loopback (Claude Code picks a fresh local port each run)."""
 
     if str(uri) in HTTPS_CALLBACKS:
@@ -143,7 +145,7 @@ class StatsPlusAuthProvider(
                 raise RegistrationError(
                     error="invalid_redirect_uri",
                     error_description=(
-                        f"{uri} is not the Claude or ChatGPT connector callback or an http loopback redirect"
+                        f"{uri} is not the Claude, ChatGPT or Grok Bot connector callback or an http loopback redirect"
                     ),
                 )
         await self.client_store.put(client_info)
