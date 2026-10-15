@@ -107,3 +107,10 @@ async def test_an_identity_warning_stays_beside_the_title(call):
     # The routine limits stay in the tool text only, and a confirmed player gets no warning line.
     plain = (await call("query_game_logs", {"player": "Cade Cunningham"})).structured_content
     assert 'class="identity"' not in render_card("game-logs", plain)
+
+
+async def test_the_legend_names_a_user_line_and_leaves_the_season_average_label_alone(call):
+    mine = (await call("query_game_logs", {"player": "Cade Cunningham", "line": 27.5})).structured_content
+    assert '<i class="dash"></i>Your line <b>27.5</b>' in render_card("game-logs", mine)
+    default = (await call("query_game_logs", {"player": "Cade Cunningham"})).structured_content
+    assert '<i class="dash"></i>Season avg <b>25.8</b>' in render_card("game-logs", default)

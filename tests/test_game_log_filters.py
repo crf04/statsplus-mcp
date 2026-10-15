@@ -7,6 +7,7 @@ import pytest
 
 from fixture_api import FixtureTransport, load
 from parity import missing_from_text
+from statsplus_mcp.tools import game_logs
 
 pytestmark = pytest.mark.anyio
 
@@ -451,3 +452,111 @@ async def test_repeated_ranges_on_one_stat_are_all_sent(call, transport):
     data = (await call("query_game_logs", {**PLAYER, "stats": stats})).structured_content
     assert sent(transport)[1:] == [("self_filters[PTS]", "20,999"), ("self_filters[PTS]", "0,35")]
     assert data["applied"]["summary"] == "PTS 20 or more; PTS 35 or fewer"
+
+
+# --- crf04/statsplus-mcp#63: the `line` parameter -------------------------------------------------
+# game-logs-cade-cunningham.json PTS, newest first: 33 28 31 24 36 27 22 30 32 29 31 (11 games).
+
+
+def logs_with(*, games: int | None = None, season_pts: float | None = None) -> FixtureTransport:
+    body = load("game-logs-cade-cunningham.json")
+    if games is not None:
+        body = {**body, "game_logs": body["game_logs"][:games]}
+        if not games:
+            body["averages"] = []
+    if season_pts is not None:
+        body = {**body, "season_averages": [{**body["season_averages"][0], "PTS": season_pts}]}
+    return FixtureTransport({"/games/game_logs": lambda r: httpx.Response(200, json=body)})
+
+
+async def test_a_user_line_counts_games_strictly_over_it_and_a_game_on_the_line_is_not_over(call):
+    data = (await call("query_game_logs", {**PLAYER, "line": 28})).structured_content
+    assert data["line"]["source"] == "user"
+    assert data["line"]["value"] == 28.0
+    disp = data["display"]
+    # PTS > 28 (the 28-point game is on the line, so not over): 33 31 36 30 32 29 31.
+    assert (disp["line"], disp["over_line"], disp["over_line_pct"]) == (28.0, "7/11", 63.6)
+    assert (disp["over_line_last5"], disp["over_line_last10"]) == ("3/5", "6/10")
+
+
+async def test_a_user_line_is_named_with_its_source_in_the_hit_rate_sentence(call):
+    result = await call("query_game_logs", {**PLAYER, "line": 27.5})
+    sentence = next(s for c in result.content for s in c.text.split("\n") if "over the line 27.5" in s)
+    assert "PTS over the line 27.5 (user) in 8/11 games (72.7%), last 5 4/5, last 10 7/10" in sentence
+
+
+async def test_without_a_line_the_season_average_is_the_source_and_the_value(call):
+    data = (await call("query_game_logs", PLAYER)).structured_content
+    assert (data["line"]["source"], data["line"]["value"]) == ("season_average", 25.8)
+    assert data["display"]["over_line"] == "9/11"
+
+
+async def test_the_season_average_line_is_rounded_to_one_decimal_before_counting(call):
+    # 26.96 rounds to 27.0, and the 27-point game is over 26.96 but not over 27.0 (the web app's
+    # formatNumber(avg, 1) then `value > line`): 8 of 11, not the 9 an unrounded line gives.
+    data = (await call("query_game_logs", PLAYER, via=logs_with(season_pts=26.96))).structured_content
+    assert (data["line"]["value"], data["display"]["line"]) == (27.0, 27.0)
+    assert data["display"]["over_line"] == "8/11"
+
+
+async def test_the_season_average_line_rounds_a_binary_tie_up_like_javascript_toFixed(call):
+    # 26.25 is exact in binary: toFixed(1) gives "26.3"; Python's round(26.25, 1) gives 26.2.
+    data = (await call("query_game_logs", PLAYER, via=logs_with(season_pts=26.25))).structured_content
+    assert data["line"]["value"] == 26.3
+
+
+async def test_a_line_counts_the_last_n_games_the_query_returns(call):
+    transport = logs_with(games=10)
+    data = (
+        await call("query_game_logs", {**PLAYER, "last_n": 10, "line": 27.5}, via=transport)
+    ).structured_content
+    assert ("game_filter", "10") in sent(transport)
+    # The 10 newest: 33 28 31 24 36 27 22 30 32 29; over 27.5 in 7, the newest 5 in 4.
+    assert (data["display"]["over_line"], data["display"]["over_line_last5"]) == ("7/10", "4/5")
+    assert data["display"]["over_line_last10"] == "7/10"
+
+
+async def test_a_line_with_zero_games_counts_zero_of_zero(call):
+    result = await call("query_game_logs", {**PLAYER, "line": 27.5}, via=logs_with(games=0))
+    assert not result.is_error
+    data = result.structured_content
+    assert (data["line"]["source"], data["line"]["value"]) == ("user", 27.5)
+    assert (data["display"]["over_line"], data["display"]["over_line_pct"]) == ("0/0", None)
+    assert any("PTS over the line 27.5 (user) in 0/0 games" in c.text for c in result.content)
+
+
+@pytest.mark.parametrize("line", [-1, -0.1, "-3", "inf", "Infinity", "NaN", "abc"])
+async def test_a_negative_or_non_finite_line_is_refused_naming_line(call, transport, line):
+    result = await call("query_game_logs", {**PLAYER, "line": line})
+    assert result.is_error
+    assert "line" in text_of(result)
+    assert transport.requests == []
+
+
+async def test_the_input_schema_describes_line_as_a_non_negative_number(server_for, transport):
+    tool = {t.name: t for t in await server_for(transport).list_tools()}["query_game_logs"]
+    prop = tool.input_schema["properties"]["line"]
+    assert prop["anyOf"][0] == {"minimum": 0, "type": "number"}
+    assert "season average rounded to 1 decimal" in prop["description"]
+    assert "`line`" in tool.description
+
+
+@pytest.mark.parametrize("line", [float("inf"), float("nan"), -0.5])
+async def test_run_refuses_a_non_finite_or_negative_line_before_any_request(transport, line):
+    from fixture_api import TODAY, make_api
+
+    result = await game_logs.run(
+        make_api(transport),
+        player="Cade Cunningham",
+        vs=None,
+        last_n=None,
+        season=None,
+        date=None,
+        market="PTS",
+        send_date_to=False,
+        today=lambda: TODAY,
+        line=line,
+    )
+    assert result.error and result.data == {"error": "line"}
+    assert "line must be a finite number of at least 0" in result.lines[0]
+    assert transport.requests == []

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date as Date
 from datetime import timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from difflib import get_close_matches
 from typing import Annotated, Any, Literal, get_args
 
@@ -50,7 +52,8 @@ _DESCRIPTION = (
     "range: a list of {{stat, min, max}} (inclusive; give min, max or both; e.g. {{stat: 'PTS', min: 30}} = 30+ "
     "points); FG_PCT is a 0-1 fraction. `last_n` keeps his last N games; "
     "`season` is 'YYYY-YY' (default: the date's season, else the current one); `market` picks the charted "
-    "stat (default PTS). Returns the filters in words with what each ranks, the backend's filtered and "
+    "stat (default PTS); `line` is the number to count that stat's games over (a game exactly on it is not "
+    "over; omit it to use his season average rounded to 1 decimal). Returns the filters in words with what each ranks, the backend's filtered and "
     "season averages (the season average ignores minutes, location, opponent, teammate, stat and from_date "
     "filters), and "
     "games oldest first. Cannot answer: picks, predictions or probabilities; opponent "
@@ -222,7 +225,10 @@ async def run(
     stats: list[StatFilter] | None = None,
     from_date: str | None = None,
     to_date: str | None = None,
+    line: float | None = None,
 ) -> ToolOutput:
+    if line is not None and not (math.isfinite(line) and line >= 0):
+        return _error(f"line must be a finite number of at least 0, got {line!r}.", "line")
     if season is not None and not SEASON_PATTERN.match(season):
         return _error(f"season must look like 2025-26, got {season!r}.", "season")
     days: dict[str, Date | None] = {}
@@ -411,6 +417,22 @@ async def run(
     # The one limit a card keeps beside its title (crf04/statsplus#155): whose logs these are not.
     if identity_warning:
         player_data["identity_warning"] = identity_warning
+    if line is not None:
+        line_value = float(line)
+        line_data = {
+            "source": "user",
+            "value": line_value,
+            "note": f"The chart line is the line you asked for, {line_value:g}; games are counted over it.",
+        }
+    else:
+        line_value = _season_line(season_averages.get(MARKET_COLUMNS[chart]) if season_averages else None)
+        line_data = {
+            "source": "season_average",
+            "value": line_value,
+            "note": "No posted line is used, so the chart line is his season average rounded to 1 decimal"
+            + (f" through {through} (inclusive)" if through else "")
+            + ", as the web app draws it.",
+        }
     data = {
         "player": player_data,
         "applied": {
@@ -430,13 +452,8 @@ async def run(
         "averages": _averages(averages, markets, len(games)),
         "season_averages": _averages(season_averages, markets, body.get("season_game_count")),
         "games": games,
-        "line": {
-            "source": "season_average",
-            "note": "No posted line is used, so the chart line is his season average"
-            + (f" through {through} (inclusive)" if through else "")
-            + ", as the web app draws it.",
-        },
-        "display": _display(chart, averages, season_averages, games, markets),
+        "line": line_data,
+        "display": _display(chart, averages, season_averages, games, markets, line_value),
         "limits": limits,
     }
     if found.suggestions:
@@ -696,6 +713,7 @@ def _display(
     season: dict[str, Any] | None,
     games: list[dict[str, Any]],
     markets: list[str],
+    line: float | None,
 ) -> dict[str, Any] | None:
     """Display arithmetic the web app also does in the browser (per 36, games over a line).
 
@@ -709,8 +727,9 @@ def _display(
     1-dp values returned in `per36`/`season_per36`.
     """
 
-    if not averages or not season:
+    if line is None and not (averages and season):
         return None
+    averages, season = averages or {}, season or {}
     column = MARKET_COLUMNS[chart]
 
     def per36(row: dict[str, Any], market: str) -> float | None:
@@ -724,7 +743,6 @@ def _display(
     season_per36_raw_map = {m: per36(season, m) for m in markets}
     per36_map = {m: (v if v is None else round(v, 1)) for m, v in per36_raw_map.items()}
     season_per36_map = {m: (v if v is None else round(v, 1)) for m, v in season_per36_raw_map.items()}
-    line = season_raw  # the chart line is his season average, not the filtered one
     recent = list(reversed(games))
 
     def over(sample: list[dict[str, Any]]) -> str:
@@ -770,6 +788,18 @@ def _display(
         "over_line_pct": over_pct(over_line),
         "others": others,
     }
+
+
+def _season_line(season_average: float | None) -> float | None:
+    """The web app's default line: `formatNumber(avg, 1)`, i.e. JS `toFixed(1)`.
+
+    toFixed rounds the exact binary value and takes the larger candidate on a tie;
+    Python's round() takes the even one (round(0.25, 1) == 0.2), so round half up.
+    """
+
+    if season_average is None:
+        return None
+    return float(Decimal(season_average).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
 
 
 def _fmt(value: Any) -> str:
@@ -867,15 +897,17 @@ def _lines(d: dict[str, Any]) -> list[str]:
             )
             + "."
         )
-        if disp["line"] is not None:
-            lines.append(
-                f"Chart stat {d['chart_stat']}; line source {d['line']['source']}: {d['line']['note']} "
-                f"Line {_fmt(disp['line'])}; {d['chart_stat']} over it in {disp['over_line']} games "
-                f"({_fmt(disp['over_line_pct'])}%), last 5 {disp['over_line_last5']}, "
-                f"last 10 {disp['over_line_last10']} (a game with no reported {d['chart_stat']} counts "
-                f"as under the line and still counts as a game, matching the web app)."
-            )
-    else:
+    if disp and disp["line"] is not None:
+        chart_stat, source = d["chart_stat"], d["line"]["source"]
+        lines.append(
+            f"Chart stat {chart_stat}; line source {source}: {d['line']['note']} "
+            f"{chart_stat} over the line {_fmt(disp['line'])} ({source}) in {disp['over_line']} games "
+            f"({_fmt(disp['over_line_pct'])}%), last 5 {disp['over_line_last5']}, "
+            f"last 10 {disp['over_line_last10']} (strictly greater: a game exactly on the line is not over; "
+            f"a game with no reported {chart_stat} counts as under the line and still counts as a game, "
+            f"matching the web app)."
+        )
+    elif not (disp and games):
         lines.append(f"Chart stat {d['chart_stat']}; line source {d['line']['source']}: {d['line']['note']}")
     if games:
         lines.append("Games, oldest first:")

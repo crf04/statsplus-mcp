@@ -90,7 +90,7 @@
   // 2026-03-07 → 3/7/26
   const thru = (iso) => { const [y, m, d] = iso.split("-").map(Number); return `${m}/${d}/${String(y).slice(2)}`; };
 
-  const LINE_SOURCE_LABEL = { season_average: "Season avg", posted_line: "Line" };
+  const LINE_SOURCE_LABEL = { season_average: "Season avg", posted_line: "Line", user: "Your line" };
   const lineSourceLabel = (source) => LINE_SOURCE_LABEL[source] || source.replace(/_/g, " ");
 
   function filterLabel(f) {
