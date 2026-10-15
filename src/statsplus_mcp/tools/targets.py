@@ -102,7 +102,9 @@ async def _backtests(api: StatsPlusAPI, items: list[dict[str, Any]]) -> dict[int
         return {}
     try:
         listed = {e.get("target_id"): e for e in (await api.target_backtests()).get("backtests") or []}
-    except APIError:
+    except APIError as error:
+        if error.refuses_the_account:
+            raise
         listed = {}
     found: dict[int, dict[str, Any] | str] = {}
     for target_id in ids:
@@ -120,6 +122,8 @@ async def _backtests(api: StatsPlusAPI, items: list[dict[str, Any]]) -> dict[int
             try:
                 found[target_id] = await api.target_backtest(target_id)
             except APIError as error:
+                if error.refuses_the_account:
+                    raise
                 found[target_id] = (
                     error.message or f"CourtAI returned an error ({error.status} {error.code})."
                 )
@@ -167,7 +171,9 @@ async def _defender_rosters(api: StatsPlusAPI, items: list[dict[str, Any]]) -> d
     for opponent in sorted(o for o in opponents if o):
         try:
             roster = await api.team_season_minutes(opponent)
-        except APIError:
+        except APIError as error:
+            if error.refuses_the_account:
+                raise
             roster = {}
         rosters[opponent] = {p["player_id"]: p["name"] for p in roster.get("players") or []}
     return rosters

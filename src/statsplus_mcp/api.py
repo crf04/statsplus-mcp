@@ -64,15 +64,33 @@ class ConfigurationError(RuntimeError):
     """Required local configuration is missing."""
 
 
+ACCOUNT_GATE_CODES = frozenset({"rate_limited", "waitlisted"})
+
+
 class APIError(RuntimeError):
     """The backend returned its documented error shape (or an unreadable failure)."""
 
-    def __init__(self, status: int, code: str, message: str, details: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        message: str,
+        details: dict[str, Any] | None = None,
+        retry_after: int | None = None,
+    ) -> None:
         super().__init__(f"{status} {code}: {message}")
         self.status = status
         self.code = code
         self.message = message
         self.details = details or {}
+        self.retry_after = retry_after  # seconds, from a 429's Retry-After header
+
+    @property
+    def refuses_the_account(self) -> bool:
+        """The backend refused this caller, not this one request (crf04/statsplus#157): every other
+        call would be refused too, so a fan-out must fail whole instead of answering partly."""
+
+        return self.code in ACCOUNT_GATE_CODES
 
 
 @dataclass(frozen=True)
@@ -221,5 +239,13 @@ def _api_error(response: httpx.Response) -> APIError:
             str(error.get("code", "error")),
             str(error.get("message", "")),
             details if isinstance(details, dict) else None,
+            _retry_after(response),
         )
     return APIError(response.status_code, "http_error", "CourtAI returned an unexpected error.")
+
+
+def _retry_after(response: httpx.Response) -> int | None:
+    """The whole seconds in a `Retry-After` header; None when it is absent or not a non-negative integer."""
+
+    value = response.headers.get("Retry-After", "").strip()
+    return int(value) if value.isascii() and value.isdigit() else None

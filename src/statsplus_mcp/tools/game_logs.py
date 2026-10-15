@@ -550,7 +550,9 @@ async def _checked(api: StatsPlusAPI, name: str, body: dict[str, Any]) -> _Found
 
     try:
         names = list(dict.fromkeys(await api.players()))
-    except APIError:
+    except APIError as error:
+        if error.refuses_the_account:
+            raise
         return _Found(
             name,
             None,
