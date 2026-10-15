@@ -101,6 +101,12 @@ READING = (
     "Reading: give the filtered vs season average, the per-36 change and the games over the line; fewer "
     "than 8 games is thin. The game list is reference. End by offering one next step. Under 150 words, no extra sections."
 )
+# When the user names a line, the hit rate is the answer they asked for, so it leads.
+READING_LINE = (
+    "Reading: the user named a line, so lead with the games over it: overall, last 5 and last 10, naming the "
+    "line; then the filtered vs season average; fewer than 8 games is thin. The game list is reference. End by "
+    "offering one next step. Under 150 words, no extra sections."
+)
 MAX_LINE = 1000  # no market comes near it; a larger value only breaks the card's chart scale
 DEFAULT_MARKETS = ("PTS", "REB", "AST")
 SEASON_PATTERN = re.compile(r"^\d{4}-\d{2}$")
@@ -459,7 +465,9 @@ async def run(
     }
     if found.suggestions:
         data["suggestions"] = found.suggestions
-    return read_from(body, ToolOutput(data, _lines(data), reading=READING, card=True))
+    return read_from(
+        body, ToolOutput(data, _lines(data), reading=READING_LINE if line is not None else READING, card=True)
+    )
 
 
 def _through_words(through: str | None, date: str | None, cutoff: Date | None, end: Date | None) -> str:

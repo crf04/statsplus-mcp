@@ -58,6 +58,11 @@ READING_LOGS = (
     "Reading: give the filtered vs season average, the per-36 change and the games over the line; fewer "
     "than 8 games is thin. The game list is reference. End by offering one next step. Under 150 words, no extra sections."
 )
+READING_LOGS_LINE = (
+    "Reading: the user named a line, so lead with the games over it: overall, last 5 and last 10, naming the "
+    "line; then the filtered vs season average; fewer than 8 games is thin. The game list is reference. End by "
+    "offering one next step. Under 150 words, no extra sections."
+)
 CARD_LINE = (
     "The user sees this answer's card with the full breakdown, so this overrides the Reading line: answer in "
     "1-3 sentences with the takeaway and one next step; no tables, bullets or lists of the card's numbers."
@@ -67,6 +72,7 @@ SLATE = ("get_slate", {"date": "2026-04-10"})
 PLAYER = ("get_matchup", {"game": "DET @ CHA", "date": "2026-04-10", "player": "Cade Cunningham"})
 TEAM = ("get_matchup", {"game": "DET @ CHA", "date": "2026-04-10"})
 LOGS = ("query_game_logs", {"player": "Cade Cunningham"})
+LOGS_LINE = ("query_game_logs", {"player": "Cade Cunningham", "line": 27.5})
 
 
 def _lines(result):
@@ -85,8 +91,14 @@ async def test_the_server_instructions_carry_the_answer_shape(
 
 @pytest.mark.parametrize(
     ("tool", "reading"),
-    [(SLATE, READING_SLATE), (PLAYER, READING_PLAYER), (TEAM, READING_TEAM), (LOGS, READING_LOGS)],
-    ids=["slate", "matchup-player", "matchup-team", "game-logs"],
+    [
+        (SLATE, READING_SLATE),
+        (PLAYER, READING_PLAYER),
+        (TEAM, READING_TEAM),
+        (LOGS, READING_LOGS),
+        (LOGS_LINE, READING_LOGS_LINE),
+    ],
+    ids=["slate", "matchup-player", "matchup-team", "game-logs", "game-logs-line"],
 )
 @pytest.mark.parametrize("apps", [False, True])
 async def test_each_result_opens_with_its_reading_line(call, tool, reading, apps):
