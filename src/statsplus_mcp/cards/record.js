@@ -61,10 +61,9 @@ window.rec = (() => {
 
   function strip(summary, playerGames, graded, id) {
     const tiles = summary.map((c) => {
-      const used = c.used != null ? `<small>${c.used} of ${playerGames} player-games used</small>` : "";
       return `<li class="stat"><button type="button" aria-pressed="${c.column === graded}" data-grade="${id}|${esc(c.column)}">
         <small>${esc(c.column)}</small><b class="${tone(c.mean_difference)}">${esc(c.mean_difference || "—")} <span class="unit">${esc(unit(c.column))}</span></b>
-        <small>${esc(c.relative_difference || "—")} vs baseline</small><small class="hr">Hit rate <b>${esc(c.hit_rate || "—")}</b></small>${used}</button></li>`;
+        <small>${esc(c.relative_difference || "—")} vs baseline</small><small class="hr">Hit rate <b>${esc(c.hit_rate || "—")}</b></small></button></li>`;
     }).join("");
     return `<ul class="strip" aria-label="Backtest summary"><li class="sample"><b>${playerGames}</b> <small>player-games</small></li><li class="brk" aria-hidden="true"></li>${tiles}</ul>`;
   }

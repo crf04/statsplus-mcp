@@ -265,7 +265,6 @@ async def test_an_empty_backtest_is_a_limit_never_a_silent_empty_table(call, con
         "mean_difference": None,
         "relative_difference": None,
         "hit_rate": None,
-        "used": None,
     }
     assert result.meta["courtai/record"] == {
         "columns": ["PTS", "PTS/36", "3PA", "3PA/36"],
@@ -302,14 +301,12 @@ async def test_requested_columns_are_sent_and_read_the_labs_way(call, transport)
             "mean_difference": "-0.5",
             "relative_difference": "-7.2%",
             "hit_rate": "33%",
-            "used": None,
         },
         {
             "column": "PTS",
             "mean_difference": "0.0",
             "relative_difference": "0%",
             "hit_rate": "33%",
-            "used": None,
         },
     ]
 
@@ -367,15 +364,14 @@ async def test_a_column_without_games_says_so_beside_columns_with_values(call):
     assert text_of(result).splitlines()[2] == (
         "2025-26 summary (graded by PTS; columns PTS, PTS/36, 3PA, 3PA/36; hit rate = the share of player-games "
         "above his own season average): PTS 0.0 vs own average (0% vs baseline; hit rate 33%); PTS/36 +0.4 vs "
-        "own average (+1.7% vs baseline; hit rate 33%); 3PA has no games to compare with own average (0 of 3 "
-        "player-games used); 3PA/36 has no games to compare with own average (0 of 3 player-games used)."
+        "own average (+1.7% vs baseline; hit rate 33%); 3PA has no games to compare with own average; 3PA/36 has "
+        "no games to compare with own average."
     )
     assert result.structured_content["summary"]["columns"][2] == {
         "column": "3PA",
         "mean_difference": None,
         "relative_difference": None,
         "hit_rate": None,
-        "used": 0,
     }
 
 
@@ -744,28 +740,24 @@ async def test_box_combo_per_36_and_percent_columns_match_the_web_app(call):
             "mean_difference": "+5.7",
             "relative_difference": "+25.7%",
             "hit_rate": "80%",
-            "used": None,
         },
         {
             "column": "PRA",
             "mean_difference": "+5.3",
             "relative_difference": "+15.7%",
             "hit_rate": "73%",
-            "used": None,
         },
         {
             "column": "PTS/36",
             "mean_difference": "+6.5",
             "relative_difference": "+26.5%",
             "hit_rate": "87%",
-            "used": None,
         },
         {
             "column": "TS%",
             "mean_difference": "+2.1",
             "relative_difference": "+3.5%",
             "hit_rate": "47%",
-            "used": None,
         },
     ]
     by_name = {p["name"]: p["vs_own_average"] for p in data["players"]}
@@ -806,19 +798,15 @@ async def test_a_column_the_aggregate_cannot_use_every_game_for_says_how_many_it
             "mean_difference": "0.0",
             "relative_difference": "0%",
             "hit_rate": "33%",
-            "used": None,
         },
         {
             "column": "PTS/36",
             "mean_difference": "+1.1",
             "relative_difference": "+4%",
             "hit_rate": "33%",
-            "used": 2,
         },
     ]
-    assert "PTS/36 +1.1 vs own average (+4% vs baseline; hit rate 33%; 2 of 3 player-games used)" in text_of(
-        result
-    )
+    assert "PTS/36 +1.1 vs own average (+4% vs baseline; hit rate 33%)" in text_of(result)
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
@@ -893,12 +881,11 @@ async def test_a_game_exactly_on_his_average_is_not_a_hit(call):
             "mean_difference": "0.0",
             "relative_difference": "0%",
             "hit_rate": "0%",
-            "used": None,
         }
     ]
 
 
-async def test_legacy_games_without_box_lines_still_state_hit_rate_and_usage_in_the_lab(call):
+async def test_legacy_games_without_box_lines_still_state_hit_rate_in_the_lab(call):
     # Without box lines no game can join a /36 aggregate, but each game's margin from the backend's
     # `stats` against his season totals still counts: LeBron 31.76 and 23.29 against 26.47, Bane 19.2
     # against 20.25, so one of three above.
@@ -916,13 +903,11 @@ async def test_legacy_games_without_box_lines_still_state_hit_rate_and_usage_in_
             "mean_difference": None,
             "relative_difference": None,
             "hit_rate": "33%",
-            "used": 0,
         }
     ]
     assert text_of(result).splitlines()[2] == (
         "2025-26 summary (graded by PTS/36; columns PTS/36; hit rate = the share of player-games above his own "
-        "season average): PTS/36 has no games to compare with own average (hit rate 33%; 0 of 3 player-games "
-        "used)."
+        "season average): PTS/36 has no games to compare with own average (hit rate 33%)."
     )
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
