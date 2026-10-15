@@ -146,9 +146,21 @@ async def test_register_client_accepts_the_chatgpt_connector_callback(
 
 
 @pytest.mark.anyio
+async def test_register_client_accepts_the_grok_bot_connector_callback(
+    provider: StatsPlusAuthProvider,
+) -> None:
+    info = await _client(provider, redirect_uris=["https://www.cursor.com/agents/mcp/oauth/callback"])
+    assert await provider.get_client(info.client_id) == info
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize(
     "uri",
     [
+        "https://www.cursor.com.evil.example/agents/mcp/oauth/callback",
+        "https://www.cursor.com/agents/mcp/oauth/callback/steal",
+        "https://cursor.com/agents/mcp/oauth/callback",
+        "http://www.cursor.com/agents/mcp/oauth/callback",
         "https://chatgpt.com.evil.example/connector_platform_oauth_redirect",
         "https://chatgpt.com/connector_platform_oauth_redirect/steal",
         "https://chatgpt.com/connector_platform_oauth_redirect.evil",
