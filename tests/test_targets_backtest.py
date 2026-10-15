@@ -68,14 +68,12 @@ async def test_each_target_carries_its_backtest_in_the_web_apps_figures(call, tr
                 "mean_difference": "+6.5",
                 "relative_difference": "+26.5%",
                 "hit_rate": "87%",
-                "used": None,
             },
             {
                 "column": "TS%",
                 "mean_difference": "+2.1",
                 "relative_difference": "+3.5%",
                 "hit_rate": "47%",
-                "used": None,
             },
         ],
     }
@@ -88,28 +86,24 @@ async def test_each_target_carries_its_backtest_in_the_web_apps_figures(call, tr
             "mean_difference": "-2.4",
             "relative_difference": "-18.8%",
             "hit_rate": "33%",
-            "used": None,
         },
         {
             "column": "FGA",
             "mean_difference": "-0.6",
             "relative_difference": "-6.6%",
             "hit_rate": "42%",
-            "used": None,
         },
         {
             "column": "PTS/36",
             "mean_difference": "-2.3",
             "relative_difference": "-13.5%",
             "hit_rate": "50%",
-            "used": None,
         },
         {
             "column": "FGA/36",
             "mean_difference": "-0.1",
             "relative_difference": "-0.9%",
             "hit_rate": "67%",
-            "used": None,
         },
     ]
     text = text_of(result)
@@ -313,9 +307,8 @@ async def test_legacy_games_without_box_lines_still_state_hit_rate_and_usage(cal
 
     mia = result.structured_content["targets"][1]["backtest"]["summary"]
     per36 = next(c for c in mia if c["column"] == "PTS/36")
-    assert per36["mean_difference"] is None and per36["used"] == 0 and per36["hit_rate"] is not None
+    assert per36["mean_difference"] is None and per36["hit_rate"] is not None
     assert (
-        f"  Backtest PTS/36 has no games to compare with own average (hit rate {per36['hit_rate']}; "
-        "0 of 12 player-games used)."
+        f"  Backtest PTS/36 has no games to compare with own average (hit rate {per36['hit_rate']})."
     ) in text_of(result).splitlines()
     assert missing_from_text(result.structured_content, text_of(result)) == []

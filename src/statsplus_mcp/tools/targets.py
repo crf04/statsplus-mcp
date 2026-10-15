@@ -363,4 +363,4 @@ def _backtest_lines(b: dict[str, Any]) -> list[str]:
         return []
     if not b["player_games"]:
         return ["  Backtest: no player-games, so no difference from own averages."]
-    return [f"  Backtest {record.summary_text(c, b['player_games'])}." for c in b["summary"]]
+    return [f"  Backtest {record.summary_text(c)}." for c in b["summary"]]

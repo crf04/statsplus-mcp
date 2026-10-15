@@ -435,8 +435,8 @@ def _lines(d: dict[str, Any]) -> list[str]:
         f"{opponent} games: played {considered['played']}, kept {considered['kept']} by the Conditions.",
     ]
     if summary["columns"]:
-        if any(c[k] is not None for c in summary["columns"] for k in ("mean_difference", "hit_rate", "used")):
-            stats = "; ".join(record.summary_text(c, summary["games"]) for c in summary["columns"])
+        if any(c[k] is not None for c in summary["columns"] for k in ("mean_difference", "hit_rate")):
+            stats = "; ".join(record.summary_text(c) for c in summary["columns"])
         else:
             stats = "no games to compare with own averages"
         lines.append(

@@ -266,8 +266,7 @@ def hit_share(rows: list[Row], column: str) -> float | None:
 
 
 def column_summary(rows: list[Row], column: str) -> dict[str, Any]:
-    """One summary-strip tile: mean and relative difference, hit rate, and the player-games the
-    aggregate used when it used fewer than all of them (None when it used every one)."""
+    """One summary-strip tile: mean and relative difference, and hit rate."""
 
     result = aggregate(rows, column)
     return {
@@ -275,20 +274,16 @@ def column_summary(rows: list[Row], column: str) -> dict[str, Any]:
         "mean_difference": signed(result.difference),
         "relative_difference": signed_percent(result.relative),
         "hit_rate": share_text(hit_share(rows, column)),
-        "used": result.count if result.count < len(rows) else None,
     }
 
 
-def summary_text(c: dict[str, Any], player_games: int) -> str:
-    """One `column_summary` in words, every value it carries. The hit rate and the player-games used
-    stand on their own: a column whose aggregate can use no game (legacy rows without a box line) still
-    has its margins' hit rate."""
+def summary_text(c: dict[str, Any]) -> str:
+    """One `column_summary` in words, every value it carries. The hit rate stands on its own: a column
+    whose aggregate can use no game (legacy rows without a box line) still has its margins' hit rate."""
 
     details = [f"{c['relative_difference']} vs baseline"] if c["relative_difference"] else []
     if c["hit_rate"]:
         details.append(f"hit rate {c['hit_rate']}")
-    if c["used"] is not None:
-        details.append(f"{c['used']} of {player_games} player-games used")
     head = (
         f"{c['column']} has no games to compare with own average"
         if c["mean_difference"] is None

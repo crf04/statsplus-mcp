@@ -33,7 +33,6 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "low": (r"(?<![\d.]){v}-\d+ minutes",),
     "high": (r"-{v} minutes",),
     "player_games": (r"(?<![\d.]){v} player-games\b",),
-    "used": (r"(?<![\d.]){v} of \d+ player-games used\b",),
 }
 
 
