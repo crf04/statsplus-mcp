@@ -540,7 +540,11 @@ def build_server(
         ] = None,
         columns: Annotated[
             list[StatColumn] | None,
-            Field(min_length=1, description="Stat columns to report. Omit for the Qualifiers' defaults."),
+            Field(
+                min_length=1,
+                description="Stat columns to report; each comes with its raw or /36 twin (PTS -> PTS, PTS/36). "
+                "Omit for the Qualifiers' defaults.",
+            ),
         ] = None,
         graded_by: Annotated[
             StatColumn | None,

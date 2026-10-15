@@ -277,13 +277,14 @@ async def test_requested_columns_are_sent_and_read_the_labs_way(call, transport)
     result = await call("backtest_draft_target", {**DRAFT, "columns": ["REB", "PTS"], "graded_by": "REB"})
 
     assert transport.preview_bodies()[0]["stat_preferences"] == {
-        "columns": ["REB", "PTS"],
+        "columns": ["REB", "REB/36", "PTS", "PTS/36"],
         "graded_by": "REB",
     }
     data = result.structured_content
+    raw = ("REB", "PTS")
     # REB is not a backend default column: game rebounds minus season totals / season games, as the Lab does.
     # LeBron 8 and 6 against 450/60 = 7.5 -> -0.5; Bane 4 against 220/50 = 4.4 -> -0.4; graded by REB.
-    assert [(p["name"], p["vs_own_average"]) for p in data["players"]] == [
+    assert [(p["name"], [m for m in p["vs_own_average"] if m["column"] in raw]) for p in data["players"]] == [
         (
             "Desmond Bane",
             [{"column": "REB", "mean_difference": "-0.4"}, {"column": "PTS", "mean_difference": "-2.0"}],
@@ -295,7 +296,7 @@ async def test_requested_columns_are_sent_and_read_the_labs_way(call, transport)
     ]
     # Over all three games (+0.5, -1.5, -0.4): mean -0.47, -1.4 over 7.5 + 7.5 + 4.4 = 19.4 expected
     # (-7.2%), one above; PTS likewise from the box lines and season totals.
-    assert data["summary"]["columns"] == [
+    assert [c for c in data["summary"]["columns"] if c["column"] in raw] == [
         {
             "column": "REB",
             "mean_difference": "-0.5",
@@ -332,7 +333,9 @@ async def test_derived_columns_follow_the_labs_arithmetic(call, column, expected
     result = await call("backtest_draft_target", {**DRAFT, "columns": [column]})
 
     lebron = next(p for p in result.structured_content["players"] if p["name"] == "LeBron James")
-    assert lebron["vs_own_average"] == [{"column": column, "mean_difference": expected}]
+    assert [m for m in lebron["vs_own_average"] if m["column"] == column] == [
+        {"column": column, "mean_difference": expected}
+    ]
 
 
 async def test_graded_by_must_be_one_of_the_columns(call, transport):
@@ -444,15 +447,35 @@ async def test_margins_round_like_the_labs_to_fixed(call, margin, shown):
     # 1.25 is exact in binary: JavaScript's toFixed(1) gives 1.3 where Python's round gives 1.2.
     result = await call("backtest_draft_target", {**DRAFT, "columns": ["PTS"]}, via=_one_game_preview(margin))
 
-    assert result.structured_content["players"][0]["vs_own_average"] == [
-        {"column": "PTS", "mean_difference": shown}
-    ]
+    assert result.structured_content["players"][0]["vs_own_average"][0] == {
+        "column": "PTS",
+        "mean_difference": shown,
+    }
+
+
+@pytest.mark.parametrize(
+    ("requested", "graded_by", "sent"),
+    [
+        # A raw column brings its /36 twin, raw first, as the Qualifiers' defaults pair them.
+        (["PTS"], "PTS", ["PTS", "PTS/36"]),
+        # A /36 column brings its raw twin; graded_by stays the column asked for first.
+        (["REB/36"], "REB/36", ["REB", "REB/36"]),
+        # No twin in the catalogue (FGM/36, TS%/36 do not exist): the column stands alone.
+        (["FGM", "TS%"], "FGM", ["FGM", "TS%"]),
+    ],
+)
+async def test_requested_columns_always_show_raw_and_per_36(call, transport, requested, graded_by, sent):
+    result = await call("backtest_draft_target", {**DRAFT, "columns": requested})
+
+    assert transport.preview_bodies()[0]["stat_preferences"] == {"columns": sent, "graded_by": graded_by}
+    assert result.structured_content["columns"] == sent
+    assert result.meta["courtai/record"]["columns"] == sent
 
 
 async def test_duplicate_columns_read_once_as_the_backend_normalizes_them(call, transport):
     result = await call("backtest_draft_target", {**DRAFT, "columns": ["REB", "PTS", "REB"]})
 
-    assert result.structured_content["columns"] == ["REB", "PTS"]
+    assert result.structured_content["columns"] == ["REB", "REB/36", "PTS", "PTS/36"]
 
 
 async def test_the_backends_echoed_preferences_win(call):
@@ -726,6 +749,7 @@ def _saved_body_as_preview() -> FixtureTransport:
 
 
 async def test_box_combo_per_36_and_percent_columns_match_the_web_app(call):
+    # PRA brings PRA/36 beside it; the other three are already one pair and a % column.
     columns = ["PTS", "PRA", "PTS/36", "TS%"]
     result = await call(
         "backtest_draft_target",
@@ -734,7 +758,8 @@ async def test_box_combo_per_36_and_percent_columns_match_the_web_app(call):
     )
     data = result.structured_content
 
-    assert data["summary"]["columns"] == [
+    assert data["columns"] == ["PTS", "PTS/36", "PRA", "PRA/36", "TS%"]
+    assert [c for c in data["summary"]["columns"] if c["column"] != "PRA/36"] == [
         {
             "column": "PTS",
             "mean_difference": "+5.7",
@@ -742,16 +767,16 @@ async def test_box_combo_per_36_and_percent_columns_match_the_web_app(call):
             "hit_rate": "80%",
         },
         {
-            "column": "PRA",
-            "mean_difference": "+5.3",
-            "relative_difference": "+15.7%",
-            "hit_rate": "73%",
-        },
-        {
             "column": "PTS/36",
             "mean_difference": "+6.5",
             "relative_difference": "+26.5%",
             "hit_rate": "87%",
+        },
+        {
+            "column": "PRA",
+            "mean_difference": "+5.3",
+            "relative_difference": "+15.7%",
+            "hit_rate": "73%",
         },
         {
             "column": "TS%",
@@ -761,16 +786,16 @@ async def test_box_combo_per_36_and_percent_columns_match_the_web_app(call):
         },
     ]
     by_name = {p["name"]: p["vs_own_average"] for p in data["players"]}
-    assert by_name["Cade Cunningham"] == [
+    assert [m for m in by_name["Cade Cunningham"] if m["column"] != "PRA/36"] == [
         {"column": "PTS", "mean_difference": "-7.9"},
-        {"column": "PRA", "mean_difference": "-15.4"},
         {"column": "PTS/36", "mean_difference": "+1.7"},
+        {"column": "PRA", "mean_difference": "-15.4"},
         {"column": "TS%", "mean_difference": "-2.6"},
     ]
-    assert by_name["Jalen Brunson"] == [
+    assert [m for m in by_name["Jalen Brunson"] if m["column"] != "PRA/36"] == [
         {"column": "PTS", "mean_difference": "+8.5"},
-        {"column": "PRA", "mean_difference": "+11.8"},
         {"column": "PTS/36", "mean_difference": "+4.9"},
+        {"column": "PRA", "mean_difference": "+11.8"},
         {"column": "TS%", "mean_difference": "-3.3"},
     ]
     # Players are ordered by their own graded (PTS) aggregate, best first.
@@ -875,14 +900,12 @@ async def test_a_game_exactly_on_his_average_is_not_a_hit(call):
     # The web's hit rate counts margins > 0; the backend's at-or-above share would count this game.
     result = await call("backtest_draft_target", {**DRAFT, "columns": ["PTS"]}, via=_one_game_preview(0.0))
 
-    assert result.structured_content["summary"]["columns"] == [
-        {
-            "column": "PTS",
-            "mean_difference": "0.0",
-            "relative_difference": "0%",
-            "hit_rate": "0%",
-        }
-    ]
+    assert result.structured_content["summary"]["columns"][0] == {
+        "column": "PTS",
+        "mean_difference": "0.0",
+        "relative_difference": "0%",
+        "hit_rate": "0%",
+    }
 
 
 async def test_legacy_games_without_box_lines_still_state_hit_rate_in_the_lab(call):
@@ -897,17 +920,16 @@ async def test_legacy_games_without_box_lines_still_state_hit_rate_in_the_lab(ca
 
     result = await call("backtest_draft_target", {**DRAFT, "columns": ["PTS/36"]}, via=via)
 
-    assert result.structured_content["summary"]["columns"] == [
-        {
-            "column": "PTS/36",
-            "mean_difference": None,
-            "relative_difference": None,
-            "hit_rate": "33%",
-        }
-    ]
+    assert result.structured_content["summary"]["columns"][1] == {
+        "column": "PTS/36",
+        "mean_difference": None,
+        "relative_difference": None,
+        "hit_rate": "33%",
+    }
     assert text_of(result).splitlines()[2] == (
-        "2025-26 summary (graded by PTS/36; columns PTS/36; hit rate = the share of player-games above his own "
-        "season average): PTS/36 has no games to compare with own average (hit rate 33%)."
+        "2025-26 summary (graded by PTS/36; columns PTS, PTS/36; hit rate = the share of player-games above his "
+        "own season average): PTS 0.0 vs own average (0% vs baseline; hit rate 33%); PTS/36 has no games to "
+        "compare with own average (hit rate 33%)."
     )
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
