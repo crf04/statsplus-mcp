@@ -7,7 +7,7 @@ import re
 import httpx
 import pytest
 
-from card_js import needs_node, render_card
+from card_js import card_scripts, needs_node, render_card, run_js
 from fixture_api import FixtureTransport, load
 
 pytestmark = [pytest.mark.anyio, needs_node]
@@ -134,6 +134,7 @@ async def test_a_line_far_beyond_the_scale_cannot_hang_the_chart(call):
     structured = (
         await call("query_game_logs", {"player": "Cade Cunningham", "line": 1000})
     ).structured_content
-    structured["display"]["line"] = 1.7e308
-    html = render_card("game-logs", structured)
-    assert html.count('class="grid"') <= 45
+    structured["display"]["line"] = 1e6  # fixed steps of 10 would draw 10,001 grid lines
+    expression = '(window.renderCard(input), document.getElementById("chart").innerHTML)'
+    svg = run_js(card_scripts("game-logs"), expression, structured)
+    assert 0 < svg.count('class="grid"') <= 45

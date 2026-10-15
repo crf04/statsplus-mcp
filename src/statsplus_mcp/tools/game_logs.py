@@ -423,7 +423,7 @@ async def run(
         line_data = {
             "source": "user",
             "value": line_value,
-            "note": f"The chart line is the line you asked for, {line_value:g}; games are counted over it.",
+            "note": f"The chart line is the line you asked for, {_line_text(line_value)}; games are counted over it.",
         }
     else:
         line_value = _season_line(season_averages.get(MARKET_COLUMNS[chart]) if season_averages else None)
@@ -817,6 +817,12 @@ def _season_line(season_average: float | None) -> float | None:
     return float(Decimal(season_average).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
 
 
+def _line_text(value: float) -> str:
+    """The line exactly as counted: `:g` would print 26.999999 as 27, a different threshold."""
+
+    return repr(float(value)).removesuffix(".0")
+
+
 def _fmt(value: Any) -> str:
     if value is None:
         return "n/a"
@@ -916,7 +922,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         chart_stat, source = d["chart_stat"], d["line"]["source"]
         lines.append(
             f"Chart stat {chart_stat}; line source {source}: {d['line']['note']} "
-            f"{chart_stat} over the line {_fmt(disp['line'])} ({source}) in {disp['over_line']} games "
+            f"{chart_stat} over the line {_line_text(disp['line'])} ({source}) in {disp['over_line']} games "
             f"({_fmt(disp['over_line_pct'])}%), last 5 {disp['over_line_last5']}, "
             f"last 10 {disp['over_line_last10']} (strictly greater: a game exactly on the line is not over; "
             f"a game with no reported {chart_stat} counts as under the line and still counts as a game, "

@@ -485,6 +485,14 @@ async def test_a_user_line_is_named_with_its_source_in_the_hit_rate_sentence(cal
     assert "PTS over the line 27.5 (user) in 8/11 games (72.7%), last 5 4/5, last 10 7/10" in sentence
 
 
+async def test_the_text_names_the_line_exactly_as_counted(call):
+    # 26.999999 is not 27: the 27-point game is over it, so the text must not round it to 27.
+    result = await call("query_game_logs", {**PLAYER, "line": 26.999999})
+    text = "\n".join(c.text for c in result.content)
+    assert "PTS over the line 26.999999 (user) in 9/11 games" in text
+    assert "the line you asked for, 26.999999;" in text
+
+
 async def test_without_a_line_the_season_average_is_the_source_and_the_value(call):
     data = (await call("query_game_logs", PLAYER)).structured_content
     assert (data["line"]["source"], data["line"]["value"]) == ("season_average", 25.8)
