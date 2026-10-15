@@ -22,6 +22,7 @@ const edges = [
   { ...loadFixture("game-logs", "game-logs-empty"), name: "game-logs-empty" },
   { ...loadFixture("game-logs", "game-logs-thin"), name: "game-logs-thin" },
   { ...loadFixture("game-logs", "game-logs-namesake"), name: "game-logs-namesake" },
+  { ...loadFixture("game-logs", "game-logs-user-line"), name: "game-logs-user-line" },
   ...["slate", "matchup", "game-logs"].flatMap((card) =>
     ["fresh", "stale", "unavailable"].map((s) => ({ ...loadFixture(card, `${card}-as-of-${s}`), name: `${card}-as-of-${s}` }))
   ),
@@ -174,7 +175,7 @@ for (const j of jobs) {
   // The game-log legend derives its label from display.line.source (LINE_SOURCE_LABEL in game-logs.html)
   // rather than a hard-coded string.
   if (j.card === "game-logs" && j.structured && j.structured.line) {
-    const label = { season_average: "Season avg", posted_line: "Line" }[j.structured.line.source] || j.structured.line.source;
+    const label = { season_average: "Season avg", posted_line: "Line", user: "Your line" }[j.structured.line.source] || j.structured.line.source;
     const legend = await frame.locator(".legend").first().innerText().catch(() => "");
     if (j.structured.games && j.structured.games.length && !legend.includes(label)) {
       errors.push(`${j.file}: legend missing line-source label "${label}" (got "${legend}")`);

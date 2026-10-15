@@ -448,6 +448,16 @@ def build_server(
                 description="Keep only his games on or before YYYY-MM-DD; the season averages stop there too."
             ),
         ] = None,
+        line: Annotated[
+            float | None,
+            Field(
+                ge=0,
+                le=game_logs.MAX_LINE,
+                allow_inf_nan=False,
+                description="The line to count games over for `market`, 0 to 1000 (a game exactly on it is not over); "
+                "omit to use his season average rounded to 1 decimal.",
+            ),
+        ] = None,
     ) -> CallToolResult:
         # Per-user (game_logs.run resolves the player itself); never put in the shared cache.
         async def work() -> ToolOutput:
@@ -471,6 +481,7 @@ def build_server(
                 stats=stats,
                 from_date=from_date,
                 to_date=to_date,
+                line=line,
             )
 
         return await call(
@@ -492,6 +503,7 @@ def build_server(
                 "stats": stats,
                 "from_date": from_date,
                 "to_date": to_date,
+                "line": line,
             },
             work=work,
         )

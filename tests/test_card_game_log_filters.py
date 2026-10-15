@@ -7,7 +7,7 @@ import re
 import httpx
 import pytest
 
-from card_js import needs_node, render_card
+from card_js import card_scripts, needs_node, render_card, run_js
 from fixture_api import FixtureTransport, load
 
 pytestmark = [pytest.mark.anyio, needs_node]
@@ -107,3 +107,34 @@ async def test_an_identity_warning_stays_beside_the_title(call):
     # The routine limits stay in the tool text only, and a confirmed player gets no warning line.
     plain = (await call("query_game_logs", {"player": "Cade Cunningham"})).structured_content
     assert 'class="identity"' not in render_card("game-logs", plain)
+
+
+async def test_the_legend_names_a_user_line_and_leaves_the_season_average_label_alone(call):
+    mine = (await call("query_game_logs", {"player": "Cade Cunningham", "line": 27.5})).structured_content
+    assert '<i class="dash"></i>Your line <b>27.5</b>' in render_card("game-logs", mine)
+    default = (await call("query_game_logs", {"player": "Cade Cunningham"})).structured_content
+    assert '<i class="dash"></i>Season avg <b>25.8</b>' in render_card("game-logs", default)
+
+
+async def test_a_user_line_is_shown_as_given_and_the_tally_is_headed_over_line(call):
+    for given, shown in ((26.96, "26.96"), (27.5, "27.5"), (28, "28")):
+        structured = (
+            await call("query_game_logs", {"player": "Cade Cunningham", "line": given})
+        ).structured_content
+        html = render_card("game-logs", structured)
+        assert f'<i class="dash"></i>Your line <b>{shown}</b>' in html
+        assert '<div class="k">Over line</div>' in html
+    default = render_card(
+        "game-logs", (await call("query_game_logs", {"player": "Cade Cunningham"})).structured_content
+    )
+    assert '<div class="k">Over avg</div>' in default
+
+
+async def test_a_line_far_beyond_the_scale_cannot_hang_the_chart(call):
+    structured = (
+        await call("query_game_logs", {"player": "Cade Cunningham", "line": 1000})
+    ).structured_content
+    structured["display"]["line"] = 1e6  # fixed steps of 10 would draw 10,001 grid lines
+    expression = '(window.renderCard(input), document.getElementById("chart").innerHTML)'
+    svg = run_js(card_scripts("game-logs"), expression, structured)
+    assert 0 < svg.count('class="grid"') <= 45

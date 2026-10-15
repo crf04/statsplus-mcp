@@ -1212,7 +1212,7 @@ async def test_date_to_on_stops_the_day_before_the_slate(call, transport):
         "Season averages cover" in limit or "including games after" in limit for limit in data["limits"]
     )
     assert data["line"]["note"] == (
-        "No posted line is used, so the chart line is his season average through 2026-04-09 (inclusive), "
+        "No posted line is used, so the chart line is his season average rounded to 1 decimal through 2026-04-09 (inclusive), "
         "as the web app draws it."
     )
     assert data["line"]["note"] in text_of(result)
@@ -1273,7 +1273,7 @@ async def test_game_logs_display_arithmetic_matches_the_web_app(call):
     assert display["over_line"] == f"{over}/{len(data['games'])}"
     assert data["line"]["source"] == "season_average"
     assert data["line"]["note"] == (
-        "No posted line is used, so the chart line is his season average, as the web app draws it."
+        "No posted line is used, so the chart line is his season average rounded to 1 decimal, as the web app draws it."
     )
 
     # Card-only facts (crf04/statsplus#91 amendment): the same arithmetic MetricsDashboardRow and
@@ -1327,7 +1327,7 @@ def test_over_line_counts_a_missing_stat_as_under_and_as_a_game():
         {"date": "2026-01-02", "PTS": None},  # missing -> counts as 0 (under), still a game
         {"date": "2026-01-03", "PTS": 15},  # over the season line (14), under the filtered one (20)
     ]
-    disp = _display("PTS", averages, season, games, ["PTS", "REB", "AST"])
+    disp = _display("PTS", averages, season, games, ["PTS", "REB", "AST"], 14.0)
     assert disp["line"] == 14.0
     assert disp["over_line"] == "2/3"
 
