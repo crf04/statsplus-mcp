@@ -626,7 +626,11 @@ def build_server(
         ] = None,
         last_n: Annotated[
             int,
-            Field(ge=1, le=20, description="The team's last N games; a game he missed counts as 0 minutes."),
+            Field(
+                ge=1,
+                le=20,
+                description="His current team's last N games that list him on the box score; a listed game he missed counts as 0 minutes.",
+            ),
         ] = 5,
         season: Annotated[
             str | None, Field(description="Season as 'YYYY-YY', e.g. '2025-26'. Omit for the current season.")

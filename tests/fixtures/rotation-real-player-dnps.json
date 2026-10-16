@@ -1,0 +1,127 @@
+{
+  "games": [
+    {
+      "closed": false,
+      "game_date": "2026-03-27",
+      "matchup": "HOU @ MEM",
+      "minutes": 0.0,
+      "minutes_by_period": {
+        "OT": 0.0,
+        "Q1": 0.0,
+        "Q2": 0.0,
+        "Q3": 0.0,
+        "Q4": 0.0
+      },
+      "started": false,
+      "stints": []
+    },
+    {
+      "closed": false,
+      "game_date": "2026-03-18",
+      "matchup": "HOU vs. LAL",
+      "minutes": 0.0,
+      "minutes_by_period": {
+        "OT": 0.0,
+        "Q1": 0.0,
+        "Q2": 0.0,
+        "Q3": 0.0,
+        "Q4": 0.0
+      },
+      "started": false,
+      "stints": []
+    },
+    {
+      "closed": false,
+      "game_date": "2026-02-26",
+      "matchup": "HOU @ ORL",
+      "minutes": 0.0,
+      "minutes_by_period": {
+        "OT": 0.0,
+        "Q1": 0.0,
+        "Q2": 0.0,
+        "Q3": 0.0,
+        "Q4": 0.0
+      },
+      "started": false,
+      "stints": []
+    },
+    {
+      "closed": false,
+      "game_date": "2026-02-07",
+      "matchup": "HOU @ OKC",
+      "minutes": 0.0,
+      "minutes_by_period": {
+        "OT": 0.0,
+        "Q1": 0.0,
+        "Q2": 0.0,
+        "Q3": 0.0,
+        "Q4": 0.0
+      },
+      "started": false,
+      "stints": []
+    },
+    {
+      "closed": true,
+      "game_date": "2026-02-04",
+      "matchup": "HOU vs. BOS",
+      "minutes": 5.7,
+      "minutes_by_period": {
+        "OT": 0.0,
+        "Q1": 0.0,
+        "Q2": 0.0,
+        "Q3": 0.0,
+        "Q4": 5.7
+      },
+      "started": false,
+      "stints": [
+        {
+          "in": {
+            "clock": "5:39",
+            "period": 4
+          },
+          "minutes": 5.7,
+          "out": {
+            "clock": "0:00",
+            "period": 4
+          }
+        }
+      ]
+    }
+  ],
+  "last_n": 5,
+  "player": {
+    "name": "Jeff Green",
+    "team": "HOU"
+  },
+  "recent": {
+    "closed": 1,
+    "games": 5,
+    "minutes": 1.1,
+    "minutes_by_period": {
+      "OT": 0.0,
+      "Q1": 0.0,
+      "Q2": 0.0,
+      "Q3": 0.0,
+      "Q4": 1.1
+    },
+    "played": 1,
+    "starts": 0,
+    "stints": 0.2
+  },
+  "season": "2025-26",
+  "season_summary": {
+    "closed": 2,
+    "games": 9,
+    "minutes": 1.6,
+    "minutes_by_period": {
+      "OT": 0.0,
+      "Q1": 0.0,
+      "Q2": 0.5,
+      "Q3": 0.2,
+      "Q4": 0.9
+    },
+    "played": 3,
+    "starts": 0,
+    "stints": 0.4
+  }
+}

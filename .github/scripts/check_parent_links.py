@@ -71,9 +71,7 @@ def main() -> int:
     for where, text in texts:
         for hit in parent_closes(text):
             failed = True
-            print(
-                f"::error::PR {where} says '{hit}'. Use 'Part of crf04/statsplus#N' for the parent."
-            )
+            print(f"::error::PR {where} says '{hit}'. Use 'Part of crf04/statsplus#N' for the parent.")
     everything = "\n".join(text for _, text in texts)
     repo = os.environ["GITHUB_REPOSITORY"]
     if PARENT_LINK.search(everything) and not links_own_issue(everything, repo):

@@ -19,8 +19,8 @@ DESCRIPTION = (
     "for his starts, minutes, stints per game and closing games, recent vs season, his minutes by period "
     "(Q1-Q4, OT) and each recent game with starter or bench, minutes and the stints he played; or pass `team` "
     "(e.g. 'DET' or 'Pistons') for each recent game's starters and the players whose minutes changed most, "
-    "recent vs season. `last_n` (default 5, 1-20) counts the team's games, so a game he missed counts as 0 "
-    "minutes. `season` is 'YYYY-YY'; omit it for the current season. Started = box-score starter; closed = on "
+    "recent vs season. `last_n` (default 5, 1-20) counts his current team's games that list him on the box score, so a "
+    "listed game he missed counts as 0 minutes and games before a trade do not count. `season` is 'YYYY-YY'; omit it for the current season. Started = box-score starter; closed = on "
     "court at the end of the fourth quarter. An ambiguous player returns `needs_choice` instead of data. "
     "Cannot answer: picks, predictions or probabilities; lineups or plus-minus."
 )
@@ -50,9 +50,13 @@ def _periods(by_period: dict[str, Any]) -> str:
     return ", ".join(f"{period} {by_period[period]}" for period in PERIOD_CHART if period in by_period)
 
 
+def _games(count: int) -> str:
+    return f"{count} game" if count == 1 else f"{count} games"
+
+
 def _summary_line(label: str, summary: dict[str, Any]) -> str:
     line = (
-        f"{label}: {summary['games']} games, played {summary['played']}, starts {summary['starts']}, "
+        f"{label}: {_games(summary['games'])}, played {summary['played']}, starts {summary['starts']}, "
         f"closed {summary['closed']}"
     )
     if "stints" in summary:
@@ -90,6 +94,12 @@ async def run(
     try:
         body = await api.rotation(params)
     except APIError as error:
+        if error.status == 404 and error.details.get("reason") != "no_rotation_data":
+            what = "player" if player else "team"
+            return ToolOutput(
+                {"not_found": subject},
+                [f"CourtAI has no {what} {subject} with rotation data; check the name or use 'Name (TEAM)'."],
+            )
         if error.status == 404:
             when = f"the {season} season" if season else "the current season"
             return ToolOutput(
@@ -145,10 +155,10 @@ def _player_output(body: dict[str, Any]) -> ToolOutput:
     recent, whole = body["recent"], body["season_summary"]
     lines = [
         f"{who['name']} ({who['team']}), {body['season']} regular season rotation.",
-        "Recent is the team's last "
-        f"{body['last_n']} games with rotation data; a game he missed counts as a game at 0 minutes. "
-        "Started = box-score starter; closed = on court at the end of the fourth quarter.",
-        _summary_line(f"Recent (last {body['last_n']} team games)", recent)
+        f"Recent is up to his current team's last {body['last_n']} games that list him on the box score "
+        "(games before a trade do not count; a listed game he missed counts as 0 minutes). Season is all "
+        "his stored games. Started = box-score starter; closed = on court at the end of the fourth quarter.",
+        _summary_line(f"Recent (up to last {body['last_n']} games)", recent)
         + f"; minutes by period {_periods(recent['minutes_by_period'])}.",
         _summary_line(f"Season ({body['season']})", whole)
         + f"; minutes by period {_periods(whole['minutes_by_period'])}.",
@@ -194,9 +204,9 @@ def _team_output(body: dict[str, Any]) -> ToolOutput:
     for p in players:
         recent, whole = p["recent"], p["season_summary"]
         lines.append(
-            f"- {p['name']}: recent {recent['minutes']} min over {recent['games']} games "
+            f"- {p['name']}: recent {recent['minutes']} min over {_games(recent['games'])} "
             f"(played {recent['played']}, starts {recent['starts']}, closed {recent['closed']}); "
-            f"season {whole['minutes']} min over {whole['games']} games "
+            f"season {whole['minutes']} min over {_games(whole['games'])} "
             f"(played {whole['played']}, starts {whole['starts']}, closed {whole['closed']}); "
             f"change {p['minutes_change']:+.1f} min"
         )

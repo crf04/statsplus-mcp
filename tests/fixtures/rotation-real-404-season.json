@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "resource_not_found",
+    "details": {
+      "reason": "no_rotation_data"
+    },
+    "message": "There is no rotation data for the requested season."
+  }
+}

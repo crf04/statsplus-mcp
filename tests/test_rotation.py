@@ -28,9 +28,10 @@ async def test_a_player_reads_starts_and_minutes_recent_vs_season_then_when_he_p
     lines = strip_opening(text_of(result)).splitlines()
     assert lines[:5] == [
         "Ausar Thompson (DET), 2025-26 regular season rotation.",
-        "Recent is the team's last 5 games with rotation data; a game he missed counts as a game at 0 "
-        "minutes. Started = box-score starter; closed = on court at the end of the fourth quarter.",
-        "Recent (last 5 team games): 5 games, played 5, starts 5, closed 4; per game 31.2 min, 3.4 "
+        "Recent is up to his current team's last 5 games that list him on the box score (games before a "
+        "trade do not count; a listed game he missed counts as 0 minutes). Season is all his stored games. "
+        "Started = box-score starter; closed = on court at the end of the fourth quarter.",
+        "Recent (up to last 5 games): 5 games, played 5, starts 5, closed 4; per game 31.2 min, 3.4 "
         "stints; minutes by period Q1 8.1, Q2 6.0, Q3 8.4, Q4 8.7, OT 0.0.",
         "Season (2025-26): 82 games, played 76, starts 60, closed 41; per game 27.9 min, 3.6 stints; "
         "minutes by period Q1 7.0, Q2 5.9, Q3 7.2, Q4 7.8, OT 0.0.",
@@ -58,7 +59,7 @@ async def test_a_dnp_in_the_recent_games_is_a_game_at_zero_minutes(call):
         in lines
     )
     assert (
-        "Recent (last 5 team games): 5 games, played 4, starts 0, closed 1; per game 14.6 min, 2.2 stints; "
+        "Recent (up to last 5 games): 5 games, played 4, starts 0, closed 1; per game 14.6 min, 2.2 stints; "
         "minutes by period Q1 3.1, Q2 4.2, Q3 3.5, Q4 3.8, OT 0.0." in lines
     )
     game = result.structured_content["games"][0]
@@ -197,8 +198,7 @@ async def test_the_fixture_namesake_400_is_a_needs_choice_and_a_team_suffix_narr
     assert [c["team"] for c in first.structured_content["needs_choice"]] == ["DEN", "OKC"]
     second = await call("get_rotation", {"player": "Jalen Williams (OKC)"})
     assert text_of(second) == (
-        "CourtAI has no rotation data for Jalen Williams (OKC) in the current season. Rotation data covers "
-        "regular-season games only."
+        "CourtAI has no player Jalen Williams (OKC) with rotation data; check the name or use 'Name (TEAM)'."
     )
     assert transport.rotation_params()[-1]["player_team"] == "OKC"
 
@@ -253,3 +253,45 @@ async def test_the_result_opens_with_its_reading_line(call):
     assert text_of(result).startswith(
         "Reading: for a player, give his starts and minutes recent vs season side by side"
     )
+
+
+REAL = {
+    "player-dnps": ({"player": "Jeff Green"}, "rotation-real-player-dnps.json"),
+    "player-traded": ({"player": "Khris Middleton"}, "rotation-real-player-traded.json"),
+    "team-hou": ({"team": "HOU"}, "rotation-real-team-hou.json"),
+}
+
+
+@pytest.mark.parametrize("name", list(REAL))
+async def test_a_real_backend_response_reads_with_every_value_in_the_text(call, name):
+    arguments, file = REAL[name]
+    via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=load(file))})
+    result = await call("get_rotation", arguments, via=via)
+    assert not result.is_error
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_traded_player_with_fewer_games_than_last_n_says_how_many_games(call):
+    arguments, file = REAL["player-traded"]
+    via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=load(file))})
+    text = text_of(await call("get_rotation", arguments, via=via))
+    assert "Recent (up to last 5 games): 4 games, played 4, starts 4, closed 2; per game 23.7 min" in text
+    assert "- 2026-04-12 DAL vs. CHI: started, 5.7 min; by period Q1 5.7" in text
+
+
+async def test_a_team_player_with_one_recent_game_reads_one_game(call):
+    arguments, file = REAL["team-hou"]
+    via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=load(file))})
+    text = text_of(await call("get_rotation", arguments, via=via))
+    assert (
+        "- Tyler Smith: recent 0.0 min over 1 game (played 0, starts 0, closed 0); season 12.3 min over "
+        "3 games (played 1, starts 0, closed 1); change -12.3 min"
+    ) in text
+
+
+async def test_the_backends_unknown_player_404_is_not_called_missing_season_data(call):
+    result = await call("get_rotation", {"player": "Nobody"})
+    assert text_of(result) == (
+        "CourtAI has no player Nobody with rotation data; check the name or use 'Name (TEAM)'."
+    )
+    assert result.structured_content == {"not_found": "Nobody"}

@@ -221,3 +221,17 @@ for `team=DET`. It answers the other documented outcomes:
   message ("The requested player was not found."), for the season having no rotation rows.
 - A missing or doubled selector, `player_team` without `player_name`, or a `last_n` outside 1-20 is
   `400 invalid_input`.
+
+Amended against the backend's real responses (crf04/statsplus#223 comments, 2026-10-16): the shapes, key sets and
+types of the three invented fixtures above match a local dry-run of the route, and these four files are those
+real responses, unedited (HOU, Jeff Green and Khris Middleton are real 2025-26 names and numbers):
+
+| File | Response |
+| --- | --- |
+| `rotation-real-player-dnps.json` | `GET /api/games/rotation?player_name=Jeff Green`: four DNPs and one bench game |
+| `rotation-real-player-traded.json` | `GET /api/games/rotation?player_name=Khris Middleton`: a traded player; `recent.games` is 4 of `last_n` 5, because only his current team's games that list him count |
+| `rotation-real-team-hou.json` | `GET /api/games/rotation?team=HOU`: 19 players; a player's `recent.games` can be below `last_n` |
+| `rotation-real-404-season.json` | the `404 resource_not_found` with `details.reason: "no_rotation_data"` for a season without rotation rows; an unknown player is the same code with no `details`. The test transport serves the first for any `season` other than 2025-26 |
+
+Home games read `DET vs. CHA`, there is no `provenance` block, and the namesake and `last_n` 400s are
+`invalid_input` (the real `last_n` 400 carries `details.parameters: ["last_n"]`, no candidates).

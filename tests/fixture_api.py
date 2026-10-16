@@ -288,8 +288,8 @@ def _rotation(request: httpx.Request) -> httpx.Response:
 
     The fixtures hold Ausar Thompson, Ron Holland II (a DNP in his recent games) and the Pistons in
     2025-26. `Jalen Williams` is a namesake (DEN and OKC) until narrowed by `player_team`; any other
-    player, team or season has no rotation rows and answers the player-not-found 404 of
-    `/games/game_logs`. A bad selector or `last_n` is `400 invalid_input`, as `/matchups/unscheduled`.
+    player or team answers the player-not-found 404 of `/games/game_logs`, and another season the
+    `no_rotation_data` 404. A bad selector or `last_n` is `400 invalid_input`, as `/matchups/unscheduled`.
     """
 
     params = request.url.params
@@ -312,7 +312,7 @@ def _rotation(request: httpx.Request) -> httpx.Response:
         json={"error": {"code": "resource_not_found", "message": "The requested player was not found."}},
     )
     if params.get("season", "2025-26") != "2025-26":
-        return not_found
+        return httpx.Response(404, json=load("rotation-real-404-season.json"))
     if params.get("team") == "DET":
         return httpx.Response(200, json=load("rotation-team-det.json"))
     name = params.get("player_name", "").casefold()
