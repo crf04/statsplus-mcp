@@ -44,7 +44,7 @@ READING = (
 )
 # Text plus structuredContent must stay under the 150,000-character result cap (results.MAX_RESULT_CHARS);
 # whole games are kept in order until the next would pass this budget.
-BUDGET = 100_000
+BUDGET = 130_000
 SCENARIO_STATUSES = ("Out", "Doubtful", "Questionable")
 UNAVAILABLE_CODES = frozenset({"provider_unavailable", "query_timeout"})
 RULES = [

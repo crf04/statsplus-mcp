@@ -460,18 +460,18 @@ async def test_a_large_slate_keeps_whole_games_in_order_and_names_the_rest(call)
     assert size < 150_000
     lines = lines_of(result)
     shown = [line.split(",")[0] for line in lines if ", 2026-04-10: " in line]
-    assert shown == [f"{a} @ {h}" for a, h in PAIRS[:3]]
+    assert shown == [f"{a} @ {h}" for a, h in PAIRS[:4]]
     assert [line for line in lines if line.startswith("Left out")] == [
         f"Left out for size: {a} @ {h}, {'6 flagged spots, 2' if i < 5 else '3 flagged spots, 1'} players; call get_injury_scenarios "
         "again with game or player for it."
         for i, (a, h) in enumerate(PAIRS)
-        if i >= 3
+        if i >= 4
     ]
     assert result.structured_content["players"] == 20
     assert result.structured_content["flagged_spots"] == 60
-    assert [g["game"] for g in result.structured_content["omitted"]] == [f"{a} @ {h}" for a, h in PAIRS[3:]]
+    assert [g["game"] for g in result.structured_content["omitted"]] == [f"{a} @ {h}" for a, h in PAIRS[4:]]
     assert (
-        "Limit: 12 of 15 games are left out to keep the result within its size limit; call again with `game=` or "
+        "Limit: 11 of 15 games are left out to keep the result within its size limit; call again with `game=` or "
         "`player=` for them." in lines
     )
     assert missing_from_text(result.structured_content, text_of(result)) == []
