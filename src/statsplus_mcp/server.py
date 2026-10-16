@@ -1,11 +1,12 @@
-"""Builds the StatsPlus `MCPServer`: five read tools and the vocabulary resource.
+"""Builds the StatsPlus `MCPServer`: six read tools and the vocabulary resource.
 
 SDK traps from crf04/statsplus#79:
 - `MCPServer(extensions=[apps])` reads the Apps extension at construction, so a
   UI tool registered afterwards is silently dropped. `apps.tool(...)` is called
   for every tool, each UI-bound (get_slate, get_matchup, query_game_logs,
   crf04/statsplus-mcp#2; get_targets and backtest_draft_target,
-  crf04/statsplus#154), before the `MCPServer(...)` call.
+  crf04/statsplus#154), before the `MCPServer(...)` call. `get_rotation`
+  (crf04/statsplus#223) has no card and is added to the built server instead.
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
 """
@@ -37,7 +38,7 @@ from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
 from statsplus_mcp.ops.limits import RateLimiter, caller_uid, limit_reached_output
 from statsplus_mcp.resolve import valid_date
 from statsplus_mcp.results import ToolOutput, error_result, to_result
-from statsplus_mcp.tools import backtest, game_logs, matchup, slate, targets
+from statsplus_mcp.tools import backtest, game_logs, matchup, rotation, slate, targets
 from statsplus_mcp.vocabulary import RANK_SCALE, StatColumn, vocabulary_markdown
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,8 @@ _INSTRUCTIONS = (
     "CourtAI reports NBA matchup facts from the user's own CourtAI account; it never predicts. "
     "For how a player has played recently or whether he went over a number or his line, call "
     "query_game_logs before searching the web. "
+    "For who starts, how many minutes a player plays, when he plays or whose minutes changed lately, call "
+    "get_rotation. "
     "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
     "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
     "mean. Limits come back as data: say them in the same sentence as the number. "
@@ -607,6 +610,40 @@ def build_server(
             work=work,
         )
 
+    async def get_rotation(
+        ctx: Context,
+        player: Annotated[
+            str | None,
+            Field(
+                description="Player name, e.g. 'Ausar Thompson'. Use 'Name (TEAM)' to pick between namesakes."
+            ),
+        ] = None,
+        team: Annotated[
+            str | None,
+            Field(
+                description="A team, e.g. 'DET' or 'Pistons', for its starters and biggest minute changes."
+            ),
+        ] = None,
+        last_n: Annotated[
+            int,
+            Field(ge=1, le=20, description="The team's last N games; a game he missed counts as 0 minutes."),
+        ] = 5,
+        season: Annotated[
+            str | None, Field(description="Season as 'YYYY-YY', e.g. '2025-26'. Omit for the current season.")
+        ] = None,
+    ) -> CallToolResult:
+        # Text-only (no card), and per-call: the backend computes the figures, nothing is cached here.
+        async def work() -> ToolOutput:
+            return await rotation.run(await api(), player, team, last_n, season)
+
+        return await call(
+            ctx,
+            None,
+            tool="get_rotation",
+            arguments={"player": player, "team": team, "last_n": last_n, "season": season},
+            work=work,
+        )
+
     apps = Apps()
     for fn, name, title, description, card in (
         (get_slate, "get_slate", "Slate", slate.description(sheet_filters), "slate"),
@@ -646,6 +683,15 @@ def build_server(
         extensions=[apps],
         auth_server_provider=auth_server_provider,
         auth=auth,
+    )
+
+    # Not a card tool: registered plainly after `apps` is read, so the UI registrations are untouched.
+    server.add_tool(
+        get_rotation,
+        name="get_rotation",
+        title="Rotation",
+        description=rotation.DESCRIPTION,
+        annotations=READ_ONLY,
     )
 
     @server.resource(
