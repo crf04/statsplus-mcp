@@ -23,10 +23,15 @@ from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.game_logs import _suggestions
 from statsplus_mcp.tools.matchup_reading import (
     COMBO_MARKETS,
+    InjuryReport,
     components_by_base,
     diet_of,
     diet_slices,
     driver_for,
+    injury_report,
+    injury_status,
+    injury_words,
+    listed_entries,
     market_sort_key,
     matchup_limits,
     opponent_of,
@@ -64,7 +69,9 @@ _DESCRIPTION = (
     "`team`): an Unscheduled Matchup, the same reading against that opponent's latest Defense Sheet with no "
     "scheduled game; use it whenever the user names an opponent but no game or date. Scores are labelled on the value; positive = more of the "
     "stat = favourable (for TOV, more turnovers). An ambiguous player returns `needs_choice` instead of data. Cannot answer: picks, predictions "
-    "or probabilities; how he actually played (use query_game_logs); injuries or lines the backend lacks. "
+    "or probabilities; how he actually played (use query_game_logs); lines the backend lacks. A scheduled game's "
+    "Matchup carries each player's status on the official NBA injury report (the Slate does not): when one is "
+    "given, state it in your opening sentence. A player listed Out has no row; the result says so. "
     "Pass `market` with a `player` to get only that market's block (his minutes and Diet stay); omit it for "
     "every market. Ignored without a `player` (the team view)."
 )
@@ -369,8 +376,12 @@ def _for_player(
     players = matchup.get("players") or []
     candidates = [Candidate(p["name"], p.get("tricode"), p.get("canonical_id")) for p in players]
     found = resolve_player(query, candidates)
+    report = injury_report(matchup)
     if found.player is None:
         if found.reason == "not_found":
+            out = _player_out(report, query, header)
+            if out is not None:
+                return out
             names = ", ".join(sorted(f"{c.name} ({c.team})" for c in candidates))
             data = {"game": header, "player_not_found": query}
             return ToolOutput(
@@ -384,7 +395,59 @@ def _for_player(
     )
     # The game's state ("final", "live", ...) is the Slate's own; the card's header shows it.
     game = {**header, "state": state} if state else header
-    return _player_output(matchup, row, {"game": game}, limits, sheet_filters, only_market=market)
+    return _player_output(
+        matchup, row, {"game": game}, limits, sheet_filters, only_market=market, injury=_badge(report, row)
+    )
+
+
+def _badge(report: InjuryReport | None, row: dict[str, Any]) -> tuple[dict[str, Any], bool] | None:
+    """His report entry as `{status, reason}`, and whether the report is stale; a past game badges no one."""
+
+    ref = row.get("injury_badge_ref")
+    if report is None or report.historical or not ref:
+        return None
+    for entries in report.teams.values():
+        for entry in entries:
+            if entry.get("entry_id") == ref and injury_status(entry):
+                return {"status": injury_status(entry), "reason": entry.get("reason")}, report.stale
+    return None
+
+
+def _player_out(report: InjuryReport | None, query: str, header: dict[str, Any]) -> ToolOutput | None:
+    """The asked player has no row because the report lists him Out: say that, not that he does not exist.
+
+    The match is the report's own name against the query, accent- and case-insensitive and exact, so an
+    unmatched report row (no canonical player) still answers; a past game removes no one.
+    """
+
+    if report is None or report.historical:
+        return None
+    name, team = split_team_suffix(query)
+    hits = [
+        (tricode, entry)
+        for tricode, entries in report.teams.items()
+        for entry in entries
+        if entry.get("canonical_status") == "Out"
+        and normalize(entry.get("source_player_name") or "") == normalize(name)
+        and (team is None or (tricode or "").upper() == team)
+    ]
+    if len(hits) != 1:
+        return None
+    tricode, entry = hits[0]
+    out = {
+        "name": entry["source_player_name"],
+        "team": tricode,
+        "status": "Out",
+        "reason": entry.get("reason"),
+    }
+    why = f" ({out['reason']})" if out["reason"] else ""
+    line = (
+        f"{out['name']} ({tricode}) is listed Out on the official NBA injury report{why} for {header['label']} "
+        f"({header['date']} Slate), so the Matchup has no row for him."
+    )
+    if report.stale:
+        line += " The report is stale."
+    return ToolOutput({"game": header, "player_out": out}, [line])
 
 
 def _player_output(
@@ -395,6 +458,7 @@ def _player_output(
     sheet_filters: bool,
     closest_to: str | None = None,
     only_market: str | None = None,
+    injury: tuple[dict[str, Any], bool] | None = None,
 ) -> ToolOutput:
     opponent = opponent_of(matchup, row.get("tricode"))
     markets = []
@@ -433,6 +497,8 @@ def _player_output(
     }
     if closest_to:
         player["closest_match_to"] = closest_to
+    if injury:
+        player["injury"] = injury[0]
     data = {
         **context,
         "player": player,
@@ -448,6 +514,8 @@ def _player_output(
     }
     if only_market:
         data["asked_market"] = only_market
+    if injury and injury[1]:
+        data["injury_report_stale"] = True
     return ToolOutput(data, _player_lines(data), reading=READING_PLAYER, card=True)
 
 
@@ -578,6 +646,11 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
     ]
     if d.get("suggestions"):
         lines.append(f"Close names in the CourtAI player list: {', '.join(d['suggestions'])}.")
+    if p.get("injury"):
+        stale = "; the report is stale" if d.get("injury_report_stale") else ""
+        lines.append(
+            f"Injury report: {injury_words(p['injury']['status'], p['injury']['reason'])}, NBA official report{stale}."
+        )
     lines += _minutes_lines(p["last_10_minutes"])
     lines += _diet_lines(d["diet"])
     asked = d.get("asked_market")
@@ -668,6 +741,7 @@ def _for_game(
     only: str | None = None,
 ) -> ToolOutput:
     teams = []
+    report = injury_report(matchup)
     for team in matchup.get("teams") or []:
         tricode = team.get("tricode")
         if only is not None and tricode != only:
@@ -700,6 +774,11 @@ def _for_game(
                 "opponent_toughest": toughest,
             }
         )
+        if report is not None:
+            teams[-1]["injuries"] = [
+                {"player": e["source_player_name"], "status": injury_status(e), "reason": e.get("reason")}
+                for e in listed_entries(report.teams.get(tricode) or [])
+            ]
     cells = (s["season"] for t in teams for s in t["top_scores"])
     data = {
         **context,
@@ -707,6 +786,8 @@ def _for_game(
         "teams": teams,
         "limits": limits + _no_blend_limit(cells),
     }
+    if report is not None:
+        data["injury_report"] = {"stale": report.stale, "pregame": report.pregame}
     return ToolOutput(data, _game_lines(data), reading=READING_TEAM)
 
 
@@ -734,6 +815,19 @@ def _game_lines(d: dict[str, Any]) -> list[str]:
         lines.append(
             f"{t['team']} top Season Matchup Scores vs {t['opponent']} ({t['excluded_thin']} low-confidence excluded): {top}."
         )
+        if "injuries" in t:
+            label = "pregame injury report" if d["injury_report"]["pregame"] else "injury report"
+            stale = ", stale" if d["injury_report"]["stale"] else ""
+            listed = (
+                "; ".join(
+                    f"{i['player']} ({i['status']}, {i['reason']})"
+                    if i["reason"]
+                    else f"{i['player']} ({i['status']})"
+                    for i in t["injuries"]
+                )
+                or "none listed"
+            )
+            lines.append(f"{t['team']} {label}{stale}: {listed}.")
         for kind, words in (("softest", "the most"), ("toughest", "the least")):
             slices = t[f"opponent_{kind}"]
             lines.append(
