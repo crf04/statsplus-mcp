@@ -23,10 +23,10 @@ developers.
 
 ## Tools
 
-Every tool except `backtest_draft_target` takes an optional Slate `date`
+Every tool except `backtest_draft_target` and `get_rotation` takes an optional Slate `date`
 (`YYYY-MM-DD`, US Eastern) and defaults to today, except that `get_matchup` with
 `opponent` and neither `game` nor `date` answers an Unscheduled Matchup, which
-needs no Slate. A Backtest covers a season, so it takes no `date`.
+needs no Slate. A Backtest covers a season, and a rotation a team's last games, so neither takes a `date`.
 
 | Tool | Answers |
 | --- | --- |
@@ -35,6 +35,7 @@ needs no Slate. A Backtest covers a season, so it takes no `date`.
 | `query_game_logs(player, vs?, last_n?, season?, date?, market?, minutes?, location?, opponent?, with?, without?, stats?, from_date?, to_date?, line?)` | His game logs, optionally against opponents in a rank range on each filter (`{filter, ranks}` or, when enabled, `{row, ranks}`), and narrowed by `minutes` (`[low, high]`, whole minutes 0-48, inclusive), `location` (`home`/`away`), `opponent` (one NBA tricode) and teammates: `with` keeps games where every named teammate appeared in the game for his team, `without` drops games where any did (game-level appearance, not on-court lineups; crf04/statsplus#113). Teammate names are checked against the player list like his own: one that is not exactly a listed name is shown as the closest match, and an unknown teammate returns `teammate_not_found` with suggestions, never `player_not_found`. `stats` keeps games where his own stat line is in each inclusive range (`{stat, min?, max?}`, sent as `self_filters[STAT]`; a missing end is sent as 0 or 999, as the web app does; `3PM` means FG3M; FG_PCT is 0-1), and `from_date`/`to_date` keep games in an inclusive date range; with a Slate `date` the earlier of `to_date` and the day-before cutoff is sent (crf04/statsplus#119). The answer states every filter it applied; the season average ignores every filter except the end date, which stops it too. Includes the backend's filtered and season averages, with games oldest first, and the games over the chart line: `line` when given (a number from 0 to 1000; a game exactly on it is not over), otherwise his season average rounded to 1 decimal like the web app, with the line and its source named beside the hit rate. |
 | `get_targets(date?)` | Your Targets resolved against the Slate, and the players who fit them, with each Target's Conditions and stat preferences in words (crf04/statsplus#119). A defender Condition is named from the opponent's roster (`/teams/<tricode>/season-minutes`), or shown as unnamed with a limit; the player-minutes Condition is stated as narrowing Backtests only. Each Target also carries its Backtest in the 2025-26 default season (crf04/statsplus#154), read once through `GET /user/targets/backtests` and then `GET /user/targets/<id>/backtest` for each `uncached` Target, at most four at a time; a failed Backtest says so for that Target only. Every stat-preference column is summarised with the web app's figures (mean and relative difference from each player's own season average, /36 and % columns weighted by minutes and attempts, hit rate = player-games above it). Its card (T2) is one row per Target that opens to the web app's record. |
 | `backtest_draft_target(opponent, qualifiers, defender?, from_date?, to_date?, player_minutes?, columns?, graded_by?, season?)` | The Backtest of one unsaved Draft Target (crf04/statsplus#103), saving nothing: the season and why it was read (`season` is `2025-26` or `2026-27`, the only seasons available; omitted, the 2025-26 default season, crf04/statsplus#104 as amended in its comment 5986481340), the players who faced the opponent and fit every Qualifier, each one's games and mean difference from his own season average per stat column, the summary, the opponent's games kept by the Conditions, and today's fit count. The summary and each player's figure are the web app's (crf04/statsplus#154: /36 and % columns weighted, hit rate = games above his own average), and each Qualifier carries the league average share of its slice. Qualifier slices are a per-Base enum; a defender is named and resolved on the opponent's roster for the Backtest's season, which the Backtest then reads, and an ambiguous name returns `needs_choice`. An empty Backtest, or a thin 2026-27 (pointing to the 2025-26 default season; nothing earlier is ever suggested), is stated as a limit, and a season whose data is unavailable is an error, never an empty Backtest. Its card (B1) is the web app's Lab: Qualifier rails, the summary strip, the waffle and the Games list. Per-game rows go only to the card (`_meta["courtai/record"]`); the text points to `query_game_logs` for them. |
+| `get_rotation(player?, team?, last_n?, season?)` | Who starts, how many minutes a player plays and when (crf04/statsplus#223, `GET /games/rotation`). For a `player` (`Name (TEAM)` picks between namesakes; an ambiguous name returns `needs_choice`): his games, games played, starts, closing games (on court at the end of the fourth quarter), minutes and stints per game and minutes by period (Q1-Q4, OT), recent vs the whole season side by side, then each recent game, newest first, as starter or bench with its minutes and every stint (`Q1 12:00 to Q1 2:36`); a game he missed counts as a game at 0.0 minutes. For a `team`: each recent game's starters, then the players whose minutes changed most between recent and season in the backend's order (largest change first, at most 10; `change` is the backend's rounded figure). `last_n` (default 5, 1-20) counts the team's games; `season` is `YYYY-YY` and defaults to the current season. Regular season only; a 404 is stated as no rotation data for that season. Every average, count and change is the backend's; the tool computes none and shows no game or player id. Text-only: no card. |
 
 Resource `statsplus://vocabulary` holds the glossary (including the as-of line
 and what "stale" means), the rank scale, the Base -> filter table, the
@@ -80,7 +81,7 @@ empty Slate) carries the Slate's block.
 `get_slate`, `get_matchup` (with a player), `query_game_logs`, `get_targets` and `backtest_draft_target`
 each render an
 [MCP Apps](https://modelcontextprotocol.io/specification/draft/extensions/apps)
-card in a client that supports it (Claude Desktop); `get_matchup` without a player stays text-only. Every
+card in a client that supports it (Claude Desktop); `get_matchup` without a player and `get_rotation` stay text-only. Every
 fact a card shows is also stated in the tool's text, so a non-Apps client reads the same answer. The one
 exception is the Targets and Backtest cards' per-game record (each player-game's value and margin), which
 travels only in the result's `_meta["courtai/record"]` to an MCP Apps client: the text states every summary
@@ -188,7 +189,7 @@ Add the server under `mcpServers`, using absolute paths:
 }
 ```
 
-Reopen Desktop and check that the five StatsPlus tools appear in the tools menu.
+Reopen Desktop and check that the six StatsPlus tools appear in the tools menu.
 Then try:
 
 1. "What's on the April 10 slate?"

@@ -285,3 +285,17 @@ def test_the_glossary_defines_low_confidence_apart_from_a_thin_sample():
         in text
     )
     assert "- **Thin**: a game-log or Backtest sample with too few games to lean on." in text
+
+
+@pytest.mark.anyio
+async def test_the_server_and_glossary_point_rotation_questions_at_get_rotation(server_for, transport):
+    from mcp import Client
+
+    async with Client(server_for(transport)) as c:
+        told = c.instructions
+        glossary = (await c.read_resource("statsplus://vocabulary")).contents[0].text
+    assert (
+        "For who starts, how many minutes a player plays, when he plays or whose minutes changed lately, "
+        "call get_rotation." in told
+    )
+    assert "**closed** = on court at the end of the fourth quarter" in glossary
