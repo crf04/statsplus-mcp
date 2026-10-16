@@ -375,13 +375,20 @@ def _for_player(
 ) -> ToolOutput:
     players = matchup.get("players") or []
     candidates = [Candidate(p["name"], p.get("tricode"), p.get("canonical_id")) for p in players]
-    found = resolve_player(query, candidates)
     report = injury_report(matchup)
+    name, team = split_team_suffix(query)
+    on_slate = any(
+        normalize(c.name) == normalize(name) and (team is None or (c.team or "").upper() == team)
+        for c in candidates
+    )
+    if not on_slate:
+        # An exact Out-report name beats a prefix or fuzzy match, or a choice, among the players with a row.
+        out = _player_out(report, query, header)
+        if out is not None:
+            return out
+    found = resolve_player(query, candidates)
     if found.player is None:
         if found.reason == "not_found":
-            out = _player_out(report, query, header)
-            if out is not None:
-                return out
             names = ", ".join(sorted(f"{c.name} ({c.team})" for c in candidates))
             data = {"game": header, "player_not_found": query}
             return ToolOutput(

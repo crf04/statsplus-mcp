@@ -267,3 +267,72 @@ async def test_descriptions_stop_calling_injuries_unanswerable(server_for, trans
         "get_matchup carries each player's status on the official NBA injury report for a scheduled game "
         "(the Slate does not); when a player has one, state it in your opening sentence." in text
     )
+
+
+# --- review round 1 --------------------------------------------------------------
+
+
+def with_player(name, team="DET"):
+    """A mutation adding a participant named `name` (a copy of Ron Holland II) to `team`."""
+
+    def add(matchup):
+        extra = deepcopy(next(p for p in matchup["players"] if p["name"] == "Ron Holland II"))
+        extra.update(name=name, tricode=team, canonical_id=999001 + len(matchup["players"]))
+        matchup["players"].append(extra)
+
+    return add
+
+
+async def test_an_exact_out_name_beats_a_prefix_match_on_another_player(call):
+    result = await read(call, served(with_player("Jalen Duren Jr.")), player="Jalen Duren")
+    assert result.structured_content["player_out"]["name"] == "Jalen Duren"
+    assert "player" not in result.structured_content
+
+
+async def test_an_exact_out_name_beats_a_needs_choice(call):
+    def two_more(matchup):
+        with_player("Jalen Durenson")(matchup)
+        with_player("Jalen Durenne", "CHA")(matchup)
+
+    result = await read(call, served(two_more), player="Jalen Duren")
+    assert result.structured_content["player_out"]["name"] == "Jalen Duren"
+    assert "needs_choice" not in result.structured_content
+
+
+async def test_an_exact_participant_name_is_still_his_own_row(call):
+    result = await read(call, served(with_player("Jalen Duren")), player="Jalen Duren")
+    assert result.structured_content["player"]["name"] == "Jalen Duren"
+    assert "player_out" not in result.structured_content
+
+
+async def test_an_unfamiliar_raw_status_is_listed_as_printed(call):
+    def suspended(matchup):
+        entry = matchup["injuries"]["teams"][1]["entries"][0]
+        entry.update(canonical_status=None, raw_status="Suspended", reason="League suspension")
+
+    result = await read(call, served(suspended))
+    assert result.structured_content["teams"][1]["injuries"] == [
+        {"player": "Brandon Miller", "status": "Suspended", "reason": "League suspension"}
+    ]
+    assert "CHA injury report: Brandon Miller (Suspended, League suspension)." in text_of(result).splitlines()
+
+
+async def test_a_stale_report_says_so_on_the_out_line(call):
+    result = await read(call, served(stale), player="Jalen Duren")
+    assert (
+        text_of(result).splitlines()[-1].endswith("so the Matchup has no row for him. The report is stale.")
+    )
+
+
+async def test_an_out_names_team_suffix_must_match(call):
+    result = await read(call, served(), player="Jalen Duren (CHA)", parity=False)
+    assert "player_out" not in result.structured_content
+    result = await read(call, served(), player="Jalen Duren (DET)")
+    assert result.structured_content["player_out"]["team"] == "DET"
+
+
+async def test_a_team_view_lists_only_that_teams_players(call):
+    result = await call("get_matchup", {"team": "Pistons", "opponent": "Hornets"})
+    data = result.structured_content
+    assert [t["team"] for t in data["teams"]] == ["DET"]
+    assert "CHA top Season Matchup Scores" not in text_of(result)
