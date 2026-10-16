@@ -258,14 +258,16 @@ async def test_descriptions_stop_calling_injuries_unanswerable(server_for, trans
     assert "injuries or lines the backend lacks" not in tool.description
     assert (
         "A scheduled game's Matchup carries each player's status on the official NBA injury report (the "
-        "Slate does not): when one is given, state it in your opening sentence." in tool.description
+        "Slate carries only each game's counts by status): when one is given, state it in your opening sentence."
+        in tool.description
     )
     from statsplus_mcp.server import instructions
 
     text = instructions(False)
     assert (
         "get_matchup carries each player's status on the official NBA injury report for a scheduled game "
-        "(the Slate does not); when a player has one, state it in your opening sentence." in text
+        "(the Slate carries only each game's counts by status); when a player has one, state it in your opening sentence."
+        in text
     )
 
 

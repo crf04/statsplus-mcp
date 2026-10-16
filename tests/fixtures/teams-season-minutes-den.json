@@ -1,0 +1,31 @@
+{
+  "season": "2025-26",
+  "season_reason": "default",
+  "published_season": "2025-26",
+  "players": [
+    {
+      "player_id": 203999,
+      "name": "Nikola Jokić",
+      "games_played": 70,
+      "average_minutes": 34.5
+    },
+    {
+      "player_id": 1627750,
+      "name": "Jamal Murray",
+      "games_played": 65,
+      "average_minutes": 32.0
+    },
+    {
+      "player_id": 203932,
+      "name": "Aaron Gordon",
+      "games_played": 60,
+      "average_minutes": 31.0
+    },
+    {
+      "player_id": 1641000,
+      "name": "Jamal Cain",
+      "games_played": 12,
+      "average_minutes": 9.0
+    }
+  ]
+}

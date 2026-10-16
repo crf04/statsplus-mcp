@@ -1,0 +1,364 @@
+"""get_injuries, get_on_off and the Slate's injury counts (crf04/statsplus-mcp#70, crf04/statsplus#220).
+
+Run against the fixture /api: the 2026-04-10 report (CHA's Brandon Miller and DET's Jalen Duren Out, Cade
+Cunningham Questionable, Ron Holland II Available) and Denver's Jokic-off splits (Murray 946 minutes,
+Gordon 355).
+"""
+
+from __future__ import annotations
+
+import json
+from copy import deepcopy
+
+import httpx
+import pytest
+
+from fixture_api import FixtureTransport, load, strip_opening
+from parity import missing_from_text
+
+pytestmark = pytest.mark.anyio
+
+DATE = "2026-04-10"
+REPORT = "report time 2026-04-10T17:00:00-04:00, retrieved 2026-04-10T21:30:00+00:00"
+
+
+def text_of(result) -> str:
+    return result.content[0].text
+
+
+def lines_of(result) -> list[str]:
+    return strip_opening(text_of(result)).splitlines()
+
+
+def error(code: str, status: int = 503) -> FixtureTransport:
+    body = {"error": {"code": code, "message": "The upstream is not available."}}
+    return FixtureTransport(
+        {
+            "/injuries": lambda r: httpx.Response(status, json=body),
+            "/on_off": lambda r: httpx.Response(status, json=body),
+        }
+    )
+
+
+def injuries_with(mutate) -> FixtureTransport:
+    body = load("injuries-2026-04-10.json")
+    mutate(body)
+    return FixtureTransport({"/injuries": lambda r: httpx.Response(200, json=deepcopy(body))})
+
+
+def on_off_with(mutate) -> FixtureTransport:
+    body = load("on-off-den-jokic-off.json")
+    mutate(body)
+    return FixtureTransport({"/on_off": lambda r: httpx.Response(200, json=deepcopy(body))})
+
+
+# --- Slate injury counts ----------------------------------------------------
+
+
+async def test_slate_states_each_games_injury_counts_or_that_none_is_stored(call):
+    result = await call("get_slate", {"date": DATE})
+
+    first = lines_of(result)[0]
+    assert first == (
+        "2026-04-10 Slate: 2 games (DET @ CHA (final; injury report Out 2, Doubtful 0, Questionable 1, "
+        "Probable 0, Available 1), BOS @ WAS (final; no injury report stored))."
+    )
+    assert [g["injury_counts"] for g in result.structured_content["games"]] == [
+        {"Out": 2, "Doubtful": 0, "Questionable": 1, "Probable": 0, "Available": 1},
+        None,
+    ]
+    assert (
+        "Limit: No injury report is stored for 1 of 2 games (BOS @ WAS); that does not mean no one is hurt."
+        in text_of(result)
+    )
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_slate_from_a_backend_without_counts_says_nothing_about_injuries(call):
+    slate = load("slate-2026-04-10.json")
+    for game in slate["games"]:
+        del game["injury_counts"]
+    transport = FixtureTransport({"/games/slate": lambda r: httpx.Response(200, json=slate)})
+
+    result = await call("get_slate", {"date": DATE}, via=transport)
+
+    assert "injury" not in text_of(result).lower().replace("injuries or", "")
+    assert all("injury_counts" not in g for g in result.structured_content["games"])
+
+
+async def test_slate_description_no_longer_says_injuries_are_missing(server_for, transport):
+    tool = next(t for t in await server_for(transport).list_tools() if t.name == "get_slate")
+
+    assert "injuries or posted lines the backend lacks" not in tool.description
+    assert "Each game also carries its injury counts" in tool.description
+
+
+# --- get_injuries -----------------------------------------------------------
+
+
+async def test_injuries_lists_the_days_report_in_the_backends_order(call, transport):
+    result = await call("get_injuries", {"date": DATE})
+
+    assert lines_of(result) == [
+        "2026-04-10 official NBA injury report: 4 players listed.",
+        f"Brandon Miller (CHA): Out (Right knee soreness); {REPORT}.",
+        f"Jalen Duren (DET): Out (Left ankle sprain); {REPORT}.",
+        f"Cade Cunningham (DET): Questionable (Left knee soreness); {REPORT}.",
+        f"Ron Holland II (DET): Available; {REPORT}.",
+        "Limit: Statuses are the official NBA report's own words, not a prediction of who plays.",
+    ]
+    assert result.structured_content["injuries"][2] == {
+        "player": "Cade Cunningham",
+        "team": "DET",
+        "status": "Questionable",
+        "reason": "Left knee soreness",
+        "report_time": "2026-04-10T17:00:00-04:00",
+        "retrieved_at": "2026-04-10T21:30:00+00:00",
+        "stale": False,
+    }
+    assert transport.injuries_params() == [{"date": DATE}]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_injuries_for_a_team_resolves_a_nickname_and_filters(call, transport):
+    result = await call("get_injuries", {"date": DATE, "team": "Pistons"})
+
+    assert [line.split(":")[0] for line in lines_of(result)[1:4]] == [
+        "Jalen Duren (DET)",
+        "Cade Cunningham (DET)",
+        "Ron Holland II (DET)",
+    ]
+    assert lines_of(result)[0] == "2026-04-10 official NBA injury report for DET: 3 players listed."
+    assert transport.injuries_params() == [{"date": DATE, "team": "DET"}]
+
+
+async def test_injuries_without_a_date_asks_for_todays_eastern_date(call, transport):
+    await call("get_injuries", {})
+
+    assert transport.injuries_params() == [{"date": "2026-09-24"}]
+
+
+async def test_injuries_never_show_ids(call):
+    result = await call("get_injuries", {"date": DATE})
+
+    blob = text_of(result) + json.dumps(result.structured_content)
+    assert "game_id" not in blob and "player_id" not in blob and "0022501151" not in blob
+
+
+async def test_stale_entries_are_counted_in_the_limit_and_marked(call):
+    def stale(body):
+        body["injuries"][2]["stale"] = True
+        body["injuries"][3]["stale"] = True
+
+    result = await call("get_injuries", {"date": DATE}, via=injuries_with(stale))
+
+    lines = lines_of(result)
+    assert lines[3] == f"Cade Cunningham (DET): Questionable (Left knee soreness); {REPORT}, stale."
+    assert lines[2] == f"Jalen Duren (DET): Out (Left ankle sprain); {REPORT}."
+    assert (
+        "Limit: 2 of 4 entries are stale (stale means the game had not started and the stored report was last "
+        "retrieved more than 45 minutes ago (one missed 30-minute refresh)); state the retrieved time with "
+        "those statuses." in lines
+    )
+    assert [i["stale"] for i in result.structured_content["injuries"]] == [False, False, True, True]
+
+
+async def test_a_day_with_no_stored_report_is_an_empty_limit_not_a_clean_bill(call):
+    result = await call("get_injuries", {"date": "2026-04-11", "team": "DET"})
+
+    assert lines_of(result) == [
+        "2026-04-11 official NBA injury report for DET: no players listed.",
+        "Limit: Statuses are the official NBA report's own words, not a prediction of who plays.",
+        "Limit: No injury-report entries returned for 2026-04-11 and DET (no games, no report stored yet, or no "
+        "listed player); that does not mean no one is hurt.",
+    ]
+    assert result.structured_content["injuries"] == []
+
+
+async def test_a_team_with_no_entries_on_a_stored_day_is_not_called_a_missing_report(call):
+    # 2026-04-10 has a stored report (four entries) but none for BOS: the response cannot tell the two apart.
+    result = await call("get_injuries", {"date": DATE, "team": "BOS"})
+
+    assert lines_of(result)[0] == "2026-04-10 official NBA injury report for BOS: no players listed."
+    assert (
+        "Limit: No injury-report entries returned for 2026-04-10 and BOS (no games, no report stored yet, or "
+        "no listed player); that does not mean no one is hurt." in lines_of(result)
+    )
+    assert "No injury report is stored" not in text_of(result)
+
+
+@pytest.mark.parametrize("code", ["provider_unavailable", "query_timeout"])
+async def test_an_unavailable_report_is_data_to_state_not_an_error(call, code):
+    result = await call("get_injuries", {"date": DATE}, via=error(code))
+
+    assert not result.is_error
+    assert lines_of(result) == [
+        "2026-04-10 injury report: unavailable.",
+        f"Limit: The injury report is unavailable ({code}); say so, and do not infer that no one is injured.",
+    ]
+    assert result.structured_content["unavailable"] == code
+
+
+async def test_another_backend_error_is_a_tool_error(call):
+    result = await call("get_injuries", {"date": DATE}, via=error("invalid_token", 401))
+
+    assert result.is_error
+    assert "invalid_token" in text_of(result)
+
+
+async def test_an_unknown_team_is_refused_before_any_request(call, transport):
+    result = await call("get_injuries", {"date": DATE, "team": "Gotham"})
+
+    assert result.is_error
+    assert text_of(result).startswith('"Gotham" names no single NBA team. Pass one of: Atlanta Hawks (ATL)')
+    assert transport.requests == []
+
+
+# --- get_on_off -------------------------------------------------------------
+
+
+async def test_on_off_translates_names_to_ids_and_renders_every_teammate(call, transport):
+    result = await call("get_on_off", {"team": "Nuggets", "off": ["Nikola Jokic"]})
+
+    assert transport.paths() == ["/api/teams/DEN/season-minutes", "/api/on_off"]
+    assert transport.on_off_params() == [[("team", "DEN"), ("season", "2025-26"), ("off[]", "203999")]]
+    assert lines_of(result) == [
+        "DEN 2025-26 with Nikola Jokić off the floor (status ok, source pbpstats, cached "
+        "2026-04-10T18:00:00+00:00): 2 players with minutes.",
+        "Jamal Murray: minutes 946, possessions 1856, usage 29.62%; totals PTS 677, REB 112, AST 222, "
+        "3PM 75, FGA 493; per 36 PTS 25.76, REB 4.26, AST 8.45, 3PM 2.85, FGA 18.76.",
+        "Aaron Gordon: minutes 355, possessions 700, usage 18.4%; totals PTS 210, REB 95, AST 45, 3PM 20, "
+        "FGA 150; per 36 PTS 21.3, REB 9.63, AST 4.56, 3PM 2.03, FGA 15.21.",
+        "Limit: Per-36 rates are the backend's totals * 36 / minutes from PBPStats' whole-number minutes; no "
+        "minimum-minutes threshold is applied, so state each rate with its minutes.",
+    ]
+    murray = result.structured_content["players"][0]
+    assert murray["per36"] == {"PTS": 25.76, "REB": 4.26, "AST": 8.45, "3PM": 2.85, "FGA": 18.76}
+    assert murray["totals"] == {"PTS": 677, "REB": 112, "AST": 222, "3PM": 75, "FGA": 493}
+    assert (murray["minutes"], murray["possessions"], murray["usage"]) == (946, 1856, 29.62)
+    blob = text_of(result) + json.dumps(result.structured_content)
+    assert "player_id" not in blob and "203999" not in blob and "1627750" not in blob
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_on_off_sends_on_and_off_players_and_the_requested_season(call, transport):
+    result = await call(
+        "get_on_off",
+        {"team": "DEN", "on": ["Murray"], "off": ["Jokic", "Aaron Gordon"], "season": "2024-25"},
+    )
+
+    assert transport.paths() == ["/api/teams/DEN/season-minutes", "/api/on_off"]
+    # The roster read serves only the Backtest seasons, so it takes the default; the split keeps 2024-25.
+    assert dict(transport.requests[0].url.params) == {}
+    assert transport.on_off_params() == [
+        [
+            ("team", "DEN"),
+            ("season", "2024-25"),
+            ("on[]", "1627750"),
+            ("off[]", "203999"),
+            ("off[]", "203932"),
+        ]
+    ]
+    assert lines_of(result)[0] == (
+        "DEN 2024-25 with Jamal Murray on the floor and Nikola Jokić and Aaron Gordon off the floor "
+        "(status ok, source pbpstats, cached 2026-04-10T18:00:00+00:00): no player with minutes."
+    )
+    assert "Limit: No teammate has minutes in this lineup state." in lines_of(result)
+
+
+async def test_a_backtest_season_also_picks_that_seasons_roster(call, transport):
+    await call("get_on_off", {"team": "DEN", "off": ["Jokic"], "season": "2026-27"})
+
+    assert dict(transport.requests[0].url.params) == {"season": "2026-27"}
+    assert transport.on_off_params() == [[("team", "DEN"), ("season", "2026-27"), ("off[]", "203999")]]
+
+
+async def test_an_ambiguous_name_asks_which_player_and_fetches_nothing(call, transport):
+    result = await call("get_on_off", {"team": "DEN", "on": ["Jamal"], "off": ["Jokic"]})
+
+    assert lines_of(result) == [
+        '"Jamal" matches 2 players. Ask the user which one they mean:',
+        "- Jamal Cain (DEN)",
+        "- Jamal Murray (DEN)",
+    ]
+    assert result.structured_content["needs_choice"] == [
+        {"name": "Jamal Cain", "team": "DEN"},
+        {"name": "Jamal Murray", "team": "DEN"},
+    ]
+    assert transport.paths() == ["/api/teams/DEN/season-minutes"]
+
+
+async def test_a_name_off_the_roster_is_a_limit_with_close_names(call, transport):
+    result = await call("get_on_off", {"team": "DEN", "off": ["Aaron Gordan"]})
+
+    assert lines_of(result) == [
+        "Limit: Couldn't resolve Aaron Gordan to a player on DEN's 2025-26 roster (players appear once "
+        "they've logged a game); nothing was fetched.",
+        "DEN players with close names in 2025-26: Aaron Gordon.",
+    ]
+    assert transport.paths() == ["/api/teams/DEN/season-minutes"]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"team": "DEN"}, "Name at least one player in `on` or `off`."),
+        (
+            {"team": "DEN", "on": ["Murray"], "off": ["Jamal Murray"]},
+            "A player cannot be both on and off the floor.",
+        ),
+        ({"team": "Gotham", "off": ["Murray"]}, '"Gotham" names no single NBA team.'),
+    ],
+)
+async def test_an_invalid_lineup_is_refused_with_a_reason(call, transport, arguments, message):
+    result = await call("get_on_off", arguments)
+
+    assert result.is_error
+    assert text_of(result).startswith(message)
+    assert "/api/on_off" not in transport.paths()
+
+
+async def test_more_than_the_backends_caps_is_refused(server_for, transport):
+    tool = next(t for t in await server_for(transport).list_tools() if t.name == "get_on_off")
+
+    properties = tool.input_schema["properties"]
+    assert (properties["on"]["anyOf"][0]["maxItems"], properties["off"]["anyOf"][0]["maxItems"]) == (5, 15)
+
+
+async def test_a_stale_split_says_which_cached_copy_it_is(call):
+    def stale(body):
+        body["stale"] = True
+        body["cached_at"] = "2026-04-09T18:00:00+00:00"
+
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(stale))
+
+    assert "(status ok, source pbpstats, cached 2026-04-09T18:00:00+00:00, stale)" in lines_of(result)[0]
+    assert (
+        "Limit: Stale: PBPStats could not be refreshed, so this is the copy cached at "
+        "2026-04-09T18:00:00+00:00; state that date next to these numbers." in lines_of(result)
+    )
+    assert result.structured_content["stale"] is True
+
+
+async def test_an_unavailable_split_returns_no_numbers_and_says_so(call):
+    def unavailable(body):
+        body.update(status="unavailable", cached_at=None, players=[])
+
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(unavailable))
+
+    assert not result.is_error
+    assert lines_of(result)[0] == "DEN 2025-26 with Nikola Jokić off the floor: unavailable."
+    assert (
+        "Limit: On/off splits are unavailable (PBPStats could not be reached and no cached copy exists); say "
+        "so and do not estimate them." in lines_of(result)
+    )
+    assert result.structured_content["players"] == []
+    assert result.structured_content["status"] == "unavailable"
+
+
+async def test_the_new_tools_are_read_only_and_say_what_they_cannot_answer(server_for, transport):
+    tools = {t.name: t for t in await server_for(transport).list_tools()}
+
+    for name in ("get_injuries", "get_on_off"):
+        assert tools[name].annotations.read_only_hint is True
+        assert "Cannot answer: picks, predictions or probabilities" in tools[name].description

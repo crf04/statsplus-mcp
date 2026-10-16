@@ -37,9 +37,10 @@ _DESCRIPTION = (
     "Diet in that Base, largest share first, with the opponent's rank on a 1-30 scale where 30 = allows the "
     "most and its % vs league for that slice's points row, then the Base's top slice with the opponent's "
     "metric and rank, and {chain} A low-confidence score is excluded and counted. `date` is the Slate date "
-    "(YYYY-MM-DD, US Eastern); omit it for today. Cannot answer: picks, predictions or probabilities; "
-    "injuries or posted lines the backend lacks; per-player detail (use get_matchup) or game logs (use "
-    "query_game_logs)."
+    "(YYYY-MM-DD, US Eastern); omit it for today. Each game also carries its injury counts: how many players "
+    "the official NBA injury report lists as Out, Doubtful, Questionable, Probable and Available, or that no "
+    "report is stored yet (name them with get_injuries). Cannot answer: picks, predictions or probabilities; "
+    "posted lines the backend lacks; per-player detail (use get_matchup) or game logs (use query_game_logs)."
 )
 CHAIN_SHEET = "`row`, the exact reference to pass to query_game_logs' `vs` (same metric and scale)."
 CHAIN_NEAREST = (
@@ -135,6 +136,8 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
         key=lambda e: (e["score"]["value"], e["player"] or ""),
     )[:BOTTOM_PLAYERS]
 
+    if any("injury_counts" in g for g in games):
+        limits += _injury_limits(games)
     limits += [
         f"Top {TOP_PLAYERS} players by favourable and bottom {BOTTOM_PLAYERS} by unfavourable Season points "
         "(PTS) Matchup Score; a score of exactly 0 is in neither; other markets are not ranked on the Slate "
@@ -215,6 +218,20 @@ def _player(
     }
 
 
+def _injury_limits(games: list[dict[str, Any]]) -> list[str]:
+    unstored = [game_label(g) for g in games if g.get("injury_counts") is None]
+    limits = [
+        "Injury counts are players listed on the official NBA injury report by status; they say nothing "
+        "about who plays (name the players with get_injuries)."
+    ]
+    if unstored:
+        limits.append(
+            f"No injury report is stored for {len(unstored)} of {len(games)} games ({', '.join(unstored)}); "
+            "that does not mean no one is hurt."
+        )
+    return limits
+
+
 def _matchup_reads(
     blocks: list[dict[str, Any] | None],
 ) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any] | None]]:
@@ -256,6 +273,10 @@ def _game(game: dict[str, Any], reads: dict[str, Any] | None) -> dict[str, Any]:
     # Its Matchup's reads (_matchup_reads); absent when that Matchup failed or sent no block.
     if reads is not None:
         out["matchup_provenance"] = reads
+    # Listed players per status from the stored official report (crf04/statsplus#220): null when no
+    # report is stored for the game; absent from a backend that does not send it yet.
+    if "injury_counts" in game:
+        out["injury_counts"] = game["injury_counts"]
     return out
 
 
@@ -278,7 +299,7 @@ def _driver(full: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def _lines(d: dict[str, Any]) -> list[str]:
     games = ", ".join(
-        f"{g['label']}{' ' + g['tip'] if g['tip'] else ''} ({g['state']}{', ' + g['classification'] if g.get('classification') else ''})"
+        f"{g['label']}{' ' + g['tip'] if g['tip'] else ''} ({g['state']}{', ' + g['classification'] if g.get('classification') else ''}{_injury_text(g)})"
         for g in d["games"]
     )
     lines = [
@@ -304,6 +325,15 @@ def _lines(d: dict[str, Any]) -> list[str]:
         lines.append("No unfavourable Matchup Scores.")
     lines += _player_lines(d["bottom"])
     return lines + limit_lines(d["limits"])
+
+
+def _injury_text(game: dict[str, Any]) -> str:
+    if "injury_counts" not in game:
+        return ""
+    counts = game["injury_counts"]
+    if counts is None:
+        return "; no injury report stored"
+    return "; injury report " + ", ".join(f"{status} {n}" for status, n in counts.items())
 
 
 def _player_lines(entries: list[dict[str, Any]]) -> list[str]:
