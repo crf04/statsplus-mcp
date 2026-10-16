@@ -29,6 +29,7 @@ set on purpose so that tests can pin behavior:
 | `slate-2026-04-10.json` | `GET /api/games/slate?date=2026-04-10` |
 | `matchup-0022501151.json` | `GET /api/games/matchup?game_id=0022501151` (DET @ CHA, historical mode) |
 | `matchup-0022501152.json` | `GET /api/games/matchup?game_id=0022501152` (BOS @ WAS, historical mode) |
+| `matchup-injuries-0022501151.json` | `GET /api/games/matchup?game_id=0022501151` as a scheduled `current`-mode game with an `injuries` block (not served by default: tests set `FixtureTransport.matchups`, see below) |
 | `game-logs-cade-cunningham.json` | `GET /api/games/game_logs` (the same body for any player the transport resolves, as the backend does: an exact case-insensitive `players.json` name, else the closest at difflib cutoff 0.8) |
 | `matchup-unscheduled-cade-cunningham-cha.json` | `GET /api/matchups/unscheduled?player_name=Cade Cunningham&opponent=CHA` |
 | `matchup-unscheduled-det-cha.json` | `GET /api/matchups/unscheduled?team=DET&opponent=CHA` |
@@ -194,3 +195,11 @@ The two Draft Target fixtures (crf04/statsplus-mcp#10) follow the backend's
   `details: {season, published_season, stream}`, built in the tests.
 - The test transport answers the preview only for `POST`, and any other team's
   roster with `404 resource_not_found`.
+
+The injuries Matchup fixture (crf04/statsplus#219) is `matchup-0022501151.json` in `current` mode (player pool
+source, `experience.sections.injuries` available with `context: current`) plus the `injuries` block from
+statsplus-backend `docs/API_DOCUMENTATION.md` at `94334c49` (the `nba_official` example). DET: Cade Cunningham
+is Questionable and badged (`injury_badge_ref`), Jalen Duren is Out and matched, so he has no `players` row,
+and Ron Holland II is printed `Available` (`canonical_status: null`, no badge). CHA: Brandon Miller is Out
+with `canonical_player_id: null`. The entry ids and PDF URL are shaped like the documentation's; the
+tests check none reaches a result.

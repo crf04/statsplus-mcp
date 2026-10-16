@@ -48,7 +48,9 @@ _INSTRUCTIONS = (
     "query_game_logs before searching the web. "
     "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
     "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
-    "mean. Limits come back as data: say them in the same sentence as the number. {age}{answer}The "
+    "mean. Limits come back as data: say them in the same sentence as the number. "
+    "get_matchup carries each player's status on the official NBA injury report for a scheduled game (the "
+    "Slate does not); when a player has one, state it in your opening sentence. {age}{answer}The "
     "statsplus://vocabulary resource has the glossary and filter table."
 )
 DATA_AGE = (

@@ -343,3 +343,47 @@ def matchup_limits(matchup: dict[str, Any]) -> list[str]:
                     "(hindsight)."
                 )
     return limits
+
+
+# --- the NBA's official injury report (crf04/statsplus#219) ---------------------------------------
+
+
+@dataclass
+class InjuryReport:
+    """A usable injury block (`fresh` or `stale`) read from a Matchup, entries grouped by team tricode."""
+
+    stale: bool
+    pregame: bool
+    historical: bool
+    teams: dict[str, list[dict[str, Any]]]
+
+
+def injury_report(matchup: dict[str, Any]) -> InjuryReport | None:
+    """The report the Matchup carries, or None when it has none to state (unavailable, disabled, absent)."""
+
+    block = matchup.get("injuries") or {}
+    if block.get("status") not in ("fresh", "stale"):
+        return None
+    experience = matchup.get("experience") or {}
+    historical = experience.get("mode") == "historical"
+    context = ((experience.get("sections") or {}).get("injuries") or {}).get("context")
+    return InjuryReport(
+        stale=block["status"] == "stale",
+        pregame=historical or context == "pregame",
+        historical=historical,
+        teams={t.get("tricode"): t.get("entries") or [] for t in block.get("teams") or []},
+    )
+
+
+def injury_status(entry: dict[str, Any]) -> str | None:
+    return entry.get("canonical_status") or entry.get("raw_status")
+
+
+def listed_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The entries that are an injury listing: a row the report prints as `Available` is not."""
+
+    return [e for e in entries if injury_status(e) and injury_status(e) != "Available"]
+
+
+def injury_words(status: str, reason: str | None) -> str:
+    return f"{status} ({reason})" if reason else status

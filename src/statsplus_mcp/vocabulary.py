@@ -645,7 +645,8 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         "",
         '- Picks, predictions or probabilities ("will he hit the over?"). CourtAI reports facts; give the'
         " facts and decline the pick.",
-        "- Injuries, posted lines or Last 15 defense for past Slates when the backend has none.",
+        "- Posted lines or Last 15 defense for past Slates when the backend has none.",
+        "- Injuries on the Slate: only a scheduled game's Matchup carries the official NBA injury report.",
         "- Opponent ranks as of a past date: game-log opponent ranks use the whole season as of today.",
         "- Each game's opponent rank: the backend does not report it.",
         "- Creating, editing or saving Targets, or sweeping and ranking many Draft Targets: a Backtest reads one"
