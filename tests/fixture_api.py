@@ -195,6 +195,8 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             return _injuries(request)
         if path == "/on_off":
             return _on_off(request)
+        if path == "/injury_scenarios":
+            return _injury_scenarios(request)
         if path == "/teams/CHA/season-minutes":
             return httpx.Response(200, json=load("teams-season-minutes-cha.json"))
         return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": "unknown"}})
@@ -218,6 +220,11 @@ class FixtureTransport(httpx.AsyncBaseTransport):
         """The query of every /injuries request, in order."""
 
         return [dict(r.url.params) for r in self.requests if r.url.path == "/api/injuries"]
+
+    def injury_scenarios_params(self) -> list[dict[str, str]]:
+        """The query of every /injury_scenarios request, in order."""
+
+        return [dict(r.url.params) for r in self.requests if r.url.path == "/api/injury_scenarios"]
 
     def paths(self) -> list[str]:
         return [r.url.path for r in self.requests]
@@ -278,6 +285,27 @@ def _injuries(request: httpx.Request) -> httpx.Response:
             "injuries": entries if params["date"] == body["date"] else [],
         },
     )
+
+
+def _injury_scenarios(request: httpx.Request) -> httpx.Response:
+    """`GET /api/injury_scenarios?date=&game_id=&player=`: the fixture scenarios for 2026-04-10, filtered by
+    `game_id` and by `player` (an exact case-insensitive full name, as the backend matches); any other date
+    has no stored report (`scenarios: []`)."""
+
+    params = request.url.params
+    if "date" not in params:
+        message = "The injury scenarios date must use YYYY-MM-DD."
+        return httpx.Response(400, json={"error": {"code": "invalid_input", "message": message}})
+    body = load("injury-scenarios-2026-04-10.json")
+    wanted = params.get("player")
+    scenarios = [
+        s
+        for s in body["scenarios"]
+        if params["date"] == body["date"]
+        and params.get("game_id", s["injured"]["game_id"]) == s["injured"]["game_id"]
+        and (wanted is None or wanted.casefold() == s["injured"]["player"].casefold())
+    ]
+    return httpx.Response(200, json={"date": params["date"], "scenarios": scenarios})
 
 
 def _on_off(request: httpx.Request) -> httpx.Response:

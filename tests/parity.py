@@ -32,6 +32,16 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "last_n": (r"\b[Ll]ast {v}\b",),
     "low": (r"(?<![\d.]){v}-\d+ minutes",),
     "high": (r"-{v} minutes",),
+    "flagged_spots": (r"(?<![\d.]){v} flagged spots?\b",),
+    "beat": (r"\bin {v} of \d+ games\b",),
+    "teammates": (r"(?<![\d.]){v} rotation teammates?\b",),
+    "scored_rows": (r"(?<![\d.]){v} scored rows\b",),
+    "flagged_rows": (r"(?<![\d.]){v} flagged\b",),
+    "insufficient_rows": (r"(?<![\d.]){v} insufficient\b",),
+    "incomplete_rows": (r"(?<![\d.]){v} without complete on/off evidence\b",),
+    "unflagged_rows": (r"(?<![\d.]){v} not flagged\b",),
+    "on_floor_minutes": (r"(?<![\d.]){v} on-floor minutes\b",),
+    "off_floor_minutes": (r"(?<![\d.]){v} off-floor minutes\b",),
     "player_games": (r"(?<![\d.]){v} player-games\b",),
 }
 
