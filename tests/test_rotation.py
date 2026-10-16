@@ -76,7 +76,7 @@ async def test_a_team_lists_each_games_starters_then_the_backends_biggest_minute
     lines = strip_opening(text_of(result)).splitlines()
     assert lines[:4] == [
         "DET rotation, 2025-26 regular season, last 5 team games with rotation data.",
-        "Starters by game, newest first:",
+        "Starters are the team's own games: its last 5 games with rotation data, newest first:",
         "- 2026-04-12 DET @ CHA: Cade Cunningham, Ausar Thompson, Jalen Duren, Tobias Harris, Duncan Robinson",
         "- 2026-04-10 DET vs. BOS: Cade Cunningham, Ausar Thompson, Jalen Duren, Tobias Harris, Caris LeVert",
     ]
@@ -295,3 +295,33 @@ async def test_the_backends_unknown_player_404_is_not_called_missing_season_data
         "CourtAI has no player Nobody with rotation data; check the name or use 'Name (TEAM)'."
     )
     assert result.structured_content == {"not_found": "Nobody"}
+
+
+async def test_a_two_second_appearance_is_a_game_played_not_a_dnp(call):
+    body = load("rotation-player-ron-holland-ii.json")
+    body["games"][0] = {
+        **body["games"][0],
+        "closed": True,
+        "stints": [
+            {"in": {"period": 4, "clock": "0:02"}, "out": {"period": 4, "clock": "0:00"}, "minutes": 0.0}
+        ],
+    }
+    via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
+    result = await call("get_rotation", {"player": "Ron Holland II"}, via=via)
+    lines = text_of(result).splitlines()
+    index = lines.index(
+        "- 2026-04-12 DET @ CHA: bench, 0.0 min, closed; by period Q1 0.0, Q2 0.0, Q3 0.0, Q4 0.0, OT 0.0"
+    )
+    assert lines[index + 1] == "  Stints: Q4 0:02 to Q4 0:00 (0.0 min)"
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_the_team_text_defines_the_starters_and_the_per_player_windows(call):
+    text = text_of(await call("get_rotation", {"team": "DET"}))
+    assert "Starters are the team's own games: its last 5 games with rotation data, newest first:" in text
+    assert (
+        "Minute changes are per player, each over his own windows (they are not the games above). Players "
+        "listed were on the team's box score in at least one of those games. Recent = up to his last 5 "
+        "games for DET that list him, where a DNP or inactive counts as 0 minutes; season = all his games, "
+        "every team included." in text
+    )

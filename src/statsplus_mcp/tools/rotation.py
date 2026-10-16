@@ -165,7 +165,7 @@ def _player_output(body: dict[str, Any]) -> ToolOutput:
         "Recent games, newest first:",
     ]
     for game in games:
-        if game["minutes"] == 0:
+        if game["minutes"] == 0 and not game["stints"]:
             lines.append(f"- {game['game_date']} {game['matchup']}: did not play ({game['minutes']} min)")
             continue
         role = "started" if game["started"] else "bench"
@@ -174,9 +174,11 @@ def _player_output(body: dict[str, Any]) -> ToolOutput:
             f"{', closed' if game['closed'] else ''}; by period {_periods(game['minutes_by_period'])}"
         )
         lines.append(line)
-        lines.append(
-            "  Stints: " + "; ".join(f"{s['in']} to {s['out']} ({s['minutes']} min)" for s in game["stints"])
-        )
+        if game["stints"]:
+            lines.append(
+                "  Stints: "
+                + "; ".join(f"{s['in']} to {s['out']} ({s['minutes']} min)" for s in game["stints"])
+            )
     return ToolOutput(data, lines)
 
 
@@ -196,10 +198,13 @@ def _team_output(body: dict[str, Any]) -> ToolOutput:
     lines = [
         f"{body['team']} rotation, {body['season']} regular season, last {body['last_n']} team games "
         "with rotation data.",
-        "Starters by game, newest first:",
+        f"Starters are the team's own games: its last {body['last_n']} games with rotation data, newest first:",
         *(f"- {g['game_date']} {g['matchup']}: {', '.join(g['starters'])}" for g in games),
-        "Minute changes, recent vs season, largest change first (the order CourtAI gives). Per game minutes; "
-        "started = box-score starter; closed = on court at the end of the fourth quarter:",
+        "Minute changes are per player, each over his own windows (they are not the games above). Players "
+        "listed were on the team's box score in at least one of those games. Recent = up to his last "
+        f"{body['last_n']} games for {body['team']} that list him, where a DNP or inactive counts as 0 minutes; "
+        "season = all his games, every team included. Minutes are per game; started = box-score starter; "
+        "closed = on court at the end of the fourth quarter. Largest change first (the order CourtAI gives):",
     ]
     for p in players:
         recent, whole = p["recent"], p["season_summary"]
