@@ -289,7 +289,7 @@ def _injuries(request: httpx.Request) -> httpx.Response:
 
 def _injury_scenarios(request: httpx.Request) -> httpx.Response:
     """`GET /api/injury_scenarios?date=&game_id=&player=`: the fixture scenarios for 2026-04-10, filtered by
-    `game_id` and by `player` (an exact case-insensitive full name, as the backend matches); any other date
+    `game_id` and by `player` (a full name, case-insensitive, or the player id; surrounding whitespace is stripped, as the backend does); any other date
     has no stored report (`scenarios: []`)."""
 
     params = request.url.params
@@ -297,13 +297,17 @@ def _injury_scenarios(request: httpx.Request) -> httpx.Response:
         message = "The injury scenarios date must use YYYY-MM-DD."
         return httpx.Response(400, json={"error": {"code": "invalid_input", "message": message}})
     body = load("injury-scenarios-2026-04-10.json")
-    wanted = params.get("player")
+    wanted = (params.get("player") or "").strip() or None
     scenarios = [
         s
         for s in body["scenarios"]
         if params["date"] == body["date"]
         and params.get("game_id", s["injured"]["game_id"]) == s["injured"]["game_id"]
-        and (wanted is None or wanted.casefold() == s["injured"]["player"].casefold())
+        and (
+            wanted is None
+            or wanted.casefold() == s["injured"]["player"].casefold()
+            or wanted == str(s["injured"]["player_id"])
+        )
     ]
     return httpx.Response(200, json={"date": params["date"], "scenarios": scenarios})
 

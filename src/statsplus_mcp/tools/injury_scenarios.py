@@ -11,16 +11,17 @@ in the same line as the number they qualify. Game and player ids never reach a r
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
-from statsplus_mcp.resolve import game_label, resolve_game
+from statsplus_mcp.resolve import Candidate, game_label, needs_choice_lines, resolve_game, resolve_player
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.vocabulary import percent_text
 
 DESCRIPTION = (
     "Injury Scenarios for one Slate date (YYYY-MM-DD, US Eastern; omit for today), optionally for one `game` "
-    "(e.g. 'DET @ CHA') or one injured `player` (full name as the report spells it): for each player the "
+    "(e.g. 'DET @ CHA') or one injured `player` (a name or part of one; namesakes come back as needs_choice): for each player the "
     "official report lists as Questionable, Doubtful or Out, how each rotation teammate (15+ minutes a game) "
     "has produced in games the injured player missed and in minutes with him off the floor (PBPStats on/off), "
     "against the teammate's baseline with him. Questionable and Doubtful players get a 'plays' and a 'sits' "
@@ -41,6 +42,10 @@ READING = (
     "one line per injured player. State the player's status and report time. End by offering one next step. "
     "Under 200 words unless the user asks for more."
 )
+# Text plus structuredContent must stay under the 150,000-character result cap (results.MAX_RESULT_CHARS);
+# whole games are kept in order until the next would pass this budget.
+BUDGET = 100_000
+SCENARIO_STATUSES = ("Out", "Doubtful", "Questionable")
 UNAVAILABLE_CODES = frozenset({"provider_unavailable", "query_timeout"})
 RULES = [
     "A flag means the full-game split and the on/off per-36 split both moved at least 10% the same way against "
@@ -50,6 +55,7 @@ RULES = [
 ]
 ROW_LIMIT_WORDS = {
     "no_line": "no posted line for this market today",
+    "insufficient": "insufficient (under 3 games without him or under 150 off-floor minutes, so never flagged)",
     "stale_report": "the injury report is stale (not refreshed for over 45 minutes before tip-off)",
     "no_baseline": "no baseline with him to compare against",
     "on_off_stale": "the on/off split is a stale cached copy",
@@ -99,15 +105,16 @@ def _context(rows: list[dict[str, Any]], teammate: int) -> dict[str, dict[str, A
     return context
 
 
-def _spot(row: dict[str, Any], injured: dict[str, Any], sits_rows: list[dict[str, Any]]) -> dict[str, Any]:
+def _evidence(row: dict[str, Any]) -> dict[str, Any]:
+    """One scored row's figures as the backend gave them; a row with no shift (insufficient or incomplete) has
+    `shift: None`, and a figure it lacks is None."""
+
     baseline, without, off = row["baseline"], row["without"], row["off_floor"]
-    shift = row["shift"]
+    shift = row.get("shift")
     line = row.get("line")
     return {
         "teammate": row["player"],
         "market": row["market"],
-        "injured": injured["player"],
-        "status": injured["status"],
         "with_him": {
             "avg": baseline["avg"],
             "games": baseline["games"],
@@ -122,12 +129,25 @@ def _spot(row: dict[str, Any], injured: dict[str, Any], sits_rows: list[dict[str
             "off_floor_minutes": off["minutes"],
             "season_span": off["season_span"],
         },
-        "shift": {"full_game": shift["full_game"], "on_off_per36": shift["on_off_per36"]},
+        "shift": None
+        if shift is None
+        else {"full_game": shift["full_game"], "on_off_per36": shift["on_off_per36"]},
         "line": None
         if line is None
         else {"value": line["value"], "source": line["source"], "beat": line["beat"], "of": line["of"]},
-        "context": _context(sits_rows, row["player_id"]),
         "limits": [_words(ROW_LIMIT_WORDS, code) for code in row.get("limits") or []],
+    }
+
+
+def _spot(row: dict[str, Any], injured: dict[str, Any], sits_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    evidence = _evidence(row)
+    limits = evidence.pop("limits")
+    return {
+        **evidence,
+        "injured": injured["player"],
+        "status": injured["status"],
+        "context": _context(sits_rows, row["player_id"]),
+        "limits": limits,
     }
 
 
@@ -162,6 +182,7 @@ def _scenario(entry: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any
     if branches:
         summary["teammates"] = len({r["player_id"] for r in sits})
         summary["tally"] = _tally(scored)
+        summary["other_rows"] = [_evidence(r) for r in scored if not r["flagged"]]
     return summary, spots
 
 
@@ -170,17 +191,23 @@ def _label_games(slate: dict[str, Any] | None) -> dict[str, str]:
 
 
 def _group(body: dict[str, Any], labels: dict[str, str], date: str) -> list[dict[str, Any]]:
+    """The scenarios grouped by game id, then labelled: by the Slate, else by the injured players' teams."""
+
     games: dict[str, dict[str, Any]] = {}
+    teams: dict[str, set[str]] = {}
     for entry in body.get("scenarios") or []:
         injured = entry["injured"]
-        label = labels.get(str(injured["game_id"])) or f"{injured['team']} game"
+        key = str(injured["game_id"])
         game = games.setdefault(
-            label, {"game": label, "date": date, "flagged_spots": 0, "spots": [], "scenarios": []}
+            key, {"game": None, "date": date, "flagged_spots": 0, "spots": [], "scenarios": []}
         )
+        teams.setdefault(key, set()).add(injured["team"])
         summary, spots = _scenario(entry)
         game["scenarios"].append(summary)
         game["spots"] += spots
         game["flagged_spots"] += len(spots)
+    for key, game in games.items():
+        game["game"] = labels.get(key) or f"{' / '.join(sorted(teams[key]))} game"
     # Games with flagged spots lead; the Slate's order (the backend's) holds within each group.
     return sorted(games.values(), key=lambda g: g["flagged_spots"] == 0)
 
@@ -209,20 +236,37 @@ async def run(api: StatsPlusAPI, date: str, game: str | None, player: str | None
             slate = await api.slate(date)
         except APIError:
             unnamed = True
+    asked = None
+    if player:
+        resolved = await _resolve_player(api, date, player)
+        if isinstance(resolved, ToolOutput):
+            return resolved
+        player, asked = resolved
     try:
-        body = await api.injury_scenarios(date, game_id, player)
+        body = await api.injury_scenarios(date, game_id, asked)
     except APIError as error:
         if error.code not in UNAVAILABLE_CODES:
             raise
         return _unavailable(date, error)
 
     day = body.get("date") or date
-    games = _group(body, _label_games(slate), day)
-    flagged = sum(g["flagged_spots"] for g in games)
-    scenarios = sum(len(g["scenarios"]) for g in games)
+    groups = _group(body, _label_games(slate), day)
+    flagged = sum(g["flagged_spots"] for g in groups)
+    scenarios = sum(len(g["scenarios"]) for g in groups)
+    games, omitted, counts_only = _fit(groups)
     limits = list(RULES)
     if unnamed:
-        limits.append("The Slate could not be read, so games are named by the injured player's team.")
+        limits.append("The Slate could not be read, so games are named by the injured players' teams.")
+    if counts_only:
+        limits.append(
+            f"The result is too large for per-row detail on {counts_only}: its unflagged and insufficient "
+            "rows are counts only; call again with `player=` for their rows."
+        )
+    if omitted:
+        limits.append(
+            f"{len(omitted)} of {len(groups)} games are left out to keep the result within its size limit; "
+            "call again with `game=` or `player=` for them."
+        )
     present = {
         code
         for entry in body.get("scenarios") or []
@@ -238,13 +282,12 @@ async def run(api: StatsPlusAPI, date: str, game: str | None, player: str | None
                 + ("; the scheduled warm fills it, so ask again later" if code == "on_off_not_warmed" else "")
                 + "."
             )
-    if not games:
+    if not groups:
         limits.append(
             f"No Injury Scenario for {day}"
             + (f" and {game_name}" if game_name else "")
             + (f" and {player}" if player else "")
             + ": nobody matching is listed Questionable, Doubtful or Out, or no report is stored yet"
-            + ("; a player is matched by his full name as the report spells it" if player else "")
             + ". That does not mean no one is hurt."
         )
     data: dict[str, Any] = {
@@ -254,8 +297,11 @@ async def run(api: StatsPlusAPI, date: str, game: str | None, player: str | None
         "players": scenarios,
         "flagged_spots": flagged,
         "games": games,
+        "omitted": omitted,
         "limits": limits,
     }
+    if not omitted:
+        del data["omitted"]
     data = {key: value for key, value in data.items() if value is not None}
     return read_from(body, ToolOutput(data, _lines(data) + limit_lines(limits), reading=READING))
 
@@ -274,6 +320,52 @@ def _no_such_game(game: str, date: str, slate: dict[str, Any], candidates: list[
     return read_from(slate, ToolOutput(data, lines))
 
 
+def _view(game: dict[str, Any], detail: bool) -> dict[str, Any]:
+    """The game as returned: with every unflagged row's figures (`detail`) or only the tallies."""
+
+    scenarios = [{k: v for k, v in sc.items() if detail or k != "other_rows"} for sc in game["scenarios"]]
+    return {**game, "scenarios": scenarios}
+
+
+def _size(game: dict[str, Any]) -> int:
+    return len("\n".join(_game_lines(game))) + len(json.dumps(game))
+
+
+def _fit(groups: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
+    """Whole games, flagged first, until the next would pass the budget; the rest are named, not rendered.
+
+    The first game is always kept (counts only, if its rows do not fit) so an answer is never empty.
+    """
+
+    shown: list[dict[str, Any]] = []
+    used = 0
+    counts_only: list[str] = []
+    for index, group in enumerate(groups):
+        view = _view(group, True)
+        if used + _size(view) > BUDGET and not shown:
+            view = _view(group, False)
+            counts_only.append(group["game"])
+        if shown and used + _size(view) > BUDGET:
+            rest = groups[index:]
+            omitted = [
+                {"game": g["game"], "flagged_spots": g["flagged_spots"], "players": len(g["scenarios"])}
+                for g in rest
+            ]
+            return shown, omitted, ", ".join(counts_only)
+        used += _size(view)
+        shown.append(view)
+    return shown, [], ", ".join(counts_only)
+
+
+def _game_lines(game: dict[str, Any]) -> list[str]:
+    lines = [f"{game['game']}, {game['date']}: {_plural(game['flagged_spots'], 'flagged spot')}."]
+    lines += [_spot_line(s) for s in game["spots"]]
+    for scenario in game["scenarios"]:
+        lines.append(_scenario_line(scenario))
+        lines += [_row_line(r) for r in scenario.get("other_rows") or []]
+    return lines
+
+
 def _lines(d: dict[str, Any]) -> list[str]:
     scope = "".join(f" for {d[key]}" for key in ("game", "player") if key in d)
     if not d["games"]:
@@ -283,10 +375,48 @@ def _lines(d: dict[str, Any]) -> list[str]:
         f"{_plural(d['flagged_spots'], 'flagged spot')}."
     ]
     for game in d["games"]:
-        lines.append(f"{game['game']}, {game['date']}: {_plural(game['flagged_spots'], 'flagged spot')}.")
-        lines += [_spot_line(s) for s in game["spots"]]
-        lines += [_scenario_line(s) for s in game["scenarios"]]
+        lines += _game_lines(game)
+    for left in d.get("omitted", []):
+        lines.append(
+            f"Left out for size: {left['game']}, {_plural(left['flagged_spots'], 'flagged spot')}, "
+            f"{left['players']} players; call get_injury_scenarios again with game or player for it."
+        )
     return lines
+
+
+def _span(span: str | None) -> str:
+    return f" ({span})" if span else ""
+
+
+def _avg(value: Any) -> str:
+    return "n/a" if value is None else _num(value)
+
+
+def _row_line(r: dict[str, Any]) -> str:
+    """An unflagged scored row, compactly: the same figures as a spot, never dropped for being unflagged."""
+
+    w, wo, off, shift = r["with_him"], r["without"], r["off_floor"], r["shift"]
+    parts = [
+        f"{r['teammate']} {r['market']}, not flagged: "
+        f"avg {_avg(wo['avg'])} in {wo['games']} games without him{_span(wo['season_span'])} vs "
+        f"{_avg(w['avg'])} in {w['games']} games with him{_span(w['season_span'])}",
+        f"per 36 {_avg(off['per36'])} in {off['off_floor_minutes']} off-floor minutes{_span(off['season_span'])} vs "
+        f"{_avg(w['per36'])} in {w['on_floor_minutes']} on-floor minutes{_span(w['on_floor_season_span'])}",
+    ]
+    if shift:
+        parts.append(
+            f"shifts {percent_text(shift['full_game'])} full-game and {percent_text(shift['on_off_per36'])} on/off"
+        )
+    if r["line"]:
+        parts.append(_line_text(r["line"]))
+    parts += r["limits"]
+    return "; ".join(parts) + "."
+
+
+def _line_text(line: dict[str, Any]) -> str:
+    return (
+        f"beat {_num(line['value'])} ({line['source']}) in {line['beat']} of {line['of']} games without him"
+    )
 
 
 def _condition(s: dict[str, Any]) -> str:
@@ -310,9 +440,7 @@ def _spot_line(s: dict[str, Any]) -> str:
         f"{percent_text(shift['on_off_per36'])}",
     ]
     if line:
-        parts.append(
-            f"beat {_num(line['value'])} ({line['source']}) in {line['beat']} of {line['of']} games without him"
-        )
+        parts.append(_line_text(line))
     if s["context"]:
         parts.append("context " + ", ".join(_context_text(k, v) for k, v in s["context"].items()))
     parts += s["limits"]
@@ -344,3 +472,43 @@ def _scenario_line(s: dict[str, Any]) -> str:
         f"{t['incomplete_rows']} without complete on/off evidence, {t['unflagged_rows']} not flagged",
     ]
     return head + "; ".join(parts + s["limits"]) + "."
+
+
+async def _resolve_player(api: StatsPlusAPI, date: str, query: str) -> tuple[str, str] | ToolOutput:
+    """The listed player the query names, as (display name, what the backend is sent), or the answer to give.
+
+    Resolved against the day's report, restricted to the statuses that get a scenario, with the other tools'
+    resolver: a partial name resolves, namesakes come back as `needs_choice`. The backend is sent the player's
+    id when the report carries one, else his full name as the report spells it.
+    """
+
+    try:
+        listing = await api.injuries(date)
+    except APIError as error:
+        if error.code not in UNAVAILABLE_CODES:
+            raise
+        return _unavailable(date, error)
+    candidates = [
+        Candidate(
+            e["player"], e.get("team"), e["player_id"] if e.get("player_id") is not None else e["player"]
+        )
+        for e in listing.get("injuries") or []
+        if e.get("status") in SCENARIO_STATUSES
+    ]
+    found = resolve_player(query, candidates)
+    if found.player is not None:
+        return found.player.name, str(found.player.key)
+    if found.needs_choice:
+        return ToolOutput(
+            {"needs_choice": found.needs_choice, "reason": found.reason}, needs_choice_lines(query, found)
+        )
+    listed = sorted({c.name for c in candidates})
+    limit = (
+        f'No player matching "{query}" is listed Questionable, Doubtful or Out on {date}; that does not mean '
+        "he is healthy."
+    )
+    data: dict[str, Any] = {"date": date, "player_not_found": query, "listed": listed, "limits": [limit]}
+    lines = [f"{date} Injury Scenarios: no scenario for {query}.", *limit_lines([limit])]
+    if listed:
+        lines.append(f"Listed with a scenario: {', '.join(listed)}.")
+    return ToolOutput(data, lines)

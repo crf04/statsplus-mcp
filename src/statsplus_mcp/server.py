@@ -646,7 +646,7 @@ def build_server(
         player: Annotated[
             str | None,
             Field(
-                description="Only this injured player's scenario, by his full name as the injury report spells it."
+                description="Only this injured player's scenario, by name, e.g. 'Cade' or 'Name (TEAM)' to pick between namesakes; resolved against the injury report."
             ),
         ] = None,
     ) -> CallToolResult:

@@ -82,19 +82,14 @@ def rows_of(body, player: str, branch: str = "sits"):
 async def test_flagged_spots_lead_grouped_by_game_then_each_player_is_summarised(call, transport):
     result = await call("get_injury_scenarios", {"date": DATE})
 
-    assert lines_of(result) == [
+    lines = lines_of(result)
+    assert lines[:6] + lines[-4:] == [
         "2026-04-10 Injury Scenarios: 3 players listed Questionable, Doubtful or Out, 4 flagged spots.",
         "DET @ CHA, 2026-04-10: 4 flagged spots.",
         STEWART_REB,
         HARRIS_PTS,
         HARRIS_PRA,
         THOMPSON_REB,
-        f"{MILLER}: no branches; the report's name matched no player in the Athlete Catalog, so there are no rows.",
-        f"{DUREN}: branch sits only; 1 rotation teammate; 5 scored rows: 1 flagged, 0 insufficient, 0 without "
-        "complete on/off evidence, 4 not flagged.",
-        f"{CADE}: branches plays and sits (if he plays, a teammate's baseline is his with-him figure); "
-        "3 rotation teammates; 15 scored rows: 3 flagged, 6 insufficient, 1 without complete on/off evidence, "
-        "5 not flagged.",
         "Limit: A flag means the full-game split and the on/off per-36 split both moved at least 10% the same "
         "way against the teammate's baseline with the injured player; it reports two past samples, not a "
         "forecast.",
@@ -104,7 +99,43 @@ async def test_flagged_spots_lead_grouped_by_game_then_each_player_is_summarised
         "Limit: Some rows: the on/off split is a stale cached copy.",
         "Limit: Some rows: the on/off split is not cached yet; the scheduled warm fills it, so ask again later.",
     ]
+    assert lines[6:8] == [
+        f"{MILLER}: no branches; the report's name matched no player in the Athlete Catalog, so there are no rows.",
+        f"{DUREN}: branch sits only; 1 rotation teammate; 5 scored rows: 1 flagged, 0 insufficient, 0 without "
+        "complete on/off evidence, 4 not flagged.",
+    ]
     assert transport.injury_scenarios_params() == [{"date": DATE}]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_every_unflagged_scored_row_keeps_its_evidence_and_limits(call):
+    result = await call("get_injury_scenarios", {"date": DATE})
+
+    lines = lines_of(result)
+    cade = lines.index(next(line for line in lines if line.startswith("Cade Cunningham (")))
+    assert lines[cade] == (
+        f"{CADE}: branches plays and sits (if he plays, a teammate's baseline is his with-him figure); "
+        "3 rotation teammates; 15 scored rows: 3 flagged, 6 insufficient, 1 without complete on/off evidence, "
+        "5 not flagged."
+    )
+    rows = lines[cade + 1 : cade + 13]
+    assert len(rows) == 12  # 15 scored - 3 flagged
+    assert rows[0] == (
+        "Tobias Harris REB, not flagged: avg 5.1 in 5 games without him (2025-26) vs 5 in 30 games with him "
+        "(2025-26); per 36 5.5 in 420 off-floor minutes (2025-26) vs 5.6 in 1200 on-floor minutes (2025-26); "
+        "shifts +2% full-game and -2% on/off; beat 5.5 (prizepicks) in 2 of 5 games without him."
+    )
+    assert rows[1] == (
+        "Tobias Harris AST, not flagged: avg 3.5 in 2 games without him (2025-26) vs 3.4 in 30 games with him "
+        "(2025-26); per 36 3.9 in 420 off-floor minutes (2025-26) vs 3.8 in 1200 on-floor minutes (2025-26); "
+        "beat 2.5 (prizepicks) in 1 of 2 games without him; insufficient (under 3 games without him or under "
+        "150 off-floor minutes, so never flagged)."
+    )
+    assert rows[3] == (
+        "Ausar Thompson PTS, not flagged: avg 11.4 in 4 games without him (2025-26) vs 11 in 28 games with him "
+        "(2025-26); per 36 n/a in 0 off-floor minutes vs 13.8 in 900 on-floor minutes (2025-26); no posted line "
+        "for this market today; the on/off split is not cached yet."
+    )
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
@@ -225,7 +256,7 @@ async def test_an_on_off_split_that_is_not_warmed_is_counted_not_flagged_and_exp
         "Limit: Some rows: the on/off split is not cached yet; the scheduled warm fills it, so ask again later."
         in lines_of(result)
     )
-    assert "Ausar Thompson PTS" not in text_of(result)
+    assert "Ausar Thompson PTS, if" not in text_of(result)
 
 
 # --- empty day, filters, errors -----------------------------------------------
@@ -268,23 +299,64 @@ async def test_a_game_that_is_not_on_the_slate_lists_the_slates_games_and_asks_f
 async def test_a_player_filter_sends_the_name_and_keeps_one_scenario(call, transport):
     result = await call("get_injury_scenarios", {"date": DATE, "player": "jalen duren"})
 
-    assert transport.injury_scenarios_params() == [{"date": DATE, "player": "jalen duren"}]
+    assert transport.injury_scenarios_params() == [{"date": DATE, "player": "Jalen Duren"}]
     assert lines_of(result)[:3] == [
-        "2026-04-10 Injury Scenarios for jalen duren: 1 players listed Questionable, Doubtful or Out, "
+        "2026-04-10 Injury Scenarios for Jalen Duren: 1 players listed Questionable, Doubtful or Out, "
         "1 flagged spot.",
         "DET @ CHA, 2026-04-10: 1 flagged spot.",
         STEWART_REB,
     ]
 
 
-async def test_an_unmatched_player_says_the_name_must_be_the_reports_full_name(call):
-    result = await call("get_injury_scenarios", {"date": DATE, "player": "Cade"})
+async def test_a_partial_name_resolves_against_the_report_and_the_full_name_is_sent(call, transport):
+    result = await call("get_injury_scenarios", {"date": DATE, "player": "  cade "})
 
-    assert lines_of(result)[-1] == (
-        "Limit: No Injury Scenario for 2026-04-10 and Cade: nobody matching is listed Questionable, Doubtful "
-        "or Out, or no report is stored yet; a player is matched by his full name as the report spells it. "
-        "That does not mean no one is hurt."
+    assert transport.injury_scenarios_params() == [{"date": DATE, "player": "Cade Cunningham"}]
+    assert lines_of(result)[0] == (
+        "2026-04-10 Injury Scenarios for Cade Cunningham: 1 players listed Questionable, Doubtful or Out, "
+        "3 flagged spots."
     )
+
+
+async def test_a_player_the_report_does_not_list_is_named_with_who_is_listed(call, transport):
+    result = await call("get_injury_scenarios", {"date": DATE, "player": "Ron Holland"})
+
+    assert not result.is_error
+    assert lines_of(result) == [
+        "2026-04-10 Injury Scenarios: no scenario for Ron Holland.",
+        'Limit: No player matching "Ron Holland" is listed Questionable, Doubtful or Out on 2026-04-10; that '
+        "does not mean he is healthy.",
+        "Listed with a scenario: Brandon Miller, Cade Cunningham, Jalen Duren.",
+    ]
+    assert transport.injury_scenarios_params() == []
+
+
+async def test_namesakes_come_back_as_needs_choice_before_any_scenario_request(call, transport):
+    report = load("injuries-2026-04-10.json")
+    report["injuries"].append({**report["injuries"][1], "player": "Jalen Smith", "team": "CHA"})
+    via = FixtureTransport({"/injuries": lambda r: httpx.Response(200, json=report)})
+
+    result = await call("get_injury_scenarios", {"date": DATE, "player": "Jalen"}, via=via)
+
+    assert result.structured_content == {
+        "needs_choice": [{"name": "Jalen Duren", "team": "DET"}, {"name": "Jalen Smith", "team": "CHA"}],
+        "reason": "ambiguous",
+    }
+    assert text_of(result).startswith('"Jalen" matches 2 players. Ask the user which one they mean:')
+    assert "/api/injury_scenarios" not in via.paths()
+
+
+async def test_a_listed_id_is_what_the_backend_is_sent(call):
+    report = load("injuries-2026-04-10.json")
+    report["injuries"][2]["player_id"] = 1630595
+    via = FixtureTransport({"/injuries": lambda r: httpx.Response(200, json=report)})
+
+    result = await call("get_injury_scenarios", {"date": DATE, "player": "Cade Cunningham (DET)"}, via=via)
+
+    assert [dict(r.url.params) for r in via.requests if r.url.path.endswith("scenarios")] == [
+        {"date": DATE, "player": "1630595"}
+    ]
+    assert lines_of(result)[1] == "DET @ CHA, 2026-04-10: 3 flagged spots."
 
 
 @pytest.mark.parametrize("code", ["provider_unavailable", "query_timeout"])
@@ -319,9 +391,10 @@ async def test_games_are_named_by_team_when_the_slate_cannot_be_read(call):
     result = await call("get_injury_scenarios", {"date": DATE}, via=transport)
 
     lines = lines_of(result)
-    assert lines[1] == "DET game, 2026-04-10: 4 flagged spots."
-    assert "CHA game, 2026-04-10: 0 flagged spots." in lines
-    assert "Limit: The Slate could not be read, so games are named by the injured player's team." in lines
+    assert [line for line in lines if ", 2026-04-10: " in line] == [
+        "CHA / DET game, 2026-04-10: 4 flagged spots."
+    ]
+    assert "Limit: The Slate could not be read, so games are named by the injured players' teams." in lines
 
 
 async def test_no_game_or_player_id_reaches_the_result(call):
@@ -336,3 +409,86 @@ async def test_omitting_the_date_asks_for_todays_slate(call, transport):
     await call("get_injury_scenarios", {})
 
     assert transport.injury_scenarios_params() == [{"date": TODAY.isoformat()}]
+
+
+# --- the result size cap -----------------------------------------------------
+
+PAIRS = [
+    ("ATL", "BKN"), ("BOS", "CHI"), ("CLE", "DAL"), ("DEN", "DET"), ("GSW", "HOU"),
+    ("IND", "LAC"), ("LAL", "MEM"), ("MIA", "MIL"), ("MIN", "NOP"), ("NYK", "OKC"),
+    ("ORL", "PHI"), ("PHX", "POR"), ("SAC", "SAS"), ("TOR", "UTA"), ("WAS", "CHA"),
+]  # fmt: skip
+
+
+def large_slate(players: int = 20):
+    """A 15-game Slate with `players` Questionable players (the fixture's Cade Cunningham scenario each), the
+    k-th on game k % 15."""
+
+    slate = load("slate-2026-04-10.json")
+    template = slate["games"][0]
+    slate["games"] = [
+        {
+            **template,
+            "game_id": f"00225013{i:02d}",
+            "away_team": {**template["away_team"], "tricode": away},
+            "home_team": {**template["home_team"], "tricode": home},
+        }
+        for i, (away, home) in enumerate(PAIRS)
+    ]
+    cade = next(s for s in load("injury-scenarios-2026-04-10.json")["scenarios"] if s["branches"][1:])
+    scenarios = []
+    for k in range(players):
+        scenario = deepcopy(cade)
+        scenario["injured"]["player"] = f"Player {k:02d}"
+        scenario["injured"]["game_id"] = f"00225013{k % 15:02d}"
+        scenarios.append(scenario)
+    scenarios.sort(key=lambda s: s["injured"]["game_id"])
+    body = {"date": DATE, "scenarios": scenarios}
+    return FixtureTransport(
+        {
+            "/games/slate": lambda r: httpx.Response(200, json=slate),
+            "/injury_scenarios": lambda r: httpx.Response(200, json=body),
+        }
+    )
+
+
+async def test_a_large_slate_keeps_whole_games_in_order_and_names_the_rest(call):
+    result = await call("get_injury_scenarios", {"date": DATE}, via=large_slate())
+
+    assert not result.is_error
+    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    assert size < 150_000
+    lines = lines_of(result)
+    shown = [line.split(",")[0] for line in lines if ", 2026-04-10: " in line]
+    assert shown == [f"{a} @ {h}" for a, h in PAIRS[:3]]
+    assert [line for line in lines if line.startswith("Left out")] == [
+        f"Left out for size: {a} @ {h}, {'6 flagged spots, 2' if i < 5 else '3 flagged spots, 1'} players; call get_injury_scenarios "
+        "again with game or player for it."
+        for i, (a, h) in enumerate(PAIRS)
+        if i >= 3
+    ]
+    assert result.structured_content["players"] == 20
+    assert result.structured_content["flagged_spots"] == 60
+    assert [g["game"] for g in result.structured_content["omitted"]] == [f"{a} @ {h}" for a, h in PAIRS[3:]]
+    assert (
+        "Limit: 12 of 15 games are left out to keep the result within its size limit; call again with `game=` or "
+        "`player=` for them." in lines
+    )
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_one_game_over_the_budget_is_still_answered_with_counts(call, monkeypatch):
+    from statsplus_mcp.tools import injury_scenarios
+
+    monkeypatch.setattr(injury_scenarios, "BUDGET", 10_000)
+
+    result = await call("get_injury_scenarios", {"date": DATE}, via=large_slate(players=1))
+
+    lines = lines_of(result)
+    assert lines[1] == "ATL @ BKN, 2026-04-10: 3 flagged spots."
+    assert not any(", not flagged:" in line for line in lines)
+    assert any(line.startswith("Player 00 (DET, Questionable") for line in lines)
+    assert (
+        "Limit: The result is too large for per-row detail on ATL @ BKN: its unflagged and insufficient rows "
+        "are counts only; call again with `player=` for their rows." in lines
+    )
