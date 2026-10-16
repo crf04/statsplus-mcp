@@ -1,4 +1,4 @@
-"""Builds the StatsPlus `MCPServer`: six read tools and the vocabulary resource.
+"""Builds the StatsPlus `MCPServer`: nine read tools and the vocabulary resource.
 
 SDK traps from crf04/statsplus#79:
 - `MCPServer(extensions=[apps])` reads the Apps extension at construction, so a
@@ -33,12 +33,22 @@ from pydantic import Field
 
 from statsplus_mcp.api import APIError, ConfigurationError, EndpointNotAllowed, Settings, StatsPlusAPI
 from statsplus_mcp.auth_local import AuthError, FirebaseTokenProvider
-from statsplus_mcp.ops.cache import CacheKey, SharedCache, normalize_key_text
+from statsplus_mcp.ops.cache import CacheKey, SharedCache, eastern_today, normalize_key_text
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
 from statsplus_mcp.ops.limits import RateLimiter, caller_uid, limit_reached_output
 from statsplus_mcp.resolve import valid_date
 from statsplus_mcp.results import ToolOutput, error_result, to_result
-from statsplus_mcp.tools import backtest, game_logs, matchup, rotation, slate, targets
+from statsplus_mcp.tools import (
+    backtest,
+    game_logs,
+    injuries,
+    injury_scenarios,
+    matchup,
+    on_off,
+    rotation,
+    slate,
+    targets,
+)
 from statsplus_mcp.vocabulary import RANK_SCALE, StatColumn, vocabulary_markdown
 
 logger = logging.getLogger(__name__)
@@ -53,7 +63,13 @@ _INSTRUCTIONS = (
     "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
     "mean. Limits come back as data: say them in the same sentence as the number. "
     "get_matchup carries each player's status on the official NBA injury report for a scheduled game (the "
-    "Slate does not); when a player has one, state it in your opening sentence. {age}{answer}The "
+    "Slate carries only each game's counts by status); when a player has one, state it in your opening sentence. "
+    "get_injuries lists the day's official report by date or team, and get_on_off gives a team's on/off-floor "
+    "splits for named players: state a stale or unavailable result, and each rate's minutes, next to the "
+    "number. get_injury_scenarios shows each Questionable, Doubtful or Out player's teammate spots for the "
+    "plays and sits branches: lead with the flagged spots grouped by game, give both shifts with their "
+    "samples and season spans and 'beat X of N' against today's line, and state every limit in the same "
+    "sentence as its number; facts about past games only, never that a player will go over. {age}{answer}The "
     "statsplus://vocabulary resource has the glossary and filter table."
 )
 DATA_AGE = (
@@ -648,6 +664,80 @@ def build_server(
             work=work,
         )
 
+    async def get_injuries(
+        ctx: Context,
+        date: DateArg = None,
+        team: Annotated[
+            str | None,
+            Field(description="Only this team's entries, e.g. 'DET' or 'Pistons'. Omit for every team."),
+        ] = None,
+    ) -> CallToolResult:
+        # Not cached: the stored report is refreshed every 30 minutes on game days.
+        async def work() -> ToolOutput:
+            return await injuries.run(await api(), date or eastern_today(clock), team)
+
+        return await call(ctx, date, tool="get_injuries", arguments={"date": date, "team": team}, work=work)
+
+    async def get_injury_scenarios(
+        ctx: Context,
+        date: DateArg = None,
+        game: Annotated[
+            str | None,
+            Field(description="Only this Slate game by its teams, e.g. 'DET @ CHA' or 'Pistons at Hornets'."),
+        ] = None,
+        player: Annotated[
+            str | None,
+            Field(
+                description="Only this injured player's scenario, by name, e.g. 'Cade' or 'Name (TEAM)' to pick between namesakes; resolved against the injury report."
+            ),
+        ] = None,
+    ) -> CallToolResult:
+        # Not cached: the backend rebuilds it from the stored report, which is refreshed every 30 minutes.
+        async def work() -> ToolOutput:
+            return await injury_scenarios.run(await api(), date or eastern_today(clock), game, player)
+
+        return await call(
+            ctx,
+            date,
+            tool="get_injury_scenarios",
+            arguments={"date": date, "game": game, "player": player},
+            work=work,
+        )
+
+    async def get_on_off(
+        ctx: Context,
+        team: Annotated[str, Field(description="The team the splits are for, e.g. 'DEN' or 'Nuggets'.")],
+        on: Annotated[
+            list[str] | None,
+            Field(
+                max_length=on_off.MAX_ON,
+                description=f"Up to {on_off.MAX_ON} of the team's players who were on the floor together. Use "
+                "'Name (TEAM)' to pick between namesakes.",
+            ),
+        ] = None,
+        off: Annotated[
+            list[str] | None,
+            Field(
+                max_length=on_off.MAX_OFF,
+                description=f"Up to {on_off.MAX_OFF} of the team's players who were off the floor.",
+            ),
+        ] = None,
+        season: Annotated[
+            str | None, Field(description="Season as 'YYYY-YY', e.g. '2025-26'. Omit for the default season.")
+        ] = None,
+    ) -> CallToolResult:
+        # Not cached here: the backend caches each split for 24 hours.
+        async def work() -> ToolOutput:
+            return await on_off.run(await api(), team=team, on=on, off=off, season=season)
+
+        return await call(
+            ctx,
+            None,
+            tool="get_on_off",
+            arguments={"team": team, "on": on, "off": off, "season": season},
+            work=work,
+        )
+
     apps = Apps()
     for fn, name, title, description, card in (
         (get_slate, "get_slate", "Slate", slate.description(sheet_filters), "slate"),
@@ -689,14 +779,19 @@ def build_server(
         auth=auth,
     )
 
-    # Not a card tool: registered plainly after `apps` is read, so the UI registrations are untouched.
-    server.add_tool(
-        get_rotation,
-        name="get_rotation",
-        title="Rotation",
-        description=rotation.DESCRIPTION,
-        annotations=READ_ONLY,
-    )
+    # These four have no card, so they are registered plainly, after the Apps tools (above).
+    for fn, name, title, description in (
+        (get_injuries, "get_injuries", "Injury report", injuries.DESCRIPTION),
+        (get_rotation, "get_rotation", "Rotation", rotation.DESCRIPTION),
+        (get_on_off, "get_on_off", "On/off splits", on_off.DESCRIPTION),
+        (
+            get_injury_scenarios,
+            "get_injury_scenarios",
+            "Injury Scenarios",
+            injury_scenarios.DESCRIPTION,
+        ),
+    ):
+        server.tool(name=name, title=title, description=description, annotations=READ_ONLY)(fn)
 
     @server.resource(
         "statsplus://vocabulary",
