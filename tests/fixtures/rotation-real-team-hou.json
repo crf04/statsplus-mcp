@@ -77,24 +77,6 @@
       }
     },
     {
-      "minutes_change": -12.3,
-      "name": "Tyler Smith",
-      "recent": {
-        "closed": 0,
-        "games": 1,
-        "minutes": 0.0,
-        "played": 0,
-        "starts": 0
-      },
-      "season_summary": {
-        "closed": 1,
-        "games": 3,
-        "minutes": 12.3,
-        "played": 1,
-        "starts": 0
-      }
-    },
-    {
       "minutes_change": -6.1,
       "name": "Josh Okogie",
       "recent": {
@@ -361,24 +343,6 @@
         "games": 9,
         "minutes": 1.1,
         "played": 3,
-        "starts": 0
-      }
-    },
-    {
-      "minutes_change": 0.0,
-      "name": "Kevon Harris",
-      "recent": {
-        "closed": 0,
-        "games": 1,
-        "minutes": 0.0,
-        "played": 0,
-        "starts": 0
-      },
-      "season_summary": {
-        "closed": 0,
-        "games": 1,
-        "minutes": 0.0,
-        "played": 0,
         "starts": 0
       }
     },

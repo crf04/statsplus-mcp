@@ -230,7 +230,7 @@ real responses, unedited (HOU, Jeff Green and Khris Middleton are real 2025-26 n
 | --- | --- |
 | `rotation-real-player-dnps.json` | `GET /api/games/rotation?player_name=Jeff Green`: four DNPs and one bench game |
 | `rotation-real-player-traded.json` | `GET /api/games/rotation?player_name=Khris Middleton`: a traded player; `recent.games` is 4 of `last_n` 5, because only his current team's games that list him count |
-| `rotation-real-team-hou.json` | `GET /api/games/rotation?team=HOU`: 19 players; a player's `recent.games` can be below `last_n` |
+| `rotation-real-team-hou.json` | `GET /api/games/rotation?team=HOU`: 17 players; each player's `recent` covers his own last games for the team, so `recent.games` can be below `last_n` |
 | `rotation-real-404-season.json` | the `404 resource_not_found` with `details.reason: "no_rotation_data"` for a season without rotation rows; an unknown player is the same code with no `details`. The test transport serves the first for any `season` other than 2025-26 |
 
 Home games read `DET vs. CHA`, there is no `provenance` block, and the namesake and `last_n` 400s are

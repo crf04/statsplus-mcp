@@ -280,12 +280,14 @@ async def test_a_traded_player_with_fewer_games_than_last_n_says_how_many_games(
 
 
 async def test_a_team_player_with_one_recent_game_reads_one_game(call):
-    arguments, file = REAL["team-hou"]
-    via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=load(file))})
-    text = text_of(await call("get_rotation", arguments, via=via))
+    body = load(REAL["team-hou"][1])
+    adams = next(p for p in body["players"] if p["name"] == "Steven Adams")
+    adams["recent"]["games"] = 1
+    via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
+    text = text_of(await call("get_rotation", {"team": "HOU"}, via=via))
     assert (
-        "- Tyler Smith: recent 0.0 min over 1 game (played 0, starts 0, closed 0); season 12.3 min over "
-        "3 games (played 1, starts 0, closed 1); change -12.3 min"
+        "- Steven Adams: recent 0.0 min over 1 game (played 0, starts 0, closed 0); season 4.9 min over "
+        "9 games (played 2, starts 1, closed 0); change -4.9 min"
     ) in text
 
 
