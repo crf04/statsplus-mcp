@@ -1,0 +1,351 @@
+{
+  "season": "2025-26",
+  "last_n": 5,
+  "player": {
+    "name": "Ausar Thompson",
+    "team": "DET"
+  },
+  "recent": {
+    "games": 5,
+    "played": 5,
+    "starts": 5,
+    "minutes": 31.2,
+    "stints": 3.4,
+    "closed": 4,
+    "minutes_by_period": {
+      "Q1": 8.1,
+      "Q2": 6.0,
+      "Q3": 8.4,
+      "Q4": 8.7,
+      "OT": 0.0
+    }
+  },
+  "season_summary": {
+    "games": 82,
+    "played": 76,
+    "starts": 60,
+    "minutes": 27.9,
+    "stints": 3.6,
+    "closed": 41,
+    "minutes_by_period": {
+      "Q1": 7.0,
+      "Q2": 5.9,
+      "Q3": 7.2,
+      "Q4": 7.8,
+      "OT": 0.0
+    }
+  },
+  "games": [
+    {
+      "game_date": "2026-04-12",
+      "matchup": "DET @ CHA",
+      "started": true,
+      "minutes": 33.1,
+      "closed": true,
+      "minutes_by_period": {
+        "Q1": 9.4,
+        "Q2": 5.0,
+        "Q3": 9.6,
+        "Q4": 9.1,
+        "OT": 0.0
+      },
+      "stints": [
+        {
+          "in": {
+            "period": 1,
+            "clock": "12:00"
+          },
+          "out": {
+            "period": 1,
+            "clock": "2:36"
+          },
+          "minutes": 9.4
+        },
+        {
+          "in": {
+            "period": 2,
+            "clock": "7:12"
+          },
+          "out": {
+            "period": 2,
+            "clock": "2:12"
+          },
+          "minutes": 5.0
+        },
+        {
+          "in": {
+            "period": 3,
+            "clock": "12:00"
+          },
+          "out": {
+            "period": 3,
+            "clock": "2:24"
+          },
+          "minutes": 9.6
+        },
+        {
+          "in": {
+            "period": 4,
+            "clock": "8:50"
+          },
+          "out": {
+            "period": 4,
+            "clock": "0:00"
+          },
+          "minutes": 9.1
+        }
+      ]
+    },
+    {
+      "game_date": "2026-04-10",
+      "matchup": "DET vs. BOS",
+      "started": true,
+      "minutes": 36.4,
+      "closed": true,
+      "minutes_by_period": {
+        "Q1": 8.0,
+        "Q2": 7.9,
+        "Q3": 9.0,
+        "Q4": 9.1,
+        "OT": 2.4
+      },
+      "stints": [
+        {
+          "in": {
+            "period": 1,
+            "clock": "12:00"
+          },
+          "out": {
+            "period": 1,
+            "clock": "4:00"
+          },
+          "minutes": 8.0
+        },
+        {
+          "in": {
+            "period": 2,
+            "clock": "8:06"
+          },
+          "out": {
+            "period": 2,
+            "clock": "0:12"
+          },
+          "minutes": 7.9
+        },
+        {
+          "in": {
+            "period": 3,
+            "clock": "12:00"
+          },
+          "out": {
+            "period": 3,
+            "clock": "3:00"
+          },
+          "minutes": 9.0
+        },
+        {
+          "in": {
+            "period": 4,
+            "clock": "8:54"
+          },
+          "out": {
+            "period": 4,
+            "clock": "0:00"
+          },
+          "minutes": 9.1
+        },
+        {
+          "in": {
+            "period": 5,
+            "clock": "5:00"
+          },
+          "out": {
+            "period": 5,
+            "clock": "2:36"
+          },
+          "minutes": 2.4
+        }
+      ]
+    },
+    {
+      "game_date": "2026-04-08",
+      "matchup": "DET @ MIA",
+      "started": true,
+      "minutes": 29.5,
+      "closed": false,
+      "minutes_by_period": {
+        "Q1": 7.5,
+        "Q2": 6.0,
+        "Q3": 8.0,
+        "Q4": 8.0,
+        "OT": 0.0
+      },
+      "stints": [
+        {
+          "in": {
+            "period": 1,
+            "clock": "12:00"
+          },
+          "out": {
+            "period": 1,
+            "clock": "4:30"
+          },
+          "minutes": 7.5
+        },
+        {
+          "in": {
+            "period": 2,
+            "clock": "7:00"
+          },
+          "out": {
+            "period": 2,
+            "clock": "1:00"
+          },
+          "minutes": 6.0
+        },
+        {
+          "in": {
+            "period": 3,
+            "clock": "12:00"
+          },
+          "out": {
+            "period": 3,
+            "clock": "4:00"
+          },
+          "minutes": 8.0
+        },
+        {
+          "in": {
+            "period": 4,
+            "clock": "12:00"
+          },
+          "out": {
+            "period": 4,
+            "clock": "4:00"
+          },
+          "minutes": 8.0
+        }
+      ]
+    },
+    {
+      "game_date": "2026-04-06",
+      "matchup": "DET vs. NYK",
+      "started": true,
+      "minutes": 30.2,
+      "closed": true,
+      "minutes_by_period": {
+        "Q1": 8.2,
+        "Q2": 6.1,
+        "Q3": 7.9,
+        "Q4": 8.0,
+        "OT": 0.0
+      },
+      "stints": [
+        {
+          "in": {
+            "period": 1,
+            "clock": "12:00"
+          },
+          "out": {
+            "period": 1,
+            "clock": "3:48"
+          },
+          "minutes": 8.2
+        },
+        {
+          "in": {
+            "period": 2,
+            "clock": "6:30"
+          },
+          "out": {
+            "period": 2,
+            "clock": "0:24"
+          },
+          "minutes": 6.1
+        },
+        {
+          "in": {
+            "period": 3,
+            "clock": "12:00"
+          },
+          "out": {
+            "period": 3,
+            "clock": "4:06"
+          },
+          "minutes": 7.9
+        },
+        {
+          "in": {
+            "period": 4,
+            "clock": "8:00"
+          },
+          "out": {
+            "period": 4,
+            "clock": "0:00"
+          },
+          "minutes": 8.0
+        }
+      ]
+    },
+    {
+      "game_date": "2026-04-04",
+      "matchup": "DET @ ORL",
+      "started": true,
+      "minutes": 26.8,
+      "closed": true,
+      "minutes_by_period": {
+        "Q1": 7.0,
+        "Q2": 5.4,
+        "Q3": 7.9,
+        "Q4": 6.5,
+        "OT": 0.0
+      },
+      "stints": [
+        {
+          "in": {
+            "period": 1,
+            "clock": "12:00"
+          },
+          "out": {
+            "period": 1,
+            "clock": "5:00"
+          },
+          "minutes": 7.0
+        },
+        {
+          "in": {
+            "period": 2,
+            "clock": "6:24"
+          },
+          "out": {
+            "period": 2,
+            "clock": "1:00"
+          },
+          "minutes": 5.4
+        },
+        {
+          "in": {
+            "period": 3,
+            "clock": "12:00"
+          },
+          "out": {
+            "period": 3,
+            "clock": "4:06"
+          },
+          "minutes": 7.9
+        },
+        {
+          "in": {
+            "period": 4,
+            "clock": "6:30"
+          },
+          "out": {
+            "period": 4,
+            "clock": "0:00"
+          },
+          "minutes": 6.5
+        }
+      ]
+    }
+  ]
+}

@@ -60,7 +60,7 @@ simpler; ask for one only when a number would otherwise be wrong.
 
 - **Allowlist.** Only `api.ALLOWED_ENDPOINTS` may be called, each as its own
   method and path: GET `/games/slate`, `/games/matchup`, `/games/game_logs`,
-  `/matchups/unscheduled`, `/players`, `/user/targets/resolve`,
+  `/games/rotation` (crf04/statsplus#223), `/matchups/unscheduled`, `/players`, `/user/targets/resolve`,
   `/user/targets/backtests` and `/user/targets/<id>/backtest` (an integer id; the saved-Target Backtests,
   crf04/statsplus#154), `/teams/<tricode>/season-minutes` (the defender roster), and the one POST,
   `/user/targets/preview`, which backtests a Draft Target and writes nothing
