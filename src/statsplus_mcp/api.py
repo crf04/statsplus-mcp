@@ -34,6 +34,7 @@ ALLOWED_ENDPOINTS = frozenset(
         ("GET", "/teams/<tricode>/season-minutes"),
         ("GET", "/injuries"),
         ("GET", "/on_off"),
+        ("GET", "/injury_scenarios"),
         ("POST", "/user/targets/preview"),
     }
 )
@@ -229,6 +230,16 @@ class StatsPlusAPI:
         """The stored official NBA injury report for one US Eastern date (crf04/statsplus#220)."""
 
         return await self.get("/injuries", [("date", date), *([("team", team)] if team else [])])
+
+    async def injury_scenarios(
+        self, date: str, game_id: str | None = None, player: str | None = None
+    ) -> dict[str, Any]:
+        """The Injury Scenarios built from the stored report for one US Eastern date (crf04/statsplus#220)."""
+
+        params = [("date", date)]
+        params += [("game_id", game_id)] if game_id else []
+        params += [("player", player)] if player else []
+        return await self.get("/injury_scenarios", params)
 
     async def on_off(
         self, team: str, season: str, on: Sequence[int] = (), off: Sequence[int] = ()

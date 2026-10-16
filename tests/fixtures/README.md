@@ -10,7 +10,7 @@ against the route and service code at the same revision
 (`app/routes/game_routes.py`, `app/services/matchup.py`,
 `app/services/game_service.py` and `app/domain/team_matchup_taxonomy.py`).
 
-The injury and on/off fixtures follow the unmerged backend PRs' `docs/API_DOCUMENTATION.md` (crf04/statsplus-backend#426 and #427), not a recorded response.
+The injury and on/off fixtures follow the unmerged backend PRs' `docs/API_DOCUMENTATION.md` (crf04/statsplus-backend#426 and #427), not a recorded response; the injury scenarios fixture follows #429's.
 
 The players, games and numbers are invented, and the numbers are not
 mathematically consistent with each other. **Never quote them.** A few values are
@@ -44,6 +44,7 @@ set on purpose so that tests can pin behavior:
 | `teams-season-minutes-okc.json` | `GET /api/teams/OKC/season-minutes` |
 | `teams-season-minutes-cha.json` | `GET /api/teams/CHA/season-minutes` (names the CHA Target's defender Condition) |
 | `injuries-2026-04-10.json` | `GET /api/injuries?date=2026-04-10[&team=ABBR]` (backend PR crf04/statsplus-backend#426; the transport filters by `team` and answers `injuries: []` for any other date) |
+| `injury-scenarios-2026-04-10.json` | `GET /api/injury_scenarios?date=2026-04-10[&game_id=][&player=]` (backend PR crf04/statsplus-backend#429, merged a2153a68; built from its `docs/API_DOCUMENTATION.md` and `app/services/injury_scenarios.py`, not recorded. Three scenarios on DET @ CHA: Brandon Miller Out with `player_unresolved` and no branches; Jalen Duren Out, `sits` only, one flagged REB spot; Cade Cunningham Questionable, `plays` and `sits`, with flagged PTS, PRA and a negative REB (stale on/off), plus `insufficient`, `no_line`, `on_off_not_warmed` rows. The transport filters by `game_id` and an exact case-insensitive `player` and answers `scenarios: []` for any other date) |
 | `teams-season-minutes-den.json` | `GET /api/teams/DEN/season-minutes` (the roster `get_on_off` resolves names against; Jamal Murray and Jamal Cain make "Jamal" ambiguous) |
 | `on-off-den-jokic-off.json` | `GET /api/on_off?team=DEN&season=2025-26&off[]=203999` (backend PR crf04/statsplus-backend#427; any other lineup state has no player with minutes) |
 | `provenance-<scenario>.json` | The `provenance` block each route returns in one scenario (below) |

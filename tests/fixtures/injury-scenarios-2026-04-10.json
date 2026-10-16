@@ -1,0 +1,1452 @@
+{
+  "date": "2026-04-10",
+  "scenarios": [
+    {
+      "injured": {
+        "player": "Brandon Miller",
+        "player_id": null,
+        "team": "CHA",
+        "game_id": "0022501151",
+        "status": "Out",
+        "report_time": "2026-04-10T17:00:00-04:00"
+      },
+      "branches": [],
+      "limits": [
+        "player_unresolved"
+      ]
+    },
+    {
+      "injured": {
+        "player": "Jalen Duren",
+        "player_id": 1631105,
+        "team": "DET",
+        "game_id": "0022501151",
+        "status": "Out",
+        "report_time": "2026-04-10T17:00:00-04:00"
+      },
+      "branches": [
+        {
+          "branch": "sits",
+          "rows": [
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "PTS",
+              "kind": "scored",
+              "baseline": {
+                "avg": 7.9,
+                "games": 25,
+                "per36": 13.0,
+                "minutes": 600,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [],
+              "without": {
+                "avg": 8.4,
+                "games": 6,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 13.9,
+                "minutes": 260,
+                "season_span": "2025-26"
+              },
+              "line": {
+                "value": 8.5,
+                "source": "prizepicks",
+                "beat": 3,
+                "of": 6
+              },
+              "shift": {
+                "full_game": 0.0633,
+                "on_off_per36": 0.0692,
+                "season_span": {
+                  "full_game": "2025-26",
+                  "on_off": "2025-26"
+                }
+              }
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "REB",
+              "kind": "scored",
+              "baseline": {
+                "avg": 4.1,
+                "games": 25,
+                "per36": 7.9,
+                "minutes": 600,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": true,
+              "limits": [],
+              "without": {
+                "avg": 6.4,
+                "games": 6,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 10.2,
+                "minutes": 260,
+                "season_span": "2025-26"
+              },
+              "line": {
+                "value": 5.5,
+                "source": "prizepicks",
+                "beat": 4,
+                "of": 6
+              },
+              "shift": {
+                "full_game": 0.561,
+                "on_off_per36": 0.2911,
+                "season_span": {
+                  "full_game": "2025-26",
+                  "on_off": "2025-26"
+                }
+              }
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "AST",
+              "kind": "scored",
+              "baseline": {
+                "avg": 1.1,
+                "games": 25,
+                "per36": 1.9,
+                "minutes": 600,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "no_line"
+              ],
+              "without": {
+                "avg": 1.2,
+                "games": 6,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 2.0,
+                "minutes": 260,
+                "season_span": "2025-26"
+              },
+              "line": null,
+              "shift": {
+                "full_game": 0.0909,
+                "on_off_per36": 0.0526,
+                "season_span": {
+                  "full_game": "2025-26",
+                  "on_off": "2025-26"
+                }
+              }
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "PRA",
+              "kind": "scored",
+              "baseline": {
+                "avg": 13.1,
+                "games": 25,
+                "per36": 22.8,
+                "minutes": 600,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [],
+              "without": {
+                "avg": 16.0,
+                "games": 6,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 26.2,
+                "minutes": 260,
+                "season_span": "2025-26"
+              },
+              "line": {
+                "value": 15.5,
+                "source": "prizepicks",
+                "beat": 4,
+                "of": 6
+              },
+              "shift": {
+                "full_game": 0.2214,
+                "on_off_per36": 0.1491,
+                "season_span": {
+                  "full_game": "2025-26",
+                  "on_off": "2025-26"
+                }
+              }
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "3PM",
+              "kind": "scored",
+              "baseline": {
+                "avg": 0.3,
+                "games": 25,
+                "per36": 0.5,
+                "minutes": 600,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "no_line"
+              ],
+              "without": {
+                "avg": 0.3,
+                "games": 6,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 0.5,
+                "minutes": 260,
+                "season_span": "2025-26"
+              },
+              "line": null,
+              "shift": {
+                "full_game": 0.0,
+                "on_off_per36": 0.0,
+                "season_span": {
+                  "full_game": "2025-26",
+                  "on_off": "2025-26"
+                }
+              }
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "MIN",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "avg": 22.0,
+                "games": 25,
+                "per36": null,
+                "minutes": 0,
+                "season_span": "2025-26",
+                "on_floor_season_span": null
+              },
+              "without": {
+                "avg": 29.5,
+                "games": 6,
+                "season_span": "2025-26"
+              },
+              "off_floor": null
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "FGA",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "avg": 6.5,
+                "games": 25,
+                "per36": 10.7,
+                "minutes": 600,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "without": {
+                "avg": 7.4,
+                "games": 6,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 11.6,
+                "minutes": 260,
+                "season_span": "2025-26"
+              }
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "USG",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "usage": 14.5,
+                "minutes": 600,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "usage": 17.2,
+                "minutes": 260,
+                "season_span": "2025-26"
+              }
+            }
+          ]
+        }
+      ],
+      "limits": []
+    },
+    {
+      "injured": {
+        "player": "Cade Cunningham",
+        "player_id": 1630595,
+        "team": "DET",
+        "game_id": "0022501151",
+        "status": "Questionable",
+        "report_time": "2026-04-10T17:00:00-04:00"
+      },
+      "branches": [
+        {
+          "branch": "plays",
+          "rows": [
+            {
+              "player": "Tobias Harris",
+              "player_id": 202699,
+              "market": "PTS",
+              "kind": "scored",
+              "baseline": {
+                "avg": 15.1,
+                "games": 30,
+                "per36": 17.0,
+                "minutes": 1200,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": true,
+              "limits": []
+            },
+            {
+              "player": "Tobias Harris",
+              "player_id": 202699,
+              "market": "REB",
+              "kind": "scored",
+              "baseline": {
+                "avg": 5.0,
+                "games": 30,
+                "per36": 5.6,
+                "minutes": 1200,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": []
+            },
+            {
+              "player": "Tobias Harris",
+              "player_id": 202699,
+              "market": "AST",
+              "kind": "scored",
+              "baseline": {
+                "avg": 3.4,
+                "games": 30,
+                "per36": 3.8,
+                "minutes": 1200,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "insufficient"
+              ]
+            },
+            {
+              "player": "Tobias Harris",
+              "player_id": 202699,
+              "market": "PRA",
+              "kind": "scored",
+              "baseline": {
+                "avg": 24.6,
+                "games": 30,
+                "per36": 27.0,
+                "minutes": 1200,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": true,
+              "limits": []
+            },
+            {
+              "player": "Tobias Harris",
+              "player_id": 202699,
+              "market": "3PM",
+              "kind": "scored",
+              "baseline": {
+                "avg": 1.8,
+                "games": 30,
+                "per36": 2.0,
+                "minutes": 1200,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "no_line"
+              ]
+            },
+            {
+              "player": "Tobias Harris",
+              "player_id": 202699,
+              "market": "MIN",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "avg": 27.9,
+                "games": 30,
+                "per36": null,
+                "minutes": 0,
+                "season_span": "2025-26",
+                "on_floor_season_span": null
+              }
+            },
+            {
+              "player": "Tobias Harris",
+              "player_id": 202699,
+              "market": "FGA",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "avg": 11.2,
+                "games": 30,
+                "per36": 12.1,
+                "minutes": 1200,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              }
+            },
+            {
+              "player": "Tobias Harris",
+              "player_id": 202699,
+              "market": "USG",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "usage": 21.5,
+                "minutes": 1200,
+                "season_span": "2025-26"
+              }
+            },
+            {
+              "player": "Ausar Thompson",
+              "player_id": 1641709,
+              "market": "PTS",
+              "kind": "scored",
+              "baseline": {
+                "avg": 11.0,
+                "games": 28,
+                "per36": 13.8,
+                "minutes": 900,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "no_line",
+                "on_off_not_warmed"
+              ]
+            },
+            {
+              "player": "Ausar Thompson",
+              "player_id": 1641709,
+              "market": "REB",
+              "kind": "scored",
+              "baseline": {
+                "avg": 7.4,
+                "games": 28,
+                "per36": 9.2,
+                "minutes": 900,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": true,
+              "limits": [
+                "on_off_stale"
+              ]
+            },
+            {
+              "player": "Ausar Thompson",
+              "player_id": 1641709,
+              "market": "AST",
+              "kind": "scored",
+              "baseline": {
+                "avg": 2.6,
+                "games": 28,
+                "per36": 3.3,
+                "minutes": 900,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": []
+            },
+            {
+              "player": "Ausar Thompson",
+              "player_id": 1641709,
+              "market": "PRA",
+              "kind": "scored",
+              "baseline": {
+                "avg": 21.0,
+                "games": 28,
+                "per36": 26.3,
+                "minutes": 900,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": []
+            },
+            {
+              "player": "Ausar Thompson",
+              "player_id": 1641709,
+              "market": "3PM",
+              "kind": "scored",
+              "baseline": {
+                "avg": 0.6,
+                "games": 28,
+                "per36": 0.8,
+                "minutes": 900,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "no_line"
+              ]
+            },
+            {
+              "player": "Ausar Thompson",
+              "player_id": 1641709,
+              "market": "MIN",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "avg": 25.0,
+                "games": 28,
+                "per36": null,
+                "minutes": 0,
+                "season_span": "2025-26",
+                "on_floor_season_span": null
+              }
+            },
+            {
+              "player": "Ausar Thompson",
+              "player_id": 1641709,
+              "market": "FGA",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "avg": 9.0,
+                "games": 28,
+                "per36": 11.3,
+                "minutes": 900,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              }
+            },
+            {
+              "player": "Ausar Thompson",
+              "player_id": 1641709,
+              "market": "USG",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "usage": 17.0,
+                "minutes": 900,
+                "season_span": "2025-26"
+              }
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "PTS",
+              "kind": "scored",
+              "baseline": {
+                "avg": 7.9,
+                "games": 20,
+                "per36": 13.0,
+                "minutes": 500,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "insufficient"
+              ]
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "REB",
+              "kind": "scored",
+              "baseline": {
+                "avg": 5.2,
+                "games": 20,
+                "per36": 8.6,
+                "minutes": 500,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "insufficient",
+                "no_line"
+              ]
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "AST",
+              "kind": "scored",
+              "baseline": {
+                "avg": 1.1,
+                "games": 20,
+                "per36": 1.9,
+                "minutes": 500,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "insufficient",
+                "no_line"
+              ]
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "PRA",
+              "kind": "scored",
+              "baseline": {
+                "avg": 14.2,
+                "games": 20,
+                "per36": 23.5,
+                "minutes": 500,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "insufficient",
+                "no_line"
+              ]
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "3PM",
+              "kind": "scored",
+              "baseline": {
+                "avg": 0.3,
+                "games": 20,
+                "per36": 0.5,
+                "minutes": 500,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "insufficient",
+                "no_line"
+              ]
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "MIN",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "avg": 22.0,
+                "games": 20,
+                "per36": null,
+                "minutes": 0,
+                "season_span": "2025-26",
+                "on_floor_season_span": null
+              }
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "FGA",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "avg": 6.5,
+                "games": 20,
+                "per36": 10.7,
+                "minutes": 500,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              }
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "USG",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "usage": 14.5,
+                "minutes": 500,
+                "season_span": "2025-26"
+              }
+            }
+          ]
+        },
+        {
+          "branch": "sits",
+          "rows": [
+            {
+              "player": "Tobias Harris",
+              "player_id": 202699,
+              "market": "PTS",
+              "kind": "scored",
+              "baseline": {
+                "avg": 15.1,
+                "games": 30,
+                "per36": 17.0,
+                "minutes": 1200,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": true,
+              "limits": [],
+              "without": {
+                "avg": 19.2,
+                "games": 5,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 21.4,
+                "minutes": 420,
+                "season_span": "2025-26"
+              },
+              "line": {
+                "value": 17.5,
+                "source": "prizepicks",
+                "beat": 4,
+                "of": 5
+              },
+              "shift": {
+                "full_game": 0.2715,
+                "on_off_per36": 0.2588,
+                "season_span": {
+                  "full_game": "2025-26",
+                  "on_off": "2025-26"
+                }
+              }
+            },
+            {
+              "player": "Tobias Harris",
+              "player_id": 202699,
+              "market": "REB",
+              "kind": "scored",
+              "baseline": {
+                "avg": 5.0,
+                "games": 30,
+                "per36": 5.6,
+                "minutes": 1200,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [],
+              "without": {
+                "avg": 5.1,
+                "games": 5,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 5.5,
+                "minutes": 420,
+                "season_span": "2025-26"
+              },
+              "line": {
+                "value": 5.5,
+                "source": "prizepicks",
+                "beat": 2,
+                "of": 5
+              },
+              "shift": {
+                "full_game": 0.02,
+                "on_off_per36": -0.0179,
+                "season_span": {
+                  "full_game": "2025-26",
+                  "on_off": "2025-26"
+                }
+              }
+            },
+            {
+              "player": "Tobias Harris",
+              "player_id": 202699,
+              "market": "AST",
+              "kind": "scored",
+              "baseline": {
+                "avg": 3.4,
+                "games": 30,
+                "per36": 3.8,
+                "minutes": 1200,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "insufficient"
+              ],
+              "without": {
+                "avg": 3.5,
+                "games": 2,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 3.9,
+                "minutes": 420,
+                "season_span": "2025-26"
+              },
+              "line": {
+                "value": 2.5,
+                "source": "prizepicks",
+                "beat": 1,
+                "of": 2
+              }
+            },
+            {
+              "player": "Tobias Harris",
+              "player_id": 202699,
+              "market": "PRA",
+              "kind": "scored",
+              "baseline": {
+                "avg": 24.6,
+                "games": 30,
+                "per36": 27.0,
+                "minutes": 1200,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": true,
+              "limits": [],
+              "without": {
+                "avg": 29.9,
+                "games": 5,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 33.2,
+                "minutes": 420,
+                "season_span": "2025-26"
+              },
+              "line": {
+                "value": 28.5,
+                "source": "prizepicks",
+                "beat": 3,
+                "of": 5
+              },
+              "shift": {
+                "full_game": 0.2154,
+                "on_off_per36": 0.2296,
+                "season_span": {
+                  "full_game": "2025-26",
+                  "on_off": "2025-26"
+                }
+              }
+            },
+            {
+              "player": "Tobias Harris",
+              "player_id": 202699,
+              "market": "3PM",
+              "kind": "scored",
+              "baseline": {
+                "avg": 1.8,
+                "games": 30,
+                "per36": 2.0,
+                "minutes": 1200,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "no_line"
+              ],
+              "without": {
+                "avg": 1.9,
+                "games": 5,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 2.1,
+                "minutes": 420,
+                "season_span": "2025-26"
+              },
+              "line": null,
+              "shift": {
+                "full_game": 0.0556,
+                "on_off_per36": 0.05,
+                "season_span": {
+                  "full_game": "2025-26",
+                  "on_off": "2025-26"
+                }
+              }
+            },
+            {
+              "player": "Tobias Harris",
+              "player_id": 202699,
+              "market": "MIN",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "avg": 27.9,
+                "games": 30,
+                "per36": null,
+                "minutes": 0,
+                "season_span": "2025-26",
+                "on_floor_season_span": null
+              },
+              "without": {
+                "avg": 31.4,
+                "games": 5,
+                "season_span": "2025-26"
+              },
+              "off_floor": null
+            },
+            {
+              "player": "Tobias Harris",
+              "player_id": 202699,
+              "market": "FGA",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "avg": 11.2,
+                "games": 30,
+                "per36": 12.1,
+                "minutes": 1200,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "without": {
+                "avg": 13.8,
+                "games": 5,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 14.9,
+                "minutes": 420,
+                "season_span": "2025-26"
+              }
+            },
+            {
+              "player": "Tobias Harris",
+              "player_id": 202699,
+              "market": "USG",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "usage": 21.5,
+                "minutes": 1200,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "usage": 24.8,
+                "minutes": 420,
+                "season_span": "2025-26"
+              }
+            },
+            {
+              "player": "Ausar Thompson",
+              "player_id": 1641709,
+              "market": "PTS",
+              "kind": "scored",
+              "baseline": {
+                "avg": 11.0,
+                "games": 28,
+                "per36": 13.8,
+                "minutes": 900,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "no_line",
+                "on_off_not_warmed"
+              ],
+              "without": {
+                "avg": 11.4,
+                "games": 4,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": null,
+                "minutes": 0,
+                "season_span": null
+              },
+              "line": null
+            },
+            {
+              "player": "Ausar Thompson",
+              "player_id": 1641709,
+              "market": "REB",
+              "kind": "scored",
+              "baseline": {
+                "avg": 7.4,
+                "games": 28,
+                "per36": 9.2,
+                "minutes": 900,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": true,
+              "limits": [
+                "on_off_stale"
+              ],
+              "without": {
+                "avg": 5.9,
+                "games": 4,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 7.7,
+                "minutes": 310,
+                "season_span": "2025-26"
+              },
+              "line": {
+                "value": 6.5,
+                "source": "prizepicks",
+                "beat": 1,
+                "of": 4
+              },
+              "shift": {
+                "full_game": -0.2027,
+                "on_off_per36": -0.163,
+                "season_span": {
+                  "full_game": "2025-26",
+                  "on_off": "2025-26"
+                }
+              }
+            },
+            {
+              "player": "Ausar Thompson",
+              "player_id": 1641709,
+              "market": "AST",
+              "kind": "scored",
+              "baseline": {
+                "avg": 2.6,
+                "games": 28,
+                "per36": 3.3,
+                "minutes": 900,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [],
+              "without": {
+                "avg": 2.7,
+                "games": 4,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 3.2,
+                "minutes": 310,
+                "season_span": "2025-26"
+              },
+              "line": {
+                "value": 2.5,
+                "source": "prizepicks",
+                "beat": 3,
+                "of": 4
+              },
+              "shift": {
+                "full_game": 0.0385,
+                "on_off_per36": -0.0303,
+                "season_span": {
+                  "full_game": "2025-26",
+                  "on_off": "2025-26"
+                }
+              }
+            },
+            {
+              "player": "Ausar Thompson",
+              "player_id": 1641709,
+              "market": "PRA",
+              "kind": "scored",
+              "baseline": {
+                "avg": 21.0,
+                "games": 28,
+                "per36": 26.3,
+                "minutes": 900,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [],
+              "without": {
+                "avg": 20.1,
+                "games": 4,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 25.8,
+                "minutes": 310,
+                "season_span": "2025-26"
+              },
+              "line": {
+                "value": 20.5,
+                "source": "prizepicks",
+                "beat": 2,
+                "of": 4
+              },
+              "shift": {
+                "full_game": -0.0429,
+                "on_off_per36": -0.019,
+                "season_span": {
+                  "full_game": "2025-26",
+                  "on_off": "2025-26"
+                }
+              }
+            },
+            {
+              "player": "Ausar Thompson",
+              "player_id": 1641709,
+              "market": "3PM",
+              "kind": "scored",
+              "baseline": {
+                "avg": 0.6,
+                "games": 28,
+                "per36": 0.8,
+                "minutes": 900,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "no_line"
+              ],
+              "without": {
+                "avg": 0.5,
+                "games": 4,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 0.7,
+                "minutes": 310,
+                "season_span": "2025-26"
+              },
+              "line": null,
+              "shift": {
+                "full_game": -0.1667,
+                "on_off_per36": -0.125,
+                "season_span": {
+                  "full_game": "2025-26",
+                  "on_off": "2025-26"
+                }
+              }
+            },
+            {
+              "player": "Ausar Thompson",
+              "player_id": 1641709,
+              "market": "MIN",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "avg": 25.0,
+                "games": 28,
+                "per36": null,
+                "minutes": 0,
+                "season_span": "2025-26",
+                "on_floor_season_span": null
+              },
+              "without": {
+                "avg": 25.4,
+                "games": 4,
+                "season_span": "2025-26"
+              },
+              "off_floor": null
+            },
+            {
+              "player": "Ausar Thompson",
+              "player_id": 1641709,
+              "market": "FGA",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "avg": 9.0,
+                "games": 28,
+                "per36": 11.3,
+                "minutes": 900,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "without": {
+                "avg": 9.5,
+                "games": 4,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 11.1,
+                "minutes": 310,
+                "season_span": "2025-26"
+              }
+            },
+            {
+              "player": "Ausar Thompson",
+              "player_id": 1641709,
+              "market": "USG",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "usage": 17.0,
+                "minutes": 900,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "usage": 17.4,
+                "minutes": 310,
+                "season_span": "2025-26"
+              }
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "PTS",
+              "kind": "scored",
+              "baseline": {
+                "avg": 7.9,
+                "games": 20,
+                "per36": 13.0,
+                "minutes": 500,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "insufficient"
+              ],
+              "without": {
+                "avg": 8.0,
+                "games": 2,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 12.5,
+                "minutes": 95,
+                "season_span": "2025-26"
+              },
+              "line": {
+                "value": 8.5,
+                "source": "prizepicks",
+                "beat": 1,
+                "of": 2
+              }
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "REB",
+              "kind": "scored",
+              "baseline": {
+                "avg": 5.2,
+                "games": 20,
+                "per36": 8.6,
+                "minutes": 500,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "insufficient",
+                "no_line"
+              ],
+              "without": {
+                "avg": 5.5,
+                "games": 2,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 9.0,
+                "minutes": 95,
+                "season_span": "2025-26"
+              },
+              "line": null
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "AST",
+              "kind": "scored",
+              "baseline": {
+                "avg": 1.1,
+                "games": 20,
+                "per36": 1.9,
+                "minutes": 500,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "insufficient",
+                "no_line"
+              ],
+              "without": {
+                "avg": 1.0,
+                "games": 2,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 1.7,
+                "minutes": 95,
+                "season_span": "2025-26"
+              },
+              "line": null
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "PRA",
+              "kind": "scored",
+              "baseline": {
+                "avg": 14.2,
+                "games": 20,
+                "per36": 23.5,
+                "minutes": 500,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "insufficient",
+                "no_line"
+              ],
+              "without": {
+                "avg": 14.5,
+                "games": 2,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 23.2,
+                "minutes": 95,
+                "season_span": "2025-26"
+              },
+              "line": null
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "3PM",
+              "kind": "scored",
+              "baseline": {
+                "avg": 0.3,
+                "games": 20,
+                "per36": 0.5,
+                "minutes": 500,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "flagged": false,
+              "limits": [
+                "insufficient",
+                "no_line"
+              ],
+              "without": {
+                "avg": 0.2,
+                "games": 2,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 0.4,
+                "minutes": 95,
+                "season_span": "2025-26"
+              },
+              "line": null
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "MIN",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "avg": 22.0,
+                "games": 20,
+                "per36": null,
+                "minutes": 0,
+                "season_span": "2025-26",
+                "on_floor_season_span": null
+              },
+              "without": {
+                "avg": 23.0,
+                "games": 2,
+                "season_span": "2025-26"
+              },
+              "off_floor": null
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "FGA",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "avg": 6.5,
+                "games": 20,
+                "per36": 10.7,
+                "minutes": 500,
+                "season_span": "2025-26",
+                "on_floor_season_span": "2025-26"
+              },
+              "without": {
+                "avg": 6.9,
+                "games": 2,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "per36": 11.0,
+                "minutes": 95,
+                "season_span": "2025-26"
+              }
+            },
+            {
+              "player": "Isaiah Stewart",
+              "player_id": 1628995,
+              "market": "USG",
+              "kind": "context",
+              "flagged": false,
+              "limits": [],
+              "baseline": {
+                "usage": 14.5,
+                "minutes": 500,
+                "season_span": "2025-26"
+              },
+              "off_floor": {
+                "usage": 15.0,
+                "minutes": 95,
+                "season_span": "2025-26"
+              }
+            }
+          ]
+        }
+      ],
+      "limits": []
+    }
+  ]
+}

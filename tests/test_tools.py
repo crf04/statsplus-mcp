@@ -32,6 +32,7 @@ CALLS = {
     "get_targets": {"date": DATE},
     "get_injuries": {"date": DATE},
     "get_on_off": {"team": "Nuggets", "off": ["Nikola Jokic"]},
+    "get_injury_scenarios": {"date": DATE},
     "backtest_draft_target": {
         "opponent": "OKC",
         "qualifiers": [
@@ -194,6 +195,7 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
         "backtest_draft_target",
         "get_injuries",
         "get_on_off",
+        "get_injury_scenarios",
     }
     for tool in tools:
         assert "Cannot answer" in tool.description
