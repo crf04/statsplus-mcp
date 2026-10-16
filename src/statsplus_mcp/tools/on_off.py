@@ -14,6 +14,7 @@ from typing import Any
 from statsplus_mcp.api import StatsPlusAPI
 from statsplus_mcp.resolve import Candidate, needs_choice_lines, resolve_player, resolve_team, team_list
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
+from statsplus_mcp.tools.backtest import SEASONS
 
 MAX_ON = 5
 MAX_OFF = 15
@@ -60,8 +61,10 @@ async def run(
         if len(names) > cap:
             return _error(f"`{field}` takes at most {cap} players, got {len(names)}.")
 
-    roster = await api.team_season_minutes(tricode, season)
-    roster_season = roster.get("season") or season
+    # The roster endpoint serves only the Backtest seasons; NBA person ids are stable across seasons, so
+    # any other season resolves names against the default roster. The split itself keeps the asked season.
+    roster = await api.team_season_minutes(tricode, season if season in SEASONS else None)
+    roster_season = season or roster.get("season")
     players = roster.get("players") or []
     candidates = [Candidate(p["name"], tricode, p["player_id"]) for p in players]
     ids: dict[str, list[int]] = {"on": [], "off": []}
@@ -75,7 +78,9 @@ async def run(
                     needs_choice_lines(name, found),
                 )
             if found.player is None:
-                return _not_on_roster(name, tricode, roster_season, [p["name"] for p in players])
+                return _not_on_roster(
+                    name, tricode, roster.get("season") or roster_season, [p["name"] for p in players]
+                )
             ids[side].append(found.player.key)
             shown[side].append(found.player.name)
     if set(ids["on"]) & set(ids["off"]):
@@ -87,8 +92,8 @@ async def run(
 
 def _not_on_roster(name: str, tricode: str, season: str, roster: list[str]) -> ToolOutput:
     limit = (
-        f"{name} has no games for {tricode} in {season}, so no on/off split with him exists; "
-        "nothing was fetched."
+        f"Couldn't resolve {name} to a player on {tricode}'s {season} roster (players appear once they've "
+        "logged a game); nothing was fetched."
     )
     data: dict[str, Any] = {"season": season, "player_not_found": name, "limits": [limit]}
     lines = limit_lines([limit])

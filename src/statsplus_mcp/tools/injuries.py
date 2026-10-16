@@ -76,9 +76,9 @@ async def run(api: StatsPlusAPI, date: str, team: str | None) -> ToolOutput:
     limits = ["Statuses are the official NBA report's own words, not a prediction of who plays."]
     if not injuries:
         limits.append(
-            "No injury report is stored for this date"
+            f"No injury-report entries returned for {date}"
             + (f" and {tricode}" if tricode else "")
-            + " (no games, no report collected yet, or no listed player); that does not mean no one is hurt."
+            + " (no games, no report stored yet, or no listed player); that does not mean no one is hurt."
         )
     if stale:
         limits.append(

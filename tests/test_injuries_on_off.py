@@ -169,10 +169,22 @@ async def test_a_day_with_no_stored_report_is_an_empty_limit_not_a_clean_bill(ca
     assert lines_of(result) == [
         "2026-04-11 official NBA injury report for DET: no players listed.",
         "Limit: Statuses are the official NBA report's own words, not a prediction of who plays.",
-        "Limit: No injury report is stored for this date and DET (no games, no report collected yet, or no "
+        "Limit: No injury-report entries returned for 2026-04-11 and DET (no games, no report stored yet, or no "
         "listed player); that does not mean no one is hurt.",
     ]
     assert result.structured_content["injuries"] == []
+
+
+async def test_a_team_with_no_entries_on_a_stored_day_is_not_called_a_missing_report(call):
+    # 2026-04-10 has a stored report (four entries) but none for BOS: the response cannot tell the two apart.
+    result = await call("get_injuries", {"date": DATE, "team": "BOS"})
+
+    assert lines_of(result)[0] == "2026-04-10 official NBA injury report for BOS: no players listed."
+    assert (
+        "Limit: No injury-report entries returned for 2026-04-10 and BOS (no games, no report stored yet, or "
+        "no listed player); that does not mean no one is hurt." in lines_of(result)
+    )
+    assert "No injury report is stored" not in text_of(result)
 
 
 @pytest.mark.parametrize("code", ["provider_unavailable", "query_timeout"])
@@ -236,21 +248,29 @@ async def test_on_off_sends_on_and_off_players_and_the_requested_season(call, tr
     )
 
     assert transport.paths() == ["/api/teams/DEN/season-minutes", "/api/on_off"]
-    assert dict(transport.requests[0].url.params) == {"season": "2024-25"}
+    # The roster read serves only the Backtest seasons, so it takes the default; the split keeps 2024-25.
+    assert dict(transport.requests[0].url.params) == {}
     assert transport.on_off_params() == [
         [
             ("team", "DEN"),
-            ("season", "2025-26"),
+            ("season", "2024-25"),
             ("on[]", "1627750"),
             ("off[]", "203999"),
             ("off[]", "203932"),
         ]
     ]
     assert lines_of(result)[0] == (
-        "DEN 2025-26 with Jamal Murray on the floor and Nikola Jokić and Aaron Gordon off the floor "
+        "DEN 2024-25 with Jamal Murray on the floor and Nikola Jokić and Aaron Gordon off the floor "
         "(status ok, source pbpstats, cached 2026-04-10T18:00:00+00:00): no player with minutes."
     )
     assert "Limit: No teammate has minutes in this lineup state." in lines_of(result)
+
+
+async def test_a_backtest_season_also_picks_that_seasons_roster(call, transport):
+    await call("get_on_off", {"team": "DEN", "off": ["Jokic"], "season": "2026-27"})
+
+    assert dict(transport.requests[0].url.params) == {"season": "2026-27"}
+    assert transport.on_off_params() == [[("team", "DEN"), ("season", "2026-27"), ("off[]", "203999")]]
 
 
 async def test_an_ambiguous_name_asks_which_player_and_fetches_nothing(call, transport):
@@ -272,8 +292,8 @@ async def test_a_name_off_the_roster_is_a_limit_with_close_names(call, transport
     result = await call("get_on_off", {"team": "DEN", "off": ["Aaron Gordan"]})
 
     assert lines_of(result) == [
-        "Limit: Aaron Gordan has no games for DEN in 2025-26, so no on/off split with him exists; nothing "
-        "was fetched.",
+        "Limit: Couldn't resolve Aaron Gordan to a player on DEN's 2025-26 roster (players appear once "
+        "they've logged a game); nothing was fetched.",
         "DEN players with close names in 2025-26: Aaron Gordon.",
     ]
     assert transport.paths() == ["/api/teams/DEN/season-minutes"]

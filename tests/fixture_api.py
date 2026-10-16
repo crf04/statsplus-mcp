@@ -185,7 +185,12 @@ class FixtureTransport(httpx.AsyncBaseTransport):
         if path == "/teams/OKC/season-minutes":
             return httpx.Response(200, json=load("teams-season-minutes-okc.json"))
         if path == "/teams/DEN/season-minutes":
-            return httpx.Response(200, json=load("teams-season-minutes-den.json"))
+            # Like the backend's roster read, only the two Backtest seasons; the default is 2025-26.
+            season = request.url.params.get("season", "2025-26")
+            if season not in ("2025-26", "2026-27"):
+                message = "season must be 2025-26 or 2026-27."
+                return httpx.Response(400, json={"error": {"code": "invalid_input", "message": message}})
+            return httpx.Response(200, json={**load("teams-season-minutes-den.json"), "season": season})
         if path == "/injuries":
             return _injuries(request)
         if path == "/on_off":
