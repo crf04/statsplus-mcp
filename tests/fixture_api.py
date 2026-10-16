@@ -184,6 +184,12 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             return httpx.Response(200, json=load("targets-preview-okc.json"))
         if path == "/teams/OKC/season-minutes":
             return httpx.Response(200, json=load("teams-season-minutes-okc.json"))
+        if path == "/teams/DEN/season-minutes":
+            return httpx.Response(200, json=load("teams-season-minutes-den.json"))
+        if path == "/injuries":
+            return _injuries(request)
+        if path == "/on_off":
+            return _on_off(request)
         if path == "/teams/CHA/season-minutes":
             return httpx.Response(200, json=load("teams-season-minutes-cha.json"))
         return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": "unknown"}})
@@ -197,6 +203,16 @@ class FixtureTransport(httpx.AsyncBaseTransport):
         """The JSON body of every POST /user/targets/preview request, in order."""
 
         return [json.loads(r.content) for r in self.requests if r.url.path == "/api/user/targets/preview"]
+
+    def on_off_params(self) -> list[list[tuple[str, str]]]:
+        """The query of every /on_off request, in order."""
+
+        return [list(r.url.params.multi_items()) for r in self.requests if r.url.path == "/api/on_off"]
+
+    def injuries_params(self) -> list[dict[str, str]]:
+        """The query of every /injuries request, in order."""
+
+        return [dict(r.url.params) for r in self.requests if r.url.path == "/api/injuries"]
 
     def paths(self) -> list[str]:
         return [r.url.path for r in self.requests]
@@ -236,6 +252,44 @@ def target_backtests(
         "published_season": "2025-26",
         "backtests": items,
     }
+
+
+def _injuries(request: httpx.Request) -> httpx.Response:
+    """`GET /api/injuries?date=&team=`: the fixture report for 2026-04-10, filtered to `team`; any other
+    date has no stored report (`injuries: []`), as the backend answers a date it never collected."""
+
+    params = request.url.params
+    if "date" not in params:
+        message = "The injuries date must use YYYY-MM-DD."
+        return httpx.Response(400, json={"error": {"code": "invalid_input", "message": message}})
+    body = load("injuries-2026-04-10.json")
+    team = params.get("team")
+    entries = [e for e in body["injuries"] if team is None or e["team"] == team]
+    return httpx.Response(
+        200,
+        json={
+            "date": params["date"],
+            "team": team,
+            "injuries": entries if params["date"] == body["date"] else [],
+        },
+    )
+
+
+def _on_off(request: httpx.Request) -> httpx.Response:
+    """`GET /api/on_off`: Denver's Jokić-off splits for exactly `off[]=203999` and no `on[]`; any
+    other lineup state has no player with minutes. A lineup with no id on either side is a 400."""
+
+    params = request.url.params
+    on, off = params.get_list("on[]"), params.get_list("off[]")
+    if not on and not off:
+        message = "Give at least one player in on[] or off[]."
+        return httpx.Response(400, json={"error": {"code": "invalid_input", "message": message}})
+    body = load("on-off-den-jokic-off.json")
+    body["season"] = params["season"]
+    body["on"], body["off"] = [int(i) for i in on], [int(i) for i in off]
+    if (on, off) != ([], ["203999"]):
+        body["players"] = []
+    return httpx.Response(200, json=body)
 
 
 def _not_found(message: str, reason: str | None = None) -> httpx.Response:

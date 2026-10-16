@@ -30,6 +30,8 @@ CALLS = {
         "date": DATE,
     },
     "get_targets": {"date": DATE},
+    "get_injuries": {"date": DATE},
+    "get_on_off": {"team": "Nuggets", "off": ["Nikola Jokic"]},
     "backtest_draft_target": {
         "opponent": "OKC",
         "qualifiers": [
@@ -190,6 +192,8 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
         "query_game_logs",
         "get_targets",
         "backtest_draft_target",
+        "get_injuries",
+        "get_on_off",
     }
     for tool in tools:
         assert "Cannot answer" in tool.description
@@ -199,7 +203,9 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
         assert "picks" in tool.description and "probabilities" in tool.description
         assert tool.annotations.read_only_hint is True
         # A Backtest covers a season, not a Slate date (crf04/statsplus#103: no `date` argument).
-        assert ("date" in tool.input_schema["properties"]) is (tool.name != "backtest_draft_target")
+        assert ("date" in tool.input_schema["properties"]) is (
+            tool.name not in ("backtest_draft_target", "get_on_off")
+        )
 
 
 # --- get_slate --------------------------------------------------------------
@@ -223,8 +229,13 @@ async def test_slate_shape_and_parallel_matchups(call, transport):
     assert set(data) >= {"date", "games", "game_count", "top", "excluded_thin", "limits", "score_window"}
     assert data["ranking"] == "player"
     assert data["games"] == [
-        {"label": "DET @ CHA", "tip": None, "state": "final"},
-        {"label": "BOS @ WAS", "tip": None, "state": "final"},
+        {
+            "label": "DET @ CHA",
+            "tip": None,
+            "state": "final",
+            "injury_counts": {"Out": 2, "Doubtful": 0, "Questionable": 1, "Probable": 0, "Available": 1},
+        },
+        {"label": "BOS @ WAS", "tip": None, "state": "final", "injury_counts": None},
     ]
     assert transport.paths().count("/api/games/matchup") == 2
     first = data["top"][0]
@@ -1692,8 +1703,13 @@ async def test_game_rows_do_not_repeat_the_missing_opponent_rank(call):
 
 async def test_a_final_game_states_its_status_once(call):
     slate = await call("get_slate", CALLS["get_slate"])
-    assert slate.structured_content["games"][0] == {"label": "DET @ CHA", "tip": None, "state": "final"}
-    assert "DET @ CHA (final)" in text_of(slate) and "Final (final)" not in text_of(slate)
+    assert slate.structured_content["games"][0] == {
+        "label": "DET @ CHA",
+        "tip": None,
+        "state": "final",
+        "injury_counts": {"Out": 2, "Doubtful": 0, "Questionable": 1, "Probable": 0, "Available": 1},
+    }
+    assert "DET @ CHA (final;" in text_of(slate) and "Final (final)" not in text_of(slate)
     targets = await call("get_targets", CALLS["get_targets"])
     assert "(final)" in text_of(targets) and "final, Final" not in text_of(targets)
 
@@ -1810,7 +1826,7 @@ async def test_a_game_with_no_date_off_the_slate_retries_as_unscheduled(call):
 
 async def test_the_date_argument_says_not_to_guess_a_future_game(server_for, transport):
     for tool in await server_for(transport).list_tools():
-        if tool.name == "backtest_draft_target":
+        if tool.name in ("backtest_draft_target", "get_on_off"):
             continue
         date = tool.input_schema["properties"]["date"]["description"]
         assert "ask the user which date" in date and "never guess" in date, tool.name

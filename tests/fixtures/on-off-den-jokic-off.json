@@ -1,0 +1,56 @@
+{
+  "status": "ok",
+  "source": "pbpstats",
+  "team": "DEN",
+  "season": "2025-26",
+  "on": [],
+  "off": [
+    203999
+  ],
+  "cached_at": "2026-04-10T18:00:00+00:00",
+  "stale": false,
+  "players": [
+    {
+      "player_id": 1627750,
+      "name": "Jamal Murray",
+      "minutes": 946,
+      "possessions": 1856,
+      "usage": 29.62,
+      "totals": {
+        "pts": 677,
+        "reb": 112,
+        "ast": 222,
+        "fg3m": 75,
+        "fga": 493
+      },
+      "per36": {
+        "pts": 25.76,
+        "reb": 4.26,
+        "ast": 8.45,
+        "fg3m": 2.85,
+        "fga": 18.76
+      }
+    },
+    {
+      "player_id": 203932,
+      "name": "Aaron Gordon",
+      "minutes": 355,
+      "possessions": 700,
+      "usage": 18.4,
+      "totals": {
+        "pts": 210,
+        "reb": 95,
+        "ast": 45,
+        "fg3m": 20,
+        "fga": 150
+      },
+      "per36": {
+        "pts": 21.3,
+        "reb": 9.63,
+        "ast": 4.56,
+        "fg3m": 2.03,
+        "fga": 15.21
+      }
+    }
+  ]
+}

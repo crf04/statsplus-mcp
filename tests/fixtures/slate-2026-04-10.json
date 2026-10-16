@@ -47,6 +47,13 @@
       "projection_state": {
         "state": "missing",
         "observed_at": null
+      },
+      "injury_counts": {
+        "Out": 2,
+        "Doubtful": 0,
+        "Questionable": 1,
+        "Probable": 0,
+        "Available": 1
       }
     },
     {
@@ -73,7 +80,8 @@
       "projection_state": {
         "state": "missing",
         "observed_at": null
-      }
+      },
+      "injury_counts": null
     }
   ]
 }

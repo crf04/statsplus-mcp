@@ -70,7 +70,7 @@ _DESCRIPTION = (
     "scheduled game; use it whenever the user names an opponent but no game or date. Scores are labelled on the value; positive = more of the "
     "stat = favourable (for TOV, more turnovers). An ambiguous player returns `needs_choice` instead of data. Cannot answer: picks, predictions "
     "or probabilities; how he actually played (use query_game_logs); lines the backend lacks. A scheduled game's "
-    "Matchup carries each player's status on the official NBA injury report (the Slate does not): when one is "
+    "Matchup carries each player's status on the official NBA injury report (the Slate carries only each game's counts by status): when one is "
     "given, state it in your opening sentence. A player listed Out has no row; the result says so. "
     "Pass `market` with a `player` to get only that market's block (his minutes and Diet stay); omit it for "
     "every market. Ignored without a `player` (the team view)."

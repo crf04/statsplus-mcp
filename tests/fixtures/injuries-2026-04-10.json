@@ -1,0 +1,50 @@
+{
+  "date": "2026-04-10",
+  "team": null,
+  "injuries": [
+    {
+      "player": "Brandon Miller",
+      "player_id": null,
+      "team": "CHA",
+      "game_id": "0022501151",
+      "status": "Out",
+      "reason": "Right knee soreness",
+      "report_time": "2026-04-10T17:00:00-04:00",
+      "retrieved_at": "2026-04-10T21:30:00+00:00",
+      "stale": false
+    },
+    {
+      "player": "Jalen Duren",
+      "player_id": null,
+      "team": "DET",
+      "game_id": "0022501151",
+      "status": "Out",
+      "reason": "Left ankle sprain",
+      "report_time": "2026-04-10T17:00:00-04:00",
+      "retrieved_at": "2026-04-10T21:30:00+00:00",
+      "stale": false
+    },
+    {
+      "player": "Cade Cunningham",
+      "player_id": null,
+      "team": "DET",
+      "game_id": "0022501151",
+      "status": "Questionable",
+      "reason": "Left knee soreness",
+      "report_time": "2026-04-10T17:00:00-04:00",
+      "retrieved_at": "2026-04-10T21:30:00+00:00",
+      "stale": false
+    },
+    {
+      "player": "Ron Holland II",
+      "player_id": null,
+      "team": "DET",
+      "game_id": "0022501151",
+      "status": "Available",
+      "reason": "",
+      "report_time": "2026-04-10T17:00:00-04:00",
+      "retrieved_at": "2026-04-10T21:30:00+00:00",
+      "stale": false
+    }
+  ]
+}

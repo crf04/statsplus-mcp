@@ -10,6 +10,8 @@ against the route and service code at the same revision
 (`app/routes/game_routes.py`, `app/services/matchup.py`,
 `app/services/game_service.py` and `app/domain/team_matchup_taxonomy.py`).
 
+The injury and on/off fixtures follow the unmerged backend PRs' `docs/API_DOCUMENTATION.md` (crf04/statsplus-backend#426 and #427), not a recorded response.
+
 The players, games and numbers are invented, and the numbers are not
 mathematically consistent with each other. **Never quote them.** A few values are
 set on purpose so that tests can pin behavior:
@@ -26,7 +28,7 @@ set on purpose so that tests can pin behavior:
 
 | File | Endpoint |
 | --- | --- |
-| `slate-2026-04-10.json` | `GET /api/games/slate?date=2026-04-10` |
+| `slate-2026-04-10.json` | `GET /api/games/slate?date=2026-04-10` (DET @ CHA carries `injury_counts`; BOS @ WAS has `null`, no stored report; backend PR crf04/statsplus-backend#426) |
 | `matchup-0022501151.json` | `GET /api/games/matchup?game_id=0022501151` (DET @ CHA, historical mode) |
 | `matchup-0022501152.json` | `GET /api/games/matchup?game_id=0022501152` (BOS @ WAS, historical mode) |
 | `matchup-injuries-0022501151.json` | `GET /api/games/matchup?game_id=0022501151` as a scheduled `current`-mode game with an `injuries` block (not served by default: tests set `FixtureTransport.matchups`, see below) |
@@ -41,6 +43,9 @@ set on purpose so that tests can pin behavior:
 | (built by `fixture_api.target_backtests`) | `GET /api/user/targets/backtests`: Target 7 `ok` (its single-route body minus `success`), Target 8 `uncached` |
 | `teams-season-minutes-okc.json` | `GET /api/teams/OKC/season-minutes` |
 | `teams-season-minutes-cha.json` | `GET /api/teams/CHA/season-minutes` (names the CHA Target's defender Condition) |
+| `injuries-2026-04-10.json` | `GET /api/injuries?date=2026-04-10[&team=ABBR]` (backend PR crf04/statsplus-backend#426; the transport filters by `team` and answers `injuries: []` for any other date) |
+| `teams-season-minutes-den.json` | `GET /api/teams/DEN/season-minutes` (the roster `get_on_off` resolves names against; Jamal Murray and Jamal Cain make "Jamal" ambiguous) |
+| `on-off-den-jokic-off.json` | `GET /api/on_off?team=DEN&season=2025-26&off[]=203999` (backend PR crf04/statsplus-backend#427; any other lineup state has no player with minutes) |
 | `provenance-<scenario>.json` | The `provenance` block each route returns in one scenario (below) |
 
 Where the documentation left a shape open, the fixtures make these assumptions:
