@@ -1,11 +1,12 @@
-"""Builds the StatsPlus `MCPServer`: seven read tools and the vocabulary resource.
+"""Builds the StatsPlus `MCPServer`: nine read tools and the vocabulary resource.
 
 SDK traps from crf04/statsplus#79:
 - `MCPServer(extensions=[apps])` reads the Apps extension at construction, so a
   UI tool registered afterwards is silently dropped. `apps.tool(...)` is called
   for every tool, each UI-bound (get_slate, get_matchup, query_game_logs,
   crf04/statsplus-mcp#2; get_targets and backtest_draft_target,
-  crf04/statsplus#154), before the `MCPServer(...)` call.
+  crf04/statsplus#154), before the `MCPServer(...)` call. `get_rotation`
+  (crf04/statsplus#223) has no card and is added to the built server instead.
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
 """
@@ -44,6 +45,7 @@ from statsplus_mcp.tools import (
     injury_scenarios,
     matchup,
     on_off,
+    rotation,
     slate,
     targets,
 )
@@ -55,6 +57,8 @@ _INSTRUCTIONS = (
     "CourtAI reports NBA matchup facts from the user's own CourtAI account; it never predicts. "
     "For how a player has played recently or whether he went over a number or his line, call "
     "query_game_logs before searching the web. "
+    "For who starts, how many minutes a player plays, when he plays or whose minutes changed lately, call "
+    "get_rotation. "
     "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
     "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
     "mean. Limits come back as data: say them in the same sentence as the number. "
@@ -622,6 +626,44 @@ def build_server(
             work=work,
         )
 
+    async def get_rotation(
+        ctx: Context,
+        player: Annotated[
+            str | None,
+            Field(
+                description="Player name, e.g. 'Ausar Thompson'. Use 'Name (TEAM)' to pick between namesakes."
+            ),
+        ] = None,
+        team: Annotated[
+            str | None,
+            Field(
+                description="A team, e.g. 'DET' or 'Pistons', for its starters and biggest minute changes."
+            ),
+        ] = None,
+        last_n: Annotated[
+            int,
+            Field(
+                ge=1,
+                le=20,
+                description="His current team's last N games that list him on the box score; a listed game he missed counts as 0 minutes.",
+            ),
+        ] = 5,
+        season: Annotated[
+            str | None, Field(description="Season as 'YYYY-YY', e.g. '2025-26'. Omit for the current season.")
+        ] = None,
+    ) -> CallToolResult:
+        # Text-only (no card), and per-call: the backend computes the figures, nothing is cached here.
+        async def work() -> ToolOutput:
+            return await rotation.run(await api(), player, team, last_n, season)
+
+        return await call(
+            ctx,
+            None,
+            tool="get_rotation",
+            arguments={"player": player, "team": team, "last_n": last_n, "season": season},
+            work=work,
+        )
+
     async def get_injuries(
         ctx: Context,
         date: DateArg = None,
@@ -737,9 +779,10 @@ def build_server(
         auth=auth,
     )
 
-    # These three have no card, so they are registered plainly, after the Apps tools (above).
+    # These four have no card, so they are registered plainly, after the Apps tools (above).
     for fn, name, title, description in (
         (get_injuries, "get_injuries", "Injury report", injuries.DESCRIPTION),
+        (get_rotation, "get_rotation", "Rotation", rotation.DESCRIPTION),
         (get_on_off, "get_on_off", "On/off splits", on_off.DESCRIPTION),
         (
             get_injury_scenarios,

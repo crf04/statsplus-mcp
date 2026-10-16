@@ -582,6 +582,11 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         "- **Low confidence**: a Matchup Score or Fit whose player data in one of its Bases is too slight to rely on (too few"
         " games, too few shots or assists a game, or play types barely tracked). It says the metric does not describe"
         " him well, not that the opponent's sample is small. Flagged, never hidden.",
+        "- **Rotation**: who starts and when a player is on court, from the regular-season play-by-play and"
+        " box scores (get_rotation). **Recent** is up to his current team's last N games that list him on the box"
+        " score (games before a trade do not count; a listed game he missed counts as 0 minutes); **season** is all his stored games. **Started** = box-score starter;"
+        " **closed** = on court at the end of the fourth quarter; a **stint** is one stretch on court, from"
+        " the period and clock he came in to those he went out.",
         "- **Thin**: a game-log or Backtest sample with too few games to lean on.",
         "- **Target**: a user's saved opponent plus Qualifiers (Diet share thresholds). A player who meets"
         " every Qualifier is a **Fit**.",

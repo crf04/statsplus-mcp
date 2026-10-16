@@ -1,0 +1,190 @@
+{
+  "season": "2025-26",
+  "last_n": 5,
+  "team": "DET",
+  "games": [
+    {
+      "game_date": "2026-04-12",
+      "matchup": "DET @ CHA",
+      "starters": [
+        "Cade Cunningham",
+        "Ausar Thompson",
+        "Jalen Duren",
+        "Tobias Harris",
+        "Duncan Robinson"
+      ]
+    },
+    {
+      "game_date": "2026-04-10",
+      "matchup": "DET vs. BOS",
+      "starters": [
+        "Cade Cunningham",
+        "Ausar Thompson",
+        "Jalen Duren",
+        "Tobias Harris",
+        "Caris LeVert"
+      ]
+    },
+    {
+      "game_date": "2026-04-08",
+      "matchup": "DET @ MIA",
+      "starters": [
+        "Cade Cunningham",
+        "Ausar Thompson",
+        "Jalen Duren",
+        "Tobias Harris",
+        "Duncan Robinson"
+      ]
+    },
+    {
+      "game_date": "2026-04-06",
+      "matchup": "DET vs. NYK",
+      "starters": [
+        "Cade Cunningham",
+        "Ausar Thompson",
+        "Jalen Duren",
+        "Tobias Harris",
+        "Duncan Robinson"
+      ]
+    },
+    {
+      "game_date": "2026-04-04",
+      "matchup": "DET @ ORL",
+      "starters": [
+        "Cade Cunningham",
+        "Ausar Thompson",
+        "Jalen Duren",
+        "Tobias Harris",
+        "Caris LeVert"
+      ]
+    }
+  ],
+  "players": [
+    {
+      "name": "Ausar Thompson",
+      "recent": {
+        "games": 5,
+        "played": 5,
+        "starts": 5,
+        "minutes": 31.2,
+        "closed": 4
+      },
+      "season_summary": {
+        "games": 82,
+        "played": 76,
+        "starts": 60,
+        "minutes": 27.9,
+        "closed": 41
+      },
+      "minutes_change": 3.3
+    },
+    {
+      "name": "Ron Holland II",
+      "recent": {
+        "games": 5,
+        "played": 4,
+        "starts": 0,
+        "minutes": 14.6,
+        "closed": 1
+      },
+      "season_summary": {
+        "games": 82,
+        "played": 70,
+        "starts": 3,
+        "minutes": 17.4,
+        "closed": 9
+      },
+      "minutes_change": -2.8
+    },
+    {
+      "name": "Caris LeVert",
+      "recent": {
+        "games": 5,
+        "played": 5,
+        "starts": 2,
+        "minutes": 24.0,
+        "closed": 3
+      },
+      "season_summary": {
+        "games": 82,
+        "played": 74,
+        "starts": 20,
+        "minutes": 26.4,
+        "closed": 30
+      },
+      "minutes_change": -2.4
+    },
+    {
+      "name": "Duncan Robinson",
+      "recent": {
+        "games": 5,
+        "played": 5,
+        "starts": 3,
+        "minutes": 22.8,
+        "closed": 2
+      },
+      "season_summary": {
+        "games": 82,
+        "played": 78,
+        "starts": 40,
+        "minutes": 20.9,
+        "closed": 25
+      },
+      "minutes_change": 1.9
+    },
+    {
+      "name": "Jalen Duren",
+      "recent": {
+        "games": 5,
+        "played": 5,
+        "starts": 5,
+        "minutes": 30.5,
+        "closed": 4
+      },
+      "season_summary": {
+        "games": 82,
+        "played": 75,
+        "starts": 75,
+        "minutes": 29.1,
+        "closed": 50
+      },
+      "minutes_change": 1.4
+    },
+    {
+      "name": "Cade Cunningham",
+      "recent": {
+        "games": 5,
+        "played": 5,
+        "starts": 5,
+        "minutes": 35.9,
+        "closed": 5
+      },
+      "season_summary": {
+        "games": 82,
+        "played": 80,
+        "starts": 80,
+        "minutes": 35.0,
+        "closed": 60
+      },
+      "minutes_change": 0.9
+    },
+    {
+      "name": "Tobias Harris",
+      "recent": {
+        "games": 5,
+        "played": 5,
+        "starts": 5,
+        "minutes": 28.6,
+        "closed": 4
+      },
+      "season_summary": {
+        "games": 82,
+        "played": 79,
+        "starts": 79,
+        "minutes": 28.0,
+        "closed": 48
+      },
+      "minutes_change": 0.6
+    }
+  ]
+}

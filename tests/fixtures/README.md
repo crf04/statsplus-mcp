@@ -35,6 +35,9 @@ set on purpose so that tests can pin behavior:
 | `game-logs-cade-cunningham.json` | `GET /api/games/game_logs` (the same body for any player the transport resolves, as the backend does: an exact case-insensitive `players.json` name, else the closest at difflib cutoff 0.8) |
 | `matchup-unscheduled-cade-cunningham-cha.json` | `GET /api/matchups/unscheduled?player_name=Cade Cunningham&opponent=CHA` |
 | `matchup-unscheduled-det-cha.json` | `GET /api/matchups/unscheduled?team=DET&opponent=CHA` |
+| `rotation-player-ausar-thompson.json` | `GET /api/games/rotation?player_name=Ausar Thompson` (five recent games, one in overtime) |
+| `rotation-player-ron-holland-ii.json` | `GET /api/games/rotation?player_name=Ron Holland II` (his newest game is a DNP: `minutes: 0.0`, `stints: []`, `started: false`) |
+| `rotation-team-det.json` | `GET /api/games/rotation?team=DET` (`players` sorted by `abs(minutes_change)` descending, then name) |
 | `players.json` | `GET /api/players` |
 | `targets-resolve-2026-04-10.json` | `GET /api/user/targets/resolve?date=2026-04-10` (the CHA Target carries Conditions and stat preferences; the MIA Target has neither) |
 | `targets-preview-okc.json` | `POST /api/user/targets/preview` (any body: a Corner 3 ≥ 40% Draft against OKC with a Chet Holmgren `under 20` defender Condition) |
@@ -209,3 +212,32 @@ is Questionable and badged (`injury_badge_ref`), Jalen Duren is Out and matched,
 and Ron Holland II is printed `Available` (`canonical_status: null`, no badge). CHA: Brandon Miller is Out
 with `canonical_player_id: null`. The entry ids and PDF URL are shaped like the documentation's; the
 tests check none reaches a result.
+
+The three rotation fixtures (crf04/statsplus#223) are built from that issue's boundary contract, not from a
+response: the backend route (crf04/statsplus-backend#432) was being built in parallel. Their numbers are
+invented and not consistent with each other, and the contract is the only source for the shapes. The test
+transport (`fixture_api._rotation`) serves them for `player_name` Ausar Thompson or Ron Holland II (DET) and
+for `team=DET`. It answers the other documented outcomes:
+
+- `Jalen Williams` without `player_team` is the namesake `400 invalid_input` with
+  `details.candidates` (DEN and OKC), the shape `/matchups/unscheduled` uses, copied from the backend's
+  "Get Unscheduled Matchup" section. The contract names the code `validation_error`; the tool keys on the
+  candidates, not the code, and the tests send both.
+- Any other player, team or season is `404 resource_not_found` with `/games/game_logs`'s player-not-found
+  message ("The requested player was not found."), for the season having no rotation rows.
+- A missing or doubled selector, `player_team` without `player_name`, or a `last_n` outside 1-20 is
+  `400 invalid_input`.
+
+Amended against the backend's real responses (crf04/statsplus#223 comments, 2026-10-16): the shapes, key sets and
+types of the three invented fixtures above match a local dry-run of the route, and these four files are those
+real responses, unedited (HOU, Jeff Green and Khris Middleton are real 2025-26 names and numbers):
+
+| File | Response |
+| --- | --- |
+| `rotation-real-player-dnps.json` | `GET /api/games/rotation?player_name=Jeff Green`: four DNPs and one bench game |
+| `rotation-real-player-traded.json` | `GET /api/games/rotation?player_name=Khris Middleton`: a traded player; `recent.games` is 4 of `last_n` 5, because only his current team's games that list him count |
+| `rotation-real-team-hou.json` | `GET /api/games/rotation?team=HOU`: 17 players; each player's `recent` covers his own last games for the team, so `recent.games` can be below `last_n` |
+| `rotation-real-404-season.json` | the `404 resource_not_found` with `details.reason: "no_rotation_data"` for a season without rotation rows; an unknown player is the same code with no `details`. The test transport serves the first for any `season` other than 2025-26 |
+
+Home games read `DET vs. CHA`, there is no `provenance` block, and the namesake and `last_n` 400s are
+`invalid_input` (the real `last_n` 400 carries `details.parameters: ["last_n"]`, no candidates).

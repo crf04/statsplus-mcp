@@ -169,6 +169,8 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             return httpx.Response(200, json=body)
         if path == "/matchups/unscheduled":
             return _unscheduled(request)
+        if path == "/games/rotation":
+            return _rotation(request)
         if path == "/players":
             return httpx.Response(200, json=load("players.json"))
         if path == "/user/targets/resolve":
@@ -200,6 +202,11 @@ class FixtureTransport(httpx.AsyncBaseTransport):
         if path == "/teams/CHA/season-minutes":
             return httpx.Response(200, json=load("teams-season-minutes-cha.json"))
         return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": "unknown"}})
+
+    def rotation_params(self) -> list[dict[str, str]]:
+        """The query of every /games/rotation request, in order."""
+
+        return [dict(r.url.params) for r in self.requests if r.url.path == "/api/games/rotation"]
 
     def unscheduled_params(self) -> list[dict[str, str]]:
         """The query of every /matchups/unscheduled request, in order."""
@@ -359,6 +366,62 @@ def _unscheduled(request: httpx.Request) -> httpx.Response:
     if params.get("player_name", "").casefold() == "cade cunningham":
         return httpx.Response(200, json=load("matchup-unscheduled-cade-cunningham-cha.json"))
     return _not_found("The requested player has no current-season Player Diet.", "no_player_diet")
+
+
+ROTATION_PLAYERS = {
+    "ausar thompson": "rotation-player-ausar-thompson.json",
+    "ron holland ii": "rotation-player-ron-holland-ii.json",
+}
+
+
+def _rotation(request: httpx.Request) -> httpx.Response:
+    """`GET /api/games/rotation` (crf04/statsplus#223): exactly one of `player_name` or `team`.
+
+    The fixtures hold Ausar Thompson, Ron Holland II (a DNP in his recent games) and the Pistons in
+    2025-26. `Jalen Williams` is a namesake (DEN and OKC) until narrowed by `player_team`; any other
+    player or team answers the player-not-found 404 of `/games/game_logs`, and another season the
+    `no_rotation_data` 404. A bad selector or `last_n` is `400 invalid_input`, as `/matchups/unscheduled`.
+    """
+
+    params = request.url.params
+
+    def invalid(message: str, details: dict[str, Any] | None = None) -> httpx.Response:
+        error: dict[str, Any] = {"code": "invalid_input", "message": message}
+        if details:
+            error["details"] = details
+        return httpx.Response(400, json={"error": error})
+
+    if ("player_name" in params) == ("team" in params):
+        return invalid("Pass exactly one of player_name or team.")
+    if "player_team" in params and "player_name" not in params:
+        return invalid("player_team needs player_name.")
+    last_n = params.get("last_n", "5")
+    if not last_n.isdigit() or not 1 <= int(last_n) <= 20:
+        return invalid("last_n must be 1 to 20.")
+    not_found = httpx.Response(
+        404,
+        json={"error": {"code": "resource_not_found", "message": "The requested player was not found."}},
+    )
+    if params.get("season", "2025-26") != "2025-26":
+        return httpx.Response(404, json=load("rotation-real-404-season.json"))
+    if params.get("team") == "DET":
+        return httpx.Response(200, json=load("rotation-team-det.json"))
+    name = params.get("player_name", "").casefold()
+    if name == "jalen williams" and "player_team" not in params:
+        return invalid(
+            "The player_name matches more than one player; narrow it with player_team.",
+            {
+                "parameter": "player_name",
+                "parameters": ["player_name"],
+                "candidates": [
+                    {"name": "Jalen Williams", "team": "DEN"},
+                    {"name": "Jalen Williams", "team": "OKC"},
+                ],
+            },
+        )
+    if name in ROTATION_PLAYERS and params.get("player_team", "DET") == "DET":
+        return httpx.Response(200, json=load(ROTATION_PLAYERS[name]))
+    return not_found
 
 
 def full_slate(

@@ -5,7 +5,7 @@ Any other method or path raises `EndpointNotAllowed` before a request is built,
 so no tool can reach a write, admin or unrelated route even by mistake. The one
 POST, `/user/targets/preview`, backtests a Draft Target and writes nothing
 (crf04/statsplus#103). The two saved-Target Backtest reads (`/user/targets/backtests` and
-`/user/targets/<id>/backtest`) serve `get_targets` (crf04/statsplus#154).
+`/user/targets/<id>/backtest`) serve `get_targets` (crf04/statsplus#154). `/games/rotation` serves `get_rotation` (crf04/statsplus#223).
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ ALLOWED_ENDPOINTS = frozenset(
         ("GET", "/games/slate"),
         ("GET", "/games/matchup"),
         ("GET", "/games/game_logs"),
+        ("GET", "/games/rotation"),
         ("GET", "/matchups/unscheduled"),
         ("GET", "/players"),
         ("GET", "/user/targets/resolve"),
@@ -203,6 +204,9 @@ class StatsPlusAPI:
 
     async def game_logs(self, params: Params) -> dict[str, Any]:
         return await self.get("/games/game_logs", params)
+
+    async def rotation(self, params: Params) -> dict[str, Any]:
+        return await self.get("/games/rotation", params)
 
     async def players(self) -> list[str]:
         return await self.get("/players")

@@ -55,6 +55,7 @@ async def test_allowlist_refuses_other_paths_before_any_request(path):
         ("GET", "/games/slate"),
         ("GET", "/games/matchup"),
         ("GET", "/games/game_logs"),
+        ("GET", "/games/rotation"),
         ("GET", "/matchups/unscheduled"),
         ("GET", "/players"),
         ("GET", "/user/targets/resolve"),
@@ -112,6 +113,8 @@ async def test_allowlist_refuses_any_other_post_before_any_request(path):
         ("POST", "/user/targets/backtests"),
         ("DELETE", "/user/targets/7/backtest"),
         ("DELETE", "/games/slate"),
+        ("POST", "/games/rotation"),
+        ("GET", "/games/rotation/summary"),
     ],
 )
 async def test_allowlist_checks_the_method_with_the_path(method, path):
