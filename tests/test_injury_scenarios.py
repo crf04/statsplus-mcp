@@ -123,7 +123,7 @@ async def test_every_unflagged_scored_row_keeps_its_evidence_and_limits(call):
     assert rows[0] == (
         "Tobias Harris REB, not flagged: avg 5.1 in 5 games without him (2025-26) vs 5 in 30 games with him "
         "(2025-26); per 36 5.5 in 420 off-floor minutes (2025-26) vs 5.6 in 1200 on-floor minutes (2025-26); "
-        "shifts +2% full-game and -2% on/off; beat 5.5 (prizepicks) in 2 of 5 games without him."
+        "shifts: full-game +2%, on/off -2%; beat 5.5 (prizepicks) in 2 of 5 games without him."
     )
     assert rows[1] == (
         "Tobias Harris AST, not flagged: avg 3.5 in 2 games without him (2025-26) vs 3.4 in 30 games with him "
@@ -492,3 +492,117 @@ async def test_one_game_over_the_budget_is_still_answered_with_counts(call, monk
         "Limit: The result is too large for per-row detail on ATL @ BKN: its unflagged and insufficient rows "
         "are counts only; call again with `player=` for their rows." in lines
     )
+
+
+# --- a zero baseline: null shifts ----------------------------------------------
+
+
+async def test_a_null_shift_with_no_baseline_keeps_the_row_and_its_limit(call):
+    def mutate(body):
+        row = next(
+            r
+            for r in rows_of(body, "Cade Cunningham")
+            if r["player"] == "Tobias Harris" and r["market"] == "3PM"
+        )
+        row["baseline"]["avg"] = 0.0
+        row["shift"]["full_game"] = None
+        row["limits"].append("no_baseline")
+
+    result = await call("get_injury_scenarios", {"date": DATE}, via=scenarios_with(mutate))
+
+    assert not result.is_error
+    assert (
+        "Tobias Harris 3PM, not flagged: avg 1.9 in 5 games without him (2025-26) vs 0 in 30 games with him "
+        "(2025-26); per 36 2.1 in 420 off-floor minutes (2025-26) vs 2 in 1200 on-floor minutes (2025-26); "
+        "shifts: full-game no shift (no baseline), on/off +5%; no posted line for this market today; no "
+        "baseline with him to compare against." in lines_of(result)
+    )
+    cade = next(
+        s for s in result.structured_content["games"][0]["scenarios"] if s["player"] == "Cade Cunningham"
+    )
+    assert cade["tally"]["incomplete_rows"] == 2
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+# --- one oversized game ---------------------------------------------------------
+
+
+def oversized(players: int, teammates: int = 7) -> FixtureTransport:
+    """One DET @ CHA game with `players` Questionable players, each with `teammates` rotation teammates whose
+    five scored markets are all flagged (the fixture's flagged Harris PTS row, scaled)."""
+
+    body = load("injury-scenarios-2026-04-10.json")
+    base = next(s for s in body["scenarios"] if s["branches"][1:])
+    sits = next(b["rows"] for b in base["branches"] if b["branch"] == "sits")
+    flagged = next(r for r in sits if r["flagged"])
+    context = [r for r in sits if r["kind"] == "context" and r["player_id"] == flagged["player_id"]]
+    body["scenarios"] = []
+    for i in range(players):
+        scenario = deepcopy(base)
+        scenario["injured"].update(player=f"Questionable Player {i}", player_id=8000 + i, team="DET")
+        rows = []
+        for j in range(teammates):
+            for market in ("PTS", "REB", "AST", "PRA", "3PM"):
+                rows.append(
+                    {
+                        **deepcopy(flagged),
+                        "player": f"Rotation Teammate {j}",
+                        "player_id": 9000 + j,
+                        "market": market,
+                    }
+                )
+            rows += [
+                {**deepcopy(c), "player": f"Rotation Teammate {j}", "player_id": 9000 + j} for c in context
+            ]
+        for branch in scenario["branches"]:
+            branch["rows"] = deepcopy(rows) if branch["branch"] == "sits" else []
+        body["scenarios"].append(scenario)
+    return FixtureTransport({"/injury_scenarios": lambda r: httpx.Response(200, json=body)})
+
+
+async def test_one_game_too_large_for_the_budget_keeps_whole_players_and_names_the_rest(call):
+    result = await call("get_injury_scenarios", {"date": DATE}, via=oversized(players=4))
+
+    assert not result.is_error
+    assert len(text_of(result)) + len(json.dumps(result.structured_content)) < 150_000
+    lines = lines_of(result)
+    assert (
+        lines[0]
+        == "2026-04-10 Injury Scenarios: 4 players listed Questionable, Doubtful or Out, 140 flagged spots."
+    )
+    assert lines[1] == "DET @ CHA, 2026-04-10: 105 flagged spots."
+    assert [
+        line.split(" (")[0]
+        for line in lines
+        if "Questionable Player" in line and "sits:" not in line and "Left out" not in line
+    ] == [
+        "Questionable Player 0",
+        "Questionable Player 1",
+        "Questionable Player 2",
+    ]
+    assert (
+        "Left out for size: Questionable Player 3 (Questionable), 35 flagged spots; call get_injury_scenarios "
+        "again with player= for him." in lines
+    )
+    assert any(
+        line.startswith("Limit: DET @ CHA is too large to show every player or flagged spot")
+        for line in lines
+    )
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_single_player_too_large_keeps_the_spots_that_fit_and_counts_the_rest(call, monkeypatch):
+    from statsplus_mcp.tools import injury_scenarios
+
+    monkeypatch.setattr(injury_scenarios, "BUDGET", 30_000)
+
+    result = await call("get_injury_scenarios", {"date": DATE}, via=oversized(players=1))
+
+    assert not result.is_error
+    data = result.structured_content
+    shown = data["games"][0]["flagged_spots"]
+    left = data["games"][0]["scenarios"][0]["spots_left_out"]
+    assert 0 < shown < 35 and shown + left == 35
+    assert f"{left} flagged spots left out for size; call again with player= for them" in text_of(result)
+    assert len(text_of(result)) + len(json.dumps(data)) < 30_000
+    assert missing_from_text(data, text_of(result)) == []

@@ -253,7 +253,7 @@ async def run(api: StatsPlusAPI, date: str, game: str | None, player: str | None
     groups = _group(body, _label_games(slate), day)
     flagged = sum(g["flagged_spots"] for g in groups)
     scenarios = sum(len(g["scenarios"]) for g in groups)
-    games, omitted, counts_only = _fit(groups)
+    games, omitted, counts_only, trimmed = _fit(groups)
     limits = list(RULES)
     if unnamed:
         limits.append("The Slate could not be read, so games are named by the injured players' teams.")
@@ -261,6 +261,11 @@ async def run(api: StatsPlusAPI, date: str, game: str | None, player: str | None
         limits.append(
             f"The result is too large for per-row detail on {counts_only}: its unflagged and insufficient "
             "rows are counts only; call again with `player=` for their rows."
+        )
+    if trimmed:
+        limits.append(
+            f"{trimmed} is too large to show every player or flagged spot; the ones left out are named in the "
+            "answer, so call again with `player=` for them."
         )
     if omitted:
         limits.append(
@@ -331,30 +336,85 @@ def _size(game: dict[str, Any]) -> int:
     return len("\n".join(_game_lines(game))) + len(json.dumps(game))
 
 
-def _fit(groups: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
+# Room kept back for the left-out lines and the limits when a game is trimmed to whole players.
+TRIM_RESERVE = 3_000
+
+
+def _fit(groups: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str, str]:
     """Whole games, flagged first, until the next would pass the budget; the rest are named, not rendered.
 
-    The first game is always kept (counts only, if its rows do not fit) so an answer is never empty.
+    The first game is always answered. If its rows do not fit it keeps counts only for unflagged rows; if it
+    is still over budget it keeps whole players in order, and a single player over budget keeps only the
+    flagged spots that fit. Everything left out is named, so the result always stays under the cap.
+    Returns the games, the omitted games, the games reduced to counts and the games trimmed.
     """
 
     shown: list[dict[str, Any]] = []
     used = 0
     counts_only: list[str] = []
+    trimmed: list[str] = []
     for index, group in enumerate(groups):
         view = _view(group, True)
-        if used + _size(view) > BUDGET and not shown:
+        if not shown and _size(view) > BUDGET:
             view = _view(group, False)
             counts_only.append(group["game"])
+            if _size(view) > BUDGET:
+                view = _trim(view, BUDGET - TRIM_RESERVE)
+                trimmed.append(group["game"])
         if shown and used + _size(view) > BUDGET:
-            rest = groups[index:]
             omitted = [
                 {"game": g["game"], "flagged_spots": g["flagged_spots"], "players": len(g["scenarios"])}
-                for g in rest
+                for g in groups[index:]
             ]
-            return shown, omitted, ", ".join(counts_only)
+            return shown, omitted, ", ".join(counts_only), ", ".join(trimmed)
         used += _size(view)
         shown.append(view)
-    return shown, [], ", ".join(counts_only)
+    return shown, [], ", ".join(counts_only), ", ".join(trimmed)
+
+
+def _assemble(
+    game: dict[str, Any],
+    scenarios: list[dict[str, Any]],
+    spots: list[dict[str, Any]],
+    left_out: list[dict[str, Any]],
+) -> dict[str, Any]:
+    view = {**game, "scenarios": scenarios, "spots": spots, "flagged_spots": len(spots)}
+    if left_out:
+        view["left_out_players"] = left_out
+    return view
+
+
+def _trim(game: dict[str, Any], room: int) -> dict[str, Any]:
+    """The game's players in order while they fit `room`, then the rest named as left out.
+
+    A first player who alone does not fit keeps the flagged spots that do, with the count of the others.
+    """
+
+    scenarios = game["scenarios"]
+    spots = [
+        [s for s in game["spots"] if s["injured"] == sc["player"] and s["status"] == sc["status"]]
+        for sc in scenarios
+    ]
+    kept: list[dict[str, Any]] = []
+    kept_spots: list[dict[str, Any]] = []
+    for index, scenario in enumerate(scenarios):
+        if _size(_assemble(game, [*kept, scenario], [*kept_spots, *spots[index]], [])) <= room:
+            kept.append(scenario)
+            kept_spots += spots[index]
+            continue
+        if not kept:
+            fit = len(spots[index])
+            while fit and _size(_assemble(game, [scenario], spots[index][:fit], [])) > room:
+                fit -= 1
+            kept = [{**scenario, "spots_left_out": len(spots[index]) - fit}]
+            kept_spots = spots[index][:fit]
+        break
+    left = [
+        {"player": sc["player"], "status": sc["status"], "flagged_spots": len(spots[i])}
+        for i, sc in enumerate(scenarios)
+        if i >= len(kept)
+    ]
+    return _assemble(game, kept, kept_spots, left)
 
 
 def _game_lines(game: dict[str, Any]) -> list[str]:
@@ -363,6 +423,12 @@ def _game_lines(game: dict[str, Any]) -> list[str]:
     for scenario in game["scenarios"]:
         lines.append(_scenario_line(scenario))
         lines += [_row_line(r) for r in scenario.get("other_rows") or []]
+    for left in game.get("left_out_players", []):
+        lines.append(
+            f"Left out for size: {left['player']} ({left['status']}), "
+            f"{_plural(left['flagged_spots'], 'flagged spot')}; call get_injury_scenarios again with "
+            "player= for him."
+        )
     return lines
 
 
@@ -392,6 +458,12 @@ def _avg(value: Any) -> str:
     return "n/a" if value is None else _num(value)
 
 
+def _pct(shift: float | None) -> str:
+    """A shift as a percent; the backend sends null when the baseline is zero (with `no_baseline`)."""
+
+    return "no shift (no baseline)" if shift is None else percent_text(shift)
+
+
 def _row_line(r: dict[str, Any]) -> str:
     """An unflagged scored row, compactly: the same figures as a spot, never dropped for being unflagged."""
 
@@ -404,9 +476,7 @@ def _row_line(r: dict[str, Any]) -> str:
         f"{_avg(w['per36'])} in {w['on_floor_minutes']} on-floor minutes{_span(w['on_floor_season_span'])}",
     ]
     if shift:
-        parts.append(
-            f"shifts {percent_text(shift['full_game'])} full-game and {percent_text(shift['on_off_per36'])} on/off"
-        )
+        parts.append(f"shifts: full-game {_pct(shift['full_game'])}, on/off {_pct(shift['on_off_per36'])}")
     if r["line"]:
         parts.append(_line_text(r["line"]))
     parts += r["limits"]
@@ -471,6 +541,10 @@ def _scenario_line(s: dict[str, Any]) -> str:
         f"{t['scored_rows']} scored rows: {t['flagged_rows']} flagged, {t['insufficient_rows']} insufficient, "
         f"{t['incomplete_rows']} without complete on/off evidence, {t['unflagged_rows']} not flagged",
     ]
+    if s.get("spots_left_out"):
+        parts.append(
+            f"{_plural(s['spots_left_out'], 'flagged spot')} left out for size; call again with player= for them"
+        )
     return head + "; ".join(parts + s["limits"]) + "."
 
 

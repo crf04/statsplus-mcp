@@ -42,6 +42,7 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "unflagged_rows": (r"(?<![\d.]){v} not flagged\b",),
     "on_floor_minutes": (r"(?<![\d.]){v} on-floor minutes\b",),
     "off_floor_minutes": (r"(?<![\d.]){v} off-floor minutes\b",),
+    "spots_left_out": (r"(?<![\d.]){v} flagged spots? left out\b",),
     "player_games": (r"(?<![\d.]){v} player-games\b",),
 }
 
