@@ -28,6 +28,7 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "excluded_thin": (r"\({v} low-confidence\b",),
     "live_count": (r"\b{v} live\b",),
     "players": (r"(?<![\d.]){v} players?\b",),
+    "games_played": (r"\bover {v} games?\b",),
     "fit_count": (r"(?<![\d.]){v} opposing players?\b",),
     "last_n": (r"\b[Ll]ast {v}\b",),
     "low": (r"(?<![\d.]){v}-\d+ minutes",),
@@ -57,7 +58,9 @@ def _float_forms(value: float) -> set[str]:
 
 
 def _int_found(key: str | None, value: int, text: str) -> bool:
-    if key in INT_CONTEXT:
+    if key == "games_played" and value == 0:  # get_injuries: no minutes, so no games to state
+        patterns = ("no regular-season minutes on record",)
+    elif key in INT_CONTEXT:
         patterns = INT_CONTEXT[key]
     elif key:
         patterns = (rf"\b{re.escape(key)}:? {{v}}(?![\d.])",)
