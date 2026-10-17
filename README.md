@@ -16,7 +16,7 @@ structured call logs (crf04/statsplus-mcp#4) apply on both surfaces.
 ## Use it
 
 Add CourtAI to Claude or ChatGPT with the connector URL
-`https://statsplus-mcp-production.up.railway.app/mcp` and sign in with Google.
+`https://mcp.courtai.app/mcp` and sign in with Google.
 The [Connect page](https://www.courtai.app/connect) has the setup steps for
 each client and example questions to ask. The rest of this README is for
 developers.
@@ -238,7 +238,8 @@ In addition to `STATSPLUS_API_BASE_URL`, `STATSPLUS_GAME_LOGS_DATE_TO` and
 | `STATSPLUS_FIREBASE_PROJECT_ID` | Yes | The Firebase project id, e.g. `statsplus-xxxxx`. Used to verify ID tokens (`aud`/`iss`) and to build the login page's `authDomain` (`<project-id>.firebaseapp.com`). |
 | `STATSPLUS_GRANT_ENCRYPTION_KEY` | Yes | A Fernet key (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`) that encrypts every stored Firebase refresh token. Rotating it signs everyone out (existing grants can no longer be decrypted); treat it like a password. |
 | `DATABASE_URL` | Yes | The MCP's **own** Postgres (`migrations/*.sql`: grants and DCR clients), not the backend's database. A standard `postgresql://` DSN. |
-| `STATSPLUS_ISSUER_URL` | Yes | This server's own public HTTPS URL, e.g. `https://statsplus-mcp.up.railway.app` (no path). The connector URL viewers add is `<this>/mcp`; the login page is `<this>/login`. |
+| `STATSPLUS_ISSUER_URL` | Yes | This server's own public HTTPS URL, e.g. `https://mcp.courtai.app` (no path). The connector URL viewers add is `<this>/mcp`; the login page is `<this>/login`. |
+| `STATSPLUS_LEGACY_ISSUER_URLS` | No | Comma-separated earlier public URLs of this server (no path), e.g. `https://statsplus-mcp-production.up.railway.app`. Connectors added from one keep working: sign-ins and grants for `<that>/mcp` are treated as `<STATSPLUS_ISSUER_URL>/mcp`. |
 
 No Firebase Admin service account is used or needed: ID tokens are verified
 against Google's public certs (JWKS), and ID tokens are minted from the stored

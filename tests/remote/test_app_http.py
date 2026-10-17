@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, urlsplit, urlunsplit
 import httpx
 import pytest
 from cryptography.fernet import Fernet
+from mcp.server.transport_security import TransportSecuritySettings
 
 from remote.test_firebase import PROJECT_ID, _jwk, _token, keypair  # noqa: F401
 from statsplus_mcp.remote.app import build_remote_server
@@ -109,6 +110,22 @@ async def _sign_in(
     """Registers a client, drives /authorize -> /login -> /login/callback, and returns
     (client_info, code, code_verifier)."""
 
+    return await _sign_in_at(
+        client, private_key, ISSUER, redirect_uri=redirect_uri, resource=resource, uid=uid
+    )
+
+
+async def _sign_in_at(
+    client: httpx.AsyncClient,
+    private_key,
+    issuer: str,
+    *,
+    redirect_uri: str,
+    resource: str,
+    uid: str = "uid-1",
+) -> tuple[dict, str, str]:
+    """`_sign_in` against a server whose issuer is `issuer`."""
+
     client_info = await _register_client(client, redirect_uri)
     verifier, challenge = _pkce_pair()
     authorize = await client.get(
@@ -141,7 +158,7 @@ async def _sign_in(
     assert destination == redirect_uri
     code = params.pop("code")
     assert len(code) == 1 and code[0]
-    assert params == {"state": ["the-state"], "iss": [ISSUER_IDENTIFIER]}
+    assert params == {"state": ["the-state"], "iss": [f"{issuer}/"]}
     return client_info, code[0], verifier
 
 
@@ -581,3 +598,155 @@ async def test_refresh_token_expiry_is_enforced_at_the_token_endpoint(
     )
     assert refreshed.status_code == 400
     assert refreshed.json()["error"] == "invalid_grant"
+
+
+# --- Legacy URL (2026-10-17: the server moved from its Railway address to mcp.courtai.app) ---
+
+LEGACY_ISSUER = "https://statsplus-mcp-legacy.test"
+
+
+def _server(key_pair, issuer: str, grant_store, client_store, legacy: tuple[str, ...] = ()):
+    _private_key, public_key = key_pair
+    settings = RemoteSettings(
+        api_base_url="https://statsplus.test",
+        firebase_api_key="web-api-key",
+        firebase_project_id=PROJECT_ID,
+        database_url="postgresql://unused",
+        encryption_key=ENCRYPTION_KEY,
+        issuer_url=issuer,
+        legacy_issuer_urls=legacy,
+    )
+    server = build_remote_server(
+        settings=settings,
+        grant_store=grant_store,
+        client_store=client_store,
+        jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
+        firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(_firebase_handler)),
+    )
+    return server.streamable_http_app(
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False)
+    )
+
+
+ENCRYPTION_KEY = Fernet.generate_key()
+
+
+async def _initialize(client: httpx.AsyncClient, access_token: str) -> httpx.Response:
+    """An MCP `initialize`: the first request a connector makes after sign-in."""
+
+    return await client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1"},
+            },
+        },
+        headers={
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": "2025-06-18",
+            "Authorization": f"Bearer {access_token}",
+        },
+    )
+
+
+@pytest.mark.anyio
+async def test_a_grant_made_under_the_legacy_url_keeps_working_after_the_move(keypair) -> None:  # noqa: F811
+    """Production on 2026-10-17: connectors signed in under the Railway URL refreshed fine after
+    STATSPLUS_ISSUER_URL moved, but every tool call was 401 because the refreshed token still
+    named the old resource. Sign in on the old server, then refresh and call a tool on the new
+    one, sharing the same stores, exactly as the redeploy did."""
+
+    private_key, _public_key = keypair
+    grants, clients = InMemoryGrantStore(), InMemoryClientStore()
+    redirect_uri = "https://claude.ai/api/mcp/auth_callback"
+
+    old_app = _server(keypair, LEGACY_ISSUER, grants, clients)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=old_app), base_url=LEGACY_ISSUER) as old:
+        client_info, code, verifier = await _sign_in_at(
+            old, private_key, LEGACY_ISSUER, redirect_uri=redirect_uri, resource=f"{LEGACY_ISSUER}/mcp"
+        )
+        tokens = (
+            await old.post(
+                "/token",
+                data={
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": redirect_uri,
+                    "client_id": client_info["client_id"],
+                    "code_verifier": verifier,
+                },
+            )
+        ).json()
+
+    new_app = _server(keypair, ISSUER, grants, clients, legacy=(LEGACY_ISSUER,))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=new_app), base_url=LEGACY_ISSUER) as new:
+        refreshed = await new.post(
+            "/token",
+            data={
+                "grant_type": "refresh_token",
+                "refresh_token": tokens["refresh_token"],
+                "client_id": client_info["client_id"],
+                "resource": f"{LEGACY_ISSUER}/mcp",
+            },
+        )
+        assert refreshed.status_code == 200, refreshed.text
+        async with new_app.router.lifespan_context(new_app):
+            response = await _initialize(new, refreshed.json()["access_token"])
+
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.anyio
+async def test_a_new_sign_in_from_the_legacy_url_reaches_a_tool_call(keypair) -> None:  # noqa: F811
+    """A connector added from the old Railway link sends that URL as its `resource`; with the
+    old URL configured as legacy, sign-in succeeds and the token works on a tool call."""
+
+    private_key, _public_key = keypair
+    app = _server(keypair, ISSUER, InMemoryGrantStore(), InMemoryClientStore(), legacy=(LEGACY_ISSUER,))
+    redirect_uri = "https://claude.ai/api/mcp/auth_callback"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=LEGACY_ISSUER) as client:
+        client_info, code, verifier = await _sign_in_at(
+            client, private_key, ISSUER, redirect_uri=redirect_uri, resource=f"{LEGACY_ISSUER}/mcp"
+        )
+        tokens = await client.post(
+            "/token",
+            data={
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": redirect_uri,
+                "client_id": client_info["client_id"],
+                "code_verifier": verifier,
+            },
+        )
+        assert tokens.status_code == 200, tokens.text
+        async with app.router.lifespan_context(app):
+            response = await _initialize(client, tokens.json()["access_token"])
+
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.anyio
+async def test_the_legacy_url_is_refused_when_it_is_not_configured(keypair) -> None:  # noqa: F811
+    app = _server(keypair, ISSUER, InMemoryGrantStore(), InMemoryClientStore())
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ISSUER) as client:
+        client_info = await _register_client(client, "https://claude.ai/api/mcp/auth_callback")
+        _verifier, challenge = _pkce_pair()
+        response = await client.get(
+            "/authorize",
+            params={
+                "client_id": client_info["client_id"],
+                "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+                "response_type": "code",
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "resource": f"{LEGACY_ISSUER}/mcp",
+            },
+            follow_redirects=False,
+        )
+    _destination, params = _split_redirect(response.headers["location"])
+    assert params["error"] == ["invalid_target"]

@@ -98,6 +98,7 @@ def build_remote_server(
     issuer = str(AnyHttpUrl(settings.issuer_url))
     auth_provider = StatsPlusAuthProvider(
         resource_url=settings.resource_url,
+        legacy_resource_urls=settings.legacy_resource_urls,
         issuer=issuer,
         login_base_url=settings.issuer_url,
         firebase_project_id=settings.firebase_project_id,
