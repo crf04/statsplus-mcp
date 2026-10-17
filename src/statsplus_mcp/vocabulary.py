@@ -613,8 +613,9 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         " league-average matchup: sum over a Base's slices of Diet share x (opponent allowed per 48 /"
         " league average - 1). Positive means more of the stat and is labelled favourable; for TOV, favourable"
         " means more turnovers. Shown as e.g. `+9% vs league (favourable)`.",
-        "- **Base**: one way of slicing offense and defense. The five Bases are Shot types, Shot zones,"
-        " Play types, Assist locations and Traditional.",
+        "- **Base**: one way of slicing offense and defense. The Bases are Shot types, Shot zones,"
+        " Play types, Assist locations and Traditional, plus Rebound types (six rebound slices by the kind of"
+        " miss) once the backend sends it.",
         "- **Component**: a Matchup Score computed from one Base. **Blend**: the mean of a market's components.",
         "- **Season / Last 15**: the defensive window a score uses. Last 15 is shown only when it disagrees.",
         "- **Diet share**: the share of a player's own volume in one slice of a Base (e.g. 37% of his"
@@ -719,6 +720,8 @@ def _chaining_section(sheet_filters: bool) -> list[str]:
             " `sheet:<base>:<row key>`. Pass it to query_game_logs as `vs: [{row, ranks: [low, high]}]`: the"
             " game logs then rank the 30 opponents by that row's Season allowed per 48, the same metric and"
             " the same 1-30 scale as the Matchup rank (ties aside). This also covers shot zones.",
+            "",
+            "Rebound types rows are the one exception: they have no game-log equivalent, so they always rank the closest metric, rebounds allowed per 48 (Traditional: Rebounds allowed, OPP_REB), and the answer says so.",
         ]
     lines = [
         "## Chaining a Matchup row into game logs",

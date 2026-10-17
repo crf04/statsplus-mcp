@@ -70,7 +70,8 @@ _DESCRIPTION = (
 )
 CHAIN_SHEET = (
     "To chain from get_matchup or get_slate, pass the driver's `row` as {row, ranks}: it ranks exactly the "
-    "Matchup row's Season metric, on the same scale as the Matchup rank."
+    "Matchup row's Season metric, on the same scale as the Matchup rank. Exception: a Rebound types row has no "
+    "game-log equivalent, so it ranks the closest metric, rebounds allowed per 48 (OPP_REB), and the answer says so."
 )
 CHAIN_NEAREST = (
     "To chain from get_matchup or get_slate, pass the driver's `filter`. A driver marked `nearest` ranks a "

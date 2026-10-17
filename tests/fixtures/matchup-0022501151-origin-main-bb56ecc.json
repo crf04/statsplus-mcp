@@ -1,0 +1,1062 @@
+{
+ "player": {
+  "structured": {
+   "bases": [
+    "Shot types",
+    "Shot zones",
+    "Play types",
+    "Assist locations",
+    "Traditional"
+   ],
+   "diet": [
+    {
+     "base": "Shot types",
+     "slices": [
+      {
+       "league_share": "40%",
+       "sd": "+0.7 SD",
+       "share": "47%",
+       "slice": "Pull-ups"
+      },
+      {
+       "league_share": "30%",
+       "sd": "+0.5 SD",
+       "share": "35%",
+       "slice": "Less Than 10 ft"
+      },
+      {
+       "league_share": "16%",
+       "sd": "+0.2 SD",
+       "share": "18%",
+       "slice": "Catch & shoot"
+      }
+     ]
+    },
+    {
+     "base": "Shot zones",
+     "slices": [
+      {
+       "league_share": "27%",
+       "sd": "+0.4 SD",
+       "share": "31%",
+       "slice": "Restricted area"
+      },
+      {
+       "league_share": "23%",
+       "sd": "+0.3 SD",
+       "share": "26%",
+       "slice": "Above-break 3"
+      },
+      {
+       "league_share": "19%",
+       "sd": "+0.2 SD",
+       "share": "21%",
+       "slice": "Mid-range"
+      },
+      {
+       "league_share": "16%",
+       "sd": "+0.2 SD",
+       "share": "18%",
+       "slice": "Paint (non-RA)"
+      },
+      {
+       "league_share": "5%",
+       "sd": "-0.1 SD",
+       "share": "4%",
+       "slice": "Corner 3"
+      }
+     ]
+    },
+    {
+     "base": "Play types",
+     "slices": [
+      {
+       "league_share": "32%",
+       "sd": "+0.5 SD",
+       "share": "37%",
+       "slice": "PnR ball handler"
+      },
+      {
+       "league_share": "13%",
+       "sd": "+0.1 SD",
+       "share": "14%",
+       "slice": "Isolation"
+      },
+      {
+       "league_share": "13%",
+       "sd": "+0.1 SD",
+       "share": "14%",
+       "slice": "Misc"
+      },
+      {
+       "league_share": "12%",
+       "sd": "+0.1 SD",
+       "share": "13%",
+       "slice": "Transition"
+      },
+      {
+       "league_share": "8%",
+       "sd": "+0.0 SD",
+       "share": "8%",
+       "slice": "Spot up"
+      },
+      {
+       "league_share": "6%",
+       "sd": "-0.1 SD",
+       "share": "5%",
+       "slice": "Handoff"
+      },
+      {
+       "league_share": "4%",
+       "sd": "-0.1 SD",
+       "share": "3%",
+       "slice": "Post up"
+      },
+      {
+       "league_share": "4%",
+       "sd": "-0.2 SD",
+       "share": "2%",
+       "slice": "Cut"
+      },
+      {
+       "league_share": "4%",
+       "sd": "-0.2 SD",
+       "share": "2%",
+       "slice": "Off screen"
+      },
+      {
+       "league_share": "3%",
+       "sd": "-0.2 SD",
+       "share": "1%",
+       "slice": "PnR roll man"
+      },
+      {
+       "league_share": "3%",
+       "sd": "-0.2 SD",
+       "share": "1%",
+       "slice": "Putback"
+      }
+     ]
+    },
+    {
+     "base": "Assist locations",
+     "slices": [
+      {
+       "league_share": "35%",
+       "sd": "+0.6 SD",
+       "share": "41%",
+       "slice": "Rim"
+      },
+      {
+       "league_share": "21%",
+       "sd": "+0.3 SD",
+       "share": "24%",
+       "slice": "Arc 3"
+      },
+      {
+       "league_share": "12%",
+       "sd": "+0.1 SD",
+       "share": "13%",
+       "slice": "Short mid-range"
+      },
+      {
+       "league_share": "12%",
+       "sd": "+0.0 SD",
+       "share": "12%",
+       "slice": "Corner 3"
+      },
+      {
+       "league_share": "10%",
+       "sd": "+0.0 SD",
+       "share": "10%",
+       "slice": "Long mid-range"
+      }
+     ]
+    }
+   ],
+   "game": {
+    "date": "2026-04-10",
+    "label": "DET @ CHA",
+    "state": "final"
+   },
+   "limits": [
+    "Past game: no posted lines; players are those who appeared in the game.",
+    "Last 15 defense unavailable (no snapshot was taken for this past game).",
+    "Injuries unavailable (no pregame snapshot was kept).",
+    "Season defense is the completed season, so it includes games played after this date (hindsight).",
+    "Each slice's opponent rank and % vs league come from its row for that market (scored rows over possessions, then the furthest from league average); a slice with no such row has none.",
+    "The backend sends no Blend for defensive markets (TOV, STL, BLK, STKS); their score is the Traditional component alone."
+   ],
+   "markets": [
+    {
+     "bases": [
+      {
+       "base": "Shot types",
+       "slices": [
+        {
+         "opponent_rank": 4,
+         "slice": "Pull-ups",
+         "vs_league": "-15%"
+        },
+        {
+         "opponent_rank": 22,
+         "slice": "Less Than 10 ft",
+         "vs_league": "+8%"
+        },
+        {
+         "opponent_rank": 16,
+         "slice": "Catch & shoot",
+         "vs_league": "+0.7%"
+        }
+       ]
+      },
+      {
+       "base": "Shot zones",
+       "slices": [
+        {
+         "opponent_rank": 25,
+         "slice": "Restricted area",
+         "vs_league": "+12%"
+        },
+        {
+         "opponent_rank": 29,
+         "slice": "Above-break 3",
+         "vs_league": "+18%"
+        },
+        {
+         "opponent_rank": 18,
+         "slice": "Mid-range",
+         "vs_league": "+3%"
+        },
+        {
+         "opponent_rank": 13,
+         "slice": "Paint (non-RA)",
+         "vs_league": "-3%"
+        },
+        {
+         "opponent_rank": 2,
+         "slice": "Corner 3",
+         "vs_league": "-18%"
+        }
+       ]
+      },
+      {
+       "base": "Play types",
+       "slices": [
+        {
+         "opponent_rank": 26,
+         "slice": "PnR ball handler",
+         "vs_league": "+14%"
+        },
+        {
+         "opponent_rank": 25,
+         "slice": "Isolation",
+         "vs_league": "+12%"
+        },
+        {
+         "opponent_rank": 14,
+         "slice": "Misc",
+         "vs_league": "-2%"
+        },
+        {
+         "opponent_rank": 6,
+         "slice": "Transition",
+         "vs_league": "-12%"
+        },
+        {
+         "opponent_rank": 12,
+         "slice": "Spot up",
+         "vs_league": "-5%"
+        },
+        {
+         "opponent_rank": 30,
+         "slice": "Handoff",
+         "vs_league": "+19%"
+        },
+        {
+         "opponent_rank": 11,
+         "slice": "Post up",
+         "vs_league": "-6%"
+        },
+        {
+         "opponent_rank": 22,
+         "slice": "Cut",
+         "vs_league": "+8%"
+        },
+        {
+         "opponent_rank": 8,
+         "slice": "Off screen",
+         "vs_league": "-10%"
+        },
+        {
+         "opponent_rank": 9,
+         "slice": "PnR roll man",
+         "vs_league": "-8%"
+        },
+        {
+         "opponent_rank": 14,
+         "slice": "Putback",
+         "vs_league": "-2%"
+        }
+       ]
+      }
+     ],
+     "components": {
+      "Assist locations": null,
+      "Play types": {
+       "thin": false,
+       "value": 0.12
+      },
+      "Shot types": {
+       "thin": false,
+       "value": 0.05
+      },
+      "Shot zones": {
+       "thin": false,
+       "value": 0.07
+      },
+      "Traditional": null
+     },
+     "drivers": [
+      {
+       "base": "Play types",
+       "diet_share": "37%",
+       "filter": "Play type: PnR ball handler",
+       "filter_match": "nearest",
+       "metric": "PnR ball handler points allowed per 48",
+       "nearest_reason": "PnR ball handler filter ranks points per possession; the Matchup ranked points allowed per 48",
+       "opponent_rank": 26,
+       "slice": "PnR ball handler",
+       "vs_league": "+14%"
+      },
+      {
+       "base": "Shot zones",
+       "diet_share": "31%",
+       "filter": "Shot type: Less Than 10 ft",
+       "filter_match": "nearest",
+       "metric": "Restricted area field goals made allowed per 48",
+       "nearest_reason": "Less Than 10 ft filter ranks 2PT makes allowed per 48; the Matchup ranked Restricted area field goals made allowed per 48",
+       "opponent_rank": 25,
+       "slice": "Restricted area",
+       "vs_league": "+12%"
+      }
+     ],
+     "last15": null,
+     "last15_agrees": null,
+     "market": "PTS",
+     "season": {
+      "label": "+8% vs league (favourable)",
+      "thin": false,
+      "value": 0.08
+     }
+    },
+    {
+     "bases": [
+      {
+       "base": "Traditional",
+       "slices": [
+        {
+         "metric": "rebounds allowed per 48",
+         "opponent_rank": 9,
+         "slice": "Rebounds",
+         "vs_league": "-8%"
+        }
+       ]
+      }
+     ],
+     "components": {
+      "Assist locations": null,
+      "Play types": null,
+      "Shot types": null,
+      "Shot zones": null,
+      "Traditional": {
+       "thin": false,
+       "value": -0.05
+      }
+     },
+     "drivers": [
+      {
+       "base": "Traditional",
+       "diet_share": null,
+       "filter": "Traditional: Rebounds allowed",
+       "filter_match": "exact",
+       "metric": "rebounds allowed per 48",
+       "opponent_rank": 9,
+       "slice": "Rebounds",
+       "vs_league": "-8%"
+      }
+     ],
+     "last15": null,
+     "last15_agrees": null,
+     "market": "REB",
+     "season": {
+      "label": "-5% vs league (unfavourable)",
+      "thin": false,
+      "value": -0.05
+     }
+    },
+    {
+     "bases": [
+      {
+       "base": "Assist locations",
+       "slices": [
+        {
+         "opponent_rank": 23,
+         "slice": "Rim",
+         "vs_league": "+10%"
+        },
+        {
+         "opponent_rank": 27,
+         "slice": "Arc 3",
+         "vs_league": "+15%"
+        },
+        {
+         "opponent_rank": 19,
+         "slice": "Short mid-range",
+         "vs_league": "+5%"
+        },
+        {
+         "opponent_rank": 20,
+         "slice": "Corner 3",
+         "vs_league": "+6%"
+        },
+        {
+         "opponent_rank": 14,
+         "slice": "Long mid-range",
+         "vs_league": "-2%"
+        }
+       ]
+      }
+     ],
+     "components": {
+      "Assist locations": {
+       "thin": false,
+       "value": 0.1
+      },
+      "Play types": null,
+      "Shot types": null,
+      "Shot zones": null,
+      "Traditional": null
+     },
+     "drivers": [
+      {
+       "base": "Assist locations",
+       "diet_share": "41%",
+       "filter": "Assist location: Rim",
+       "filter_match": "exact",
+       "metric": "rim assists allowed per 48",
+       "opponent_rank": 23,
+       "slice": "Rim",
+       "vs_league": "+10%"
+      }
+     ],
+     "last15": null,
+     "last15_agrees": null,
+     "market": "AST",
+     "season": {
+      "label": "+10% vs league (favourable)",
+      "thin": false,
+      "value": 0.1
+     }
+    },
+    {
+     "bases": [
+      {
+       "base": "Shot types",
+       "slices": [
+        {
+         "opponent_rank": 11,
+         "slice": "Pull-ups",
+         "vs_league": "-6%"
+        },
+        {
+         "opponent_rank": 22,
+         "slice": "Less Than 10 ft",
+         "vs_league": "+8%"
+        },
+        {
+         "opponent_rank": 16,
+         "slice": "Catch & shoot",
+         "vs_league": "+0.7%"
+        }
+       ]
+      },
+      {
+       "base": "Shot zones",
+       "slices": [
+        {
+         "opponent_rank": null,
+         "slice": "Restricted area",
+         "vs_league": null
+        },
+        {
+         "opponent_rank": 29,
+         "slice": "Above-break 3",
+         "vs_league": "+18%"
+        },
+        {
+         "opponent_rank": null,
+         "slice": "Mid-range",
+         "vs_league": null
+        },
+        {
+         "opponent_rank": null,
+         "slice": "Paint (non-RA)",
+         "vs_league": null
+        },
+        {
+         "opponent_rank": 2,
+         "slice": "Corner 3",
+         "vs_league": "-18%"
+        }
+       ]
+      }
+     ],
+     "components": {
+      "Assist locations": null,
+      "Play types": null,
+      "Shot types": {
+       "thin": false,
+       "value": -0.02
+      },
+      "Shot zones": {
+       "thin": false,
+       "value": 0.03
+      },
+      "Traditional": null
+     },
+     "drivers": [
+      {
+       "base": "Shot zones",
+       "diet_share": "26%",
+       "filter": "Traditional: 3s allowed",
+       "filter_match": "nearest",
+       "metric": "Above-break 3 field goals made allowed per 48",
+       "nearest_reason": "3s allowed filter ranks 3PT makes allowed per 48; the Matchup ranked Above-break 3 field goals made allowed per 48",
+       "opponent_rank": 29,
+       "slice": "Above-break 3",
+       "vs_league": "+18%"
+      }
+     ],
+     "last15": null,
+     "last15_agrees": null,
+     "market": "3PM",
+     "season": {
+      "label": "+0.5% vs league (favourable)",
+      "thin": false,
+      "value": 0.005
+     }
+    },
+    {
+     "bases": [
+      {
+       "base": "Shot types",
+       "slices": [
+        {
+         "opponent_rank": null,
+         "slice": "Pull-ups",
+         "vs_league": null
+        },
+        {
+         "opponent_rank": null,
+         "slice": "Less Than 10 ft",
+         "vs_league": null
+        },
+        {
+         "opponent_rank": null,
+         "slice": "Catch & shoot",
+         "vs_league": null
+        }
+       ]
+      },
+      {
+       "base": "Shot zones",
+       "slices": [
+        {
+         "opponent_rank": null,
+         "slice": "Restricted area",
+         "vs_league": null
+        },
+        {
+         "opponent_rank": null,
+         "slice": "Above-break 3",
+         "vs_league": null
+        },
+        {
+         "opponent_rank": null,
+         "slice": "Mid-range",
+         "vs_league": null
+        },
+        {
+         "opponent_rank": null,
+         "slice": "Paint (non-RA)",
+         "vs_league": null
+        },
+        {
+         "opponent_rank": null,
+         "slice": "Corner 3",
+         "vs_league": null
+        }
+       ]
+      },
+      {
+       "base": "Play types",
+       "slices": [
+        {
+         "opponent_rank": 26,
+         "slice": "PnR ball handler",
+         "vs_league": "+14%"
+        },
+        {
+         "opponent_rank": 25,
+         "slice": "Isolation",
+         "vs_league": "+12%"
+        },
+        {
+         "opponent_rank": 14,
+         "slice": "Misc",
+         "vs_league": "-2%"
+        },
+        {
+         "opponent_rank": 6,
+         "slice": "Transition",
+         "vs_league": "-12%"
+        },
+        {
+         "opponent_rank": 12,
+         "slice": "Spot up",
+         "vs_league": "-5%"
+        },
+        {
+         "opponent_rank": 30,
+         "slice": "Handoff",
+         "vs_league": "+19%"
+        },
+        {
+         "opponent_rank": 11,
+         "slice": "Post up",
+         "vs_league": "-6%"
+        },
+        {
+         "opponent_rank": 22,
+         "slice": "Cut",
+         "vs_league": "+8%"
+        },
+        {
+         "opponent_rank": 8,
+         "slice": "Off screen",
+         "vs_league": "-10%"
+        },
+        {
+         "opponent_rank": 9,
+         "slice": "PnR roll man",
+         "vs_league": "-8%"
+        },
+        {
+         "opponent_rank": 14,
+         "slice": "Putback",
+         "vs_league": "-2%"
+        }
+       ]
+      },
+      {
+       "base": "Assist locations",
+       "slices": [
+        {
+         "opponent_rank": 23,
+         "slice": "Rim",
+         "vs_league": "+10%"
+        },
+        {
+         "opponent_rank": 27,
+         "slice": "Arc 3",
+         "vs_league": "+15%"
+        },
+        {
+         "opponent_rank": 19,
+         "slice": "Short mid-range",
+         "vs_league": "+5%"
+        },
+        {
+         "opponent_rank": 20,
+         "slice": "Corner 3",
+         "vs_league": "+6%"
+        },
+        {
+         "opponent_rank": 14,
+         "slice": "Long mid-range",
+         "vs_league": "-2%"
+        }
+       ]
+      },
+      {
+       "base": "Traditional",
+       "slices": [
+        {
+         "metric": "rebounds allowed per 48",
+         "opponent_rank": 9,
+         "slice": "Rebounds",
+         "vs_league": "-8%"
+        }
+       ]
+      }
+     ],
+     "components": {
+      "Assist locations": {
+       "thin": false,
+       "value": 0.02
+      },
+      "Play types": {
+       "thin": false,
+       "value": 0.07
+      },
+      "Shot types": {
+       "thin": false,
+       "value": 0.03
+      },
+      "Shot zones": {
+       "thin": false,
+       "value": 0.04
+      },
+      "Traditional": {
+       "thin": false,
+       "value": -0.01
+      }
+     },
+     "drivers": [
+      {
+       "base": "Play types",
+       "diet_share": "37%",
+       "filter": "Play type: PnR ball handler",
+       "filter_match": "nearest",
+       "metric": "PnR ball handler points allowed per 48",
+       "nearest_reason": "PnR ball handler filter ranks points per possession; the Matchup ranked points allowed per 48",
+       "opponent_rank": 26,
+       "slice": "PnR ball handler",
+       "vs_league": "+14%"
+      }
+     ],
+     "last15": null,
+     "last15_agrees": null,
+     "market": "PRA",
+     "season": {
+      "label": "+3% vs league (favourable)",
+      "thin": false,
+      "value": 0.03
+     }
+    },
+    {
+     "bases": [
+      {
+       "base": "Traditional",
+       "slices": [
+        {
+         "metric": "turnovers forced per 48",
+         "opponent_rank": 14,
+         "slice": "Turnovers",
+         "vs_league": "-2%"
+        }
+       ]
+      }
+     ],
+     "components": {
+      "Assist locations": null,
+      "Play types": null,
+      "Shot types": null,
+      "Shot zones": null,
+      "Traditional": {
+       "thin": false,
+       "value": 0.04
+      }
+     },
+     "drivers": [
+      {
+       "base": "Traditional",
+       "diet_share": null,
+       "filter": "Traditional: Turnovers forced",
+       "filter_match": "exact",
+       "metric": "turnovers forced per 48",
+       "opponent_rank": 14,
+       "slice": "Turnovers",
+       "vs_league": "-2%"
+      }
+     ],
+     "last15": null,
+     "last15_agrees": null,
+     "market": "TOV",
+     "season": {
+      "label": "+4% vs league (favourable)",
+      "no_blend_component": "Traditional",
+      "thin": false,
+      "value": 0.04
+     }
+    }
+   ],
+   "player": {
+    "last_10_minutes": [
+     35.0,
+     36.0,
+     34.0,
+     37.0,
+     35.0,
+     33.0,
+     36.0,
+     38.0,
+     35.0,
+     34.0
+    ],
+    "name": "Cade Cunningham",
+    "opponent": "CHA",
+    "team": "DET"
+   },
+   "rank_scale": "1-30, 30 = allows the most of the metric (1 = allows the fewest)"
+  },
+  "text": "Reading: answer the asked market (points when none is named): its score, one bullet per Base naming his two largest slices by share; the other markets and slices are reference. End by offering one next step. Under 150 words, no extra sections.\nThe user sees this answer's card with the full breakdown, so this overrides the Reading line: answer in 1-3 sentences with the takeaway and one next step; no tables, bullets or lists of the card's numbers.\nCade Cunningham (DET) vs CHA: DET @ CHA, 2026-04-10 Slate (final). Opponent ranks: 1-30, 30 = allows the most of the metric (1 = allows the fewest). Bases in order: Shot types, Shot zones, Play types, Assist locations, Traditional.\nMinutes, last 10 games, oldest first: 35, 36, 34, 37, 35, 33, 36, 38, 35, 34; average 35.3.\nHis Diet by Base, largest share first (league-average share and usage SD in brackets):\n  Shot types: Pull-ups 47% (league 40%, +0.7 SD); Less Than 10 ft 35% (league 30%, +0.5 SD); Catch & shoot 18% (league 16%, +0.2 SD).\n  Shot zones: Restricted area 31% (league 27%, +0.4 SD); Above-break 3 26% (league 23%, +0.3 SD); Mid-range 21% (league 19%, +0.2 SD); Paint (non-RA) 18% (league 16%, +0.2 SD); Corner 3 4% (league 5%, -0.1 SD).\n  Play types: PnR ball handler 37% (league 32%, +0.5 SD); Isolation 14% (league 13%, +0.1 SD); Misc 14% (league 13%, +0.1 SD); Transition 13% (league 12%, +0.1 SD); Spot up 8% (league 8%, +0.0 SD); Handoff 5% (league 6%, -0.1 SD); Post up 3% (league 4%, -0.1 SD); Cut 2% (league 4%, -0.2 SD); Off screen 2% (league 4%, -0.2 SD); PnR roll man 1% (league 3%, -0.2 SD); Putback 1% (league 3%, -0.2 SD).\n  Assist locations: Rim 41% (league 35%, +0.6 SD); Arc 3 24% (league 21%, +0.3 SD); Short mid-range 13% (league 12%, +0.1 SD); Corner 3 12% (league 12%, +0.0 SD); Long mid-range 10% (league 10%, +0.0 SD).\nPTS: Season +8% vs league (favourable). By Base: Shot types +5%, Shot zones +7%, Play types +12%, Assist locations none, Traditional none.\n  PTS driven by Play types (PnR ball handler): CHA ranks 26 in PnR ball handler points allowed per 48 (+14% vs league), 37% of his Play types Diet; nearest filter: Play type: PnR ball handler (PnR ball handler filter ranks points per possession; the Matchup ranked points allowed per 48).\n  PTS driven by Shot zones (Restricted area): CHA ranks 25 in Restricted area field goals made allowed per 48 (+12% vs league), 31% of his Shot zones Diet; nearest filter: Shot type: Less Than 10 ft (Less Than 10 ft filter ranks 2PT makes allowed per 48; the Matchup ranked Restricted area field goals made allowed per 48).\n  PTS Shot types, CHA by slice of his Diet: Pull-ups ranks 4, -15% vs league; Less Than 10 ft ranks 22, +8% vs league; Catch & shoot ranks 16, +0.7% vs league.\n  PTS Shot zones, CHA by slice of his Diet: Restricted area ranks 25, +12% vs league; Above-break 3 ranks 29, +18% vs league; Mid-range ranks 18, +3% vs league; Paint (non-RA) ranks 13, -3% vs league; Corner 3 ranks 2, -18% vs league.\n  PTS Play types, CHA by slice of his Diet: PnR ball handler ranks 26, +14% vs league; Isolation ranks 25, +12% vs league; Misc ranks 14, -2% vs league; Transition ranks 6, -12% vs league; Spot up ranks 12, -5% vs league; Handoff ranks 30, +19% vs league; Post up ranks 11, -6% vs league; Cut ranks 22, +8% vs league; Off screen ranks 8, -10% vs league; PnR roll man ranks 9, -8% vs league; Putback ranks 14, -2% vs league.\nREB: Season -5% vs league (unfavourable). By Base: Shot types none, Shot zones none, Play types none, Assist locations none, Traditional -5%.\n  REB driven by Traditional (Rebounds): CHA ranks 9 in rebounds allowed per 48 (-8% vs league), no Diet share for this Base; exact filter: Traditional: Rebounds allowed (ranks the same Season metric).\n  REB Traditional, CHA: Rebounds ranks 9, -8% vs league (rebounds allowed per 48).\nAST: Season +10% vs league (favourable). By Base: Shot types none, Shot zones none, Play types none, Assist locations +10%, Traditional none.\n  AST driven by Assist locations (Rim): CHA ranks 23 in rim assists allowed per 48 (+10% vs league), 41% of his Assist locations Diet; exact filter: Assist location: Rim (ranks the same Season metric).\n  AST Assist locations, CHA by slice of his Diet: Rim ranks 23, +10% vs league; Arc 3 ranks 27, +15% vs league; Short mid-range ranks 19, +5% vs league; Corner 3 ranks 20, +6% vs league; Long mid-range ranks 14, -2% vs league.\n3PM: Season +0.5% vs league (favourable). By Base: Shot types -2%, Shot zones +3%, Play types none, Assist locations none, Traditional none.\n  3PM driven by Shot zones (Above-break 3): CHA ranks 29 in Above-break 3 field goals made allowed per 48 (+18% vs league), 26% of his Shot zones Diet; nearest filter: Traditional: 3s allowed (3s allowed filter ranks 3PT makes allowed per 48; the Matchup ranked Above-break 3 field goals made allowed per 48).\n  3PM Shot types, CHA by slice of his Diet: Pull-ups ranks 11, -6% vs league; Less Than 10 ft ranks 22, +8% vs league; Catch & shoot ranks 16, +0.7% vs league.\n  3PM Shot zones, CHA by slice of his Diet: Restricted area no opponent row; Above-break 3 ranks 29, +18% vs league; Mid-range no opponent row; Paint (non-RA) no opponent row; Corner 3 ranks 2, -18% vs league.\nPRA: Season +3% vs league (favourable). By Base: Shot types +3%, Shot zones +4%, Play types +7%, Assist locations +2%, Traditional -1%.\n  PRA driven by Play types (PnR ball handler): CHA ranks 26 in PnR ball handler points allowed per 48 (+14% vs league), 37% of his Play types Diet; nearest filter: Play type: PnR ball handler (PnR ball handler filter ranks points per possession; the Matchup ranked points allowed per 48).\n  PRA Shot types, CHA by slice of his Diet: Pull-ups no opponent row; Less Than 10 ft no opponent row; Catch & shoot no opponent row.\n  PRA Shot zones, CHA by slice of his Diet: Restricted area no opponent row; Above-break 3 no opponent row; Mid-range no opponent row; Paint (non-RA) no opponent row; Corner 3 no opponent row.\n  PRA Play types, CHA by slice of his Diet: PnR ball handler ranks 26, +14% vs league; Isolation ranks 25, +12% vs league; Misc ranks 14, -2% vs league; Transition ranks 6, -12% vs league; Spot up ranks 12, -5% vs league; Handoff ranks 30, +19% vs league; Post up ranks 11, -6% vs league; Cut ranks 22, +8% vs league; Off screen ranks 8, -10% vs league; PnR roll man ranks 9, -8% vs league; Putback ranks 14, -2% vs league.\n  PRA Assist locations, CHA by slice of his Diet: Rim ranks 23, +10% vs league; Arc 3 ranks 27, +15% vs league; Short mid-range ranks 19, +5% vs league; Corner 3 ranks 20, +6% vs league; Long mid-range ranks 14, -2% vs league.\n  PRA Traditional, CHA: Rebounds ranks 9, -8% vs league (rebounds allowed per 48).\nTOV: Season no Blend; Traditional +4% vs league (favourable). By Base: Shot types none, Shot zones none, Play types none, Assist locations none, Traditional +4%.\n  TOV driven by Traditional (Turnovers): CHA ranks 14 in turnovers forced per 48 (-2% vs league), no Diet share for this Base; exact filter: Traditional: Turnovers forced (ranks the same Season metric).\n  TOV Traditional, CHA: Turnovers ranks 14, -2% vs league (turnovers forced per 48).\nLimit: Past game: no posted lines; players are those who appeared in the game.\nLimit: Last 15 defense unavailable (no snapshot was taken for this past game).\nLimit: Injuries unavailable (no pregame snapshot was kept).\nLimit: Season defense is the completed season, so it includes games played after this date (hindsight).\nLimit: Each slice's opponent rank and % vs league come from its row for that market (scored rows over possessions, then the furthest from league average); a slice with no such row has none.\nLimit: The backend sends no Blend for defensive markets (TOV, STL, BLK, STKS); their score is the Traditional component alone."
+ },
+ "team": {
+  "structured": {
+   "game": {
+    "date": "2026-04-10",
+    "label": "DET @ CHA"
+   },
+   "limits": [
+    "Past game: no posted lines; players are those who appeared in the game.",
+    "Last 15 defense unavailable (no snapshot was taken for this past game).",
+    "Injuries unavailable (no pregame snapshot was kept).",
+    "Season defense is the completed season, so it includes games played after this date (hindsight).",
+    "The backend sends no Blend for defensive markets (TOV, STL, BLK, STKS); their score is the Traditional component alone."
+   ],
+   "rank_scale": "1-30, 30 = allows the most of the metric (1 = allows the fewest)",
+   "teams": [
+    {
+     "excluded_thin": 2,
+     "opponent": "CHA",
+     "opponent_softest": [
+      {
+       "base": "Play types",
+       "filter": "Play type: Handoff",
+       "filter_match": "nearest",
+       "metric": "Handoff points allowed per 48",
+       "nearest_reason": "Handoff filter ranks points per possession; the Matchup ranked points allowed per 48",
+       "opponent_rank": 30,
+       "slice": "Handoff",
+       "vs_league": "+19%"
+      },
+      {
+       "base": "Shot zones",
+       "filter": "Traditional: 3s allowed",
+       "filter_match": "nearest",
+       "metric": "Above-break 3 field goals made allowed per 48",
+       "nearest_reason": "3s allowed filter ranks 3PT makes allowed per 48; the Matchup ranked Above-break 3 field goals made allowed per 48",
+       "opponent_rank": 29,
+       "slice": "Above-break 3",
+       "vs_league": "+18%"
+      },
+      {
+       "base": "Assist locations",
+       "filter": "Assist location: Arc 3",
+       "filter_match": "exact",
+       "metric": "arc 3 assists allowed per 48",
+       "opponent_rank": 27,
+       "slice": "Arc 3",
+       "vs_league": "+15%"
+      }
+     ],
+     "opponent_toughest": [
+      {
+       "base": "Shot zones",
+       "filter": "Shot type: Catch & shoot 3s",
+       "filter_match": "nearest",
+       "metric": "Corner 3 field goals made allowed per 48",
+       "nearest_reason": "Catch & shoot 3s filter ranks 3PT makes allowed per 48; the Matchup ranked Corner 3 field goals made allowed per 48",
+       "opponent_rank": 2,
+       "slice": "Corner 3",
+       "vs_league": "-18%"
+      },
+      {
+       "base": "Shot types",
+       "filter": "Shot type: Pull-up 3s",
+       "filter_match": "nearest",
+       "metric": "Pull-ups 3PT attempts allowed per 48",
+       "nearest_reason": "Pull-up 3s filter ranks 3PT makes allowed per 48; the Matchup ranked 3PT attempts allowed per 48",
+       "opponent_rank": 3,
+       "slice": "Pull-ups",
+       "vs_league": "-16%"
+      },
+      {
+       "base": "Assist locations",
+       "filter": "Traditional: Assists allowed",
+       "filter_match": "nearest",
+       "metric": "assists (assist locations) allowed per 48",
+       "nearest_reason": "Assists allowed filter ranks assists allowed per 48 (traditional box score); the Matchup ranked assists (assist locations) allowed per 48",
+       "opponent_rank": 4,
+       "slice": "All assists",
+       "vs_league": "-15%"
+      }
+     ],
+     "team": "DET",
+     "top_scores": [
+      {
+       "market": "AST",
+       "player": "Cade Cunningham",
+       "season": {
+        "label": "+10% vs league (favourable)",
+        "thin": false,
+        "value": 0.1
+       }
+      },
+      {
+       "market": "REB",
+       "player": "Jalen Duren",
+       "season": {
+        "label": "+9% vs league (favourable)",
+        "thin": false,
+        "value": 0.09
+       }
+      },
+      {
+       "market": "PTS",
+       "player": "Cade Cunningham",
+       "season": {
+        "label": "+8% vs league (favourable)",
+        "thin": false,
+        "value": 0.08
+       }
+      },
+      {
+       "market": "PTS",
+       "player": "Jalen Duren",
+       "season": {
+        "label": "+6% vs league (favourable)",
+        "thin": false,
+        "value": 0.0633
+       }
+      },
+      {
+       "market": "TOV",
+       "player": "Cade Cunningham",
+       "season": {
+        "label": "+4% vs league (favourable)",
+        "no_blend_component": "Traditional",
+        "thin": false,
+        "value": 0.04
+       }
+      }
+     ]
+    },
+    {
+     "excluded_thin": 0,
+     "opponent": "DET",
+     "opponent_softest": [
+      {
+       "base": "Assist locations",
+       "filter": "Assist location: Short mid-range",
+       "filter_match": "exact",
+       "metric": "short mid-range assists allowed per 48",
+       "opponent_rank": 30,
+       "slice": "Short mid-range",
+       "vs_league": "+19%"
+      },
+      {
+       "base": "Assist locations",
+       "filter": "Assist location: Corner 3",
+       "filter_match": "exact",
+       "metric": "corner 3 assists allowed per 48",
+       "opponent_rank": 29,
+       "slice": "Corner 3",
+       "vs_league": "+18%"
+      },
+      {
+       "base": "Shot zones",
+       "filter": "Shot type: Pull-up 2s",
+       "filter_match": "nearest",
+       "metric": "Mid-range field goal attempts allowed per 48",
+       "nearest_reason": "Pull-up 2s filter ranks 2PT makes allowed per 48; the Matchup ranked Mid-range field goal attempts allowed per 48",
+       "opponent_rank": 29,
+       "slice": "Mid-range",
+       "vs_league": "+18%"
+      }
+     ],
+     "opponent_toughest": [
+      {
+       "base": "Shot types",
+       "filter": "Shot type: Pull-up 3s",
+       "filter_match": "exact",
+       "metric": "Pull-ups 3PT makes allowed per 48",
+       "opponent_rank": 1,
+       "slice": "Pull-ups",
+       "vs_league": "-19%"
+      },
+      {
+       "base": "Shot types",
+       "filter": "Shot type: Less Than 10 ft",
+       "filter_match": "exact",
+       "metric": "Less Than 10 ft 2PT makes allowed per 48",
+       "opponent_rank": 3,
+       "slice": "Less Than 10 ft",
+       "vs_league": "-16%"
+      },
+      {
+       "base": "Shot types",
+       "filter": "Shot type: Catch & shoot 3PA",
+       "filter_match": "exact",
+       "metric": "Catch & shoot 3PT attempts allowed per 48",
+       "opponent_rank": 3,
+       "slice": "Catch & shoot",
+       "vs_league": "-16%"
+      }
+     ],
+     "team": "CHA",
+     "top_scores": [
+      {
+       "market": "3PM",
+       "player": "LaMelo Ball",
+       "season": {
+        "label": "+3% vs league (favourable)",
+        "thin": false,
+        "value": 0.03
+       }
+      },
+      {
+       "market": "AST",
+       "player": "LaMelo Ball",
+       "season": {
+        "label": "+3% vs league (favourable)",
+        "thin": false,
+        "value": 0.03
+       }
+      },
+      {
+       "market": "REB",
+       "player": "Miles Bridges",
+       "season": {
+        "label": "+2% vs league (favourable)",
+        "thin": false,
+        "value": 0.02
+       }
+      },
+      {
+       "market": "PTS",
+       "player": "LaMelo Ball",
+       "season": {
+        "label": "+1% vs league (favourable)",
+        "thin": false,
+        "value": 0.0133
+       }
+      },
+      {
+       "market": "PTS",
+       "player": "Miles Bridges",
+       "season": {
+        "label": "-0.3% vs league (unfavourable)",
+        "thin": false,
+        "value": -0.0033
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "text": "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest is reference. End by offering one next step. Under 150 words, no extra sections.\nDET @ CHA Matchup, 2026-04-10 Slate. Opponent ranks: 1-30, 30 = allows the most of the metric (1 = allows the fewest).\nDET top Season Matchup Scores vs CHA (2 low-confidence excluded): Cade Cunningham AST +10% vs league (favourable); Jalen Duren REB +9% vs league (favourable); Cade Cunningham PTS +8% vs league (favourable); Jalen Duren PTS +6% vs league (favourable); Cade Cunningham TOV no Blend; Traditional +4% vs league (favourable).\nCHA defense, slices it allows the most vs league (softest):\n  - Play types Handoff (Handoff points allowed per 48): rank 30, +19% vs league; nearest filter: Play type: Handoff (Handoff filter ranks points per possession; the Matchup ranked points allowed per 48).\n  - Shot zones Above-break 3 (Above-break 3 field goals made allowed per 48): rank 29, +18% vs league; nearest filter: Traditional: 3s allowed (3s allowed filter ranks 3PT makes allowed per 48; the Matchup ranked Above-break 3 field goals made allowed per 48).\n  - Assist locations Arc 3 (arc 3 assists allowed per 48): rank 27, +15% vs league; exact filter: Assist location: Arc 3 (ranks the same Season metric).\nCHA defense, slices it allows the least vs league (toughest):\n  - Shot zones Corner 3 (Corner 3 field goals made allowed per 48): rank 2, -18% vs league; nearest filter: Shot type: Catch & shoot 3s (Catch & shoot 3s filter ranks 3PT makes allowed per 48; the Matchup ranked Corner 3 field goals made allowed per 48).\n  - Shot types Pull-ups (Pull-ups 3PT attempts allowed per 48): rank 3, -16% vs league; nearest filter: Shot type: Pull-up 3s (Pull-up 3s filter ranks 3PT makes allowed per 48; the Matchup ranked 3PT attempts allowed per 48).\n  - Assist locations All assists (assists (assist locations) allowed per 48): rank 4, -15% vs league; nearest filter: Traditional: Assists allowed (Assists allowed filter ranks assists allowed per 48 (traditional box score); the Matchup ranked assists (assist locations) allowed per 48).\nCHA top Season Matchup Scores vs DET (0 low-confidence excluded): LaMelo Ball 3PM +3% vs league (favourable); LaMelo Ball AST +3% vs league (favourable); Miles Bridges REB +2% vs league (favourable); LaMelo Ball PTS +1% vs league (favourable); Miles Bridges PTS -0.3% vs league (unfavourable).\nDET defense, slices it allows the most vs league (softest):\n  - Assist locations Short mid-range (short mid-range assists allowed per 48): rank 30, +19% vs league; exact filter: Assist location: Short mid-range (ranks the same Season metric).\n  - Assist locations Corner 3 (corner 3 assists allowed per 48): rank 29, +18% vs league; exact filter: Assist location: Corner 3 (ranks the same Season metric).\n  - Shot zones Mid-range (Mid-range field goal attempts allowed per 48): rank 29, +18% vs league; nearest filter: Shot type: Pull-up 2s (Pull-up 2s filter ranks 2PT makes allowed per 48; the Matchup ranked Mid-range field goal attempts allowed per 48).\nDET defense, slices it allows the least vs league (toughest):\n  - Shot types Pull-ups (Pull-ups 3PT makes allowed per 48): rank 1, -19% vs league; exact filter: Shot type: Pull-up 3s (ranks the same Season metric).\n  - Shot types Less Than 10 ft (Less Than 10 ft 2PT makes allowed per 48): rank 3, -16% vs league; exact filter: Shot type: Less Than 10 ft (ranks the same Season metric).\n  - Shot types Catch & shoot (Catch & shoot 3PT attempts allowed per 48): rank 3, -16% vs league; exact filter: Shot type: Catch & shoot 3PA (ranks the same Season metric).\nLimit: Past game: no posted lines; players are those who appeared in the game.\nLimit: Last 15 defense unavailable (no snapshot was taken for this past game).\nLimit: Injuries unavailable (no pregame snapshot was kept).\nLimit: Season defense is the completed season, so it includes games played after this date (hindsight).\nLimit: The backend sends no Blend for defensive markets (TOV, STL, BLK, STKS); their score is the Traditional component alone."
+ }
+}

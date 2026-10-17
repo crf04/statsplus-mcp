@@ -37,6 +37,7 @@ from statsplus_mcp.tools.matchup_reading import (
     market_sort_key,
     matchup_limits,
     opponent_of,
+    opponent_slices,
     season_score,
     soft_and_tough,
 )
@@ -79,7 +80,9 @@ _DESCRIPTION = (
 )
 CHAIN_SHEET = (
     "the row reference `row` (sheet:<base>:<row key>). Pass `row` straight to query_game_logs' `vs` to rank "
-    "the game logs on exactly the same metric and scale as this Matchup rank."
+    "the game logs on exactly the same metric and scale as this Matchup rank. Exception: a Rebound types "
+    "driver carries the closest filter (Traditional: Rebounds allowed, OPP_REB) instead of a `row`, because it "
+    "has no game-log equivalent."
 )
 CHAIN_NEAREST = (
     "the game-log filter label to pass to query_game_logs. A filter marked `exact` ranks the same metric; one "
@@ -629,16 +632,21 @@ def _market_bases(
 def _rebound_base(
     player: dict[str, Any], opponent: dict[str, Any] | None, market: str, label: str
 ) -> dict[str, Any]:
-    slices = [
+    diet = [
         {k: s[k] for k in ("slice", "opponent_rank", "vs_league")}
         for s in diet_slices(player, opponent, "rebound_types", market)
     ]
-    entry: dict[str, Any] = {"base": label, "slices": slices}
-    if not slices:
-        entry["unavailable"] = f"his {label} Diet is unavailable"
-    elif all(s["opponent_rank"] is None for s in slices):
+    rows = opponent_slices(opponent, "rebound_types", market)
+    entry: dict[str, Any] = {"base": label, "slices": diet or rows}
+    if not rows:
+        # Nothing of the opponent's to rank: say so, and say too when his Diet is also missing.
         entry["slices"] = []
-        entry["unavailable"] = f"the opponent's {label} rows are unavailable"
+        entry["unavailable"] = f"the opponent's {label} rows are unavailable" + (
+            "" if diet else f" and his {label} Diet is unavailable"
+        )
+    elif not diet:
+        # The opponent's rows stand on their own; the missing Diet is reported beside them.
+        entry["diet_unavailable"] = f"his {label} Diet is unavailable"
     elif (player.get("diet_thin") or {}).get("rebound_types"):
         entry["diet_thin"] = True
     return entry
@@ -790,6 +798,11 @@ def _market_base_line(market: str, b: dict[str, Any], opponent: str | None) -> s
         else f"{s['slice']} ranks {s['opponent_rank']}, {s['vs_league']} vs league"
         for s in b["slices"]
     ]
+    if b.get("diet_unavailable"):
+        return (
+            f"  {market} {b['base']}, {opponent} by slice, Defense Sheet order "
+            f"({b['diet_unavailable']}): {'; '.join(slices)}."
+        )
     diet = "his thin Diet (few rebounds per game)" if b.get("diet_thin") else "his Diet"
     return f"  {market} {b['base']}, {opponent} by slice of {diet}: {'; '.join(slices)}."
 

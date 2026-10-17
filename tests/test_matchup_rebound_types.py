@@ -1,12 +1,17 @@
 """get_matchup states the Rebound types rows and rebound diet (crf04/statsplus-mcp#88, crf04/statsplus#234).
 
 `matchup-rebound-types-0022501151.json` is DET @ CHA with the `rebound_types` base in `assist_locations`'
-shape: CHA allows the 4th-most defensive rebounds off three-point misses (rank 27), Cade Cunningham's
-rebound diet is led by those misses (38%), and his REB score carries a `rebound_types` component.
+shape, in the CONTEXT-ONLY state of #234 (the REB score is still the traditional component alone): each
+team's six slices sum to its traditional OPP_REB (CHA 12.0022, DET 15.4108), CHA allows the 4th-most
+defensive rebounds off three-point misses (rank 27) and Cade Cunningham's rebound diet is led by those
+misses (38%). `switched` derives the SWITCHED state (REB and PRA carry a `rebound_types` component in
+place of the traditional one); dropping his diet from either state gives the FALLBACK state (traditional
+only).
 """
 
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 
 import pytest
@@ -18,24 +23,38 @@ from statsplus_mcp.vocabulary import allows_words
 pytestmark = pytest.mark.anyio
 
 GAME = {"game": "DET @ CHA", "date": "2026-04-10", "player": "Cade Cunningham"}
-OUR_LABELS = {
-    "DefTwoPtRebounds": "DREB off 2PT misses",
-    "DefThreePtRebounds": "DREB off 3PT misses",
-    "FTDefRebounds": "DREB off FT misses",
-    "OffTwoPtRebounds": "OREB off 2PT misses",
-    "OffThreePtRebounds": "OREB off 3PT misses",
-    "FTOffRebounds": "OREB off FT misses",
-}
+TEAM = {"game": "DET @ CHA", "date": "2026-04-10"}
+LABELS = [
+    "DREB off 2PT misses",
+    "DREB off 3PT misses",
+    "DREB off FT misses",
+    "OREB off 2PT misses",
+    "OREB off 3PT misses",
+    "OREB off FT misses",
+]
 REB_DRIVER_LINE = (
     "  REB driven by Rebound types (DREB off 3PT misses): CHA allows the 4th-most defensive rebounds off "
-    "three-point misses (rank 27 of 30, +9% vs league), 38% of his Rebound types Diet; nearest filter: "
+    "three-point misses (rank 27 of 30, +5% vs league), 38% of his Rebound types Diet; nearest filter: "
     "Traditional: Rebounds allowed (Rebounds allowed filter ranks rebounds allowed per 48; the Matchup "
     "ranked defensive rebounds off three-point misses allowed per 48)."
 )
+DIET_ORDER_SLICES = {
+    "DREB off 3PT misses": (27, "+5%"),
+    "DREB off 2PT misses": (7, "-11%"),
+    "OREB off 2PT misses": (6, "-20%"),
+    "OREB off 3PT misses": (10, "-11%"),
+    "DREB off FT misses": (13, "-4%"),
+    "OREB off FT misses": (4, "-28%"),
+}
 SLICES_LINE = (
-    "DREB off 3PT misses ranks 27, +9% vs league; DREB off 2PT misses ranks 12, -2% vs league; "
-    "OREB off 2PT misses ranks 8, -4% vs league; OREB off 3PT misses ranks 20, +2% vs league; "
-    "DREB off FT misses ranks 17, +2% vs league; OREB off FT misses ranks 14, -1% vs league"
+    "DREB off 3PT misses ranks 27, +5% vs league; DREB off 2PT misses ranks 7, -11% vs league; "
+    "OREB off 2PT misses ranks 6, -20% vs league; OREB off 3PT misses ranks 10, -11% vs league; "
+    "DREB off FT misses ranks 13, -4% vs league; OREB off FT misses ranks 4, -28% vs league"
+)
+SHEET_ORDER_LINE = (
+    "DREB off 2PT misses ranks 7, -11% vs league; DREB off 3PT misses ranks 27, +5% vs league; "
+    "DREB off FT misses ranks 13, -4% vs league; OREB off 2PT misses ranks 6, -20% vs league; "
+    "OREB off 3PT misses ranks 10, -11% vs league; OREB off FT misses ranks 4, -28% vs league"
 )
 
 
@@ -56,6 +75,21 @@ def cha(matchup):
     return next(t for t in matchup["teams"] if t["tricode"] == "CHA")
 
 
+def switched(matchup):
+    """The #447 switch: REB (and PRA through its combo part) score on `rebound_types` instead of traditional."""
+
+    scores = cade(matchup)["scores"]
+    scores["REB"]["season"]["components"] = {"rebound_types": {"value": 0.06, "thin": False}}
+    scores["REB"]["season"]["blend"] = {"value": 0.06, "thin": False}
+    scores["PRA"]["season"]["components"]["rebound_types"] = scores["PRA"]["season"]["components"].pop(
+        "traditional"
+    )
+
+
+def no_diet(matchup):
+    del cade(matchup)["diet_shares"]["rebound_types"]
+
+
 async def read(call, mutate=None, arguments=GAME):
     result = await call("get_matchup", arguments, via=served(mutate))
     assert not result.is_error, result.content[0].text
@@ -66,7 +100,21 @@ def market(data, name):
     return next(m for m in data["markets"] if m["market"] == name)
 
 
-async def test_the_six_slices_carry_their_labels_in_his_diet_and_the_rank_reads(call):
+def test_the_fixtures_six_slices_sum_to_each_teams_traditional_rebounds():
+    matchup = load("matchup-rebound-types-0022501151.json")
+    for team in matchup["teams"]:
+        sheet = team["defense_sheet"]
+        total = next(r for r in sheet["traditional"] if r["key"] == "OPP_REB")["season"]["allowed_per_48"]
+        assert round(sum(r["season"]["allowed_per_48"] for r in sheet["rebound_types"]), 4) == total
+    league = matchup["league"]["defense_sheet"]
+    average = next(r for r in league["traditional"] if r["key"] == "OPP_REB")["season"]
+    assert (
+        round(sum(r["season"]["average_allowed_per_48"] for r in league["rebound_types"]), 4)
+        == (average["average_allowed_per_48"])
+    )
+
+
+async def test_the_six_slices_carry_their_labels_in_his_diet(call):
     data, text = await read(call)
     rebound = next(b for b in data["diet"] if b["base"] == "Rebound types")
     assert rebound == {
@@ -81,7 +129,7 @@ async def test_the_six_slices_carry_their_labels_in_his_diet_and_the_rank_reads(
         ],
     }
     assert data["bases"][-1] == "Rebound types"
-    assert sorted(s["slice"] for s in rebound["slices"]) == sorted(OUR_LABELS.values())
+    assert sorted(s["slice"] for s in rebound["slices"]) == sorted(LABELS)
     assert (
         "  Rebound types: DREB off 3PT misses 38% (league 30%, +0.8 SD); DREB off 2PT misses 34% "
         "(league 46%, -0.9 SD); OREB off 2PT misses 10% (league 9%, +0.2 SD); OREB off 3PT misses 8% "
@@ -91,17 +139,37 @@ async def test_the_six_slices_carry_their_labels_in_his_diet_and_the_rank_reads(
     assert missing_from_text(data, text) == []
 
 
-async def test_a_reb_driver_names_the_slice_its_rank_in_words_and_the_diet_share(call):
+async def test_context_only_the_reb_score_stays_traditional_and_no_rebound_driver_is_claimed(call):
     data, text = await read(call)
     reb = market(data, "REB")
+    assert list(reb["components"]) == [
+        "Shot types",
+        "Shot zones",
+        "Play types",
+        "Assist locations",
+        "Traditional",
+    ]
+    assert reb["components"]["Traditional"] == {"value": -0.05, "thin": False}
+    assert [d["base"] for d in reb["drivers"]] == ["Traditional"]
+    assert "REB driven by Rebound types" not in text
+    # ...but the rows are still stated for the market.
+    assert market(data, "REB")["bases"][-1]["base"] == "Rebound types"
+    assert f"  REB Rebound types, CHA by slice of his Diet: {SLICES_LINE}." in text.splitlines()
+    assert missing_from_text(data, text) == []
+
+
+async def test_switched_a_reb_driver_names_the_slice_its_rank_in_words_and_the_diet_share(call):
+    data, text = await read(call, switched)
+    reb = market(data, "REB")
     assert reb["components"]["Rebound types"] == {"value": 0.06, "thin": False}
+    assert reb["components"]["Traditional"] is None
     assert reb["drivers"] == [
         {
             "base": "Rebound types",
             "slice": "DREB off 3PT misses",
             "metric": "defensive rebounds off three-point misses allowed per 48",
             "opponent_rank": 27,
-            "vs_league": "+9%",
+            "vs_league": "+5%",
             "diet_share": "38%",
             "filter": "Traditional: Rebounds allowed",
             "filter_match": "nearest",
@@ -111,35 +179,60 @@ async def test_a_reb_driver_names_the_slice_its_rank_in_words_and_the_diet_share
     ]
     assert REB_DRIVER_LINE in text.splitlines()
     assert (
-        "REB: Season +0.5% vs league (favourable). By Base: Shot types none, Shot zones none, Play types "
-        "none, Assist locations none, Traditional -5%, Rebound types +6%." in text.splitlines()
+        "REB: Season +6% vs league (favourable). By Base: Shot types none, Shot zones none, Play types "
+        "none, Assist locations none, Traditional none, Rebound types +6%." in text.splitlines()
     )
     assert missing_from_text(data, text) == []
 
 
-async def test_the_driver_keeps_its_exact_row_when_sheet_filters_are_on_except_for_rebound_types(call):
-    result = await call("get_matchup", GAME, via=served(), sheet_filters=True)
-    reb = market(result.structured_content, "REB")
-    assert reb["drivers"][0]["filter"] == "Traditional: Rebounds allowed"
-    assert reb["drivers"][0]["filter_match"] == "nearest"
-    assert "row" not in reb["drivers"][0]
+async def test_switched_the_driver_stays_nearest_when_sheet_filters_are_on(call):
+    result = await call("get_matchup", GAME, via=served(switched), sheet_filters=True)
+    driver = market(result.structured_content, "REB")["drivers"][0]
+    assert driver["filter"] == "Traditional: Rebounds allowed"
+    assert driver["filter_match"] == "nearest"
+    assert "row" not in driver
 
 
-@pytest.mark.parametrize("name", ["REB", "PRA"])
-async def test_the_rows_are_stated_for_a_rebound_market_in_the_order_of_his_diet(call, name):
-    data, text = await read(call)
+async def test_fallback_without_a_diet_the_score_is_traditional_and_the_rows_stand_alone(call):
+    data, text = await read(call, no_diet)
+    lines = text.splitlines()
+    assert [b["base"] for b in data["diet"]] == ["Shot types", "Shot zones", "Play types", "Assist locations"]
+    assert market(data, "REB")["components"]["Traditional"] == {"value": -0.05, "thin": False}
+    assert [d["base"] for d in market(data, "REB")["drivers"]] == ["Traditional"]
+    assert market(data, "REB")["bases"][-1] == {
+        "base": "Rebound types",
+        "slices": [
+            {"slice": label, "opponent_rank": rank, "vs_league": pct}
+            for label, (rank, pct) in sorted(
+                DIET_ORDER_SLICES.items(), key=lambda item: LABELS.index(item[0])
+            )
+        ],
+        "diet_unavailable": "his Rebound types Diet is unavailable",
+    }
+    assert (
+        f"  REB Rebound types, CHA by slice, Defense Sheet order (his Rebound types Diet is unavailable): "
+        f"{SHEET_ORDER_LINE}." in lines
+    )
+    assert missing_from_text(data, text) == []
+
+
+@pytest.mark.parametrize("name", ["REB", "PR", "RA", "PRA"])
+async def test_the_rows_are_stated_for_every_rebound_market(call, name):
+    def with_market(matchup):
+        scores = cade(matchup)["scores"]
+        if name not in scores:  # Cade carries no PR or RA score; give him the REB block's shape
+            scores[name] = deepcopy(scores["REB"])
+
+    data, text = await read(call, with_market)
     assert market(data, name)["bases"][-1] == {
         "base": "Rebound types",
         "slices": [
-            {"slice": "DREB off 3PT misses", "opponent_rank": 27, "vs_league": "+9%"},
-            {"slice": "DREB off 2PT misses", "opponent_rank": 12, "vs_league": "-2%"},
-            {"slice": "OREB off 2PT misses", "opponent_rank": 8, "vs_league": "-4%"},
-            {"slice": "OREB off 3PT misses", "opponent_rank": 20, "vs_league": "+2%"},
-            {"slice": "DREB off FT misses", "opponent_rank": 17, "vs_league": "+2%"},
-            {"slice": "OREB off FT misses", "opponent_rank": 14, "vs_league": "-1%"},
+            {"slice": label, "opponent_rank": rank, "vs_league": pct}
+            for label, (rank, pct) in DIET_ORDER_SLICES.items()
         ],
     }
     assert f"  {name} Rebound types, CHA by slice of his Diet: {SLICES_LINE}." in text.splitlines()
+    assert missing_from_text(data, text) == []
 
 
 async def test_other_markets_do_not_state_rebound_rows(call):
@@ -151,6 +244,7 @@ async def test_other_markets_do_not_state_rebound_rows(call):
 
 async def test_a_thin_rebound_diet_is_flagged_beside_every_number_it_qualifies(call):
     def thin(matchup):
+        switched(matchup)
         cade(matchup)["diet_thin"]["rebound_types"] = True
 
     data, text = await read(call, thin)
@@ -177,105 +271,56 @@ async def test_a_thin_rebound_diet_is_flagged_beside_every_number_it_qualifies(c
 
 async def test_a_thin_component_keeps_the_existing_low_confidence_flag(call):
     def thin(matchup):
+        switched(matchup)
         cade(matchup)["scores"]["REB"]["season"]["components"]["rebound_types"]["thin"] = True
 
     _, text = await read(call, thin)
-    assert "Traditional -5%, Rebound types +6% [low confidence]." in text
+    assert "Traditional none, Rebound types +6% [low confidence]." in text
 
 
 async def test_unavailable_opponent_rows_are_stated_in_the_sentence_that_names_the_base(call):
     def no_rows(matchup):
         cha(matchup)["defense_sheet"]["rebound_types"] = []
-        cade(matchup)["scores"]["REB"]["season"]["components"].pop("rebound_types")
         cade(matchup)["scores"]["REB"]["season"]["missing_inputs"] = ["team_defense:rebound_types"]
 
     data, text = await read(call, no_rows)
-    lines = text.splitlines()
     assert market(data, "REB")["bases"][-1] == {
         "base": "Rebound types",
         "slices": [],
         "unavailable": "the opponent's Rebound types rows are unavailable",
     }
     assert (
-        "  REB Rebound types, CHA: unavailable (the opponent's Rebound types rows are unavailable)." in lines
+        "  REB Rebound types, CHA: unavailable (the opponent's Rebound types rows are unavailable)."
+        in text.splitlines()
     )
-    assert market(data, "REB")["drivers"][0]["base"] == "Traditional"
     assert market(data, "REB")["missing_inputs"] == ["opponent defense for Rebound types"]
     assert missing_from_text(data, text) == []
 
 
-async def test_a_missing_rebound_diet_is_stated_in_the_sentence_that_names_the_base(call):
-    def no_diet(matchup):
-        del cade(matchup)["diet_shares"]["rebound_types"]
-        cade(matchup)["scores"]["REB"]["season"]["components"].pop("rebound_types")
+async def test_no_opponent_rows_and_no_diet_say_both(call):
+    def neither(matchup):
+        no_diet(matchup)
+        cha(matchup)["defense_sheet"]["rebound_types"] = []
 
-    data, text = await read(call, no_diet)
-    assert [b["base"] for b in data["diet"]] == ["Shot types", "Shot zones", "Play types", "Assist locations"]
-    assert market(data, "REB")["bases"][-1] == {
-        "base": "Rebound types",
-        "slices": [],
-        "unavailable": "his Rebound types Diet is unavailable",
-    }
+    data, text = await read(call, neither)
     assert (
-        "  REB Rebound types, CHA: unavailable (his Rebound types Diet is unavailable)." in text.splitlines()
+        "  REB Rebound types, CHA: unavailable (the opponent's Rebound types rows are unavailable and his "
+        "Rebound types Diet is unavailable)." in text.splitlines()
     )
     assert missing_from_text(data, text) == []
 
 
-async def test_a_response_without_the_base_reads_exactly_as_before(call):
-    result = await call("get_matchup", GAME)
-    data, text = result.structured_content, result.content[0].text
-    assert data["bases"] == ["Shot types", "Shot zones", "Play types", "Assist locations", "Traditional"]
-    assert list(market(data, "REB")["components"]) == [
-        "Shot types",
-        "Shot zones",
-        "Play types",
-        "Assist locations",
-        "Traditional",
-    ]
-    assert [b["base"] for b in data["diet"]] == ["Shot types", "Shot zones", "Play types", "Assist locations"]
-    assert market(data, "REB")["bases"] == [
-        {
-            "base": "Traditional",
-            "slices": [
-                {
-                    "slice": "Rebounds",
-                    "metric": "rebounds allowed per 48",
-                    "opponent_rank": 9,
-                    "vs_league": "-8%",
-                }
-            ],
-        }
-    ]
-    assert "Rebound" not in text.replace("Rebounds", "")
-    assert "Bases in order: Shot types, Shot zones, Play types, Assist locations, Traditional." in text
-    assert (
-        "  REB Traditional, CHA: Rebounds ranks 9, -8% vs league (rebounds allowed per 48)."
-        in text.splitlines()
-    )
+async def test_a_response_without_the_base_reads_exactly_as_origin_main_did(call):
+    """The expected text and structured output were captured by running origin/main (bb56ecc) on the
+    plain DET @ CHA fixture; they are frozen in `matchup-0022501151-origin-main-bb56ecc.json`."""
 
-
-async def test_the_fixture_with_the_base_stripped_matches_the_plain_fixture_text(call):
-    """Removing every `rebound_types` key (and the REB component) gives byte-identical text."""
-
-    plain = (await call("get_matchup", GAME)).content[0].text
-
-    def strip(matchup):
-        matchup["league"]["surface_availability"].pop("rebound_types")
-        matchup["league"]["defense_sheet"].pop("rebound_types")
-        for team in matchup["teams"]:
-            team["defense_sheet"].pop("rebound_types")
-        player = cade(matchup)
-        player["diet_shares"].pop("rebound_types")
-        player["diet_thin"].pop("rebound_types")
-        reb = player["scores"]["REB"]
-        reb["season"]["components"].pop("rebound_types")
-        reb["season"]["blend"] = {"value": -0.05, "thin": False}
-        for key in ("REB", "PRA"):
-            player["scores"][key]["last_15"]["missing_inputs"].remove("team_defense:rebound_types")
-
-    _, stripped = await read(call, strip)
-    assert stripped == plain
+    frozen = load("matchup-0022501151-origin-main-bb56ecc.json")
+    for name, arguments in (("player", GAME), ("team", TEAM)):
+        result = await call("get_matchup", arguments)
+        assert result.content[0].text == frozen[name]["text"], name
+        assert (
+            json.loads(json.dumps(result.structured_content, sort_keys=True)) == frozen[name]["structured"]
+        ), name
 
 
 @pytest.mark.parametrize(
@@ -319,4 +364,24 @@ async def test_a_rebound_types_row_in_game_logs_ranks_the_nearest_metric_and_say
         "30 in allowing Rebounds allowed (the 8 that allow the most); nearest metric, not the row's own: "
         "Rebounds allowed filter ranks rebounds allowed per 48; the Matchup ranked defensive rebounds off "
         "three-point misses allowed per 48." in result.content[0].text.splitlines()
+    )
+
+
+def test_the_vocabulary_resource_states_the_rebound_types_chaining_exception_in_both_modes():
+    from statsplus_mcp import vocabulary
+
+    exact = vocabulary.vocabulary_markdown(sheet_filters=True)
+    assert (
+        "Rebound types rows are the one exception: they have no game-log equivalent, so they always rank "
+        "the closest metric, rebounds allowed per 48 (Traditional: Rebounds allowed, OPP_REB), and the "
+        "answer says so." in exact
+    )
+    assert (
+        "The Bases are Shot types, Shot zones, Play types, Assist locations and Traditional, plus Rebound types"
+        in exact
+    )
+    nearest = vocabulary.vocabulary_markdown(sheet_filters=False)
+    assert (
+        "| Rebound types | defensive rebounds off two-point misses allowed per 48 | Traditional: Rebounds allowed | nearest:"
+        in nearest
     )

@@ -14,6 +14,7 @@ from statsplus_mcp.vocabulary import (
     BASES,
     DEFENSIVE_COLUMN_KEYS,
     OPTIONAL_BASES,
+    SLICE_LABELS,
     chain_filter,
     matchup_rank,
     row_metric,
@@ -251,6 +252,31 @@ def diet_of(player: dict[str, Any], bases: tuple[tuple[str, str], ...] = CORE_BA
     return diet
 
 
+def _slice_row(rows: list[dict[str, Any]], key: str) -> dict[str, Any] | None:
+    mine = [r for r in rows if split_row_key(r["key"])[0] == key]
+    mine = [r for r in mine if split_row_key(r["key"])[1] != "POSS"] or mine
+    return max(mine, key=lambda r: abs(r["season"]["percent_vs_league_average"])) if mine else None
+
+
+def opponent_slices(opponent: dict[str, Any] | None, base: str, market: str) -> list[dict[str, Any]]:
+    """The opponent's own rank and % vs league per slice of a Base, in `SLICE_LABELS` order, for a player
+    with no Diet there. Same row rule as `diet_slices`; a slice with no usable row is left out."""
+
+    rows = _market_rows(opponent, base, market) if opponent else []
+    out = []
+    for key in SLICE_LABELS.get(base, {}):
+        row = _slice_row(rows, key)
+        if row:
+            out.append(
+                {
+                    "slice": slice_label(base, key),
+                    "opponent_rank": matchup_rank(row["season"]["rank"]),
+                    "vs_league": vs_league_text(row["season"]["percent_vs_league_average"]),
+                }
+            )
+    return out
+
+
 def diet_slices(
     player: dict[str, Any], opponent: dict[str, Any] | None, base: str, market: str
 ) -> list[dict[str, Any]]:
@@ -266,9 +292,7 @@ def diet_slices(
     sds = diet_sds(player, base)
     slices = []
     for key in diet_order(player, base):
-        mine = [r for r in rows if split_row_key(r["key"])[0] == key]
-        mine = [r for r in mine if split_row_key(r["key"])[1] != "POSS"] or mine
-        row = max(mine, key=lambda r: abs(r["season"]["percent_vs_league_average"])) if mine else None
+        row = _slice_row(rows, key)
         slices.append(
             {
                 "slice": slice_label(base, key),

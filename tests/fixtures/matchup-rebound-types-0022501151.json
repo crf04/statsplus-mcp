@@ -568,7 +568,7 @@
         {
           "key": "DefTwoPtRebounds",
           "season": {
-            "average_allowed_per_48": 6.2,
+            "average_allowed_per_48": 6.0,
             "sigma": 0.52
           },
           "last_15": null
@@ -576,7 +576,7 @@
         {
           "key": "DefThreePtRebounds",
           "season": {
-            "average_allowed_per_48": 3.1,
+            "average_allowed_per_48": 3.3,
             "sigma": 0.41
           },
           "last_15": null
@@ -584,7 +584,7 @@
         {
           "key": "FTDefRebounds",
           "season": {
-            "average_allowed_per_48": 0.49,
+            "average_allowed_per_48": 0.52,
             "sigma": 0.06
           },
           "last_15": null
@@ -592,7 +592,7 @@
         {
           "key": "OffTwoPtRebounds",
           "season": {
-            "average_allowed_per_48": 1.98,
+            "average_allowed_per_48": 2.2,
             "sigma": 0.21
           },
           "last_15": null
@@ -600,7 +600,7 @@
         {
           "key": "OffThreePtRebounds",
           "season": {
-            "average_allowed_per_48": 0.78,
+            "average_allowed_per_48": 0.9,
             "sigma": 0.1
           },
           "last_15": null
@@ -608,7 +608,7 @@
         {
           "key": "FTOffRebounds",
           "season": {
-            "average_allowed_per_48": 0.15,
+            "average_allowed_per_48": 0.19,
             "sigma": 0.03
           },
           "last_15": null
@@ -1494,10 +1494,10 @@
               "PRA"
             ],
             "season": {
-              "allowed_per_48": 6.3,
-              "percent_vs_league_average": 1.6,
-              "sigma_deviation": 0.19,
-              "rank": 18
+              "allowed_per_48": 7.2,
+              "percent_vs_league_average": 20.0,
+              "sigma_deviation": 2.3077,
+              "rank": 28
             },
             "last_15": null
           },
@@ -1511,10 +1511,10 @@
               "PRA"
             ],
             "season": {
-              "allowed_per_48": 2.9,
-              "percent_vs_league_average": -6.5,
-              "sigma_deviation": -0.49,
-              "rank": 9
+              "allowed_per_48": 4.0,
+              "percent_vs_league_average": 21.21,
+              "sigma_deviation": 1.7073,
+              "rank": 29
             },
             "last_15": null
           },
@@ -1528,10 +1528,10 @@
               "PRA"
             ],
             "season": {
-              "allowed_per_48": 0.47,
-              "percent_vs_league_average": -4.1,
-              "sigma_deviation": -0.33,
-              "rank": 10
+              "allowed_per_48": 0.6,
+              "percent_vs_league_average": 15.38,
+              "sigma_deviation": 1.3333,
+              "rank": 25
             },
             "last_15": null
           },
@@ -1545,10 +1545,10 @@
               "PRA"
             ],
             "season": {
-              "allowed_per_48": 2.1,
-              "percent_vs_league_average": 6.1,
-              "sigma_deviation": 0.58,
-              "rank": 22
+              "allowed_per_48": 2.5,
+              "percent_vs_league_average": 13.64,
+              "sigma_deviation": 1.4286,
+              "rank": 26
             },
             "last_15": null
           },
@@ -1562,10 +1562,10 @@
               "PRA"
             ],
             "season": {
-              "allowed_per_48": 0.74,
-              "percent_vs_league_average": -5.1,
-              "sigma_deviation": -0.4,
-              "rank": 11
+              "allowed_per_48": 1.0,
+              "percent_vs_league_average": 11.11,
+              "sigma_deviation": 1.0,
+              "rank": 23
             },
             "last_15": null
           },
@@ -1579,10 +1579,10 @@
               "PRA"
             ],
             "season": {
-              "allowed_per_48": 0.16,
-              "percent_vs_league_average": 6.7,
-              "sigma_deviation": 0.33,
-              "rank": 23
+              "allowed_per_48": 0.1108,
+              "percent_vs_league_average": -41.68,
+              "sigma_deviation": -2.64,
+              "rank": 3
             },
             "last_15": null
           }
@@ -2466,10 +2466,10 @@
               "PRA"
             ],
             "season": {
-              "allowed_per_48": 6.076,
-              "percent_vs_league_average": -2.0,
-              "sigma_deviation": -0.2385,
-              "rank": 12
+              "allowed_per_48": 5.34,
+              "percent_vs_league_average": -11.0,
+              "sigma_deviation": -1.2692,
+              "rank": 7
             },
             "last_15": null
           },
@@ -2483,9 +2483,9 @@
               "PRA"
             ],
             "season": {
-              "allowed_per_48": 3.379,
-              "percent_vs_league_average": 9.0,
-              "sigma_deviation": 0.7,
+              "allowed_per_48": 3.465,
+              "percent_vs_league_average": 5.0,
+              "sigma_deviation": 0.4024,
               "rank": 27
             },
             "last_15": null
@@ -2500,10 +2500,10 @@
               "PRA"
             ],
             "season": {
-              "allowed_per_48": 0.4975,
-              "percent_vs_league_average": 1.5,
-              "sigma_deviation": 0.1,
-              "rank": 17
+              "allowed_per_48": 0.5,
+              "percent_vs_league_average": -3.85,
+              "sigma_deviation": -0.3333,
+              "rank": 13
             },
             "last_15": null
           },
@@ -2517,10 +2517,10 @@
               "PRA"
             ],
             "season": {
-              "allowed_per_48": 1.9008,
-              "percent_vs_league_average": -4.0,
-              "sigma_deviation": -0.3743,
-              "rank": 8
+              "allowed_per_48": 1.76,
+              "percent_vs_league_average": -20.0,
+              "sigma_deviation": -2.0952,
+              "rank": 6
             },
             "last_15": null
           },
@@ -2534,10 +2534,10 @@
               "PRA"
             ],
             "season": {
-              "allowed_per_48": 0.7956,
-              "percent_vs_league_average": 2.0,
-              "sigma_deviation": 0.156,
-              "rank": 20
+              "allowed_per_48": 0.8,
+              "percent_vs_league_average": -11.11,
+              "sigma_deviation": -1.0,
+              "rank": 10
             },
             "last_15": null
           },
@@ -2551,10 +2551,10 @@
               "PRA"
             ],
             "season": {
-              "allowed_per_48": 0.1485,
-              "percent_vs_league_average": -1.0,
-              "sigma_deviation": -0.05,
-              "rank": 14
+              "allowed_per_48": 0.1372,
+              "percent_vs_league_average": -27.79,
+              "sigma_deviation": -1.76,
+              "rank": 4
             },
             "last_15": null
           }
@@ -3006,14 +3006,10 @@
               "traditional": {
                 "value": -0.05,
                 "thin": false
-              },
-              "rebound_types": {
-                "value": 0.06,
-                "thin": false
               }
             },
             "blend": {
-              "value": 0.005,
+              "value": -0.05,
               "thin": false
             },
             "missing_inputs": []
