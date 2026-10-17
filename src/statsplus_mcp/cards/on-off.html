@@ -31,7 +31,7 @@
   .tbl td.c i.thin { opacity: 0.5; }
   .tbl .mins { font-family: var(--mono); color: var(--muted); font-size: 12px; }
   .tbl .nm { font-weight: var(--font-weight-semibold, 600); white-space: nowrap; }
-  .tbl .nm .short { display: none; }
+  .tbl .nm .short, .tbl .mins .short, .tbl th .tight { display: none; }
   .tbl tbody.low { opacity: 0.6; }
   .more { margin-top: 2px; }
   .more summary { cursor: pointer; font-size: 12px; color: var(--muted); list-style: none; padding: 6px 0; border-top: 1px solid var(--line); }
@@ -46,20 +46,33 @@
   @media (max-width: 460px) {
     .card { padding: 12px 10px 10px; }
     /* Fixed layout: the name column takes what the six number columns leave, and a long name truncates
-       instead of pushing 3PM out of the frame. */
+       instead of pushing FTA out of the frame. */
     .tbl { font-size: 12px; table-layout: fixed; }
     .tbl th, .tbl td { padding-left: 2px; padding-right: 2px; }
     .tbl th { letter-spacing: 0.02em; font-size: 10px; }
-    .tbl th:nth-child(2), .tbl td:nth-child(2) { width: 13%; }
-    .tbl th:nth-child(n+3), .tbl td:nth-child(n+3) { width: 11.5%; }
+    .tbl th:nth-child(2), .tbl td:nth-child(2) { width: 10%; }
+    .tbl th:nth-child(n+3), .tbl td:nth-child(n+3) { width: 9.5%; }
     .tbl .nm { overflow: hidden; text-overflow: ellipsis; }
-    .tbl .nm .full { display: none; }
-    .tbl .nm .short { display: inline; }
+    .tbl .nm .full, .tbl .mins .full { display: none; }
+    .tbl .nm .short, .tbl .mins .short { display: inline; }
     .tbl td.c b { font-size: 12px; }
     .tbl td.c i { font-size: 10px; }
     .tbl .mins { font-size: 11px; }
   }
-  @media (max-width: 400px) { .tbl th .state { display: none; } }
+  @media (max-width: 400px) {
+    .tbl th .state { display: none; }
+    .tbl th .tight { display: inline; }
+    .tbl th, .tbl td { padding-left: 1px; padding-right: 1px; }
+    /* A header never spills into its neighbour, so a tap on its arrow sorts that column. */
+    .tbl th { overflow: hidden; }
+    .tbl th button { max-width: 100%; }
+    .tbl th:nth-child(2), .tbl td:nth-child(2) { width: 9%; }
+    .tbl th:nth-child(n+3), .tbl td:nth-child(n+3) { width: 9%; }
+    .tbl th { font-size: 9.5px; letter-spacing: 0; }
+    .tbl td.c b { font-size: 11px; }
+    .tbl td.c i { font-size: 9.5px; }
+    .tbl .nm { font-size: 11.5px; }
+  }
 </style>
 </head>
 <body>
@@ -67,7 +80,7 @@
 <script>
   // Under this many minutes a state is too thin to lean on: the floor Injury Scenarios use (#220).
   const MIN_MINUTES = 150;
-  const COLS = [["usage", "USG%"], ["PTS", "PTS"], ["REB", "REB"], ["AST", "AST"], ["3PM", "3PM"]];
+  const COLS = [["usage", "USG%"], ["PTS", "PTS"], ["REB", "REB"], ["AST", "AST"], ["3PA", "3PA"], ["TOV", "TOV"], ["FTA", "FTA"]];
   const LABEL = Object.fromEntries(COLS);
   const view = { col: "minutes", by: "change", dir: -1, data: null };
 
@@ -85,9 +98,13 @@
     return t === "0.0" ? "±0.0" : `${d > 0 ? "+" : "−"}${t}`;
   };
   const lineup = (on, off) => [on.length ? `${on.join(" and ")} on the floor` : "", off.length ? `${off.join(" and ")} off the floor` : ""].filter(Boolean).join(" and ");
-  const short = (n) => {
-    const parts = String(n).split(" ");
-    return parts.length < 2 ? n : `${parts[0][0]}. ${parts.slice(1).join(" ").replace(/ (II|III|IV|Jr\.|Sr\.)$/, "")}`;
+  // On a phone a teammate is his surname ("Jenkins"), or "D. Jenkins" when two share it; the full name is
+  // the cell's title.
+  const surname = (n) => String(n).split(" ").slice(1).join(" ").replace(/ (II|III|IV|Jr\.|Sr\.)$/, "") || String(n);
+  const shortNames = (players) => {
+    const count = {};
+    players.forEach((p) => { const s = surname(p.name); count[s] = (count[s] || 0) + 1; });
+    return (n) => (count[surname(n)] > 1 ? `${String(n)[0]}. ${surname(n)}` : surname(n));
   };
   const minsLabel = (d) => (d.off.length && !d.on.length ? "Min off" : d.on.length && !d.off.length ? "Min on" : "Min");
 
@@ -108,7 +125,7 @@
     const { esc } = window.sp;
     const d = change(p, k), b = base(p, k);
     // Shade by the change relative to the comparison value, with a floor so a near-zero rate cannot blow up.
-    const rel = d == null ? 0 : d / Math.max(Math.abs(b), k === "3PM" ? 1 : 2);
+    const rel = d == null ? 0 : d / Math.max(Math.abs(b), k === "TOV" ? 1 : 2);
     const alpha = (Math.min(Math.abs(rel), 0.6) / 0.6) * 0.28;
     const bg = d == null || Math.abs(rel) < 0.05 ? "" : ` style="background:rgba(var(--${d > 0 ? "up" : "down"}-rgb), ${alpha.toFixed(3)})"`;
     const tone = d == null || window.sp.fixed(Math.abs(d), 1) === "0.0" ? "" : d > 0 ? "up" : "down";
@@ -117,9 +134,9 @@
     const under = compared ? `<i class="${tone}${thin}">${esc(signed(d))}</i>` : "";
     return `<td class="c"${bg}><b>${esc(one(v))}</b>${under}</td>`;
   }
-  const row = (p, compared) => {
+  const row = (p, compared, short) => {
     const { esc } = window.sp;
-    return `<tr><td class="nm" title="${esc(p.name)}"><span class="full">${esc(p.name)}</span><span class="short">${esc(short(p.name))}</span></td><td class="mins">${esc(p.minutes.toLocaleString("en-US"))}</td>${COLS.map(([k]) => cell(p, k, compared)).join("")}</tr>`;
+    return `<tr><td class="nm" title="${esc(p.name)}"><span class="full">${esc(p.name)}</span><span class="short">${esc(short(p.name))}</span></td><td class="mins"><span class="full">${esc(p.minutes.toLocaleString("en-US"))}</span><span class="short">${esc(String(p.minutes))}</span></td>${COLS.map(([k]) => cell(p, k, compared)).join("")}</tr>`;
   };
 
   function draw() {
@@ -142,9 +159,11 @@
       return;
     }
     const all = sorted(d.players);
+    const short = shortNames(d.players);
     const big = all.filter((p) => p.minutes >= MIN_MINUTES), small = all.filter((p) => p.minutes < MIN_MINUTES);
     // "Min off" reads "Min" on a phone: the state word is the part that can go without losing the column.
-    const label = (text) => esc(text).replace(/^Min (off|on)$/, 'Min<span class="state"> $1</span>');
+    const label = (text) => esc(text).replace(/^Min (off|on)$/, 'Min<span class="state"> $1</span>').replace(/^Teammate$/, '<span class="state">Teammate</span><span class="tight">Player</span>')
+      .replace(/^USG%$/, 'USG<span class="state">%</span>');
     const th = (col, text) => `<th class="${col === view.col ? "sorted" : ""}"><button data-sort="${col}" aria-label="Sort by ${esc(text)}">${label(text)}<span class="arr">${col === view.col ? (view.dir < 0 ? "↓" : "↑") : ""}</span></button></th>`;
     const by = view.col === "minutes" ? `${minsLabel(d).replace("Min", "minutes")}` : view.col === "name" ? "name" : `${view.by === "change" ? "change in" : "per 36"} ${LABEL[view.col]}`;
     const order = view.col === "name" ? (view.dir > 0 ? "A to Z" : "Z to A") : view.dir < 0 ? "high to low" : "low to high";
@@ -158,8 +177,8 @@
       <div class="sub">${sub}${cmpOk ? ` · change vs ${esc(lineup(cmp.on, cmp.off))}` : ""}</div>
       ${d.players.length ? `
       <div class="sortbar"><span>Sort stat columns by</span><span class="toggle"><button data-by="change" class="${view.by === "change" ? "sel" : ""}">Change</button><button data-by="rate" class="${view.by === "rate" ? "sel" : ""}">Per 36</button></span><span class="by">${esc(by)}, ${order}</span></div>
-      <table class="tbl">${head}<tbody>${big.map((p) => row(p, cmpOk)).join("")}</tbody></table>
-      ${small.length ? `<details class="more"><summary>${small.length} more with under ${MIN_MINUTES} min</summary><table class="tbl">${head}<tbody class="low">${small.map((p) => row(p, cmpOk)).join("")}</tbody></table></details>` : ""}
+      <table class="tbl">${head}<tbody>${big.map((p) => row(p, cmpOk, short)).join("")}</tbody></table>
+      ${small.length ? `<details class="more"><summary>${small.length} more with under ${MIN_MINUTES} min</summary><table class="tbl">${head}<tbody class="low">${small.map((p) => row(p, cmpOk, short)).join("")}</tbody></table></details>` : ""}
       <div class="key">Tap a column to sort; tap again to flip. Big number = per 36 in this lineup${cmpOk ? "; small = change vs the comparison. Shading scales with the change" : ""}.</div>`
       : `<p class="sub">No teammate has minutes in this lineup state.</p>`}
       <div class="notes rule">${notes.join("")}</div>

@@ -38,7 +38,7 @@ DESCRIPTION = (
     f"in total; `on` takes at most {MAX_ON} names, `off` at most {MAX_OFF}, all from `team`), each compared with "
     "the opposite lineup state: the `off` players on the floor instead (or, with only `on` players, those "
     "players off it). Each teammate comes with his minutes, possessions, usage and per-36 rates (PTS, REB, "
-    "AST, 3PM, FGA) in the asked state, and his minutes, usage and per-36 rates in the comparison, so you can "
+    "AST, 3PM, FGA, 3PA, TOV, FTA) in the asked state, and his minutes, usage and per-36 rates in the comparison, so you can "
     "apply your own sample thresholds; the result says when a split is stale (a cached copy served after a "
     "failed refresh) or unavailable. Off-floor minutes are not the same sample as the games a player missed "
     "(use query_game_logs `without` for those). `season` is 'YYYY-YY'; omit it for the default season. "
@@ -52,7 +52,18 @@ READING = (
     "happened in those minutes, never what will happen. End by offering one next step. Under 120 words, no "
     "extra sections."
 )
-MARKETS = (("pts", "PTS"), ("reb", "REB"), ("ast", "AST"), ("fg3m", "3PM"), ("fga", "FGA"))
+# 3PA, TOV and FTA came with crf04/statsplus#229's follow-up; a copy the backend cached before them lacks
+# them, so they read n/a (None), never 0.
+MARKETS = (
+    ("pts", "PTS"),
+    ("reb", "REB"),
+    ("ast", "AST"),
+    ("fg3m", "3PM"),
+    ("fga", "FGA"),
+    ("fg3a", "3PA"),
+    ("tov", "TOV"),
+    ("fta", "FTA"),
+)
 
 
 def _error(message: str, **data: Any) -> ToolOutput:
