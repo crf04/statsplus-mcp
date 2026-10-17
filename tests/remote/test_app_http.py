@@ -750,3 +750,119 @@ async def test_the_legacy_url_is_refused_when_it_is_not_configured(keypair) -> N
         )
     _destination, params = _split_redirect(response.headers["location"])
     assert params["error"] == ["invalid_target"]
+
+
+class _MemoryTokenStorage:
+    def __init__(self) -> None:
+        self.tokens = None
+        self.client_info = None
+
+    async def get_tokens(self):
+        return self.tokens
+
+    async def set_tokens(self, tokens) -> None:
+        self.tokens = tokens
+
+    async def get_client_info(self):
+        return self.client_info
+
+    async def set_client_info(self, client_info) -> None:
+        self.client_info = client_info
+
+
+@pytest.mark.anyio
+async def test_the_sdk_client_signs_in_from_the_legacy_url_and_initializes(keypair) -> None:  # noqa: F811
+    """Review round 1 of the legacy alias: the MCP SDK's own OAuth client checks that the
+    protected-resource metadata names the URL it connected to, so with only the current
+    resource advertised it stopped at discovery. Drive that client from the legacy URL through
+    discovery, registration, /authorize, /login/callback and /token to an `initialize`."""
+
+    import httpx2
+    from mcp.client.auth.oauth2 import OAuthClientProvider
+    from mcp.shared.auth import AuthorizationCodeResult, OAuthClientMetadata
+
+    private_key, _public_key = keypair
+    app = _server(keypair, ISSUER, InMemoryGrantStore(), InMemoryClientStore(), legacy=(LEGACY_ISSUER,))
+    callback = "http://localhost:8765/callback"
+    result: dict[str, AuthorizationCodeResult] = {}
+    authorize_urls: list[str] = []
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app)) as http,
+    ):
+
+        async def redirect_handler(authorize_url: str) -> None:
+            # The browser's part: /authorize -> /login -> Firebase -> /login/callback.
+            authorize_urls.append(authorize_url)
+            login = await http.get(authorize_url, follow_redirects=False)
+            assert login.status_code == 302, login.text
+            flow_id = login.headers["location"].split("flow=")[1]
+            done = await http.post(
+                f"{ISSUER}/login/callback",
+                json={
+                    "flow": flow_id,
+                    "id_token": _token(private_key, "key-1", uid="uid-1"),
+                    "refresh_token": "firebase-refresh-1",
+                },
+            )
+            assert done.status_code == 200, done.text
+            _destination, params = _split_redirect(done.json()["redirect"])
+            result["code"] = AuthorizationCodeResult(
+                code=params["code"][0], state=params["state"][0], iss=params["iss"][0]
+            )
+
+        async def callback_handler() -> AuthorizationCodeResult:
+            return result["code"]
+
+        auth = OAuthClientProvider(
+            server_url=f"{LEGACY_ISSUER}/mcp",
+            client_metadata=OAuthClientMetadata(redirect_uris=[callback]),
+            storage=_MemoryTokenStorage(),
+            redirect_handler=redirect_handler,
+            callback_handler=callback_handler,
+        )
+        response = await http.post(
+            f"{LEGACY_ISSUER}/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {},
+                    "clientInfo": {"name": "test", "version": "1"},
+                },
+            },
+            headers={"Accept": "application/json, text/event-stream"},
+            auth=auth,
+        )
+
+    assert response.status_code == 200, response.text
+    assert parse_qs(urlsplit(authorize_urls[0]).query)["resource"] == [f"{LEGACY_ISSUER}/mcp"]
+
+
+@pytest.mark.anyio
+async def test_discovery_on_the_legacy_host_names_the_legacy_resource(keypair) -> None:  # noqa: F811
+    app = _server(keypair, ISSUER, InMemoryGrantStore(), InMemoryClientStore(), legacy=(LEGACY_ISSUER,))
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=LEGACY_ISSUER
+        ) as legacy:
+            legacy_metadata = (await legacy.get("/.well-known/oauth-protected-resource/mcp")).json()
+            legacy_challenge = (await legacy.post("/mcp", json={})).headers["www-authenticate"]
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ISSUER) as current:
+            current_metadata = (await current.get("/.well-known/oauth-protected-resource/mcp")).json()
+            current_challenge = (await current.post("/mcp", json={})).headers["www-authenticate"]
+
+    assert legacy_metadata["resource"] == "https://statsplus-mcp-legacy.test/mcp"
+    assert legacy_metadata["authorization_servers"] == ["https://mcp.statsplus.test/"]
+    assert (
+        'resource_metadata="https://statsplus-mcp-legacy.test/.well-known/oauth-protected-resource/mcp"'
+        in legacy_challenge
+    )
+    assert current_metadata["resource"] == "https://mcp.statsplus.test/mcp"
+    assert (
+        'resource_metadata="https://mcp.statsplus.test/.well-known/oauth-protected-resource/mcp"'
+        in current_challenge
+    )
