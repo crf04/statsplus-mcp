@@ -19,7 +19,8 @@ from statsplus_mcp.tools.backtest import SEASONS
 MAX_ON = 5
 MAX_OFF = 15
 DESCRIPTION = (
-    "A team's on/off-floor splits from PBPStats for one season: every teammate with minutes while all `on` "
+    "Use for how teammates produce while players are on or off the floor, e.g. 'how does Harris score when "
+    "Cade sits?'. A team's on/off-floor splits from PBPStats for one season: every teammate with minutes while all `on` "
     "players were on the floor together and all `off` players were off it (at least one player in total; "
     f"`on` takes at most {MAX_ON} names, `off` at most {MAX_OFF}, all from `team`). Each teammate comes with "
     "his minutes, possessions, usage, raw totals (PTS, REB, AST, 3PM, FGA) and per-36 rates, so you can apply "

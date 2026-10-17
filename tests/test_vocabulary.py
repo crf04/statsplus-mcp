@@ -299,3 +299,21 @@ async def test_the_server_and_glossary_point_rotation_questions_at_get_rotation(
         "call get_rotation." in told
     )
     assert "**closed** = on court at the end of the fourth quarter" in glossary
+
+
+@pytest.mark.anyio
+async def test_the_server_tells_the_three_without_questions_apart(server_for, transport):
+    from mcp import Client
+
+    async with Client(server_for(transport)) as c:
+        told = c.instructions
+        tools = {t.name: t.description for t in (await c.list_tools()).tools}
+    assert (
+        "For how teammates produce while a player is on or off the floor (sits, on the bench), call get_on_off; "
+        "for games a player missed, query_game_logs `without`; for who benefits if a player on the day's injury "
+        "report sits, get_injury_scenarios." in told
+    )
+    assert tools["get_on_off"].startswith(
+        "Use for how teammates produce while players are on or off the floor"
+    )
+    assert "(for on/off-floor splits use get_on_off)" in tools["get_rotation"]
