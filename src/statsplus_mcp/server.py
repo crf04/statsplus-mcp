@@ -5,8 +5,9 @@ SDK traps from crf04/statsplus#79:
   UI tool registered afterwards is silently dropped. `apps.tool(...)` is called
   for every tool, each UI-bound (get_slate, get_matchup, query_game_logs,
   crf04/statsplus-mcp#2; get_targets and backtest_draft_target,
-  crf04/statsplus#154), before the `MCPServer(...)` call. `get_rotation`
-  (crf04/statsplus#223) has no card and is added to the built server instead.
+  crf04/statsplus#154; get_on_off, crf04/statsplus#229), before the `MCPServer(...)`
+  call. `get_injuries`, `get_injury_scenarios` and `get_rotation` (crf04/statsplus#223)
+  have no card and are added to the built server instead.
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
 """
@@ -756,6 +757,7 @@ def build_server(
             backtest.DESCRIPTION,
             "backtest",
         ),
+        (get_on_off, "get_on_off", "On/off splits", on_off.DESCRIPTION, "on-off"),
     ):
         apps.tool(
             resource_uri=f"ui://statsplus/{card}.html",
@@ -764,7 +766,7 @@ def build_server(
             description=description,
             annotations=READ_ONLY,
         )(fn)
-    for card in ("slate", "matchup", "game-logs", *FONT_CARDS):
+    for card in ("slate", "matchup", "game-logs", "on-off", *FONT_CARDS):
         apps.add_html_resource(
             f"ui://statsplus/{card}.html",
             build_card(card),
@@ -783,11 +785,10 @@ def build_server(
         auth=auth,
     )
 
-    # These four have no card, so they are registered plainly, after the Apps tools (above).
+    # These three have no card, so they are registered plainly, after the Apps tools (above).
     for fn, name, title, description in (
         (get_injuries, "get_injuries", "Injury report", injuries.DESCRIPTION),
         (get_rotation, "get_rotation", "Rotation", rotation.DESCRIPTION),
-        (get_on_off, "get_on_off", "On/off splits", on_off.DESCRIPTION),
         (
             get_injury_scenarios,
             "get_injury_scenarios",

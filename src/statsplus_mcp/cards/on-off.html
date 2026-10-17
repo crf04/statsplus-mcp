@@ -1,0 +1,194 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>CourtAI On/off card</title>
+<style>
+/*SHARED_CSS*/
+  /* get_on_off as a sortable heat table (crf04/statsplus#229, prototype B): each stat cell is the asked
+     lineup state's per-36 rate, with its change against the comparison state underneath, shaded by the
+     size of that change. The change is display arithmetic; the tool text states both rates. */
+  .sortbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 10px; font-size: 11.5px; color: var(--muted); }
+  .sortbar .by { color: var(--faint); }
+  .toggle { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; }
+  .toggle button { font: 600 11.5px var(--mono); color: var(--muted); background: none; border: 0; border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+  .toggle button.sel { background: var(--tint); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .toggle button:focus-visible, th button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+  .tbl { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+  .tbl th { font-size: 10.5px; font-weight: var(--font-weight-semibold, 600); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); text-align: right; padding: 0 6px 6px; white-space: nowrap; }
+  .tbl th:first-child { text-align: left; padding-left: 0; }
+  .tbl th button { all: unset; cursor: pointer; display: inline-flex; gap: 2px; align-items: baseline; border-radius: 3px; }
+  .tbl th.sorted { color: var(--fg); }
+  .tbl th .arr { color: var(--amber); display: inline-block; min-width: 0.6em; }
+  .tbl td { padding: 5px 6px; text-align: right; border-top: 1px solid var(--line); vertical-align: middle; }
+  .tbl td:first-child { text-align: left; padding-left: 0; }
+  .tbl td.c { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .tbl td.c b { display: block; font-size: 13.5px; font-weight: 600; }
+  .tbl td.c i { display: block; font-style: normal; font-size: 10.5px; color: var(--faint); }
+  .tbl td.c i.up { color: var(--up); }
+  .tbl td.c i.down { color: var(--down); }
+  .tbl td.c i.thin { opacity: 0.5; }
+  .tbl .mins { font-family: var(--mono); color: var(--muted); font-size: 12px; }
+  .tbl .nm { font-weight: var(--font-weight-semibold, 600); white-space: nowrap; }
+  .tbl .nm .short { display: none; }
+  .tbl tbody.low { opacity: 0.6; }
+  .more { margin-top: 2px; }
+  .more summary { cursor: pointer; font-size: 12px; color: var(--muted); list-style: none; padding: 6px 0; border-top: 1px solid var(--line); }
+  .more summary::-webkit-details-marker { display: none; }
+  .more summary::after { content: " ▸"; color: var(--faint); }
+  .more[open] summary::after { content: " ▾"; }
+  .key { margin-top: 8px; font-size: 11px; color: var(--muted); }
+  .notes { margin-top: 10px; padding-top: 8px; color: var(--muted); font-size: var(--font-text-xs-size, 12px); }
+  .notes p { margin: 3px 0 0; }
+  .notes p.warn { color: var(--fg); font-weight: var(--font-weight-medium, 500); }
+  .notes p.warn::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-right: 6px; vertical-align: 1px; }
+  @media (max-width: 460px) {
+    .card { padding: 12px 10px 10px; }
+    /* Fixed layout: the name column takes what the six number columns leave, and a long name truncates
+       instead of pushing 3PM out of the frame. */
+    .tbl { font-size: 12px; table-layout: fixed; }
+    .tbl th, .tbl td { padding-left: 2px; padding-right: 2px; }
+    .tbl th { letter-spacing: 0.02em; font-size: 10px; }
+    .tbl th:nth-child(2), .tbl td:nth-child(2) { width: 13%; }
+    .tbl th:nth-child(n+3), .tbl td:nth-child(n+3) { width: 11.5%; }
+    .tbl .nm { overflow: hidden; text-overflow: ellipsis; }
+    .tbl .nm .full { display: none; }
+    .tbl .nm .short { display: inline; }
+    .tbl td.c b { font-size: 12px; }
+    .tbl td.c i { font-size: 10px; }
+    .tbl .mins { font-size: 11px; }
+  }
+  @media (max-width: 400px) { .tbl th .state { display: none; } }
+</style>
+</head>
+<body>
+<div id="root" class="empty">Loading on/off splits…</div>
+<script>
+  // Under this many minutes a state is too thin to lean on: the floor Injury Scenarios use (#220).
+  const MIN_MINUTES = 150;
+  const COLS = [["usage", "USG%"], ["PTS", "PTS"], ["REB", "REB"], ["AST", "AST"], ["3PM", "3PM"]];
+  const LABEL = Object.fromEntries(COLS);
+  const view = { col: "minutes", by: "change", dir: -1, data: null };
+
+  const rate = (p, k) => (k === "usage" ? p.usage : p.per36 && p.per36[k]);
+  // The comparison's value for the same column, or null when he had no minutes there.
+  const base = (p, k) => (p.compare ? (k === "usage" ? p.compare.usage : p.compare.per36[k]) : null);
+  const change = (p, k) => {
+    const a = rate(p, k), b = base(p, k);
+    return a == null || b == null ? null : a - b;
+  };
+  const one = (v) => (v == null ? "—" : window.sp.fixed(Math.abs(v), 1) === "0.0" ? "0.0" : `${v < 0 ? "−" : ""}${window.sp.fixed(Math.abs(v), 1)}`);
+  const signed = (d) => {
+    if (d == null) return "—";
+    const t = window.sp.fixed(Math.abs(d), 1);
+    return t === "0.0" ? "±0.0" : `${d > 0 ? "+" : "−"}${t}`;
+  };
+  const lineup = (on, off) => [on.length ? `${on.join(" and ")} on the floor` : "", off.length ? `${off.join(" and ")} off the floor` : ""].filter(Boolean).join(" and ");
+  const short = (n) => {
+    const parts = String(n).split(" ");
+    return parts.length < 2 ? n : `${parts[0][0]}. ${parts.slice(1).join(" ").replace(/ (II|III|IV|Jr\.|Sr\.)$/, "")}`;
+  };
+  const minsLabel = (d) => (d.off.length && !d.on.length ? "Min off" : d.on.length && !d.off.length ? "Min on" : "Min");
+
+  function sortValue(p) {
+    if (view.col === "minutes") return p.minutes;
+    if (view.col === "name") return p.name;
+    return view.by === "change" ? change(p, view.col) : rate(p, view.col);
+  }
+  function sorted(players) {
+    return players.slice().sort((a, b) => {
+      const x = sortValue(a), y = sortValue(b);
+      if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; // nothing to sort by: last
+      return (typeof x === "string" ? x.localeCompare(y) : x - y) * view.dir;
+    });
+  }
+
+  function cell(p, k, compared) {
+    const { esc } = window.sp;
+    const d = change(p, k), b = base(p, k);
+    // Shade by the change relative to the comparison value, with a floor so a near-zero rate cannot blow up.
+    const rel = d == null ? 0 : d / Math.max(Math.abs(b), k === "3PM" ? 1 : 2);
+    const alpha = (Math.min(Math.abs(rel), 0.6) / 0.6) * 0.28;
+    const bg = d == null || Math.abs(rel) < 0.05 ? "" : ` style="background:rgba(var(--${d > 0 ? "up" : "down"}-rgb), ${alpha.toFixed(3)})"`;
+    const tone = d == null || window.sp.fixed(Math.abs(d), 1) === "0.0" ? "" : d > 0 ? "up" : "down";
+    const thin = p.compare && p.compare.minutes < MIN_MINUTES ? " thin" : "";
+    const v = rate(p, k);
+    const under = compared ? `<i class="${tone}${thin}">${esc(signed(d))}</i>` : "";
+    return `<td class="c"${bg}><b>${esc(one(v))}</b>${under}</td>`;
+  }
+  const row = (p, compared) => {
+    const { esc } = window.sp;
+    return `<tr><td class="nm" title="${esc(p.name)}"><span class="full">${esc(p.name)}</span><span class="short">${esc(short(p.name))}</span></td><td class="mins">${esc(p.minutes.toLocaleString("en-US"))}</td>${COLS.map(([k]) => cell(p, k, compared)).join("")}</tr>`;
+  };
+
+  function draw() {
+    const d = view.data;
+    const { esc } = window.sp;
+    const root = document.getElementById("root");
+    const title = `With ${lineup(d.on, d.off)}`;
+    const cmp = d.compare;
+    const cmpOk = cmp && cmp.status === "ok";
+    const sub = [d.team_name || d.team, d.season, "per 36 minutes", "PBPStats on/off"].map(esc).join(" · ");
+    // The comparison's state is said whatever the asked state holds (#229 AC3).
+    const notes = [];
+    if (!cmp) notes.push(`<p class="warn">No comparison: putting every named player on the floor together would be more than 5 players.</p>`);
+    else if (!cmpOk) notes.push(`<p class="warn">The comparison with ${esc(lineup(cmp.on, cmp.off))} is unavailable, so no change is shown.</p>`);
+    else if (cmp.stale) notes.push(`<p class="warn">The comparison is a stale copy cached at ${esc(cmp.cached_at)}.</p>`);
+    if (d.status === "unavailable") {
+      root.className = "card";
+      root.innerHTML = `<div class="head"><div class="title">${esc(title)}</div><div class="brand">CourtAI</div></div>
+        <div class="sub">${sub}</div><div class="notes rule"><p class="warn">On/off splits are unavailable right now: PBPStats could not be reached and no copy is cached.</p>${notes.join("")}</div>${window.sp.asOf(d)}`;
+      return;
+    }
+    const all = sorted(d.players);
+    const big = all.filter((p) => p.minutes >= MIN_MINUTES), small = all.filter((p) => p.minutes < MIN_MINUTES);
+    // "Min off" reads "Min" on a phone: the state word is the part that can go without losing the column.
+    const label = (text) => esc(text).replace(/^Min (off|on)$/, 'Min<span class="state"> $1</span>');
+    const th = (col, text) => `<th class="${col === view.col ? "sorted" : ""}"><button data-sort="${col}" aria-label="Sort by ${esc(text)}">${label(text)}<span class="arr">${col === view.col ? (view.dir < 0 ? "↓" : "↑") : ""}</span></button></th>`;
+    const by = view.col === "minutes" ? `${minsLabel(d).replace("Min", "minutes")}` : view.col === "name" ? "name" : `${view.by === "change" ? "change in" : "per 36"} ${LABEL[view.col]}`;
+    const order = view.col === "name" ? (view.dir > 0 ? "A to Z" : "Z to A") : view.dir < 0 ? "high to low" : "low to high";
+    const head = `<thead><tr>${th("name", "Teammate")}${th("minutes", minsLabel(d))}${COLS.map(([k, l]) => th(k, l)).join("")}</tr></thead>`;
+    if (d.stale) notes.push(`<p class="warn">Stale: PBPStats could not be refreshed, so this is the copy cached at ${esc(d.cached_at)}.</p>`);
+    notes.push(`<p>Per 36 from PBPStats' whole-number minutes. Under ${MIN_MINUTES} minutes is too few to lean on: those rows are folded, and a change resting on under ${MIN_MINUTES} comparison minutes is faded.</p>`);
+    notes.push(`<p>Off-floor minutes are not games he missed; bench units often face the other team's bench.</p>`);
+    root.className = "card";
+    root.innerHTML = `
+      <div class="head"><div class="title">${esc(title)}</div><div class="brand">CourtAI</div></div>
+      <div class="sub">${sub}${cmpOk ? ` · change vs ${esc(lineup(cmp.on, cmp.off))}` : ""}</div>
+      ${d.players.length ? `
+      <div class="sortbar"><span>Sort stat columns by</span><span class="toggle"><button data-by="change" class="${view.by === "change" ? "sel" : ""}">Change</button><button data-by="rate" class="${view.by === "rate" ? "sel" : ""}">Per 36</button></span><span class="by">${esc(by)}, ${order}</span></div>
+      <table class="tbl">${head}<tbody>${big.map((p) => row(p, cmpOk)).join("")}</tbody></table>
+      ${small.length ? `<details class="more"><summary>${small.length} more with under ${MIN_MINUTES} min</summary><table class="tbl">${head}<tbody class="low">${small.map((p) => row(p, cmpOk)).join("")}</tbody></table></details>` : ""}
+      <div class="key">Tap a column to sort; tap again to flip. Big number = per 36 in this lineup${cmpOk ? "; small = change vs the comparison. Shading scales with the change" : ""}.</div>`
+      : `<p class="sub">No teammate has minutes in this lineup state.</p>`}
+      <div class="notes rule">${notes.join("")}</div>
+      ${window.sp.asOf(d)}`;
+  }
+
+  // One delegated listener: the sort headers and the Change / Per 36 toggle re-draw the last result.
+  function sortBy(col) {
+    if (col === view.col) view.dir = -view.dir;
+    else { view.col = col; view.dir = col === "name" ? 1 : -1; }
+    draw();
+  }
+  function rankBy(by) { view.by = by; draw(); }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("button[data-sort], button[data-by]");
+    if (!b || !view.data) return;
+    if (b.dataset.sort) sortBy(b.dataset.sort); else rankBy(b.dataset.by);
+  });
+  window.onOff = { sortBy, rankBy };
+
+  window.renderCard = function (d) {
+    const root = document.getElementById("root");
+    if (!d || !Array.isArray(d.players)) { root.className = "empty"; root.innerHTML = "No on/off splits."; return; }
+    view.data = d;
+    draw();
+  };
+</script>
+<script>
+/*BRIDGE_JS*/
+</script>
+</body>
+</html>

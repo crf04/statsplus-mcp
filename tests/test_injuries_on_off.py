@@ -19,6 +19,7 @@ from parity import missing_from_text
 pytestmark = pytest.mark.anyio
 
 DATE = "2026-04-10"
+CAIN = "1641000"  # Jamal Cain's NBA person id in the DEN roster fixture
 REPORT = "report time 2026-04-10T17:00:00-04:00, retrieved 2026-04-10T21:30:00+00:00"
 
 
@@ -46,10 +47,24 @@ def injuries_with(mutate) -> FixtureTransport:
     return FixtureTransport({"/injuries": lambda r: httpx.Response(200, json=deepcopy(body))})
 
 
-def on_off_with(mutate) -> FixtureTransport:
-    body = load("on-off-den-jokic-off.json")
-    mutate(body)
-    return FixtureTransport({"/on_off": lambda r: httpx.Response(200, json=deepcopy(body))})
+def on_off_with(mutate, *, compare=None) -> FixtureTransport:
+    """The fixture /on_off with the Jokić-off response passed through `mutate`, and the Jokić-on
+    comparison through `compare` (a mutation, or an httpx.Response to answer with instead)."""
+
+    asked, other = load("on-off-den-jokic-off.json"), load("on-off-den-jokic-on.json")
+    if mutate:
+        mutate(asked)
+    if callable(compare):
+        compare(other)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get_list("on[]"):
+            return (
+                compare if isinstance(compare, httpx.Response) else httpx.Response(200, json=deepcopy(other))
+            )
+        return httpx.Response(200, json=deepcopy(asked))
+
+    return FixtureTransport({"/on_off": respond})
 
 
 # --- Slate injury counts ----------------------------------------------------
@@ -220,24 +235,49 @@ async def test_an_unknown_team_is_refused_before_any_request(call, transport):
 async def test_on_off_translates_names_to_ids_and_renders_every_teammate(call, transport):
     result = await call("get_on_off", {"team": "Nuggets", "off": ["Nikola Jokic"]})
 
-    assert transport.paths() == ["/api/teams/DEN/season-minutes", "/api/on_off"]
-    assert transport.on_off_params() == [[("team", "DEN"), ("season", "2025-26"), ("off[]", "203999")]]
+    assert transport.paths() == ["/api/teams/DEN/season-minutes", "/api/on_off", "/api/on_off"]
+    # The asked state, then its comparison: Jokić on the floor instead.
+    assert transport.on_off_params() == [
+        [("team", "DEN"), ("season", "2025-26"), ("off[]", "203999")],
+        [("team", "DEN"), ("season", "2025-26"), ("on[]", "203999")],
+    ]
     assert lines_of(result) == [
-        "DEN 2025-26 with Nikola Jokić off the floor (status ok, source pbpstats, cached "
-        "2026-04-10T18:00:00+00:00): 2 players with minutes.",
-        "Jamal Murray: minutes 946, possessions 1856, usage 29.62%; totals PTS 677, REB 112, AST 222, "
-        "3PM 75, FGA 493; per 36 PTS 25.76, REB 4.26, AST 8.45, 3PM 2.85, FGA 18.76.",
-        "Aaron Gordon: minutes 355, possessions 700, usage 18.4%; totals PTS 210, REB 95, AST 45, 3PM 20, "
-        "FGA 150; per 36 PTS 21.3, REB 9.63, AST 4.56, 3PM 2.03, FGA 15.21.",
+        "Denver Nuggets (DEN) 2025-26 with Nikola Jokić off the floor (status ok, source pbpstats, cached "
+        "2026-04-10T18:00:00+00:00), compared with Nikola Jokić on the floor (status ok, cached "
+        "2026-04-10T18:05:00+00:00): 2 players with minutes.",
+        "Jamal Murray: minutes 946, possessions 1856, usage 29.62%; per 36 PTS 25.76, REB 4.26, AST 8.45, "
+        "3PM 2.85, FGA 18.76 | with Nikola Jokić on the floor: minutes 1702, usage 25.08%; per 36 PTS 21.22, "
+        "REB 4, AST 6.39, 3PM 2.96, FGA 16.71.",
+        "Aaron Gordon: minutes 355, possessions 700, usage 18.4%; per 36 PTS 21.3, REB 9.63, AST 4.56, "
+        "3PM 2.03, FGA 15.21 | with Nikola Jokić on the floor: minutes 1388, usage 17.02%; per 36 PTS 16.86, "
+        "REB 7, AST 3.63, 3PM 1.56, FGA 12.19.",
         "Limit: Per-36 rates are the backend's totals * 36 / minutes from PBPStats' whole-number minutes; no "
         "minimum-minutes threshold is applied, so state each rate with its minutes.",
     ]
     murray = result.structured_content["players"][0]
-    assert murray["per36"] == {"PTS": 25.76, "REB": 4.26, "AST": 8.45, "3PM": 2.85, "FGA": 18.76}
-    assert murray["totals"] == {"PTS": 677, "REB": 112, "AST": 222, "3PM": 75, "FGA": 493}
-    assert (murray["minutes"], murray["possessions"], murray["usage"]) == (946, 1856, 29.62)
+    assert murray == {
+        "name": "Jamal Murray",
+        "minutes": 946,
+        "possessions": 1856,
+        "usage": 29.62,
+        "per36": {"PTS": 25.76, "REB": 4.26, "AST": 8.45, "3PM": 2.85, "FGA": 18.76},
+        "compare": {
+            "minutes": 1702,
+            "usage": 25.08,
+            "per36": {"PTS": 21.22, "REB": 4.0, "AST": 6.39, "3PM": 2.96, "FGA": 16.71},
+        },
+    }
+    assert result.structured_content["compare"] == {
+        "on": ["Nikola Jokić"],
+        "off": [],
+        "status": "ok",
+        "cached_at": "2026-04-10T18:05:00+00:00",
+        "stale": False,
+    }
     blob = text_of(result) + json.dumps(result.structured_content)
     assert "player_id" not in blob and "203999" not in blob and "1627750" not in blob
+    # Raw totals are not passed on: a total only restates minutes x rate (crf04/statsplus#229).
+    assert '"totals"' not in blob and "totals PTS" not in blob and "677" not in blob
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
@@ -247,9 +287,10 @@ async def test_on_off_sends_on_and_off_players_and_the_requested_season(call, tr
         {"team": "DEN", "on": ["Murray"], "off": ["Jokic", "Aaron Gordon"], "season": "2024-25"},
     )
 
-    assert transport.paths() == ["/api/teams/DEN/season-minutes", "/api/on_off"]
+    assert transport.paths() == ["/api/teams/DEN/season-minutes", "/api/on_off", "/api/on_off"]
     # The roster read serves only the Backtest seasons, so it takes the default; the split keeps 2024-25.
     assert dict(transport.requests[0].url.params) == {}
+    # The comparison puts the `off` players on the floor with the `on` ones.
     assert transport.on_off_params() == [
         [
             ("team", "DEN"),
@@ -257,11 +298,14 @@ async def test_on_off_sends_on_and_off_players_and_the_requested_season(call, tr
             ("on[]", "1627750"),
             ("off[]", "203999"),
             ("off[]", "203932"),
-        ]
+        ],
+        [("team", "DEN"), ("season", "2024-25"), ("on[]", "1627750"), ("on[]", "203999"), ("on[]", "203932")],
     ]
     assert lines_of(result)[0] == (
-        "DEN 2024-25 with Jamal Murray on the floor and Nikola Jokić and Aaron Gordon off the floor "
-        "(status ok, source pbpstats, cached 2026-04-10T18:00:00+00:00): no player with minutes."
+        "Denver Nuggets (DEN) 2024-25 with Jamal Murray on the floor and Nikola Jokić and Aaron Gordon off the floor "
+        "(status ok, source pbpstats, cached 2026-04-10T18:00:00+00:00), compared with Jamal Murray and "
+        "Nikola Jokić and Aaron Gordon on the floor (status ok, cached 2026-04-10T18:00:00+00:00): no player "
+        "with minutes."
     )
     assert "Limit: No teammate has minutes in this lineup state." in lines_of(result)
 
@@ -270,7 +314,10 @@ async def test_a_backtest_season_also_picks_that_seasons_roster(call, transport)
     await call("get_on_off", {"team": "DEN", "off": ["Jokic"], "season": "2026-27"})
 
     assert dict(transport.requests[0].url.params) == {"season": "2026-27"}
-    assert transport.on_off_params() == [[("team", "DEN"), ("season", "2026-27"), ("off[]", "203999")]]
+    assert transport.on_off_params() == [
+        [("team", "DEN"), ("season", "2026-27"), ("off[]", "203999")],
+        [("team", "DEN"), ("season", "2026-27"), ("on[]", "203999")],
+    ]
 
 
 async def test_an_ambiguous_name_asks_which_player_and_fetches_nothing(call, transport):
@@ -347,13 +394,175 @@ async def test_an_unavailable_split_returns_no_numbers_and_says_so(call):
     result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(unavailable))
 
     assert not result.is_error
-    assert lines_of(result)[0] == "DEN 2025-26 with Nikola Jokić off the floor: unavailable."
+    assert lines_of(result)[0] == (
+        "Denver Nuggets (DEN) 2025-26 with Nikola Jokić off the floor: unavailable (source pbpstats), compared with Nikola "
+        "Jokić "
+        "on the floor (status ok, cached 2026-04-10T18:05:00+00:00)."
+    )
     assert (
         "Limit: On/off splits are unavailable (PBPStats could not be reached and no cached copy exists); say "
         "so and do not estimate them." in lines_of(result)
     )
     assert result.structured_content["players"] == []
     assert result.structured_content["status"] == "unavailable"
+    # The comparison is still read and stated, so the answer says what each state holds.
+    assert result.structured_content["compare"]["status"] == "ok"
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_only_on_players_compare_with_those_players_off_the_floor(call, transport):
+    result = await call("get_on_off", {"team": "DEN", "on": ["Jokic"]})
+
+    assert transport.on_off_params() == [
+        [("team", "DEN"), ("season", "2025-26"), ("on[]", "203999")],
+        [("team", "DEN"), ("season", "2025-26"), ("off[]", "203999")],
+    ]
+    assert lines_of(result)[0].startswith(
+        "Denver Nuggets (DEN) 2025-26 with Nikola Jokić on the floor (status ok, source pbpstats, cached "
+        "2026-04-10T18:05:00+00:00), compared with Nikola Jokić off the floor (status ok, cached "
+        "2026-04-10T18:00:00+00:00): 3 players with minutes."
+    )
+    # Jokić himself has no minutes with himself off the floor.
+    assert lines_of(result)[1] == (
+        "Nikola Jokić: minutes 2210, possessions 4450, usage 30.11%; per 36 PTS 26.24, REB 12.51, AST 9.61, "
+        "3PM 1.95, FGA 18.73 | with Nikola Jokić off the floor: no minutes."
+    )
+    assert result.structured_content["players"][0]["compare"] is None
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_more_than_five_on_the_floor_has_no_comparison_and_says_so(call):
+    via = den_roster_of("Peyton Watson", "Christian Braun")
+
+    result = await call(
+        "get_on_off",
+        {
+            "team": "DEN",
+            "on": ["Murray", "Peyton Watson", "Christian Braun"],
+            "off": ["Jokic", "Aaron Gordon", "Jamal Cain"],
+        },
+        via=via,
+    )
+
+    assert via.paths().count("/api/on_off") == 1
+    assert result.structured_content["compare"] is None
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+    assert (
+        "Limit: No comparison: putting every named player on the floor together would be more than 5 players."
+        in lines_of(result)
+    )
+
+
+def den_roster_of(*extra: str) -> FixtureTransport:
+    roster = load("teams-season-minutes-den.json")
+    roster["players"] += [
+        {**roster["players"][0], "name": name, "player_id": 900 + i} for i, name in enumerate(extra)
+    ]
+    return FixtureTransport({"/teams/DEN/season-minutes": lambda r: httpx.Response(200, json=roster)})
+
+
+async def test_exactly_five_on_the_floor_still_has_its_comparison(call):
+    via = den_roster_of("Peyton Watson")
+
+    result = await call(
+        "get_on_off",
+        {"team": "DEN", "on": ["Murray", "Peyton Watson", "Jamal Cain"], "off": ["Jokic", "Aaron Gordon"]},
+        via=via,
+    )
+
+    assert via.paths().count("/api/on_off") == 2
+    assert [v for k, v in via.on_off_params()[1] if k == "on[]"] == [
+        "1627750",
+        "900",
+        CAIN,
+        "203999",
+        "203932",
+    ]
+    assert result.structured_content["compare"]["on"] == [
+        "Jamal Murray",
+        "Peyton Watson",
+        "Jamal Cain",
+        "Nikola Jokić",
+        "Aaron Gordon",
+    ]
+
+
+async def test_a_player_named_twice_counts_once(call, transport):
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic", "Nikola Jokic", "jokic"]})
+
+    assert transport.on_off_params() == [
+        [("team", "DEN"), ("season", "2025-26"), ("off[]", "203999")],
+        [("team", "DEN"), ("season", "2025-26"), ("on[]", "203999")],
+    ]
+    assert result.structured_content["off"] == ["Nikola Jokić"]
+
+
+async def test_an_unavailable_split_with_too_many_on_still_says_why_there_is_no_comparison(call):
+    via = den_roster_of("Peyton Watson", "Christian Braun")
+    unavailable = load("on-off-den-jokic-off.json") | {
+        "status": "unavailable",
+        "cached_at": None,
+        "players": [],
+    }
+    via.overrides["/on_off"] = lambda r: httpx.Response(200, json=unavailable)
+
+    result = await call(
+        "get_on_off",
+        {
+            "team": "DEN",
+            "on": ["Murray", "Peyton Watson", "Christian Braun"],
+            "off": ["Jokic", "Aaron Gordon", "Jamal Cain"],
+        },
+        via=via,
+    )
+
+    assert (
+        "Limit: No comparison: putting every named player on the floor together would be more than 5 players."
+        in lines_of(result)
+    )
+
+
+async def test_a_stale_comparison_is_stated_next_to_its_numbers(call):
+    def stale(body):
+        body.update(stale=True, cached_at="2026-04-08T18:00:00+00:00")
+
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(None, compare=stale))
+
+    assert (
+        ", compared with Nikola Jokić on the floor (status ok, cached 2026-04-08T18:00:00+00:00, stale)"
+        in (lines_of(result)[0])
+    )
+    assert (
+        "Limit: Stale: the comparison with Nikola Jokić on the floor is the copy cached at "
+        "2026-04-08T18:00:00+00:00; state that date next to its numbers." in lines_of(result)
+    )
+
+
+@pytest.mark.parametrize(
+    "compare",
+    [
+        lambda body: body.update(status="unavailable", cached_at=None, players=[]),
+        httpx.Response(503, json={"error": {"code": "upstream_unavailable", "message": "PBPStats is down."}}),
+        httpx.Response(429, json={"error": {"code": "rate_limited", "message": "Slow down."}}),
+    ],
+    ids=["unavailable", "backend error", "account refusal"],
+)
+async def test_a_failed_comparison_still_answers_with_the_asked_state(call, compare):
+    result = await call(
+        "get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(None, compare=compare)
+    )
+
+    assert not result.is_error
+    assert lines_of(result)[1] == (
+        "Jamal Murray: minutes 946, possessions 1856, usage 29.62%; per 36 PTS 25.76, REB 4.26, AST 8.45, "
+        "3PM 2.85, FGA 18.76."
+    )
+    assert (
+        "Limit: The comparison with Nikola Jokić on the floor is unavailable; give the asked state's numbers "
+        "alone." in lines_of(result)
+    )
+    assert result.structured_content["players"][0]["compare"] is None
+    assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
 async def test_the_new_tools_are_read_only_and_say_what_they_cannot_answer(server_for, transport):
