@@ -385,3 +385,17 @@ def test_the_vocabulary_resource_states_the_rebound_types_chaining_exception_in_
         "| Rebound types | defensive rebounds off two-point misses allowed per 48 | Traditional: Rebounds allowed | nearest:"
         in nearest
     )
+
+
+def test_the_server_instructions_state_the_rebound_types_exception_when_sheet_filters_are_on():
+    from statsplus_mcp.server import instructions
+
+    text = instructions(sheet_filters=True)
+    assert (
+        "pass its `row`: the game logs then rank the same metric as the Matchup. Rebound types rows" in text
+    )
+    assert (
+        "they have no game-log equivalent, so they always rank the closest metric, rebounds allowed per 48 "
+        "(Traditional: Rebounds allowed, OPP_REB), and the answer says so. A rebound driver carries that "
+        "`filter`, not a `row`." in text
+    )

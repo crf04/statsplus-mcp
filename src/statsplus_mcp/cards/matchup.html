@@ -189,21 +189,25 @@
   function butterfly(m, base, opp) {
     const { esc, minus, ordinal, SHORT, pct } = window.sp;
     const slices = joined(m, base);
-    const mx = Math.max(0.4, ...slices.map((s) => Math.max(num(s.share) / 100, num(s.league_share) / 100 || 0)));
+    const mx = Math.max(0.4, ...slices.map((s) => Math.max(num(s.share) / 100 || 0, num(s.league_share) / 100 || 0)));
     const comp = m.components[base.base];
+    // The tool's own disclosure when the Base cannot be read in full (his Diet or the opponent's rows are missing).
+    const note = base.unavailable ? `Unavailable: ${base.unavailable}.` : base.diet_unavailable ? `${base.diet_unavailable}.` : "";
     const rows = slices.map((s) => {
-      const share = num(s.share) / 100, league = s.league_share == null ? null : num(s.league_share) / 100;
+      // A row with no Diet share (his Diet is unavailable) is the opponent's alone: no share, bar or tick.
+      const noShare = s.share == null;
+      const share = noShare ? 0 : num(s.share) / 100, league = s.league_share == null ? null : num(s.league_share) / 100;
       const v = num(s.vs_league), w = v == null ? 0 : Math.min(50, (Math.abs(v) / 30) * 50);
-      const tip = `${s.slice}: ${s.share} of his Diet${s.league_share == null ? "" : ` (league ${s.league_share})`} · ${s.opponent_rank == null ? "no opponent row" : `${opp} ${ordinal(s.opponent_rank)} (${s.vs_league} vs league)`}`;
-      return `<span class="t l">${esc(s.share)}</span>
-        <div class="lb"><i style="width:${((share / mx) * 100).toFixed(1)}%"></i>${league == null ? "" : `<s style="right:${((league / mx) * 100).toFixed(1)}%"></s>`}</div>
+      const tip = `${s.slice}: ${noShare ? "no Diet share" : `${s.share} of his Diet`}${s.league_share == null ? "" : ` (league ${s.league_share})`} · ${s.opponent_rank == null ? "no opponent row" : `${opp} ${ordinal(s.opponent_rank)} (${s.vs_league} vs league)`}`;
+      return `<span class="t l">${noShare ? "–" : esc(s.share)}</span>
+        <div class="lb">${noShare ? "" : `<i style="width:${((share / mx) * 100).toFixed(1)}%"></i>`}${league == null ? "" : `<s style="right:${((league / mx) * 100).toFixed(1)}%"></s>`}</div>
         <span class="lab" title="${esc(tip)}">${esc(s.slice)}</span>
         <div class="rb">${v == null ? "" : `<i style="${v >= 0 ? "left:50%" : "right:50%"};width:${w.toFixed(1)}%;background:${soft(v)}"></i>`}</div>
         <span class="t r"><span>${s.vs_league == null ? "–" : esc(minus(s.vs_league))}</span><span>${s.opponent_rank == null ? "" : ordinal(s.opponent_rank)}</span></span>`;
     }).join("");
     return `<div class="sec"><span>${esc(base.base)} · ${esc(m.market)}</span><span class="rk ${comp && comp.value >= 0 ? "up" : "down"}">${comp ? pct(comp.value) : ""}</span></div>
       <div class="bf" aria-label="${esc(base.base)}: his Diet against what ${esc(opp)} allows">
-        <span class="hd l">His Diet</span><span class="hd r">${esc(opp)} allows</span>${rows}</div>`;
+        <span class="hd l">His Diet</span><span class="hd r">${esc(opp)} allows</span>${rows}</div>${note ? `<p class="sub">${esc(note)}</p>` : ""}`;
   }
 
   function tradRow(m, opp) {
