@@ -1,7 +1,7 @@
 """A throwaway local Postgres for `test_postgres_grants.py` and
 `test_postgres_clients.py`.
 
-Starts (once per test session) a fresh `initdb` cluster in a temp directory on
+Starts (once per test session, so once per xdist worker) a fresh `initdb` cluster in a temp directory on
 an ephemeral port, applies every `migrations/*.sql` file in order (as
 `scripts/migrate.py` does before a deploy), and tears it down at the end.
 Skips the tests that need it, rather than failing them, when `initdb`/`pg_ctl`
@@ -63,27 +63,33 @@ def postgres_dsn() -> Iterator[str]:
         # pg_ctl's own (short-lived) stdout/stderr real files, not pipes.
         log_file = Path(tmp) / "server.log"
         pg_ctl_log = Path(tmp) / "pg_ctl.log"
-        try:
-            with open(pg_ctl_log, "wb") as log:
-                start = subprocess.run(
-                    [
-                        "pg_ctl",
-                        "-D",
-                        str(data_dir),
-                        "-l",
-                        str(log_file),
-                        "-o",
-                        f"-p {port} -c listen_addresses=127.0.0.1 -c unix_socket_directories={tmp}",
-                        "-w",
-                        "start",
-                    ],
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    env=_PG_ENV,
-                    timeout=30,
-                )
-        except subprocess.TimeoutExpired as error:
-            pytest.skip(f"pg_ctl start timed out: {error}")
+        # Each xdist worker starts its own cluster, and a port found free here can be taken by
+        # another worker before postgres binds it; retry on a fresh port rather than skip.
+        for attempt in range(3):
+            try:
+                with open(pg_ctl_log, "wb") as log:
+                    start = subprocess.run(
+                        [
+                            "pg_ctl",
+                            "-D",
+                            str(data_dir),
+                            "-l",
+                            str(log_file),
+                            "-o",
+                            f"-p {port} -c listen_addresses=127.0.0.1 -c unix_socket_directories={tmp}",
+                            "-w",
+                            "start",
+                        ],
+                        stdout=log,
+                        stderr=subprocess.STDOUT,
+                        env=_PG_ENV,
+                        timeout=30,
+                    )
+            except subprocess.TimeoutExpired as error:
+                pytest.skip(f"pg_ctl start timed out: {error}")
+            if start.returncode == 0 or attempt == 2:
+                break
+            port = _free_port()
         if start.returncode != 0:
             pytest.skip(f"pg_ctl start failed: {pg_ctl_log.read_text()[-2000:]}")
 
