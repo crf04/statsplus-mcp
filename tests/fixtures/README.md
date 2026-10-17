@@ -50,6 +50,7 @@ set on purpose so that tests can pin behavior:
 | `injury-scenarios-2026-04-10.json` | `GET /api/injury_scenarios?date=2026-04-10[&game_id=][&player=]` (backend PR crf04/statsplus-backend#429, merged a2153a68; built from its `docs/API_DOCUMENTATION.md` and `app/services/injury_scenarios.py`, not recorded. Three scenarios on DET @ CHA: Brandon Miller Out with `player_unresolved` and no branches; Jalen Duren Out, `sits` only, one flagged REB spot; Cade Cunningham Questionable, `plays` and `sits`, with flagged PTS, PRA and a negative REB (stale on/off), plus `insufficient`, `no_line`, `on_off_not_warmed` rows. The transport filters by `game_id` and an exact case-insensitive `player` and answers `scenarios: []` for any other date) |
 | `teams-season-minutes-den.json` | `GET /api/teams/DEN/season-minutes` (the roster `get_on_off` resolves names against; Jamal Murray and Jamal Cain make "Jamal" ambiguous) |
 | `on-off-den-jokic-off.json` | `GET /api/on_off?team=DEN&season=2025-26&off[]=203999` (backend PR crf04/statsplus-backend#427; any other lineup state has no player with minutes) |
+| `on-off-den-jokic-on.json` | `GET /api/on_off?team=DEN&season=2025-26&on[]=203999` (the comparison `get_on_off` reads for Jokić off, crf04/statsplus#229; Jokić, Murray and Gordon with minutes; built from the same documented shape, not recorded) |
 | `provenance-<scenario>.json` | The `provenance` block each route returns in one scenario (below) |
 
 Where the documentation left a shape open, the fixtures make these assumptions:

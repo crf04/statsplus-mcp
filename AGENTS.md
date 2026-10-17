@@ -30,7 +30,7 @@ simpler; ask for one only when a number would otherwise be wrong.
 
 | Path | Role |
 | --- | --- |
-| `src/statsplus_mcp/server.py` | Builds the `MCPServer`: the nine tools (five with a `ui://` card; `get_injuries`, `get_on_off`, `get_injury_scenarios` and `get_rotation` have none) and the `statsplus://vocabulary` resource. Its `call()` dispatch owns limits -> cache -> run -> log for every tool call, and passes the OAuth kwargs (`auth_server_provider`/`auth`/`auth_errors`/`auth_error_text`) through to `MCPServer` and the remote server |
+| `src/statsplus_mcp/server.py` | Builds the `MCPServer`: the nine tools (six with a `ui://` card; `get_injuries`, `get_injury_scenarios` and `get_rotation` have none) and the `statsplus://vocabulary` resource. Its `call()` dispatch owns limits -> cache -> run -> log for every tool call, and passes the OAuth kwargs (`auth_server_provider`/`auth`/`auth_errors`/`auth_error_text`) through to `MCPServer` and the remote server |
 | `src/statsplus_mcp/api.py` | The `/api` client, the endpoint allowlist and the backend error shape |
 | `src/statsplus_mcp/envutil.py` | The env-var parsers (`flag`, `required`, `env_int`, `env_float`) shared by `api.Settings`, `remote.settings.RemoteSettings` and `ops`' settings |
 | `src/statsplus_mcp/auth_local.py` | The owner's Firebase refresh token exchanged for a cached ID token (stdio) |

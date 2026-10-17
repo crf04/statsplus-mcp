@@ -386,18 +386,20 @@ def _injury_scenarios(request: httpx.Request) -> httpx.Response:
 
 
 def _on_off(request: httpx.Request) -> httpx.Response:
-    """`GET /api/on_off`: Denver's Jokić-off splits for exactly `off[]=203999` and no `on[]`; any
-    other lineup state has no player with minutes. A lineup with no id on either side is a 400."""
+    """`GET /api/on_off`: Denver's Jokić-off splits for exactly `off[]=203999` and no `on[]`, and its
+    Jokić-on comparison for exactly `on[]=203999` and no `off[]`; any other lineup state has no player
+    with minutes. A lineup with no id on either side is a 400."""
 
     params = request.url.params
     on, off = params.get_list("on[]"), params.get_list("off[]")
     if not on and not off:
         message = "Give at least one player in on[] or off[]."
         return httpx.Response(400, json={"error": {"code": "invalid_input", "message": message}})
-    body = load("on-off-den-jokic-off.json")
+    jokic_on = (on, off) == (["203999"], [])
+    body = load("on-off-den-jokic-on.json" if jokic_on else "on-off-den-jokic-off.json")
     body["season"] = params["season"]
     body["on"], body["off"] = [int(i) for i in on], [int(i) for i in off]
-    if (on, off) != ([], ["203999"]):
+    if not jokic_on and (on, off) != ([], ["203999"]):
         body["players"] = []
     return httpx.Response(200, json=body)
 
