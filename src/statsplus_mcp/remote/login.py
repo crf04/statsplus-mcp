@@ -57,6 +57,7 @@ _PAGE = """<!doctype html>
       }});
       if (!response.ok) {{
         statusEl.textContent = "Sign-in failed: " + (await response.text());
+        button.disabled = false;
         return;
       }}
       const body = await response.json();
@@ -67,6 +68,9 @@ _PAGE = """<!doctype html>
     }}
   }}
   button.addEventListener("click", run);
+  // On Safari and mobile, Firebase loads its popup iframe during initialization;
+  // a click before that finishes would wait on the iframe and lose the gesture.
+  await auth.authStateReady();
   button.disabled = false;
   statusEl.textContent = "Sign in with the Google account you use for CourtAI.";
 </script>
