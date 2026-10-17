@@ -22,7 +22,7 @@ DESCRIPTION = (
     "recent vs season. `last_n` (default 5, 1-20) counts his current team's games that list him on the box score, so a "
     "listed game he missed counts as 0 minutes and games before a trade do not count. `season` is 'YYYY-YY'; omit it for the current season. Started = box-score starter; closed = on "
     "court at the end of the fourth quarter. An ambiguous player returns `needs_choice` instead of data. "
-    "Cannot answer: picks, predictions or probabilities; lineups or plus-minus."
+    "Cannot answer: picks, predictions or probabilities; lineups or plus-minus (for on/off-floor splits use get_on_off)."
 )
 READING = (
     "Reading: for a player, give his starts and minutes recent vs season side by side, then when he plays "
