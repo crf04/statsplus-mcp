@@ -244,6 +244,72 @@ class FixtureTransport(httpx.AsyncBaseTransport):
         ]
 
 
+# game-logs-cade-cunningham.json, newest first, with the closing line each test fixture gives that game.
+# The season average (the fallback line) is 25.8.
+#
+#   date        PTS  closing line        counted against  over?
+#   2026-04-12   33  DraftKings 30.5     30.5             yes
+#   2026-03-27   28  DraftKings 28       28               no (exactly on the line)
+#   2026-03-18   31  none                25.8             yes
+#   2026-03-06   24  DraftKings 26.5     26.5             no
+#   2026-02-22   36  FanDuel 33.5        33.5             yes
+#   2026-02-09   27  none                25.8             yes
+#   2026-01-28   22  DraftKings 22.5     22.5             no
+#   2026-01-15   30  DraftKings 31.5     31.5             no
+#   2025-12-30   32  DraftKings 28.5     28.5             yes
+#   2025-12-12   29  none                25.8             yes
+#   2025-11-21   31  DraftKings 32.5     32.5             no
+#
+# Over: 6 of 11. Newest 5: 3 of 5, oldest 5: 2 of 5; newest 10: 6 of 10, oldest 10: 5 of 10. Against the
+# season average alone it is 9 of 11.
+MIXED_CLOSING_LINES = {
+    "2026-04-12": (30.5, "draftkings"),
+    "2026-03-27": (28.0, "draftkings"),
+    "2026-03-18": None,
+    "2026-03-06": (26.5, "draftkings"),
+    "2026-02-22": (33.5, "fanduel"),
+    "2026-02-09": None,
+    "2026-01-28": (22.5, "draftkings"),
+    "2026-01-15": (31.5, "draftkings"),
+    "2025-12-30": (28.5, "draftkings"),
+    "2025-12-12": None,
+    "2025-11-21": (32.5, "draftkings"),
+}
+
+
+def game_logs_with_closing(
+    closing: dict[str, tuple[float, str] | None] | None = None,
+    *,
+    every_row=None,
+    drop_key: bool = False,
+    games: int | None = None,
+    season_average: bool = True,
+    season_pts: float | None = None,
+) -> FixtureTransport:
+    """The Cade Cunningham logs where each game's `closing_line` is `closing[date]` (None: null), or
+    `every_row` on all of them; `drop_key` removes the key as a backend before #216 did."""
+
+    body = load("game-logs-cade-cunningham.json")
+    rows = []
+    for row in body["game_logs"][:games]:
+        row = {k: v for k, v in row.items() if k != "closing_line"}
+        if not drop_key:
+            if every_row is not None:
+                row["closing_line"] = every_row
+            else:
+                found = (closing or {}).get(row["GAME_DATE"])
+                row["closing_line"] = None if found is None else {"value": found[0], "book": found[1]}
+        rows.append(row)
+    body = {**body, "game_logs": rows}
+    if games == 0:
+        body["averages"] = []
+    if season_pts is not None:
+        body["season_averages"] = [{**body["season_averages"][0], "PTS": season_pts}]
+    if not season_average:
+        body = {**body, "season_averages": [], "season_game_count": 0}
+    return FixtureTransport({"/games/game_logs": lambda r: httpx.Response(200, json=body)})
+
+
 # The batch route's view of the resolve fixture's two Targets (newest first, as `GET /user/targets`
 # lists them): the CHA Target (7) held in the backend's result cache, the MIA Target (8) not.
 CACHED_TARGETS = (7,)

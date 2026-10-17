@@ -1757,7 +1757,12 @@ async def test_recent_form_and_line_questions_route_to_game_logs_before_the_web(
         "Use for any question about how a player has played recently or whether he went over a number, "
         "including 'has he gone over his line lately?': call this before searching the web."
     )
-    assert "CourtAI has no sportsbook lines" in description
+    assert (
+        "CourtAI has no posted sportsbook line for today's games, so pass the line the user names. With none "
+        "named, a 2025-26 points game CourtAI stored a sportsbook closing line for is counted against that "
+        "line (the book is named) and every other game against his season average; say how many games had "
+        "a real line."
+    ) in description
     assert (
         "whether he went over a number or his line, call query_game_logs before searching the web"
         in instructions(sheet_filters=False)

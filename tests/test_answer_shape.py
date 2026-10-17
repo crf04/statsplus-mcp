@@ -7,7 +7,7 @@ import pytest
 from mcp import Client
 
 from conftest import APPS
-from fixture_api import NOW
+from fixture_api import MIXED_CLOSING_LINES, NOW, game_logs_with_closing
 from statsplus_mcp.ops.cache import SharedCache
 
 pytestmark = pytest.mark.anyio
@@ -63,6 +63,12 @@ READING_LOGS_LINE = (
     "line; then the filtered vs season average; fewer than 8 games is thin. The game list is reference. End by "
     "offering one next step. Under 150 words, no extra sections."
 )
+READING_LOGS_CLOSING = (
+    "Reading: no line was named, so lead with the games over each game's own closing line: overall, last 5 "
+    "and last 10, naming the book and how many of the games had a closing line (the rest used his season "
+    "average); then the filtered vs season average; fewer than 8 games is thin. The game list is reference. "
+    "End by offering one next step. Under 150 words, no extra sections."
+)
 CARD_LINE = (
     "The user sees this answer's card with the full breakdown, so this overrides the Reading line: answer in "
     "1-3 sentences with the takeaway and one next step; no tables, bullets or lists of the card's numbers."
@@ -105,6 +111,16 @@ async def test_each_result_opens_with_its_reading_line(call, tool, reading, apps
     result = await call(*tool, apps=apps)
     assert not result.is_error
     assert _lines(result)[0] == reading
+
+
+@pytest.mark.parametrize("apps", [False, True])
+async def test_game_logs_counted_against_closing_lines_open_with_their_own_reading(call, apps):
+    closing = game_logs_with_closing(MIXED_CLOSING_LINES)
+    result = await call("query_game_logs", {"player": "Cade Cunningham"}, via=closing, apps=apps)
+    assert _lines(result)[0] == READING_LOGS_CLOSING
+    # A named line still wins, with the reading for a named line.
+    named = await call("query_game_logs", {"player": "Cade Cunningham", "line": 27.5}, via=closing, apps=apps)
+    assert _lines(named)[0] == READING_LOGS_LINE
 
 
 async def test_the_unscheduled_matchup_opens_with_the_reading_too(call):
