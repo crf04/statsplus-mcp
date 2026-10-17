@@ -7,6 +7,7 @@ stdio server never needed.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
 from statsplus_mcp.api import ConfigurationError
@@ -27,13 +28,21 @@ class RemoteSettings:
     firebase_project_id: str
     database_url: str
     encryption_key: bytes
-    issuer_url: str  # the MCP's own public HTTPS URL, e.g. https://statsplus-mcp.up.railway.app
+    issuer_url: str  # the MCP's own public HTTPS URL, e.g. https://mcp.courtai.app
     send_date_to: bool = False
     sheet_filters: bool = False
+    # Earlier public URLs of this same server (e.g. its Railway address before it moved to
+    # mcp.courtai.app on 2026-10-17). Connectors added from one keep sending it as their
+    # resource indicator, and grants made there are stored with it; both count as this server.
+    legacy_issuer_urls: tuple[str, ...] = ()
 
     @property
     def resource_url(self) -> str:
         return f"{self.issuer_url.rstrip('/')}/mcp"
+
+    @property
+    def legacy_resource_urls(self) -> tuple[str, ...]:
+        return tuple(f"{url.rstrip('/')}/mcp" for url in self.legacy_issuer_urls)
 
     @classmethod
     def from_env(cls) -> RemoteSettings:
@@ -44,6 +53,11 @@ class RemoteSettings:
             database_url=_required("DATABASE_URL"),
             encryption_key=load_encryption_key(),
             issuer_url=_required("STATSPLUS_ISSUER_URL"),
+            legacy_issuer_urls=tuple(
+                url.strip()
+                for url in os.environ.get("STATSPLUS_LEGACY_ISSUER_URLS", "").split(",")
+                if url.strip()
+            ),
             send_date_to=_flag("STATSPLUS_GAME_LOGS_DATE_TO"),
             sheet_filters=_flag("STATSPLUS_SHEET_FILTERS"),
         )

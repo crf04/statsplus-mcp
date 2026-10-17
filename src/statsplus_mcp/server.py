@@ -115,7 +115,10 @@ ANSWER_SHAPE = (
 )
 RANKS_SHEET = (
     f"Every opponent rank is on one scale: {RANK_SCALE}. To chain a Matchup driver into game logs, pass its "
-    "`row`: the game logs then rank the same metric as the Matchup."
+    "`row`: the game logs then rank the same metric as the Matchup. Rebound types rows are the one exception: "
+    "they have no game-log equivalent, so they always rank the closest metric, rebounds allowed per 48 "
+    "(Traditional: Rebounds allowed, OPP_REB), and the answer says so. A rebound driver carries that `filter`, "
+    "not a `row`."
 )
 RANKS_NEAREST = (
     f"Every opponent rank runs {RANK_SCALE}, but a game-log filter can rank a different metric than the "

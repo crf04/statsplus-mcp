@@ -89,6 +89,7 @@ class StatsPlusAuthProvider(
         self,
         *,
         resource_url: str,
+        legacy_resource_urls: tuple[str, ...] = (),
         issuer: str,
         login_base_url: str,
         firebase_project_id: str,
@@ -117,6 +118,7 @@ class StatsPlusAuthProvider(
         """
 
         self.resource_url = resource_url
+        self.legacy_resource_urls = frozenset(legacy_resource_urls)
         self.issuer = issuer
         self.login_base_url = login_base_url.rstrip("/")
         self.firebase_project_id = firebase_project_id
@@ -153,6 +155,8 @@ class StatsPlusAuthProvider(
     # -- /authorize -> our own /login -----------------------------------
 
     async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
+        if params.resource in self.legacy_resource_urls:
+            params = params.model_copy(update={"resource": self.resource_url})
         if params.resource is not None and params.resource != self.resource_url:
             raise AuthorizeError(
                 error="invalid_target", error_description=f"unknown resource {params.resource!r}"
@@ -444,7 +448,11 @@ class StatsPlusAuthProvider(
             client_id=client_id,
             scopes=scopes,
             expires_at=int(time.time() + ACCESS_TOKEN_TTL.total_seconds()),
-            resource=resource or self.resource_url,
+            # A grant made under a legacy URL still names it; the bearer middleware accepts only
+            # `resource_url`, so tokens minted from that grant are issued for `resource_url`.
+            resource=self.resource_url
+            if resource in self.legacy_resource_urls
+            else resource or self.resource_url,
             subject=uid,
             uid=uid,
             claims={"grant_id": grant_id},

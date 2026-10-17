@@ -32,6 +32,7 @@ from statsplus_mcp.remote.clients import ClientStore
 from statsplus_mcp.remote.firebase import GoogleJWKS
 from statsplus_mcp.remote.grants import GrantStore
 from statsplus_mcp.remote.issuer_identification import IssuerIdentification
+from statsplus_mcp.remote.legacy_hosts import LegacyHosts
 from statsplus_mcp.remote.login import login_page_html
 from statsplus_mcp.remote.provider import SCOPE, LoginFlowError, StatsPlusAuthProvider
 from statsplus_mcp.remote.settings import RemoteSettings
@@ -98,6 +99,7 @@ def build_remote_server(
     issuer = str(AnyHttpUrl(settings.issuer_url))
     auth_provider = StatsPlusAuthProvider(
         resource_url=settings.resource_url,
+        legacy_resource_urls=settings.legacy_resource_urls,
         issuer=issuer,
         login_base_url=settings.issuer_url,
         firebase_project_id=settings.firebase_project_id,
@@ -217,6 +219,10 @@ def build_remote_server(
             issuer=issuer,
             login_prefix=f"{settings.issuer_url.rstrip('/')}/login?",
         )
+        if settings.legacy_issuer_urls:
+            app.add_middleware(
+                LegacyHosts, issuer_url=settings.issuer_url, legacy_issuer_urls=settings.legacy_issuer_urls
+            )
         return app
 
     server.streamable_http_app = streamable_http_app  # type: ignore[method-assign]

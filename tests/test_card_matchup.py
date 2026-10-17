@@ -227,3 +227,52 @@ async def test_a_low_confidence_blend_is_labelled_low_confidence_not_thin(call):
     assert "PTS Matchup Score · low confidence" in html
     assert '<div class="key"><i></i>low confidence</div>' in html
     assert "thin" not in re.sub(r'class="[^"]*"', "", html)
+
+
+def _rebound_rows(html):
+    """(label, share cell, bar present) for each Rebound types row of the butterfly."""
+
+    section = html.split("Rebound types · REB")[1].split("bfkey")[0]
+    return [
+        (label, share, "<i " in bar)
+        for share, bar, label in re.findall(
+            r'<span class="t l">([^<]*)</span>\s*<div class="lb">(.*?)</div>\s*<span class="lab" title="[^"]*">([^<]*)</span>',
+            section,
+        )
+    ]
+
+
+async def test_rebound_rows_without_a_diet_draw_without_share_bars_and_say_why(call):
+    matchup = load("matchup-rebound-types-0022501151.json")
+    cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
+    del cade["diet_shares"]["rebound_types"]
+    transport = FixtureTransport()
+    transport.matchups["0022501151"] = matchup
+    result = await call("get_matchup", {**GAME, "market": "REB"}, via=transport)
+    html = render_card("matchup", result.structured_content)
+    assert "undefined" not in html
+    assert _rebound_rows(html) == [
+        (label, "–", False)
+        for label in (
+            "DREB off 2PT misses",
+            "DREB off 3PT misses",
+            "DREB off FT misses",
+            "OREB off 2PT misses",
+            "OREB off 3PT misses",
+            "OREB off FT misses",
+        )
+    ]
+    assert '<p class="sub">his Rebound types Diet is unavailable.</p>' in html
+
+
+async def test_rebound_rows_with_a_diet_still_draw_their_share_bars(call):
+    matchup = load("matchup-rebound-types-0022501151.json")
+    transport = FixtureTransport()
+    transport.matchups["0022501151"] = matchup
+    result = await call("get_matchup", {**GAME, "market": "REB"}, via=transport)
+    html = render_card("matchup", result.structured_content)
+    assert "undefined" not in html
+    rows = _rebound_rows(html)
+    assert rows[0] == ("DREB off 3PT misses", "38%", True)
+    assert all(bar for _, _, bar in rows)
+    assert "his Rebound types Diet is unavailable" not in html

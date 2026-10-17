@@ -13,6 +13,8 @@ from statsplus_mcp.vocabulary import (
     BASE_LABELS,
     BASES,
     DEFENSIVE_COLUMN_KEYS,
+    OPTIONAL_BASES,
+    SLICE_LABELS,
     chain_filter,
     matchup_rank,
     row_metric,
@@ -46,6 +48,41 @@ COMBO_MARKETS = frozenset({"PRA", "PA", "PR", "RA", "STKS"})
 
 def market_sort_key(market: str) -> tuple[int, str]:
     return (MARKET_ORDER.index(market) if market in MARKET_ORDER else len(MARKET_ORDER), market)
+
+
+CORE_BASES = tuple((key, label) for key, label in BASES if key not in OPTIONAL_BASES)
+
+
+def active_bases(
+    matchup: dict[str, Any] | None, player: dict[str, Any], opponent: dict[str, Any] | None
+) -> tuple[tuple[str, str], ...]:
+    """The Bases to state: all of `CORE_BASES`, plus each optional Base the backend sent anything for.
+
+    "Sent anything" is a key on the opponent's Defense Sheet (an empty list is the unavailable state),
+    on the player's Diet or thin flags, in the league's surface availability, or a score's components or
+    missing inputs. A response with none of it reads exactly as it did before the Base existed.
+    """
+
+    league = ((matchup or {}).get("league") or {}).get("surface_availability") or {}
+    windows = [w for scores in (player.get("scores") or {}).values() for w in (scores or {}).values()]
+    out = list(CORE_BASES)
+    for key, label in BASES:
+        if key not in OPTIONAL_BASES:
+            continue
+        sent = (
+            key in ((opponent or {}).get("defense_sheet") or {})
+            or key in (player.get("diet_shares") or {})
+            or key in (player.get("diet_thin") or {})
+            or key in league
+            or any(
+                key in ((w or {}).get("components") or {})
+                or any(str(m).endswith(f":{key}") for m in (w or {}).get("missing_inputs") or [])
+                for w in windows
+            )
+        )
+        if sent:
+            out.append((key, label))
+    return tuple(out)
 
 
 def team_by_tricode(matchup: dict[str, Any], tricode: str) -> dict[str, Any] | None:
@@ -95,12 +132,14 @@ class Driver:
     row_key: str  # the Defense Sheet row's `key`, e.g. "PRBallHandler:PTS"
     season: dict[str, Any]
     share: float | None
+    diet_thin: bool | None = None  # only the Rebound types Diet carries a thin flag in the tool's output
 
     @property
     def slice_key(self) -> str:
         return split_row_key(self.row_key)[0]
 
     def as_dict(self, *, sheet_filters: bool) -> dict[str, Any]:
+        thin = {"diet_thin": True} if self.diet_thin else {}
         return {
             "base": BASE_LABELS[self.base],
             "slice": slice_label(self.base, self.slice_key),
@@ -108,6 +147,7 @@ class Driver:
             "opponent_rank": matchup_rank(self.season.get("rank")),
             "vs_league": vs_league_text(self.season.get("percent_vs_league_average")),
             "diet_share": share_text(self.share),
+            **thin,
             **chain_filter(self.base, self.row_key, sheet_filters=sheet_filters),
         }
 
@@ -167,7 +207,8 @@ def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, mark
         rows = [r for r in by_slice if split_row_key(r["key"])[0] == top_slice]
         share = shares[top_slice]
     row = max(rows, key=lambda r: abs(r["season"]["percent_vs_league_average"]))
-    return Driver(base, row["key"], row["season"], share)
+    thin = (player.get("diet_thin") or {}).get(base) if base == "rebound_types" else None
+    return Driver(base, row["key"], row["season"], share, thin)
 
 
 def diet_order(player: dict[str, Any], base: str) -> list[str]:
@@ -177,7 +218,7 @@ def diet_order(player: dict[str, Any], base: str) -> list[str]:
     return sorted(shares, key=lambda key: -shares[key])
 
 
-def diet_of(player: dict[str, Any]) -> list[dict[str, Any]]:
+def diet_of(player: dict[str, Any], bases: tuple[tuple[str, str], ...] = CORE_BASES) -> list[dict[str, Any]]:
     """His whole Diet in every Base that has one, each slice with his share and the league-average share.
 
     Traditional has no Diet. Bases follow `BASES`; slices run largest share first, the order
@@ -185,7 +226,7 @@ def diet_of(player: dict[str, Any]) -> list[dict[str, Any]]:
     """
 
     diet = []
-    for base, label in BASES:
+    for base, label in bases:
         if base == "traditional":
             continue
         league = {
@@ -204,8 +245,36 @@ def diet_of(player: dict[str, Any]) -> list[dict[str, Any]]:
             for key in diet_order(player, base)
         ]
         if slices:
-            diet.append({"base": label, "slices": slices})
+            entry: dict[str, Any] = {"base": label, "slices": slices}
+            if base == "rebound_types" and (player.get("diet_thin") or {}).get(base):
+                entry["thin"] = True
+            diet.append(entry)
     return diet
+
+
+def _slice_row(rows: list[dict[str, Any]], key: str) -> dict[str, Any] | None:
+    mine = [r for r in rows if split_row_key(r["key"])[0] == key]
+    mine = [r for r in mine if split_row_key(r["key"])[1] != "POSS"] or mine
+    return max(mine, key=lambda r: abs(r["season"]["percent_vs_league_average"])) if mine else None
+
+
+def opponent_slices(opponent: dict[str, Any] | None, base: str, market: str) -> list[dict[str, Any]]:
+    """The opponent's own rank and % vs league per slice of a Base, in `SLICE_LABELS` order, for a player
+    with no Diet there. Same row rule as `diet_slices`; a slice with no usable row is left out."""
+
+    rows = _market_rows(opponent, base, market) if opponent else []
+    out = []
+    for key in SLICE_LABELS.get(base, {}):
+        row = _slice_row(rows, key)
+        if row:
+            out.append(
+                {
+                    "slice": slice_label(base, key),
+                    "opponent_rank": matchup_rank(row["season"]["rank"]),
+                    "vs_league": vs_league_text(row["season"]["percent_vs_league_average"]),
+                }
+            )
+    return out
 
 
 def diet_slices(
@@ -223,9 +292,7 @@ def diet_slices(
     sds = diet_sds(player, base)
     slices = []
     for key in diet_order(player, base):
-        mine = [r for r in rows if split_row_key(r["key"])[0] == key]
-        mine = [r for r in mine if split_row_key(r["key"])[1] != "POSS"] or mine
-        row = max(mine, key=lambda r: abs(r["season"]["percent_vs_league_average"])) if mine else None
+        row = _slice_row(rows, key)
         slices.append(
             {
                 "slice": slice_label(base, key),
@@ -238,10 +305,14 @@ def diet_slices(
     return slices
 
 
-def components_by_base(window: dict[str, Any]) -> dict[str, dict[str, Any] | None]:
+def components_by_base(
+    window: dict[str, Any], bases: tuple[tuple[str, str], ...] = CORE_BASES
+) -> dict[str, dict[str, Any] | None]:
     raw = window.get("components") or {}
     out: dict[str, dict[str, Any] | None] = {}
-    for key, label in BASES:
+    for key, label in bases:
+        if key in OPTIONAL_BASES and key not in raw:
+            continue  # an optional Base is a component only where the backend scores it
         cell = raw.get(key)
         out[label] = (
             {"value": float(cell["value"]), "thin": bool(cell.get("thin"))}
