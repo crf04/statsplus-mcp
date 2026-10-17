@@ -205,7 +205,7 @@ Then try:
 `statsplus-mcp-remote` runs the Streamable HTTP server: it is its own OAuth 2.1
 authorization server (built on the MCP Python SDK's
 `OAuthAuthorizationServerProvider`), with a Google sign-in page it serves itself
-at `/login` (Firebase `signInWithPopup(GoogleAuthProvider)`). A viewer adds the
+at `/login` (Firebase `signInWithRedirect(GoogleAuthProvider)`, no popup, from a button click; the server proxies `/__/auth/*` to `<project>.firebaseapp.com` and sets the page's `authDomain` to its own host, crf04/statsplus#237). A viewer adds the
 connector's public URL (`https://<host>/mcp`) in Claude (web, Desktop or
 mobile), ChatGPT (Developer mode) or Grok Bot (custom connector), signs in with Google, and every tool call
 after that runs against their own StatsPlus account, never the owner's.
@@ -216,6 +216,12 @@ Registration accepts exactly three HTTPS redirect URIs, Claude's
 any port. Discovery advertises RFC 9207 issuer identification and every
 authorization response carries `iss`, which ChatGPT requires before it uses that
 stable callback.
+
+Unmet live checks (owner console steps, crf04/statsplus#237): add
+`https://mcp.courtai.app/__/auth/handler` as an authorized redirect URI on the
+Google OAuth web client (Google Cloud Console, APIs & Services, Credentials), and
+confirm `mcp.courtai.app` is a Firebase Auth authorized domain. Until then the
+redirect sign-in fails with `redirect_uri_mismatch`.
 
 Discovery, PKCE and the token endpoint are the SDK's; this server supplies the
 Firebase bridge, the grant store (one row per signed-in viewer,

@@ -1,14 +1,15 @@
 """The Firebase Google sign-in page the MCP serves at `/login`.
 
-Runs `signInWithPopup(GoogleAuthProvider)` client-side when the visitor clicks
-the sign-in button and posts the resulting
-Firebase ID token and `user.refreshToken` to `/login/callback`. This page's own
-domain must be added to Firebase Auth's authorized domains (crf04/statsplus#81);
-that is an owner console step, listed under "Unmet live checks" in README.md's
-remote-server section.
-
-The popup opens only from the click itself: Safari, and Chrome with some
-blockers, refuse a popup opened on page load, so the sign-in failed every time.
+Signs in with `signInWithRedirect(GoogleAuthProvider)` when the visitor clicks the
+sign-in button, never a popup (crf04/statsplus#237): popups are blocked by Safari
+without a click and by ad blockers even with one. The browser leaves for Google and
+returns to this same URL, `?flow=...` included, where `getRedirectResult` yields the
+user; the page then posts the Firebase ID token and `user.refreshToken` to
+`/login/callback`. `authDomain` is this server's own host, which `/__/auth/*` proxies
+to Firebase's handler (Firebase redirect best practices, option 3), so the redirect
+survives storage partitioning. Owner console steps (the redirect URI on the Google
+OAuth client, the authorized domain) are listed under "Unmet live checks" in
+README.md's remote-server section.
 """
 
 from __future__ import annotations
@@ -28,7 +29,8 @@ _PAGE = """<!doctype html>
   import {{
     getAuth,
     GoogleAuthProvider,
-    signInWithPopup,
+    signInWithRedirect,
+    getRedirectResult,
   }} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
   const statusEl = document.getElementById("status");
@@ -40,39 +42,50 @@ _PAGE = """<!doctype html>
   }});
   const auth = getAuth(app);
 
-  // Called straight from the click, with nothing awaited before the popup opens,
-  // so the browser treats the popup as one the visitor asked for.
-  async function run() {{
+  async function finish(user) {{
+    statusEl.textContent = "Finishing sign-in...";
+    const idToken = await user.getIdToken();
+    const response = await fetch({callback_url!r}, {{
+      method: "POST",
+      headers: {{ "Content-Type": "application/json" }},
+      body: JSON.stringify({{ flow: {flow_id!r}, id_token: idToken, refresh_token: user.refreshToken }}),
+    }});
+    if (!response.ok) {{
+      statusEl.textContent = "Sign-in failed: " + (await response.text());
+      button.disabled = false;
+      return;
+    }}
+    const body = await response.json();
+    window.location.replace(body.redirect);
+  }}
+
+  // Leaves for Google; the page reloads at this same URL (flow id included) afterwards.
+  button.addEventListener("click", () => {{
     button.disabled = true;
-    statusEl.textContent = "Signing in...";
+    statusEl.textContent = "Redirecting to Google...";
+    signInWithRedirect(auth, new GoogleAuthProvider()).catch((error) => {{
+      statusEl.textContent = "Sign-in failed: " + error;
+      button.disabled = false;
+    }});
+  }});
+
+  (async () => {{
     try {{
-      const result = await signInWithPopup(auth, new GoogleAuthProvider());
-      const idToken = await result.user.getIdToken();
-      const refreshToken = result.user.refreshToken;
-      statusEl.textContent = "Finishing sign-in...";
-      const response = await fetch({callback_url!r}, {{
-        method: "POST",
-        headers: {{ "Content-Type": "application/json" }},
-        body: JSON.stringify({{ flow: {flow_id!r}, id_token: idToken, refresh_token: refreshToken }}),
-      }});
-      if (!response.ok) {{
-        statusEl.textContent = "Sign-in failed: " + (await response.text());
-        button.disabled = false;
+      const result = await getRedirectResult(auth);
+      if (result && result.user) {{
+        await finish(result.user);
         return;
       }}
-      const body = await response.json();
-      window.location.replace(body.redirect);
     }} catch (error) {{
       statusEl.textContent = "Sign-in failed: " + error;
       button.disabled = false;
+      return;
     }}
-  }}
-  button.addEventListener("click", run);
-  // On Safari and mobile, Firebase loads its popup iframe during initialization;
-  // a click before that finishes would wait on the iframe and lose the gesture.
-  await auth.authStateReady();
-  button.disabled = false;
-  statusEl.textContent = "Sign in with the Google account you use for CourtAI.";
+    // Enable the button only once Firebase has finished initializing.
+    await auth.authStateReady();
+    button.disabled = false;
+    statusEl.textContent = "Sign in with the Google account you use for CourtAI.";
+  }})();
 </script>
 </body>
 </html>

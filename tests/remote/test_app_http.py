@@ -4,7 +4,7 @@ check, all over an in-process ASGI transport (no network, no real Firebase).
 
 Firebase sign-in is exercised for real (a genuine signed JWT verified against a
 `StaticJWKS`) up through `/login` and `/login/callback`; only the browser's
-`signInWithPopup` step is out of reach here and is stubbed by calling the
+`signInWithRedirect` step is out of reach here and is stubbed by calling the
 callback directly with a token this test mints, exactly as the login page's own
 JS would post what Firebase gave it.
 """
@@ -12,6 +12,7 @@ JS would post what Firebase gave it.
 from __future__ import annotations
 
 import base64
+import gzip
 import hashlib
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit, urlunsplit
@@ -147,7 +148,9 @@ async def _sign_in_at(
 
     login_page = await client.get("/login", params={"flow": flow_id})
     assert login_page.status_code == 200
-    assert "signInWithPopup" in login_page.text
+    assert "signInWithRedirect" in login_page.text
+    assert "signInWithPopup" not in login_page.text
+    assert f"authDomain: '{urlsplit(issuer).netloc}'," in login_page.text
 
     id_token = _token(private_key, "key-1", uid=uid)
     callback = await client.post(
@@ -866,3 +869,92 @@ async def test_discovery_on_the_legacy_host_names_the_legacy_resource(keypair) -
         'resource_metadata="https://mcp.statsplus.test/.well-known/oauth-protected-resource/mcp"'
         in current_challenge
     )
+
+
+def _proxy_app(handler):
+    settings = RemoteSettings(
+        api_base_url="https://statsplus.test",
+        firebase_api_key="web-api-key",
+        firebase_project_id=PROJECT_ID,
+        database_url="postgresql://unused",
+        encryption_key=Fernet.generate_key(),
+        issuer_url=ISSUER,
+    )
+    server = build_remote_server(
+        settings=settings,
+        grant_store=InMemoryGrantStore(),
+        client_store=InMemoryClientStore(),
+        jwks=StaticJWKS({}),
+        auth_proxy_http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    return httpx.ASGITransport(app=server.streamable_http_app())
+
+
+@pytest.mark.anyio
+async def test_auth_proxy_forwards_path_and_query_to_firebase_and_returns_its_answer():
+    seen: list[httpx.Request] = []
+
+    def firebase(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(
+            404 if request.url.path.endswith("missing.js") else 200,
+            content=gzip.compress(b"<html>handler</html>"),
+            headers={
+                "content-type": "text/html; charset=utf-8",
+                "content-encoding": "gzip",
+                "set-cookie": "upstream=1",
+                "cache-control": "no-store",
+            },
+        )
+
+    async with httpx.AsyncClient(transport=_proxy_app(firebase), base_url=ISSUER) as c:
+        handler = await c.get("/__/auth/handler", params={"apiKey": "k", "authType": "signInViaRedirect"})
+        missing = await c.get("/__/auth/iframe/missing.js")
+
+    assert str(seen[0].url) == (
+        f"https://{PROJECT_ID}.firebaseapp.com/__/auth/handler?apiKey=k&authType=signInViaRedirect"
+    )
+    assert str(seen[1].url) == f"https://{PROJECT_ID}.firebaseapp.com/__/auth/iframe/missing.js"
+    assert handler.status_code == 200
+    assert handler.text == "<html>handler</html>"
+    assert handler.headers["content-type"] == "text/html; charset=utf-8"
+    assert handler.headers["cache-control"] == "no-store"
+    assert "set-cookie" not in handler.headers
+    assert "content-encoding" not in handler.headers
+    assert missing.status_code == 404
+
+
+@pytest.mark.anyio
+async def test_auth_proxy_answers_502_when_firebase_is_unreachable():
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("boom", request=request)
+
+    async with httpx.AsyncClient(transport=_proxy_app(down), base_url=ISSUER) as c:
+        response = await c.get("/__/auth/handler")
+
+    assert response.status_code == 502
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/__/auth/",
+        "/__/auth/..%2F..%2Fx",
+        "/__/auth/%2E%2E/x",
+        "/__/auth/a%2F..%2Fx",
+        "/__/auth/..%5Cx",
+    ],
+)
+async def test_auth_proxy_refuses_paths_that_could_leave_the_auth_prefix(path):
+    seen: list[httpx.Request] = []
+
+    def firebase(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, content=b"leaked")
+
+    async with httpx.AsyncClient(transport=_proxy_app(firebase), base_url=ISSUER) as c:
+        response = await c.get(path)
+
+    assert response.status_code == 404
+    assert seen == []
