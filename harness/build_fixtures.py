@@ -42,7 +42,7 @@ from fixture_api import (  # noqa: E402
     make_api,
 )
 from statsplus_mcp.results import ToolOutput, to_result  # noqa: E402
-from statsplus_mcp.tools import backtest, game_logs, matchup, slate, targets  # noqa: E402
+from statsplus_mcp.tools import backtest, game_logs, matchup, rotation, slate, targets  # noqa: E402
 from statsplus_mcp.tools.game_logs import VsFilter  # noqa: E402
 
 OUT = HERE / "fixtures"
@@ -114,6 +114,12 @@ async def build() -> None:
     api = make_api(FixtureTransport())
 
     _write("slate.json", await slate.run(api, DATE, sheet_filters=False))
+    # crf04/statsplus#233: the rotation card's overtime game, which the stdio smoke run (DET @ CHA) is not.
+    _write("rotation-player.json", await rotation.run(api, "Ausar Thompson", None, 5, None))
+    _write(
+        "rotation-ot.json",
+        await rotation.run(api, None, None, None, None, game="DET @ OKC", date="2026-03-30"),
+    )
     _write("matchup.json", await matchup.run(api, GAME, DATE, PLAYER, sheet_filters=False))
     # The Unscheduled Matchup variant (crf04/statsplus-mcp#8), with a typo so the closest-match line shows.
     _write(

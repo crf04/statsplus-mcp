@@ -43,7 +43,8 @@
     }
   });
 
-  let lastHeight = 0;
+  // -1, so an empty card (height 0) still reports its size once instead of leaving the host's default.
+  let lastHeight = -1;
   new ResizeObserver(() => {
     const height = Math.ceil(document.documentElement.getBoundingClientRect().height);
     if (height !== lastHeight) { lastHeight = height; notify("ui/notifications/size-changed", { height }); }

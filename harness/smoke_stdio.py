@@ -33,6 +33,7 @@ CALLS = {
         "date": "2026-04-10",
     },
     "get_targets": {"date": "2026-04-10"},
+    "get_rotation": {"game": "DET @ CHA", "date": "2026-04-10"},
     "backtest_draft_target": {
         "opponent": "OKC",
         "qualifiers": [

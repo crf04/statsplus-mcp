@@ -1,7 +1,9 @@
-"""get_rotation: a player's, or a team's, starts, minutes and when he plays, recent vs the season.
+"""get_rotation: a player's, or a team's, starts, minutes and when he plays, recent vs the season, or
+one game's rotation for both teams (crf04/statsplus#233).
 
 `GET /games/rotation` (crf04/statsplus#223) computes every average, count and recent-vs-season change;
 this module only trims, relabels (periods read `Q1`..`Q4`, `OT`) and words them. It computes nothing.
+Only the game view has a card (`ui://statsplus/rotation.html`); the player and team views are text-only.
 """
 
 from __future__ import annotations
@@ -9,9 +11,17 @@ from __future__ import annotations
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
-from statsplus_mcp.resolve import PlayerMatch, needs_choice_lines, resolve_team, split_team_suffix
+from statsplus_mcp.resolve import (
+    PlayerMatch,
+    game_label,
+    needs_choice_lines,
+    resolve_game,
+    resolve_team,
+    split_team_suffix,
+)
 from statsplus_mcp.results import ToolOutput, read_from
 from statsplus_mcp.tools.matchup import _team_not_found
+from statsplus_mcp.vocabulary import EMPTY_SLATE
 
 DESCRIPTION = (
     "Who starts, how many minutes a player plays and when he plays, and what changed recently, from the "
@@ -22,6 +32,11 @@ DESCRIPTION = (
     "recent vs season. `last_n` (default 5, 1-20) counts his current team's games that list him on the box score, so a "
     "listed game he missed counts as 0 minutes and games before a trade do not count. `season` is 'YYYY-YY'; omit it for the current season. Started = box-score starter; closed = on "
     "court at the end of the fourth quarter. An ambiguous player returns `needs_choice` instead of data. "
+    "Or pass `game` (e.g. 'DET @ CHA') with its `date` (YYYY-MM-DD) for one game's rotation, both teams, away "
+    "first: each player's starter flag, minutes, closed flag, minutes by period and every stint with its in and "
+    "out period and clock, starters first and then by minutes, with the players who did not play counted and "
+    "named (shown as a card where the client supports it). `game` cannot be combined with `player` or `team`, and `last_n` and "
+    "`season` are ignored with it; a game with no stored rotation says so. "
     "Cannot answer: picks, predictions or probabilities; lineups or plus-minus (for on/off-floor splits use get_on_off)."
 )
 READING = (
@@ -29,6 +44,12 @@ READING = (
     "(minutes by period, closing games) and what the recent games show; for a team, who starts and the "
     "biggest minute changes in the order given. Use only the figures stated; do not compute differences, "
     "averages or percentages. End by offering one next step. Under 120 words, no extra sections."
+)
+GAME_READING = (
+    "Reading: say when each team's starters sat and how its bench was used, from the stints and minutes by "
+    "period stated; name only the players that matter to the question. Use only the figures stated; do not "
+    "compute differences, averages or percentages. End by offering one next step. Under 120 words, no "
+    "extra sections."
 )
 TEAM_PLAYERS = 10  # the largest minute changes the team view lists (the backend sorts them)
 PERIOD_CHART = ("Q1", "Q2", "Q3", "Q4", "OT")
@@ -70,7 +91,28 @@ async def run(
     team: str | None,
     last_n: int | None,
     season: str | None,
+    *,
+    game: str | None = None,
+    date: str | None = None,
 ) -> ToolOutput:
+    if game:
+        if player or team:
+            return ToolOutput(
+                {},
+                ["`game` cannot be combined with `player` or `team`: pass `game` and `date` alone."],
+                error=True,
+            )
+        if not date:
+            return ToolOutput(
+                {}, ["`game` needs its `date` (YYYY-MM-DD): the Slate it is played on."], error=True
+            )
+        return await _game(api, game, date)
+    if date:
+        return ToolOutput(
+            {},
+            ["`date` goes with `game` (one game's rotation); it is not used with `player` or `team`."],
+            error=True,
+        )
     params: list[tuple[str, str]] = []
     if player:
         name, player_team = split_team_suffix(player)
@@ -220,4 +262,104 @@ def _team_output(body: dict[str, Any]) -> ToolOutput:
             f"Showing the {len(players)} largest minute changes of {len(body['players'])} players who "
             f"appeared for {body['team']}."
         )
+    return ToolOutput(data, lines)
+
+
+# --- One game ------------------------------------------------------------------
+
+
+async def _game(api: StatsPlusAPI, query: str, date: str) -> ToolOutput:
+    slate = await api.slate(date)
+    slate_date = slate.get("slate_date") or date
+    games = slate.get("games") or []
+    match = resolve_game(query, games)
+    if match.game is None:
+        data = {"game": query, "date": slate_date, "game_candidates": match.candidates}
+        if not games:
+            lines = [f'No games on the {slate_date} Slate (asked for "{query}"). {EMPTY_SLATE}']
+        else:
+            lines = [
+                f'"{query}" does not name exactly one game on the {slate_date} Slate. Games: '
+                + ", ".join(match.candidates)
+                + "."
+            ]
+        return read_from(slate, ToolOutput(data, lines))
+
+    label = game_label(match.game)
+    try:
+        body = await api.rotation([("game_id", str(match.game["game_id"]))])
+    except APIError as error:
+        if error.status != 404 or error.details.get("reason") != "no_rotation_data":
+            raise
+        return ToolOutput(
+            {"no_rotation_data": label, "date": slate_date},
+            [
+                f"CourtAI has no stored rotation for {label} on {slate_date}: the game may not have been "
+                "played yet, may be in progress, or its play-by-play feed was rejected. Do not read this as "
+                "nobody playing. Rotation data covers regular-season games only."
+            ],
+        )
+    output = _game_output(body)
+    output.reading = GAME_READING
+    output.card = True
+    return output
+
+
+def _did_not_play(p: dict[str, Any]) -> bool:
+    return p["minutes"] == 0 and not p["stints"]
+
+
+def _game_output(body: dict[str, Any]) -> ToolOutput:
+    info = body["game"]
+    teams = []
+    for t in body["teams"]:
+        # A player with no minutes and no stints is a DNP: named once, in the server's order, never a row.
+        played = [
+            {
+                "name": p["name"],
+                "started": p["started"],
+                "minutes": p["minutes"],
+                "closed": p["closed"],
+                "minutes_by_period": p["minutes_by_period"],
+                "stints": [_stint(s) for s in p["stints"]],
+            }
+            for p in t["players"]
+            if not _did_not_play(p)
+        ]
+        dnp = [p["name"] for p in t["players"] if _did_not_play(p)]
+        teams.append({"team": t["team"], "players": played, "dnp": dnp})
+    data = {
+        "game": {
+            "label": f"{info['away']} @ {info['home']}",
+            "game_date": info["game_date"],
+            "season": info["season"],
+            "away": info["away"],
+            "home": info["home"],
+            "periods": info["periods"],
+        },
+        "teams": teams,
+    }
+    overtimes = info["periods"] - 4
+    extra = "" if overtimes <= 0 else (", 1 overtime" if overtimes == 1 else f", {overtimes} overtimes")
+    lines = [
+        f"{info['away']} @ {info['home']}, {info['game_date']}, {info['season']} regular season rotation: "
+        f"{info['periods']} periods{extra}.",
+        "Away team first. Players run in CourtAI's order: starters, then minutes, high to low. Started = "
+        "box-score starter; closed = on court at the end of the fourth quarter; a stint is one stretch on "
+        "court, from the period and clock he came in to those he went out (the clock counts down).",
+    ]
+    for team in teams:
+        lines.append(f"{team['team']}: {len(team['players'])} played, {len(team['dnp'])} DNP.")
+        for p in team["players"]:
+            role = "started" if p["started"] else "bench"
+            stints = "; ".join(
+                f"in {s['in']} \u2192 out {s['out']} ({s['minutes']} min)" for s in p["stints"]
+            )
+            lines.append(
+                f"- {p['name']}: {role}, {p['minutes']} min, "
+                f"{'closed' if p['closed'] else 'did not close'}; "
+                f"by period {_periods(p['minutes_by_period'])}; stints: {stints}"
+            )
+        if team["dnp"]:
+            lines.append(f"DNP: {', '.join(team['dnp'])}.")
     return ToolOutput(data, lines)

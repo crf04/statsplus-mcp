@@ -19,6 +19,7 @@ HERE = Path(__file__).parent
 APP_MIME_TYPE = "text/html;profile=mcp-app"
 CARD_TOOLS = {
     "get_slate": ("ui://statsplus/slate.html", {"date": "2026-04-10"}),
+    "get_rotation": ("ui://statsplus/rotation.html", {"game": "DET @ CHA", "date": "2026-04-10"}),
     "get_matchup": (
         "ui://statsplus/matchup.html",
         {"game": "DET @ CHA", "date": "2026-04-10", "player": "Cade Cunningham"},

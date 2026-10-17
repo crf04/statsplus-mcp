@@ -205,10 +205,10 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
             assert "only when the user asks about unfavourable matchups" in tool.description
         assert "picks" in tool.description and "probabilities" in tool.description
         assert tool.annotations.read_only_hint is True
-        # A Backtest covers a season, a rotation a team's last games and on/off splits a season, not a
-        # Slate date (crf04/statsplus#103, #223: no `date` argument).
+        # A Backtest covers a season and on/off splits a season, not a Slate date (crf04/statsplus#103: no
+        # `date` argument). get_rotation takes one only to name a game (`game` + `date`, crf04/statsplus#233).
         assert ("date" in tool.input_schema["properties"]) is (
-            tool.name not in ("backtest_draft_target", "get_on_off", "get_rotation")
+            tool.name not in ("backtest_draft_target", "get_on_off")
         )
 
 

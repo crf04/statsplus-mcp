@@ -16,7 +16,7 @@ const loadFixture = (card, name) => ({
   ...JSON.parse(read(`fixtures/${name}.json`)),
 });
 
-const base = ["slate", "matchup", "game-logs", "targets", "backtest"].map(load);
+const base = ["slate", "matchup", "game-logs", "targets", "backtest", "rotation"].map(load);
 const edges = [
   { ...loadFixture("matchup", "matchup-unscheduled"), name: "matchup-unscheduled" },
   { ...loadFixture("game-logs", "game-logs-empty"), name: "game-logs-empty" },
@@ -29,6 +29,10 @@ const edges = [
   ),
   { ...loadFixture("matchup", "matchup-as-of-empty-slate"), name: "matchup-as-of-empty-slate" },
   { ...loadFixture("slate", "slate-as-of-full"), name: "slate-as-of-full" },
+  // crf04/statsplus#233: the rotation card's overtime game.
+  { ...loadFixture("rotation", "rotation-ot"), name: "rotation-ot" },
+  // A player-mode call: an Apps host still mounts the card, which must draw nothing.
+  { ...loadFixture("rotation", "rotation-player"), name: "rotation-player" },
   // crf04/statsplus#154: the Targets (T2) and Backtest (B1) cards' edge states.
   ...["targets-unavailable", "targets-as-of-stale"].map((name) => ({ ...loadFixture("targets", name), name })),
   ...["backtest-full", "backtest-empty", "backtest-needs-choice"].map((name) => ({ ...loadFixture("backtest", name), name })),
@@ -42,10 +46,32 @@ const variants = [
   { name: "phone-light", theme: "light", width: phone, bg: "#faf9f5" },
   { name: "phone-dark", theme: "dark", width: phone, bg: "#262624" },
 ];
+// ONLY=rotation renders just the jobs whose file name starts with it.
+const only = process.env.ONLY || "";
 const jobs = [
   ...base.flatMap((c) => variants.map((v) => ({ ...c, ...v, file: `${c.card}-${v.name}` }))),
   ...edges.flatMap((c) => variants.map((v) => ({ ...c, ...v, file: `${c.name}-${v.name}` }))),
-];
+].filter((j) => j.file.startsWith(only));
+
+async function rotationChecks(page, frame, j) {
+  const where = (step) => `${j.file} [${step}]`;
+  const rows = () => frame.locator(".only-phone .row").count();
+  if (j.width > 520) {
+    if ((await frame.locator(".only-phone .row").first().isVisible().catch(() => false))) errors.push(`${where("layout")}: phone layout shown on a wide card`);
+    if ((await frame.locator(".only-desk .row").count()) === 0) errors.push(`${where("layout")}: no rows`);
+    return;
+  }
+  if (await frame.locator(".only-desk .row").first().isVisible().catch(() => false)) errors.push(`${where("layout")}: wide layout shown on a phone card`);
+  const folds = frame.locator(".only-phone [data-fold]");
+  if ((await folds.count()) === 0) { errors.push(`${where("fold")}: no fold`); return; }
+  const before = await rows();
+  await folds.first().click();
+  if ((await rows()) <= before) errors.push(`${where("fold")}: did not expand`);
+  if (await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) errors.push(`${where("fold open")}: horizontal overflow`);
+  await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-fold-open.png`, import.meta.url).pathname });
+  await frame.locator(".only-phone [data-fold]").first().click();
+  if ((await rows()) !== before) errors.push(`${where("fold")}: did not collapse`);
+}
 
 // crf04/statsplus#154: the Targets and Backtest cards draw the web app's Target record from the tool's
 // summary and its card-only `_meta["courtai/record"]`. A Targets row opens on a tap, a summary tile regrades
@@ -297,6 +323,15 @@ for (const j of jobs) {
     }
   }
   if ((j.card === "targets" || j.card === "backtest") && j.structured) await recordChecks(page, frame, j);
+  // crf04/statsplus#233: the phone layout folds players under 10 minutes into one line that expands in place
+  // and collapses again; the wide layout has no fold.
+  if (j.card === "rotation" && j.structured && j.structured.game) await rotationChecks(page, frame, j);
+  if (j.card === "rotation" && j.structured && !j.structured.game) {
+    const seen = await frame.evaluate(() => ({ text: document.body.innerText.trim(), height: Math.ceil(document.documentElement.getBoundingClientRect().height) }));
+    const sizes = await page.evaluate(() => window.__log.sizes);
+    if (sizes[sizes.length - 1] !== 0) errors.push(`${j.file}: reported sizes ${JSON.stringify(sizes)}, not 0`);
+    if (seen.text !== "" || seen.height !== 0) errors.push(`${j.file}: a non-game rotation result drew ${JSON.stringify(seen)}`);
+  }
   await page.close();
 }
 await browser.close();
