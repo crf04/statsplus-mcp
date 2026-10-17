@@ -228,3 +228,44 @@ async def test_the_routing_and_the_vocabulary_name_without(server_for, transport
         "today's injury report, otherwise get_rotation with `without`."
     ) in told
     assert "**Without** (`without`, one or more players) splits the whole season into games" in vocabulary
+
+
+EMPTY = {"games": 0, "played": 0, "starts": 0, "minutes": None, "closed": 0}
+
+
+async def test_a_player_with_no_games_with_him_reads_plainly_and_states_no_change(call):
+    body = load("rotation-without-player-ausar-thompson.json")
+    body["without"]["with"] = {**EMPTY, "minutes_by_period": None, "stints": None}
+    body["without"]["minutes_change"] = None
+    via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
+    result = await call("get_rotation", {"player": "Ausar Thompson", "without": "Cade Cunningham"}, via=via)
+    assert not result.is_error
+    lines = text_of(result).splitlines()
+    assert (
+        "With Cade Cunningham: 0 games, played 0, starts 0, closed 0; no per-game minutes (no games)."
+    ) in lines
+    assert (
+        "Minutes change, without vs with: no minutes change to state (a side has no games), over 6 games "
+        "without and 0 games with."
+    ) in lines
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_team_player_with_an_empty_side_and_a_null_change_keeps_the_backends_order(call):
+    body = load("rotation-without-team-det.json")
+    body["without"]["players"][0] = {
+        "name": "Ausar Thompson",
+        "without": {"games": 6, "played": 6, "starts": 6, "minutes": 34.2, "closed": 5},
+        "with": EMPTY,
+        "minutes_change": None,
+    }
+    via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
+    result = await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"}, via=via)
+    assert not result.is_error
+    lines = text_of(result).splitlines()
+    assert (
+        "- Ausar Thompson: without 34.2 min over 6 games (played 6, starts 6, closed 5); with no minutes "
+        "figure over 0 games (played 0, starts 0, closed 0); change not available (a side has no games)"
+    ) in lines
+    assert result.structured_content["without"]["players"][0]["name"] == "Ausar Thompson"
+    assert missing_from_text(result.structured_content, text_of(result)) == []

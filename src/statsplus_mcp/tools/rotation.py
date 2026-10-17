@@ -244,9 +244,29 @@ def _names(names: list[str]) -> str:
 
 
 def _split_text(split: dict[str, Any]) -> str:
+    # A side with no games has no per-game minutes (the backend sends null): say so rather than a figure.
+    minutes = (
+        "no per-game minutes (no games)" if split["minutes"] is None else f"per game {split['minutes']} min"
+    )
     return (
         f"{_games(split['games'])}, played {split['played']}, starts {split['starts']}, "
-        f"closed {split['closed']}; per game {split['minutes']} min"
+        f"closed {split['closed']}; {minutes}"
+    )
+
+
+def _change_text(change: float | None) -> str:
+    return (
+        "no minutes change to state (a side has no games)"
+        if change is None
+        else f"{change:+.1f} min per game"
+    )
+
+
+def _side_text(label: str, split: dict[str, Any]) -> str:
+    minutes = "no minutes figure" if split["minutes"] is None else f"{split['minutes']} min"
+    return (
+        f"{label} {minutes} over {_games(split['games'])} (played {split['played']}, "
+        f"starts {split['starts']}, closed {split['closed']})"
     )
 
 
@@ -296,7 +316,7 @@ def _without_player_output(body: dict[str, Any]) -> ToolOutput:
         DEFINITION,
         f"Without {names}: {_split_text(split['without'])}{note}.",
         f"With {names}: {_split_text(split['with'])}.",
-        f"Minutes change, without vs with: {split['minutes_change']:+.1f} min per game, over "
+        f"Minutes change, without vs with: {_change_text(split['minutes_change'])}, over "
         f"{_games(n_without)} without and {_games(n_with)} with{note}.",
         f"Games without {names}, newest first:" if games else f"No stored games without {names}.",
     ]
@@ -355,12 +375,14 @@ def _without_team_output(body: dict[str, Any]) -> ToolOutput:
         f"(the order CourtAI gives){note}:"
     )
     for p in players:
+        change = (
+            "not available (a side has no games)"
+            if p["minutes_change"] is None
+            else f"{p['minutes_change']:+.1f} min"
+        )
         lines.append(
-            f"- {p['name']}: without {p['without']['minutes']} min over {_games(p['without']['games'])} "
-            f"(played {p['without']['played']}, starts {p['without']['starts']}, closed {p['without']['closed']}); "
-            f"with {p['with']['minutes']} min over {_games(p['with']['games'])} "
-            f"(played {p['with']['played']}, starts {p['with']['starts']}, closed {p['with']['closed']}); "
-            f"change {p['minutes_change']:+.1f} min"
+            f"- {p['name']}: {_side_text('without', p['without'])}; {_side_text('with', p['with'])}; "
+            f"change {change}"
         )
     if len(split["players"]) > len(players):
         lines.append(

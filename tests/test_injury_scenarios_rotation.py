@@ -4,6 +4,7 @@ backend's shape: teammate rows carry `rotation`, scenarios `rotation_starts`, `r
 
 from __future__ import annotations
 
+import re
 from copy import deepcopy
 
 import httpx
@@ -149,3 +150,40 @@ async def test_rotation_context_never_changes_which_spots_are_flagged(call):
     ]
     assert flagged(rich) == flagged(plain)
     assert len(flagged(rich)) == 4
+
+
+EMPTY_SIDE = {"games": 0, "played": 0, "starts": 0, "minutes": None, "closed": 0}
+
+
+async def test_a_teammate_with_no_games_with_the_injured_player_states_no_change(call):
+    def empty(body):
+        for branch in scenario(body, "Cade Cunningham")["branches"]:
+            for row in branch["rows"]:
+                if row["player"] == "Tobias Harris":
+                    row["rotation"]["with"] = dict(EMPTY_SIDE)
+                    row["rotation"]["minutes_change"] = None
+
+    result = await call("get_injury_scenarios", {"date": DATE}, via=served(empty))
+    harris = next(line for line in lines_of(result) if line.startswith("Tobias Harris PTS, if Cade"))
+    assert (
+        "rotation: starts 4 in 5 games without him vs starts 0 in 0 games with him; 31.4 min a game without "
+        "vs no minutes (0 games) with, no minutes change to state (2025-26); context MIN"
+    ) in harris
+    assert missing_from_text(result.structured_content, result.content[0].text) == []
+
+
+async def test_an_injured_player_with_no_stored_games_or_no_resolution_claims_nothing(call):
+    def none(body):
+        scenario(body, "Cade Cunningham")["rotation_starts"] = {"starts": 0, "games": 0}
+        scenario(body, "Jalen Duren")["rotation_starts"] = None
+
+    result = await call("get_injury_scenarios", {"date": DATE}, via=served(none))
+    text = result.content[0].text
+    assert "Started in his place" not in text and "he starts" not in text
+    assert "no teammate is listed as starting in his place" not in text
+
+
+async def test_a_questionable_players_plays_rows_do_not_print_rotation_a_second_time(call):
+    lines = lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served()))
+    spots = [line for line in lines if " sits: avg " in line and "Cade Cunningham" in line]
+    assert len(spots) == 3 and all(len(re.findall(r"rotation(?::| \()", line)) == 1 for line in spots)

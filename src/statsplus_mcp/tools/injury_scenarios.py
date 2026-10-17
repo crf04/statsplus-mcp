@@ -579,10 +579,15 @@ def _rotation_text(label: str, rotation: dict[str, Any]) -> str:
         if rotation["insufficient"]
         else ""
     )
+    # A side with no games has no per-game minutes (null), and then there is no change to state.
+    left = "no minutes (0 games)" if wo["minutes"] is None else f"{_num(wo['minutes'])} min a game"
+    right = "no minutes (0 games)" if w["minutes"] is None else _num(w["minutes"])
+    change = rotation["minutes_change"]
+    shift = ", no minutes change to state" if change is None else f", {change:+.1f} min"
     text = (
         f"{label}{note}: starts {wo['starts']} in {_plural(wo['games'], 'game')} without him vs "
-        f"starts {w['starts']} in {_plural(w['games'], 'game')} with him; {_num(wo['minutes'])} min a game "
-        f"without vs {_num(w['minutes'])} with, {rotation['minutes_change']:+.1f} min ({rotation['seasons']})"
+        f"starts {w['starts']} in {_plural(w['games'], 'game')} with him; {left} without vs {right} with"
+        f"{shift} ({rotation['seasons']})"
     )
     missing = rotation.get("missing_games")
     if missing:
