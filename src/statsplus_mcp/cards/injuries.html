@@ -1,0 +1,127 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>CourtAI Injury report card</title>
+<style>
+/*SHARED_CSS*/
+  /* get_injuries as team minutes (crf04/statsplus#230, prototype C): one bar per team of the minutes per
+     game its Out, Doubtful and Questionable players average, all on one scale, with the players as chips
+     under it. The sums and the scale are display arithmetic; the tool text states each player's minutes. */
+  .st { display: inline-block; min-width: 3.4em; text-align: center; font: 700 10px var(--mono); letter-spacing: 0.04em; text-transform: uppercase; border-radius: 4px; padding: 2px 5px; line-height: 13px; }
+  .st.out { background: rgba(var(--down-rgb), 0.16); color: var(--down); }
+  .st.doubt { background: rgba(var(--down-rgb), 0.08); color: var(--down); box-shadow: inset 0 0 0 1px rgba(var(--down-rgb), 0.35); }
+  .st.q { background: rgba(201, 138, 40, 0.16); color: var(--amber); }
+  .teams { margin-top: 10px; }
+  .team { padding: 9px 0; border-top: 1px solid var(--line); }
+  .team .top { display: grid; grid-template-columns: 44px 1fr 11em; gap: 8px; align-items: center; }
+  .team .abbr { font: 700 13px var(--mono); }
+  .stack { display: flex; height: 10px; border-radius: 3px; overflow: hidden; background: var(--line); }
+  .stack span { display: block; height: 100%; }
+  .stack .o { background: rgba(var(--down-rgb), 0.75); }
+  .stack .d { background: rgba(var(--down-rgb), 0.4); }
+  .stack .qq { background: rgba(201, 138, 40, 0.7); }
+  .team .tot { font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: right; white-space: nowrap; }
+  .team .tot b { color: var(--fg); font-size: 13.5px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 6px 0 0 52px; }
+  .chip { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px 2px 3px; }
+  .chip .num { color: var(--muted); font-size: 11.5px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 11px; color: var(--muted); }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .notes { margin-top: 10px; padding-top: 8px; color: var(--muted); font-size: var(--font-text-xs-size, 12px); }
+  .notes p { margin: 3px 0 0; }
+  .notes p.warn { color: var(--fg); font-weight: var(--font-weight-medium, 500); }
+  .notes p.warn::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-right: 6px; vertical-align: 1px; }
+  .notes.plain { margin-top: 6px; padding-top: 0; }
+  @media (max-width: 520px) {
+    .card { padding: 12px 10px 10px; }
+    .chips { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<div id="root" class="empty">Loading the injury report…</div>
+<script>
+  const esc = (s) => window.sp.esc(s);
+  const CLS = { Out: "out", Doubtful: "doubt", Questionable: "q" };
+  const SHORT = { Out: "Out", Doubtful: "Doubt", Questionable: "Q" };
+  const FLAGGED = ["Out", "Doubtful", "Questionable"];
+  const PRIOR_AFTER = 5; // the backend's rule: this many games in the published season, else the season before
+  const one = (v) => window.sp.fixed(v, 1);
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+  // The NBA season a report date falls in (Oct-Dec start it), as the tool words its prior-season limit.
+  function seasonOf(date) {
+    const m = /^(\d{4})-(\d{2})/.exec(date || "");
+    if (!m) return null;
+    const start = Number(m[2]) >= 10 ? Number(m[1]) : Number(m[1]) - 1;
+    return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+  }
+  const minutes = (i) => (typeof i.average_minutes === "number" ? i.average_minutes : null);
+  // Minutes high to low; a player with none sorts last, and ties keep the report's order.
+  const byMinutes = (a, b) => (minutes(b) ?? -1) - (minutes(a) ?? -1);
+
+  function teamsOf(injuries) {
+    const by = new Map();
+    for (const i of injuries) if (FLAGGED.includes(i.status)) by.set(i.team, [...(by.get(i.team) || []), i]);
+    const sum = (rows, s) => rows.filter((i) => i.status === s).reduce((n, i) => n + (minutes(i) || 0), 0);
+    return [...by].map(([team, rows]) => {
+      const sorted = [...rows].sort(byMinutes);
+      const o = sum(rows, "Out"), d = sum(rows, "Doubtful"), q = sum(rows, "Questionable");
+      return { team, rows: sorted, o, d, q, total: o + d + q };
+    }).sort((a, b) => b.total - a.total || (a.team < b.team ? -1 : 1));
+  }
+
+  const pill = (s) => `<span class="st ${CLS[s]}">${esc(SHORT[s])}</span>`;
+  const day = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+  window.renderCard = function (d) {
+    const root = document.getElementById("root");
+    if (!d || !Array.isArray(d.injuries)) { root.className = "empty"; root.innerHTML = "No injury report."; return; }
+    const all = d.injuries, season = seasonOf(d.date);
+    const seasons = [...new Set(all.filter((i) => minutes(i) != null && i.minutes_season).map((i) => i.minutes_season))].sort().reverse();
+    const sub = ["Official NBA injury report", d.team, d.date ? day(d.date) : null,
+      d.games ? plural(d.games, "game") : null,
+      seasons.length ? `minutes per game from ${seasons.join(" and ")}` : null].filter(Boolean).map(esc).join(" · ");
+    const head = `<div class="head"><div class="title">Minutes on the injury report, by team</div><div class="brand">CourtAI</div></div>
+      <div class="sub">${sub}</div>`;
+    root.className = "card";
+    // The tool's own limit stands in for the bars when there is nothing to draw: unavailable, or empty.
+    const own = (Array.isArray(d.limits) ? d.limits : []).filter((l) => !/^Statuses are /.test(l));
+    if (d.unavailable || !all.length) {
+      const why = d.unavailable ? own.slice(0, 1) : own;
+      root.innerHTML = `${head}<div class="notes rule">${why.map((l) => `<p class="warn">${esc(l)}</p>`).join("") || `<p class="warn">No injury report.</p>`}</div>${window.sp.asOf(d)}`;
+      return;
+    }
+    const teams = teamsOf(all);
+    const scale = Math.max(0, ...teams.map((t) => t.total));
+    const w = (v) => `${scale ? (v / scale) * 100 : 0}%`;
+    const left = all.filter((i) => !FLAGGED.includes(i.status)).length;
+    const flagged = all.filter((i) => FLAGGED.includes(i.status));
+    const prior = flagged.filter((i) => minutes(i) != null && i.minutes_season && i.minutes_season !== season);
+    const none = flagged.filter((i) => minutes(i) == null);
+    const stale = all.filter((i) => i.stale);
+    const notes = ["<p>Statuses are the official report's own words, not a prediction of who plays.</p>"];
+    if (prior.length) notes.push(`<p>${esc(plural(prior.length, "player"))} on the report ${prior.length === 1 ? "has" : "have"} ${esc([...new Set(prior.map((i) => i.minutes_season))].join(" and "))} minutes: fewer than ${PRIOR_AFTER} games so far in ${esc(season)}.</p>`);
+    if (none.length) notes.push(`<p>${esc(plural(none.length, "player"))} on the report ${none.length === 1 ? "has" : "have"} no regular-season minutes on record: shown as —, counted as 0 in the bar.</p>`);
+    if (stale.length) notes.unshift(`<p class="warn">Stale: ${stale.length} of ${all.length} entries were last retrieved over 45 minutes before tip-off.</p>`);
+    root.innerHTML = `${head}
+      <div class="legend"><span><i style="background:rgba(var(--down-rgb),.75)"></i>Out</span><span><i style="background:rgba(var(--down-rgb),.4)"></i>Doubtful</span><span><i style="background:rgba(201,138,40,.7)"></i>Questionable</span><span>bar = summed minutes per game</span></div>
+      ${teams.length ? `<div class="teams">${teams.map((t) => `<div class="team">
+        <div class="top"><span class="abbr">${esc(t.team)}</span>
+          <div class="stack"><span class="o" style="width:${w(t.o)}"></span><span class="d" style="width:${w(t.d)}"></span><span class="qq" style="width:${w(t.q)}"></span></div>
+          <span class="tot"><b>${one(t.o + t.d)}</b> out${t.q ? ` · ${one(t.q)} Q` : ""}</span></div>
+        <div class="chips">${t.rows.map((i) => `<span class="chip" title="${esc(i.reason || "")}">${pill(i.status)}${esc(i.player)} <span class="num">${minutes(i) == null ? "—" : one(minutes(i))}</span></span>`).join("")}</div>
+      </div>`).join("")}</div>`
+      : `<div class="notes rule"><p>No Out, Doubtful or Questionable player is on the report.</p></div>`}
+      ${left ? `<div class="notes plain"><p>Probable and Available are left out (${plural(left, "player")}).</p></div>` : ""}
+      <div class="notes rule">${notes.join("")}</div>
+      ${window.sp.asOf(d)}`;
+  };
+</script>
+<script>
+/*BRIDGE_JS*/
+</script>
+</body>
+</html>

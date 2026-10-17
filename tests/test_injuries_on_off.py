@@ -20,6 +20,7 @@ pytestmark = pytest.mark.anyio
 
 DATE = "2026-04-10"
 CAIN = "1641000"  # Jamal Cain's NBA person id in the DEN roster fixture
+NOMIN = "; no regular-season minutes on record"
 REPORT = "report time 2026-04-10T17:00:00-04:00, retrieved 2026-04-10T21:30:00+00:00"
 
 
@@ -115,12 +116,13 @@ async def test_injuries_lists_the_days_report_in_the_backends_order(call, transp
     result = await call("get_injuries", {"date": DATE})
 
     assert lines_of(result) == [
-        "2026-04-10 official NBA injury report: 4 players listed.",
-        f"Brandon Miller (CHA): Out (Right knee soreness); {REPORT}.",
-        f"Jalen Duren (DET): Out (Left ankle sprain); {REPORT}.",
-        f"Cade Cunningham (DET): Questionable (Left knee soreness); {REPORT}.",
-        f"Ron Holland II (DET): Available; {REPORT}.",
+        "2026-04-10 official NBA injury report: 4 players listed across 1 game.",
+        f"Brandon Miller (CHA): Out (Right knee soreness){NOMIN}; {REPORT}.",
+        f"Jalen Duren (DET): Out (Left ankle sprain){NOMIN}; {REPORT}.",
+        f"Cade Cunningham (DET): Questionable (Left knee soreness){NOMIN}; {REPORT}.",
+        f"Ron Holland II (DET): Available{NOMIN}; {REPORT}.",
         "Limit: Statuses are the official NBA report's own words, not a prediction of who plays.",
+        "Limit: No regular-season minutes are on record for 4 of 4 entries; do not estimate them.",
     ]
     assert result.structured_content["injuries"][2] == {
         "player": "Cade Cunningham",
@@ -130,6 +132,9 @@ async def test_injuries_lists_the_days_report_in_the_backends_order(call, transp
         "report_time": "2026-04-10T17:00:00-04:00",
         "retrieved_at": "2026-04-10T21:30:00+00:00",
         "stale": False,
+        "average_minutes": None,
+        "games_played": None,
+        "minutes_season": None,
     }
     assert transport.injuries_params() == [{"date": DATE}]
     assert missing_from_text(result.structured_content, text_of(result)) == []
@@ -143,7 +148,10 @@ async def test_injuries_for_a_team_resolves_a_nickname_and_filters(call, transpo
         "Cade Cunningham (DET)",
         "Ron Holland II (DET)",
     ]
-    assert lines_of(result)[0] == "2026-04-10 official NBA injury report for DET: 3 players listed."
+    assert (
+        lines_of(result)[0]
+        == "2026-04-10 official NBA injury report for DET: 3 players listed across 1 game."
+    )
     assert transport.injuries_params() == [{"date": DATE, "team": "DET"}]
 
 
@@ -160,6 +168,145 @@ async def test_injuries_never_show_ids(call):
     assert "game_id" not in blob and "player_id" not in blob and "0022501151" not in blob
 
 
+# --- get_injuries: minutes per game (crf04/statsplus-mcp#84, backend crf04/statsplus-backend#441) -------
+
+SLATE_DATE = "2026-10-22"
+SLATE_REPORT = "report time 2026-10-22T17:00:00-04:00, retrieved 2026-10-22T21:12:00+00:00"
+
+
+async def test_each_entry_states_its_minutes_games_and_season_by_team_then_minutes(call):
+    result = await call("get_injuries", {"date": SLATE_DATE})
+
+    lines = lines_of(result)
+    assert lines[0] == "2026-10-22 official NBA injury report: 21 players listed across 4 games."
+    # Teams alphabetically; within a team minutes high to low, and a player with none (Irving) last.
+    assert [line.split(":")[0] for line in lines[1:21]] == [
+        "Jayson Tatum (BOS)",
+        "Sam Hauser (BOS)",
+        "Brandon Miller (CHA)",
+        "Kon Knueppel (CHA)",
+        "Tidjane Salaün (CHA)",
+        "Cooper Flagg (DAL)",
+        "Dereck Lively II (DAL)",
+        "Kyrie Irving (DAL)",
+        "Cade Cunningham (DET)",
+        "Jalen Duren (DET)",
+        "Ron Holland II (DET)",
+        "LeBron James (LAL)",
+        "Gabe Vincent (LAL)",
+        "Bronny James (LAL)",
+        "Ja Morant (MEM)",
+        "Santi Aldama (MEM)",
+        "Zach Edey (MEM)",
+        "OG Anunoby (NYK)",
+        "Mitchell Robinson (NYK)",
+        "Devin Booker (PHX)",
+    ]
+    assert lines[1] == (
+        f"Jayson Tatum (BOS): Doubtful (Right Achilles; injury recovery); 28.4 min per game over 16 games in "
+        f"2025-26; {SLATE_REPORT}."
+    )
+    assert lines[8] == (
+        f"Kyrie Irving (DAL): Out (Left knee ACL recovery); no regular-season minutes on record; {SLATE_REPORT}."
+    )
+    assert lines[13] == (
+        f"Gabe Vincent (LAL): Out (G League assignment); 9.8 min per game over 22 games in 2026-27; "
+        f"{SLATE_REPORT}."
+    )
+    assert result.structured_content["injuries"][7] == {
+        "player": "Kyrie Irving",
+        "team": "DAL",
+        "status": "Out",
+        "reason": "Left knee ACL recovery",
+        "report_time": "2026-10-22T17:00:00-04:00",
+        "retrieved_at": "2026-10-22T21:12:00+00:00",
+        "stale": False,
+        "average_minutes": None,
+        "games_played": 0,
+        "minutes_season": None,
+    }
+    assert result.structured_content["games"] == 4
+
+
+async def test_prior_season_and_missing_minutes_are_limits_with_their_counts(call):
+    result = await call("get_injuries", {"date": SLATE_DATE})
+
+    assert result.structured_content["limits"] == [
+        "Statuses are the official NBA report's own words, not a prediction of who plays.",
+        "2 of 21 entries' minutes are 2025-26 averages, not 2026-27 (under 5 games in 2026-27 so far); state "
+        "the season with those minutes.",
+        "No regular-season minutes are on record for 1 of 21 entries; do not estimate them.",
+    ]
+    assert lines_of(result)[-2:] == [
+        "Limit: 2 of 21 entries' minutes are 2025-26 averages, not 2026-27 (under 5 games in 2026-27 so far); "
+        "state the season with those minutes.",
+        "Limit: No regular-season minutes are on record for 1 of 21 entries; do not estimate them.",
+    ]
+
+
+async def test_the_minutes_text_states_every_structured_value(call):
+    result = await call("get_injuries", {"date": SLATE_DATE})
+
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+    for team in ("BOS", "DAL", "LAL"):
+        scoped = await call("get_injuries", {"date": SLATE_DATE, "team": team})
+        assert missing_from_text(scoped.structured_content, text_of(scoped)) == []
+
+
+async def test_minutes_round_to_one_decimal_and_one_game_is_singular(call):
+    def mutate(body):
+        body["injuries"][0].update(average_minutes=30.46, games_played=1, minutes_season="2025-26")
+
+    result = await call("get_injuries", {"date": DATE}, via=injuries_with(mutate))
+
+    assert result.structured_content["injuries"][0]["average_minutes"] == 30.5
+    assert (
+        f"Brandon Miller (CHA): Out (Right knee soreness); 30.5 min per game over 1 game in 2025-26; {REPORT}."
+        in lines_of(result)
+    )
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_backend_without_the_minutes_fields_reads_as_null_and_says_so(call):
+    result = await call("get_injuries", {"date": DATE})
+
+    assert [
+        (i["average_minutes"], i["games_played"], i["minutes_season"])
+        for i in result.structured_content["injuries"]
+    ] == [(None, None, None)] * 4
+    assert "Limit: No regular-season minutes are on record for 4 of 4 entries; do not estimate them." in (
+        lines_of(result)
+    )
+    assert not any("averages, not" in line for line in lines_of(result))
+
+
+async def test_minutes_from_the_report_dates_own_season_add_no_prior_season_limit(call):
+    def mutate(body):
+        for row in body["injuries"]:
+            row.update(average_minutes=20.0, games_played=40, minutes_season="2025-26")
+
+    result = await call("get_injuries", {"date": DATE}, via=injuries_with(mutate))
+
+    # 2026-04-10 is inside the 2025-26 season, so these are the published season's own minutes.
+    assert result.structured_content["limits"] == [
+        "Statuses are the official NBA report's own words, not a prediction of who plays."
+    ]
+
+
+async def test_the_description_and_reading_lead_with_the_players_who_average_the_most_minutes(
+    server_for, transport
+):
+    from statsplus_mcp.tools import injuries
+
+    tool = next(t for t in await server_for(transport).list_tools() if t.name == "get_injuries")
+
+    assert "regular-season minutes per game" in tool.description
+    assert injuries.READING.startswith(
+        "Reading: lead with the Out, Doubtful and Questionable players who average the most minutes, each "
+        "with his minutes per game, status, reason and report time;"
+    )
+
+
 async def test_stale_entries_are_counted_in_the_limit_and_marked(call):
     def stale(body):
         body["injuries"][2]["stale"] = True
@@ -168,8 +315,8 @@ async def test_stale_entries_are_counted_in_the_limit_and_marked(call):
     result = await call("get_injuries", {"date": DATE}, via=injuries_with(stale))
 
     lines = lines_of(result)
-    assert lines[3] == f"Cade Cunningham (DET): Questionable (Left knee soreness); {REPORT}, stale."
-    assert lines[2] == f"Jalen Duren (DET): Out (Left ankle sprain); {REPORT}."
+    assert lines[3] == f"Cade Cunningham (DET): Questionable (Left knee soreness){NOMIN}; {REPORT}, stale."
+    assert lines[2] == f"Jalen Duren (DET): Out (Left ankle sprain){NOMIN}; {REPORT}."
     assert (
         "Limit: 2 of 4 entries are stale (stale means the game had not started and the stored report was last "
         "retrieved more than 45 minutes ago (one missed 30-minute refresh)); state the retrieved time with "

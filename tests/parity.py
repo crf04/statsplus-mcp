@@ -28,6 +28,8 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "excluded_thin": (r"\({v} low-confidence\b",),
     "live_count": (r"\b{v} live\b",),
     "players": (r"(?<![\d.]){v} players?\b",),
+    # get_injuries: "over 44 games"; a player with no minutes (0 games) says "no regular-season minutes".
+    "games_played": (r"\bover {v} games?\b", r"no regular-season minutes on record"),
     "fit_count": (r"(?<![\d.]){v} opposing players?\b",),
     "last_n": (r"\b[Ll]ast {v}\b",),
     "low": (r"(?<![\d.]){v}-\d+ minutes",),

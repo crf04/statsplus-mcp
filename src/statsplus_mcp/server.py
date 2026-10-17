@@ -758,6 +758,7 @@ def build_server(
             "backtest",
         ),
         (get_on_off, "get_on_off", "On/off splits", on_off.DESCRIPTION, "on-off"),
+        (get_injuries, "get_injuries", "Injury report", injuries.DESCRIPTION, "injuries"),
     ):
         apps.tool(
             resource_uri=f"ui://statsplus/{card}.html",
@@ -766,7 +767,7 @@ def build_server(
             description=description,
             annotations=READ_ONLY,
         )(fn)
-    for card in ("slate", "matchup", "game-logs", "on-off", *FONT_CARDS):
+    for card in ("slate", "matchup", "game-logs", "on-off", "injuries", *FONT_CARDS):
         apps.add_html_resource(
             f"ui://statsplus/{card}.html",
             build_card(card),
@@ -787,7 +788,6 @@ def build_server(
 
     # These three have no card, so they are registered plainly, after the Apps tools (above).
     for fn, name, title, description in (
-        (get_injuries, "get_injuries", "Injury report", injuries.DESCRIPTION),
         (get_rotation, "get_rotation", "Rotation", rotation.DESCRIPTION),
         (
             get_injury_scenarios,

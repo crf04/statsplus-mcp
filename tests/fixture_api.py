@@ -340,24 +340,19 @@ def target_backtests(
 
 
 def _injuries(request: httpx.Request) -> httpx.Response:
-    """`GET /api/injuries?date=&team=`: the fixture report for 2026-04-10, filtered to `team`; any other
+    """`GET /api/injuries?date=&team=`: the fixture reports for 2026-04-10 and 2026-10-22, filtered to `team`; any other
     date has no stored report (`injuries: []`), as the backend answers a date it never collected."""
 
     params = request.url.params
     if "date" not in params:
         message = "The injuries date must use YYYY-MM-DD."
         return httpx.Response(400, json={"error": {"code": "invalid_input", "message": message}})
-    body = load("injuries-2026-04-10.json")
     team = params.get("team")
-    entries = [e for e in body["injuries"] if team is None or e["team"] == team]
-    return httpx.Response(
-        200,
-        json={
-            "date": params["date"],
-            "team": team,
-            "injuries": entries if params["date"] == body["date"] else [],
-        },
-    )
+    date = params["date"]
+    # 2026-10-22 carries the minutes fields (crf04/statsplus-backend#441); 2026-04-10 is a backend without them.
+    stored = load(f"injuries-{date}.json") if date in ("2026-04-10", "2026-10-22") else {"injuries": []}
+    entries = [e for e in stored["injuries"] if team is None or e["team"] == team]
+    return httpx.Response(200, json={"date": date, "team": team, "injuries": entries})
 
 
 def _injury_scenarios(request: httpx.Request) -> httpx.Response:
