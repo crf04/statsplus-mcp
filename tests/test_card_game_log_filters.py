@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from card_js import card_scripts, needs_node, render_card, run_js
-from fixture_api import FixtureTransport, load
+from fixture_api import MIXED_CLOSING_LINES, FixtureTransport, game_logs_with_closing, load
 
 pytestmark = [pytest.mark.anyio, needs_node]
 
@@ -138,3 +138,76 @@ async def test_a_line_far_beyond_the_scale_cannot_hang_the_chart(call):
     expression = '(window.renderCard(input), document.getElementById("chart").innerHTML)'
     svg = run_js(card_scripts("game-logs"), expression, structured)
     assert 0 < svg.count('class="grid"') <= 45
+
+
+# --- crf04/statsplus-mcp#76: games counted against their own closing line --------------------------------
+
+
+def chart_svg(structured) -> str:
+    expression = '(window.renderCard(input), document.getElementById("chart").innerHTML)'
+    return run_js(card_scripts("game-logs"), expression, structured)
+
+
+async def test_the_card_draws_each_games_closing_line_and_counts_the_bars_against_it(call):
+    structured = (
+        await call(
+            "query_game_logs",
+            {"player": "Cade Cunningham"},
+            via=game_logs_with_closing(MIXED_CLOSING_LINES),
+        )
+    ).structured_content
+    html, svg = render_card("game-logs", structured), chart_svg(structured)
+    # Oldest first: 31/30.5 29/25.8 32/28.5 30/31.5 22/22.5 27/25.8 36/33.5 24/26.5 31/25.8 28/28 33/30.5.
+    assert re.findall(r'<rect class="(over|under)"', svg) == [
+        *("over", "over", "over", "under", "under", "over", "over", "under", "over", "under", "over")
+    ]
+    # A tick across every bar: solid on the 8 closing lines, dashed on the 3 season-average games; no single line.
+    assert svg.count('class="tick"') == 8 and svg.count('class="tick avg"') == 3
+    assert 'class="line"' not in svg
+    assert '<div class="k">Over line</div><div class="v">7/11</div>' in html
+    assert '<i class="tick"></i>Closing line <b>DraftKings, FanDuel</b>' in html
+    assert '<i class="dash"></i>Season avg <b>25.8</b> · 3 games' in html
+
+
+async def test_a_closing_line_bar_names_its_line_and_book_in_its_tooltip(call):
+    structured = (
+        await call(
+            "query_game_logs",
+            {"player": "Cade Cunningham"},
+            via=game_logs_with_closing(MIXED_CLOSING_LINES),
+        )
+    ).structured_content
+    svg = chart_svg(structured)
+    assert "(rank not reported): 33.0 PTS, 34.0 MIN, DraftKings closing line 30.5</title>" in svg
+    assert "36.0 PTS, 37.0 MIN, FanDuel closing line 33.5</title>" in svg
+    assert "28.0 PTS, 36.0 MIN, DraftKings closing line 28</title>" in svg
+    # The season-average games carry no line of their own to name.
+    assert svg.count("closing line") == 8
+
+
+async def test_every_game_with_a_closing_line_shows_no_season_average_entry(call):
+    every = {date: (24.5, "draftkings") for date in MIXED_CLOSING_LINES}
+    structured = (
+        await call("query_game_logs", {"player": "Cade Cunningham"}, via=game_logs_with_closing(every))
+    ).structured_content
+    html, svg = render_card("game-logs", structured), chart_svg(structured)
+    assert '<i class="tick"></i>Closing line <b>DraftKings</b>' in html
+    assert "Season avg" not in html
+    assert svg.count('class="tick"') == 11 and 'class="tick avg"' not in svg
+
+
+async def test_one_game_on_the_season_average_reads_game_not_games(call):
+    closing = {**MIXED_CLOSING_LINES, "2026-03-18": (28.5, "draftkings"), "2026-02-09": (26.5, "draftkings")}
+    structured = (
+        await call("query_game_logs", {"player": "Cade Cunningham"}, via=game_logs_with_closing(closing))
+    ).structured_content
+    assert "Season avg <b>25.8</b> · 1 game</span>" in render_card("game-logs", structured)
+
+
+async def test_without_closing_lines_the_card_keeps_its_single_dashed_line(call):
+    structured = (
+        await call("query_game_logs", {"player": "Cade Cunningham"}, via=game_logs_with_closing())
+    ).structured_content
+    svg = chart_svg(structured)
+    assert svg.count('class="line"') == 1 and 'class="tick' not in svg and "closing line" not in svg
+    assert '<i class="dash"></i>Season avg <b>25.8</b></span>' in render_card("game-logs", structured)

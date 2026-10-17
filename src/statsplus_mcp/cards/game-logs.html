@@ -30,9 +30,13 @@
   .chart .over { fill: rgba(var(--up-rgb), 0.8); }
   .chart .under { fill: rgba(var(--down-rgb), 0.72); }
   .chart .line { stroke: var(--amber); stroke-width: 1.5; stroke-dasharray: 6 4; }
+  /* Games counted against their own closing line: a tick across each bar (dashed where the game fell back to the season average). */
+  .chart .tick { stroke: var(--amber); stroke-width: 2.5; }
+  .chart .tick.avg { stroke-width: 1.5; stroke-dasharray: 4 3; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 11px; color: var(--muted); }
   .legend i { display: inline-block; vertical-align: middle; margin-right: 5px; }
   .legend .dash { width: 18px; border-top: 2px dashed var(--amber); }
+  .legend .tick { width: 18px; border-top: 2.5px solid var(--amber); }
   .legend .sw { width: 10px; height: 10px; border-radius: 2px; }
   .legend b { font-family: var(--mono); color: var(--amber); font-weight: 600; }
   .others { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
@@ -62,11 +66,14 @@
   const fmt = (v) => (v === null || v === undefined ? "n/a" : (typeof v === "number" ? v.toFixed(1) : String(v)));
   const fmtChg = (c) => c === null || c === undefined ? "" : `<span class="chg ${c >= 0 ? "up" : "down"}"><span class="${c >= 0 ? "up" : "down"}">${c >= 0 ? "↑" : "↓"} ${Math.abs(c).toFixed(1)}%</span></span>`;
 
+  // `line` is the one line every game is counted against; a game with a closing_line is counted against that.
   function chart(games, stat, line, el) {
-    const { day } = window.sp;
+    const { day, esc } = window.sp;
+    const lineOf = (g) => (g.closing_line ? g.closing_line.value : line);
+    const perGame = games.some((g) => g.closing_line);
     const W = Math.max(280, el.clientWidth || 600), H = 150, L = 26, B = 22, T = 8;
     const vals = games.map((g) => g[stat]).filter((v) => v != null);
-    const top = Math.max(line || 0, ...vals, 1);
+    const top = Math.max(...games.map((g) => lineOf(g) || 0), ...vals, 1);
     let step = top > 20 ? 10 : 5;
     while (top * 1.08 / step > 40) step *= 2; // a bad line can never mean thousands of ticks
     const ymax = Math.ceil((top * 1.08) / step) * step;
@@ -78,26 +85,50 @@
     games.forEach((g, i) => {
       const x = L + slot * i + (slot - bw) / 2, v = g[stat] ?? 0;
       const rank = g.opp_rank != null ? `rank ${g.opp_rank}` : "rank not reported";
-      s += `<rect class="${v > (line || 0) ? "over" : "under"}" x="${x.toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(y(0) - y(v)).toFixed(1)}" rx="3"><title>${day(g.date)} ${g.home ? "vs" : "@"} ${g.opp} (${rank}): ${fmt(g[stat])} ${stat}, ${fmt(g.MIN)} MIN</title></rect>`;
+      const own = g.closing_line ? `, ${esc(g.closing_line.book)} closing line ${g.closing_line.value}` : "";
+      s += `<rect class="${v > (lineOf(g) || 0) ? "over" : "under"}" x="${x.toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(y(0) - y(v)).toFixed(1)}" rx="3"><title>${day(g.date)} ${g.home ? "vs" : "@"} ${g.opp} (${rank}): ${fmt(g[stat])} ${stat}, ${fmt(g.MIN)} MIN${own}</title></rect>`;
       if (i % every === (games.length - 1) % every) {
         const [, mo, dd] = g.date.split("-").map(Number);
         s += `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle">${mo}/${dd}</text>`;
       }
     });
-    if (line != null) s += `<line class="line" x1="${L}" x2="${W}" y1="${y(line)}" y2="${y(line)}"/>`;
+    if (perGame) {
+      games.forEach((g, i) => {
+        const lv = lineOf(g);
+        if (lv == null) return;
+        const x = L + slot * i + (slot - bw) / 2;
+        s += `<line class="tick${g.closing_line ? "" : " avg"}" x1="${(x - 3).toFixed(1)}" x2="${(x + bw + 3).toFixed(1)}" y1="${y(lv)}" y2="${y(lv)}"/>`;
+      });
+    } else if (line != null) s += `<line class="line" x1="${L}" x2="${W}" y1="${y(line)}" y2="${y(line)}"/>`;
     el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${stat} by game against the chart line">${s}</svg>`;
   }
 
   // 2026-03-07 → 3/7/26
   const thru = (iso) => { const [y, m, d] = iso.split("-").map(Number); return `${m}/${d}/${String(y).slice(2)}`; };
 
-  const LINE_SOURCE_LABEL = { season_average: "Season avg", posted_line: "Line", user: "Your line" };
+  const LINE_SOURCE_LABEL = { season_average: "Season avg", posted_line: "Line", user: "Your line", closing: "Closing line" };
   const lineSourceLabel = (source) => LINE_SOURCE_LABEL[source] || source.replace(/_/g, " ");
+
+  // The legend's line entries. Games counted against closing lines get a tick per book list and, for any that fell back, the season average they used.
+  function legendLine(d, line) {
+    const { esc } = window.sp;
+    const label = esc(lineSourceLabel(d.line.source));
+    if (d.line.source !== "closing") {
+      return `<span><i class="dash"></i>${label} <b>${d.line.source === "user" ? String(line) : fmt(line)}</b></span>`;
+    }
+    const n = d.line.season_average_games;
+    const avg = n ? `<span><i class="dash"></i>${esc(lineSourceLabel("season_average"))} <b>${fmt(line)}</b> · ${n} ${n === 1 ? "game" : "games"}</span>` : "";
+    return `<span><i class="tick"></i>${label} <b>${d.line.books.map(esc).join(", ")}</b></span>${avg}`;
+  }
 
   function filterLabel(f) {
     if (f.filter) return f.filter.split(/:\s*/)[1] || f.filter;
     return f.metric;
   }
+
+  // The one line the chart counts games against: the season average the games without a closing line use, when games are counted against closing lines.
+  const chartLine = (d) => d.line.source === "closing" ? d.line.season_average_value
+    : d.display ? d.display.line : (d.season_averages ? d.season_averages[d.chart_stat] : null);
 
   let last = null;
   window.renderCard = function (d) {
@@ -140,7 +171,7 @@
     const sraw = season ? season[stat] : null;
     const p36 = disp ? disp.per36[stat] : null;
     const sp36 = disp ? disp.season_per36[stat] : null;
-    const line = disp ? disp.line : sraw;
+    const line = chartLine(d);
     const over = disp ? disp.over_line : null;
     const overL5 = disp ? disp.over_line_last5 : null;
     const overL10 = disp ? disp.over_line_last10 : null;
@@ -161,7 +192,7 @@
         <div class="metric"><div class="k">${d.line.source === "season_average" ? "Over avg" : "Over line"}</div><div class="v">${over || "n/a"}</div><div class="from">${overPct != null ? fmt(overPct) + "%" : "n/a"} · ${overL5 ? `L<b>${overL5}</b>` : "L5 n/a"}${overL10 === overL5 && overL5 ? "" : ` · ${overL10 ? `L<b>${overL10}</b>` : "L10 n/a"}`}</div></div>
       </div>
       ${chips}
-      <div class="legend"><span><i class="dash"></i>${esc(lineSourceLabel(d.line.source))} <b>${d.line.source === "user" ? String(line) : fmt(line)}</b></span><span><i class="sw" style="background:rgba(var(--up-rgb),.8)"></i>over</span><span><i class="sw" style="background:rgba(var(--down-rgb),.72)"></i>under</span></div>
+      <div class="legend">${legendLine(d, line)}<span><i class="sw" style="background:rgba(var(--up-rgb),.8)"></i>over</span><span><i class="sw" style="background:rgba(var(--down-rgb),.72)"></i>under</span></div>
       <div class="chart" id="chart"></div>
       ${others ? `<div class="others">${others}</div>` : ""}
       <div class="others-note">Filtered vs season, per 36 minutes (MIN per game). Teams: ${a.teams_matched.length ? a.teams_matched.map(esc).join(", ") : "none reported"}.</div>
@@ -174,8 +205,7 @@
     const el = document.getElementById("chart");
     if (last && el && last.games && last.games.length && el.clientWidth !== lastW) {
       lastW = el.clientWidth;
-      const s = last.display ? last.display.line : (last.season_averages ? last.season_averages[last.chart_stat] : null);
-      chart(last.games, last.chart_stat, s, el);
+      chart(last.games, last.chart_stat, chartLine(last), el);
     }
   }).observe(document.body);
 </script>

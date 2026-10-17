@@ -99,6 +99,14 @@ simpler; ask for one only when a number would otherwise be wrong.
   column, following statsplus-frontend `src/targets/statValues.js` and
   `TargetRecord.js`, ported in `tools/backtest_record.py`). Whenever the
   structured data carries it, the text must state it too.
+- **Line priority (crf04/statsplus#180, decided 2026-10-16).** A line the user names counts every game.
+  With none named, a PTS game whose `/games/game_logs` row carries a usable `closing_line` (crf04/statsplus#216)
+  is counted against it and every other game against the season average rounded to 1 decimal. Then
+  `line.source` is `closing`, `line.value` and `display.line` are null (no single line), `line.closing_games`,
+  `line.books` (display names, most games first), `line.season_average_games` and `line.season_average_value`
+  say how many games had a real line, and each game carries its `closing_line`. A closing line is a points
+  line, so another market never uses one, and a returned game set with none (null, absent or malformed) gives
+  exactly the season-average answer. Today's posted line (#180 slice 2) is separate and not built yet.
 - **Text parity.** A tool's text states every value in its structured data. Claude
   reasons from the text, and `tests/parity.py` enforces this. Its one exemption is
   the backend's `provenance` block, carried exactly as received as reproduction metadata

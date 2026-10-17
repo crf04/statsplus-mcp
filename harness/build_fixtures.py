@@ -31,7 +31,16 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from fixture_api import NOW, TODAY, FixtureTransport, full_slate, load, make_api  # noqa: E402
+from fixture_api import (  # noqa: E402
+    MIXED_CLOSING_LINES,
+    NOW,
+    TODAY,
+    FixtureTransport,
+    full_slate,
+    game_logs_with_closing,
+    load,
+    make_api,
+)
 from statsplus_mcp.results import ToolOutput, to_result  # noqa: E402
 from statsplus_mcp.tools import backtest, game_logs, matchup, slate, targets  # noqa: E402
 from statsplus_mcp.tools.game_logs import VsFilter  # noqa: E402
@@ -140,6 +149,13 @@ async def build() -> None:
 
     # A line the user names (crf04/statsplus-mcp#63): legend "Your line", tally "Over line".
     _write("game-logs-user-line.json", await _game_logs_with(None, vs=None, date=None, line=27.5, **common))
+
+    # Games counted against their own closing lines (crf04/statsplus-mcp#76): a tick per bar, legend "Closing line".
+    closing_api = make_api(game_logs_with_closing(MIXED_CLOSING_LINES))
+    _write(
+        "game-logs-closing.json",
+        await game_logs.run(closing_api, today=lambda: TODAY, vs=None, date=None, **common),
+    )
 
     empty_body = {**body, "game_logs": [], "averages": []}
     _write("game-logs-empty.json", await _game_logs_with(empty_body, vs=FILTER, date=DATE, **common))

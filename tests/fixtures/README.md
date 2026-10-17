@@ -61,6 +61,9 @@ Where the documentation left a shape open, the fixtures make these assumptions:
   `PLAYTYPE_RTG`. There is no `WL`, score or plus/minus column. `MATCHUP` reads
   `"DET @ CHA"` or `"DET vs. CHA"`. The rows are sent newest first, and the MCP
   re-sorts them oldest first.
+- Every game-log row carries `closing_line: null`, as the backend always sends it (crf04/statsplus#216):
+  `{value, book}` for a 2025-26 points line it stored, `book` an Odds API key. Tests set it per game with
+  `fixture_api.game_logs_with_closing`; none of the fixture's own rows has one.
 - The test transport serves the game-log body only for a `player_name` that is a
   full name in `players.json` (case-insensitive), and otherwise answers
   `404 resource_not_found`, as the backend does for an unknown player.

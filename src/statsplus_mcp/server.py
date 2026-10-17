@@ -478,7 +478,8 @@ def build_server(
                 le=game_logs.MAX_LINE,
                 allow_inf_nan=False,
                 description="The line to count games over for `market`, 0 to 1000 (a game exactly on it is not over); "
-                "omit to use his season average rounded to 1 decimal.",
+                "omit it and a points game with a stored sportsbook closing line is counted against that line, "
+                "every other game against his season average rounded to 1 decimal.",
             ),
         ] = None,
     ) -> CallToolResult:

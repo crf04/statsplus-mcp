@@ -28,7 +28,8 @@
       "FD_PTS": 55.5,
       "PLAYTYPE_RTG": 108.4,
       "FG2M": 9,
-      "FG2A": 15
+      "FG2A": 15,
+      "closing_line": null
     },
     {
       "GAME_DATE": "2026-03-27",
@@ -58,7 +59,8 @@
       "FD_PTS": 49.9,
       "PLAYTYPE_RTG": 108.4,
       "FG2M": 8,
-      "FG2A": 14
+      "FG2A": 14,
+      "closing_line": null
     },
     {
       "GAME_DATE": "2026-03-18",
@@ -88,7 +90,8 @@
       "FD_PTS": 53.8,
       "PLAYTYPE_RTG": 108.4,
       "FG2M": 8,
-      "FG2A": 14
+      "FG2A": 14,
+      "closing_line": null
     },
     {
       "GAME_DATE": "2026-03-06",
@@ -118,7 +121,8 @@
       "FD_PTS": 43.2,
       "PLAYTYPE_RTG": 108.4,
       "FG2M": 7,
-      "FG2A": 13
+      "FG2A": 13,
+      "closing_line": null
     },
     {
       "GAME_DATE": "2026-02-22",
@@ -148,7 +152,8 @@
       "FD_PTS": 60.6,
       "PLAYTYPE_RTG": 108.4,
       "FG2M": 10,
-      "FG2A": 16
+      "FG2A": 16,
+      "closing_line": null
     },
     {
       "GAME_DATE": "2026-02-09",
@@ -178,7 +183,8 @@
       "FD_PTS": 44.7,
       "PLAYTYPE_RTG": 108.4,
       "FG2M": 8,
-      "FG2A": 14
+      "FG2A": 14,
+      "closing_line": null
     },
     {
       "GAME_DATE": "2026-01-28",
@@ -208,7 +214,8 @@
       "FD_PTS": 43.0,
       "PLAYTYPE_RTG": 108.4,
       "FG2M": 6,
-      "FG2A": 12
+      "FG2A": 12,
+      "closing_line": null
     },
     {
       "GAME_DATE": "2026-01-15",
@@ -238,7 +245,8 @@
       "FD_PTS": 51.9,
       "PLAYTYPE_RTG": 108.4,
       "FG2M": 8,
-      "FG2A": 14
+      "FG2A": 14,
+      "closing_line": null
     },
     {
       "GAME_DATE": "2025-12-30",
@@ -268,7 +276,8 @@
       "FD_PTS": 55.7,
       "PLAYTYPE_RTG": 108.4,
       "FG2M": 8,
-      "FG2A": 14
+      "FG2A": 14,
+      "closing_line": null
     },
     {
       "GAME_DATE": "2025-12-12",
@@ -298,7 +307,8 @@
       "FD_PTS": 47.0,
       "PLAYTYPE_RTG": 108.4,
       "FG2M": 8,
-      "FG2A": 14
+      "FG2A": 14,
+      "closing_line": null
     },
     {
       "GAME_DATE": "2025-11-21",
@@ -328,7 +338,8 @@
       "FD_PTS": 53.2,
       "PLAYTYPE_RTG": 108.4,
       "FG2M": 8,
-      "FG2A": 14
+      "FG2A": 14,
+      "closing_line": null
     }
   ],
   "averages": [
