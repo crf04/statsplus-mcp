@@ -66,8 +66,8 @@ _DESCRIPTION = (
     "`season` is 'YYYY-YY' (default: the date's season, else the current one); `market` picks the charted "
     "stat (default PTS); `line` (0 to 1000) is the number to count that stat's games over (a game exactly on it is not "
     "over; omit it and, when he has a line for that stat in the line day's game, every game is counted over "
-    "that one line, named with its provider and game. `line_date` (YYYY-MM-DD) is that line day: pass it when the question is "
-    "about a specific day's game (a game or Matchup the user named), omit it for today; otherwise each points game is counted against its stored "
+    "that one line, named with its provider and game. `line_date` (YYYY-MM-DD) is that line day (default: the Slate `date`, else today): pass it when the question is "
+    "about a specific day's game (a game or Matchup the user named); otherwise each points game is counted against its stored "
     "closing line and any other game against his season average rounded to 1 decimal). Returns the filters in words with what each ranks, the backend's filtered and "
     "season averages (the season average ignores minutes, location, opponent, teammate, stat and from_date "
     "filters), and "
@@ -301,6 +301,8 @@ async def run(
             line_day = Date.fromisoformat(line_date)
         except ValueError:
             return _error(f"line_date must be a real YYYY-MM-DD date, got {line_date!r}.", "line_date")
+    # A Slate `date` is the day the question is about, so its game's line is the line unless one was named.
+    line_day = line_day or slate_day
     if start and end and start > end:
         return _error("from_date must not be after to_date.", "from_date")
     if not sheet_filters and any(item.row for item in vs or []):

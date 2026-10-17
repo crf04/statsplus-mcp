@@ -497,7 +497,7 @@ def build_server(
             str | None,
             Field(
                 description="YYYY-MM-DD of the game whose line to count over when the question is about a specific "
-                "day's game (a game or Matchup the user named); omit it for today's line."
+                "day's game (a game or Matchup the user named); default: the Slate `date`, else today."
             ),
         ] = None,
     ) -> CallToolResult:

@@ -145,6 +145,15 @@ async def test_line_date_is_forwarded_to_the_backend_only_when_given(call):
     assert dict(second)["line_date"] == "2026-04-10"
 
 
+async def test_the_slate_date_is_the_line_day_unless_one_is_named(call):
+    via = posted()
+    await call("query_game_logs", {**PLAYER, "date": "2026-04-10"}, via=via)
+    await call("query_game_logs", {**PLAYER, "date": "2026-04-10", "line_date": "2026-04-08"}, via=via)
+    first, second = via.game_log_params()
+    assert dict(first)["line_date"] == "2026-04-10"
+    assert dict(second)["line_date"] == "2026-04-08"
+
+
 async def test_a_line_date_that_is_not_a_date_is_refused(call):
     result = await call("query_game_logs", {**PLAYER, "line_date": "April 10"}, via=posted())
     assert result.is_error
