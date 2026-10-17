@@ -446,6 +446,7 @@ async def test_more_than_five_on_the_floor_has_no_comparison_and_says_so(call):
 
     assert via.paths().count("/api/on_off") == 1
     assert result.structured_content["compare"] is None
+    assert missing_from_text(result.structured_content, text_of(result)) == []
     assert (
         "Limit: No comparison: putting every named player on the floor together would be more than 5 players."
         in lines_of(result)
@@ -494,6 +495,31 @@ async def test_a_player_named_twice_counts_once(call, transport):
         [("team", "DEN"), ("season", "2025-26"), ("on[]", "203999")],
     ]
     assert result.structured_content["off"] == ["Nikola Jokić"]
+
+
+async def test_an_unavailable_split_with_too_many_on_still_says_why_there_is_no_comparison(call):
+    via = den_roster_of("Peyton Watson", "Christian Braun")
+    unavailable = load("on-off-den-jokic-off.json") | {
+        "status": "unavailable",
+        "cached_at": None,
+        "players": [],
+    }
+    via.overrides["/on_off"] = lambda r: httpx.Response(200, json=unavailable)
+
+    result = await call(
+        "get_on_off",
+        {
+            "team": "DEN",
+            "on": ["Murray", "Peyton Watson", "Christian Braun"],
+            "off": ["Jokic", "Aaron Gordon", "Jamal Cain"],
+        },
+        via=via,
+    )
+
+    assert (
+        "Limit: No comparison: putting every named player on the floor together would be more than 5 players."
+        in lines_of(result)
+    )
 
 
 async def test_a_stale_comparison_is_stated_next_to_its_numbers(call):

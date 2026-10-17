@@ -225,7 +225,7 @@ def _output(
                 f"Stale: the comparison with {words} is the copy cached at {against['cached_at']}; state that "
                 "date next to its numbers."
             )
-    elif status != "unavailable":
+    else:
         limits.append(
             f"No comparison: putting every named player on the floor together would be more than {MAX_ON} players."
         )

@@ -130,10 +130,15 @@
     const cmp = d.compare;
     const cmpOk = cmp && cmp.status === "ok";
     const sub = [d.team_name || d.team, d.season, "per 36 minutes", "PBPStats on/off"].map(esc).join(" · ");
+    // The comparison's state is said whatever the asked state holds (#229 AC3).
+    const notes = [];
+    if (!cmp) notes.push(`<p class="warn">No comparison: putting every named player on the floor together would be more than 5 players.</p>`);
+    else if (!cmpOk) notes.push(`<p class="warn">The comparison with ${esc(lineup(cmp.on, cmp.off))} is unavailable, so no change is shown.</p>`);
+    else if (cmp.stale) notes.push(`<p class="warn">The comparison is a stale copy cached at ${esc(cmp.cached_at)}.</p>`);
     if (d.status === "unavailable") {
       root.className = "card";
       root.innerHTML = `<div class="head"><div class="title">${esc(title)}</div><div class="brand">CourtAI</div></div>
-        <div class="sub">${sub}</div><div class="notes rule"><p class="warn">On/off splits are unavailable right now: PBPStats could not be reached and no copy is cached.</p></div>${window.sp.asOf(d)}`;
+        <div class="sub">${sub}</div><div class="notes rule"><p class="warn">On/off splits are unavailable right now: PBPStats could not be reached and no copy is cached.</p>${notes.join("")}</div>${window.sp.asOf(d)}`;
       return;
     }
     const all = sorted(d.players);
@@ -144,11 +149,7 @@
     const by = view.col === "minutes" ? `${minsLabel(d).replace("Min", "minutes")}` : view.col === "name" ? "name" : `${view.by === "change" ? "change in" : "per 36"} ${LABEL[view.col]}`;
     const order = view.col === "name" ? (view.dir > 0 ? "A to Z" : "Z to A") : view.dir < 0 ? "high to low" : "low to high";
     const head = `<thead><tr>${th("name", "Teammate")}${th("minutes", minsLabel(d))}${COLS.map(([k, l]) => th(k, l)).join("")}</tr></thead>`;
-    const notes = [];
     if (d.stale) notes.push(`<p class="warn">Stale: PBPStats could not be refreshed, so this is the copy cached at ${esc(d.cached_at)}.</p>`);
-    if (!cmp) notes.push(`<p class="warn">No comparison: putting every named player on the floor together would be more than 5 players.</p>`);
-    else if (!cmpOk) notes.push(`<p class="warn">The comparison with ${esc(lineup(cmp.on, cmp.off))} is unavailable, so no change is shown.</p>`);
-    else if (cmp.stale) notes.push(`<p class="warn">The comparison is a stale copy cached at ${esc(cmp.cached_at)}.</p>`);
     notes.push(`<p>Per 36 from PBPStats' whole-number minutes. Under ${MIN_MINUTES} minutes is too few to lean on: those rows are folded, and a change resting on under ${MIN_MINUTES} comparison minutes is faded.</p>`);
     notes.push(`<p>Off-floor minutes are not games he missed; bench units often face the other team's bench.</p>`);
     root.className = "card";

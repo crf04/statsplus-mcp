@@ -110,12 +110,47 @@ async def test_one_teammate_without_comparison_minutes_shows_a_dash(call):
     assert '<i class="up">+4.5</i>' in html
 
 
-async def test_an_unavailable_split_shows_no_table(call):
+async def test_an_unavailable_split_shows_no_table_but_still_states_its_comparison(call):
     result = await call("get_on_off", JOKIC_OFF)
     data = deepcopy(result.structured_content)
     data.update(status="unavailable", players=[])
+    data["compare"].update(stale=True, cached_at="2026-04-08T18:00:00+00:00")
 
     html = render(data)
 
     assert "<table" not in html
     assert "On/off splits are unavailable right now" in html
+    assert '<p class="warn">The comparison is a stale copy cached at 2026-04-08T18:00:00+00:00.</p>' in html
+
+
+async def test_an_unavailable_comparison_is_said_and_shows_no_change(call):
+    result = await call("get_on_off", JOKIC_OFF)
+    data = deepcopy(result.structured_content)
+    data["compare"]["status"] = "unavailable"
+    for p in data["players"]:
+        p["compare"] = None
+
+    html = render(data)
+
+    assert (
+        '<p class="warn">The comparison with Nikola Jokić on the floor is unavailable, so no change is shown.</p>'
+        in html
+    )
+    assert '<td class="c"><b>25.8</b></td>' in html
+
+
+async def test_a_change_that_rounds_to_zero_reads_plus_minus_zero_and_is_unshaded(call):
+    result = await call("get_on_off", JOKIC_OFF)
+    data = deepcopy(result.structured_content)
+    data["players"][0]["compare"]["per36"]["PTS"] = 25.72  # 25.76 - 25.72 = +0.04
+
+    assert '<td class="c"><b>25.8</b><i class="">±0.0</i></td>' in render(data)
+
+
+async def test_a_teammate_with_nothing_to_sort_by_stays_last_either_way(call):
+    result = await call("get_on_off", JOKIC_OFF)
+    data = deepcopy(result.structured_content)
+    data["players"][0]["compare"] = None  # Murray: no comparison minutes, so no PTS change
+
+    assert names(render(data, 'sortBy("PTS")')) == ["Aaron Gordon", "Jamal Murray"]
+    assert names(render(data, 'sortBy("PTS")', 'sortBy("PTS")')) == ["Aaron Gordon", "Jamal Murray"]
