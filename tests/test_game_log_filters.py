@@ -441,6 +441,12 @@ async def test_stat_bounds_are_sent_exactly_as_given(call, transport):
     assert "Stat filter (his own line): PTS 29.9999999 or fewer." in text_of(result)
 
 
+async def test_usg_pct_filter_sends_the_backend_column_on_a_0_100_scale(call, transport):
+    result = await call("query_game_logs", {**PLAYER, "stats": [{"stat": "USG%", "min": 25, "max": 40}]})
+    assert sent(transport)[1:] == [("self_filters[USG_PCT]", "25,40")]
+    assert result.structured_content["applied"]["stats"][0]["words"] == "USG% 25 to 40 (inclusive)"
+
+
 async def test_explicit_negative_bounds_reach_the_backend(call, transport):
     result = await call("query_game_logs", {**PLAYER, "stats": [{"stat": "FD_PTS", "min": -5, "max": -1}]})
     assert sent(transport)[1:] == [("self_filters[FD_PTS]", "-5,-1")]
