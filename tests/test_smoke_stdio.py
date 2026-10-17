@@ -6,6 +6,7 @@ import os
 import sys
 from pathlib import Path
 
+import anyio
 import pytest
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
@@ -85,33 +86,52 @@ async def test_stdio_lists_tools_and_resource_and_calls_a_tool(apps):
         assert (result.structured_content is not None) == apps
 
 
-@pytest.mark.parametrize("name", list(CARD_TOOLS))
-async def test_card_tool_carries_a_ui_resource_uri(name):
-    uri, _ = CARD_TOOLS[name]
-    async with Client(params(), extensions=[APPS]) as client:
-        tools = {t.name: t for t in (await client.list_tools()).tools}
-        assert tools[name].meta["ui"]["resourceUri"] == uri
+@pytest.fixture(scope="module")
+def apps_listing():
+    """One fresh server, listed and read once for the card-shape tests below.
+
+    Those tests only list tools and read card resources: they call no tool, so the server's
+    per-uid limiter and Slate/Matchup cache are never touched and nothing can leak between them.
+    Every test that calls a tool starts its own server.
+    """
+
+    async def collect():
+        async with Client(params(), extensions=[APPS]) as client:
+            tools = {t.name: t for t in (await client.list_tools()).tools}
+            listed = {str(r.uri): r for r in (await client.list_resources()).resources}
+            contents = {}
+            for uri, _ in CARD_TOOLS.values():
+                contents[uri] = (await client.read_resource(uri)).contents[0]
+            return tools, listed, contents
+
+    return anyio.run(collect, backend="asyncio")
 
 
 @pytest.mark.parametrize("name", list(CARD_TOOLS))
-async def test_card_resource_is_mcp_app_html_with_identical_meta_on_list_and_read(name):
+def test_card_tool_carries_a_ui_resource_uri(name, apps_listing):
     uri, _ = CARD_TOOLS[name]
-    async with Client(params(), extensions=[APPS]) as client:
-        listed = {str(r.uri): r for r in (await client.list_resources()).resources}
-        assert uri in listed
-        content = (await client.read_resource(uri)).contents[0]
-        assert content.mime_type == APP_MIME_TYPE
-        assert listed[uri].meta == content.meta
-        assert content.meta["ui"]["prefersBorder"] is True
-        assert "<title>" in content.text and "/*SHARED_CSS*/" not in content.text
-        # The bridge (ui/initialize handshake, size-changed reporting) must be inlined too,
-        # not just the shared CSS: a card missing it never completes the host handshake.
-        assert "/*BRIDGE_JS*/" not in content.text
-        assert "ui/initialize" in content.text
-        assert "/*RECORD_JS*/" not in content.text and "/*RECORD_CSS*/" not in content.text
-        # Only the two record cards load a web font, and they declare where it comes from.
-        assert content.meta["ui"].get("csp") == (FONT_ORIGINS if name in RECORD_CARDS else None)
-        assert ("fonts.googleapis.com" in content.text) == (name in RECORD_CARDS)
+    tools, _, _ = apps_listing
+    assert tools[name].meta["ui"]["resourceUri"] == uri
+
+
+@pytest.mark.parametrize("name", list(CARD_TOOLS))
+def test_card_resource_is_mcp_app_html_with_identical_meta_on_list_and_read(name, apps_listing):
+    uri, _ = CARD_TOOLS[name]
+    _, listed, contents = apps_listing
+    assert uri in listed
+    content = contents[uri]
+    assert content.mime_type == APP_MIME_TYPE
+    assert listed[uri].meta == content.meta
+    assert content.meta["ui"]["prefersBorder"] is True
+    assert "<title>" in content.text and "/*SHARED_CSS*/" not in content.text
+    # The bridge (ui/initialize handshake, size-changed reporting) must be inlined too,
+    # not just the shared CSS: a card missing it never completes the host handshake.
+    assert "/*BRIDGE_JS*/" not in content.text
+    assert "ui/initialize" in content.text
+    assert "/*RECORD_JS*/" not in content.text and "/*RECORD_CSS*/" not in content.text
+    # Only the two record cards load a web font, and they declare where it comes from.
+    assert content.meta["ui"].get("csp") == (FONT_ORIGINS if name in RECORD_CARDS else None)
+    assert ("fonts.googleapis.com" in content.text) == (name in RECORD_CARDS)
 
 
 @pytest.mark.parametrize("apps", [True, False])
