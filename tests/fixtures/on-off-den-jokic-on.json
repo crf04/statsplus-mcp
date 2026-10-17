@@ -3,13 +3,93 @@
   "source": "pbpstats",
   "team": "DEN",
   "season": "2025-26",
-  "on": [203999],
+  "on": [
+    203999
+  ],
   "off": [],
   "cached_at": "2026-04-10T18:05:00+00:00",
   "stale": false,
   "players": [
-    {"player_id": 203999, "name": "Nikola Jokić", "minutes": 2210, "possessions": 4450, "usage": 30.11, "totals": {"pts": 1611, "reb": 768, "ast": 590, "fg3m": 120, "fga": 1150}, "per36": {"pts": 26.24, "reb": 12.51, "ast": 9.61, "fg3m": 1.95, "fga": 18.73}},
-    {"player_id": 1627750, "name": "Jamal Murray", "minutes": 1702, "possessions": 3420, "usage": 25.08, "totals": {"pts": 1003, "reb": 189, "ast": 302, "fg3m": 140, "fga": 790}, "per36": {"pts": 21.22, "reb": 4.0, "ast": 6.39, "fg3m": 2.96, "fga": 16.71}},
-    {"player_id": 203932, "name": "Aaron Gordon", "minutes": 1388, "possessions": 2790, "usage": 17.02, "totals": {"pts": 650, "reb": 270, "ast": 140, "fg3m": 60, "fga": 470}, "per36": {"pts": 16.86, "reb": 7.0, "ast": 3.63, "fg3m": 1.56, "fga": 12.19}}
+    {
+      "player_id": 203999,
+      "name": "Nikola Jokić",
+      "minutes": 2210,
+      "possessions": 4450,
+      "usage": 30.11,
+      "totals": {
+        "pts": 1611,
+        "reb": 768,
+        "ast": 590,
+        "fg3m": 120,
+        "fga": 1150,
+        "fg3a": 205,
+        "tov": 160,
+        "fta": 330
+      },
+      "per36": {
+        "pts": 26.24,
+        "reb": 12.51,
+        "ast": 9.61,
+        "fg3m": 1.95,
+        "fga": 18.73,
+        "fg3a": 3.34,
+        "tov": 2.61,
+        "fta": 5.38
+      }
+    },
+    {
+      "player_id": 1627750,
+      "name": "Jamal Murray",
+      "minutes": 1702,
+      "possessions": 3420,
+      "usage": 25.08,
+      "totals": {
+        "pts": 1003,
+        "reb": 189,
+        "ast": 302,
+        "fg3m": 140,
+        "fga": 790,
+        "fg3a": 386,
+        "tov": 105,
+        "fta": 190
+      },
+      "per36": {
+        "pts": 21.22,
+        "reb": 4.0,
+        "ast": 6.39,
+        "fg3m": 2.96,
+        "fga": 16.71,
+        "fg3a": 8.16,
+        "tov": 2.22,
+        "fta": 4.02
+      }
+    },
+    {
+      "player_id": 203932,
+      "name": "Aaron Gordon",
+      "minutes": 1388,
+      "possessions": 2790,
+      "usage": 17.02,
+      "totals": {
+        "pts": 650,
+        "reb": 270,
+        "ast": 140,
+        "fg3m": 60,
+        "fga": 470,
+        "fg3a": 150,
+        "tov": 60,
+        "fta": 110
+      },
+      "per36": {
+        "pts": 16.86,
+        "reb": 7.0,
+        "ast": 3.63,
+        "fg3m": 1.56,
+        "fga": 12.19,
+        "fg3a": 3.89,
+        "tov": 1.56,
+        "fta": 2.85
+      }
+    }
   ]
 }

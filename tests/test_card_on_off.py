@@ -24,7 +24,7 @@ def render(structured: dict, *steps: str) -> str:
 
 
 def names(html: str) -> list[str]:
-    return re.findall(r'<span class="full">([^<]+)</span>', html)
+    return re.findall(r'<td class="nm" title="[^"]*"><span class="full">([^<]+)</span>', html)
 
 
 async def test_each_cell_is_the_asked_rate_over_its_change_shaded_by_size(call):
@@ -41,8 +41,28 @@ async def test_each_cell_is_the_asked_rate_over_its_change_shaded_by_size(call):
         '<td class="c" style="background:rgba(var(--up-rgb), 0.100)"><b>25.8</b><i class="up">+4.5</i></td>'
         in html
     )
-    # Murray 3PM: 2.85 against 2.96, a change under 5% of the comparison: unshaded but still signed.
-    assert '<td class="c"><b>2.9</b><i class="down">−0.1</i></td>' in html
+    # The stat columns: 3PA replaced 3PM, and TOV and FTA were added (crf04/statsplus#229 follow-up).
+    assert [h for h in re.findall(r'data-sort="([^"]+)"', html)][:9] == [
+        "name",
+        "minutes",
+        "usage",
+        "PTS",
+        "REB",
+        "AST",
+        "3PA",
+        "TOV",
+        "FTA",
+    ]
+    # Murray TOV: 3.35 against 2.22, +1.13 over the 2.22 comparison, shaded green (more is favourable for TOV).
+    assert (
+        '<td class="c" style="background:rgba(var(--up-rgb), 0.238)"><b>3.4</b><i class="up">+1.1</i></td>'
+        in html
+    )
+    # Murray 3PA: 6.74 against 8.16, fewer attempts with Jokić off.
+    assert (
+        '<td class="c" style="background:rgba(var(--down-rgb), 0.081)"><b>6.7</b><i class="down">−1.4</i></td>'
+        in html
+    )
     # Usage is a column like the rates: 18.4 against 17.02.
     assert (
         '<td class="c" style="background:rgba(var(--up-rgb), 0.038)"><b>18.4</b><i class="up">+1.4</i></td>'
@@ -57,13 +77,13 @@ async def test_headers_sort_by_change_or_by_rate_and_a_second_tap_flips(call):
 
     assert names(render(data)) == ["Jamal Murray", "Aaron Gordon"]  # default: most minutes first
     assert "minutes off, high to low" in render(data)
-    # 3PM by change: Gordon +0.47 beats Murray -0.11; by rate Murray's 2.85 beats Gordon's 2.03.
-    assert names(render(data, 'sortBy("3PM")')) == ["Aaron Gordon", "Jamal Murray"]
-    assert "change in 3PM, high to low" in render(data, 'sortBy("3PM")')
-    assert names(render(data, 'sortBy("3PM")', 'rankBy("rate")')) == ["Jamal Murray", "Aaron Gordon"]
-    flipped = render(data, 'sortBy("3PM")', 'sortBy("3PM")')
+    # 3PA by change: Gordon +1.79 beats Murray -1.42; by rate Murray's 6.74 beats Gordon's 5.68.
+    assert names(render(data, 'sortBy("3PA")')) == ["Aaron Gordon", "Jamal Murray"]
+    assert "change in 3PA, high to low" in render(data, 'sortBy("3PA")')
+    assert names(render(data, 'sortBy("3PA")', 'rankBy("rate")')) == ["Jamal Murray", "Aaron Gordon"]
+    flipped = render(data, 'sortBy("3PA")', 'sortBy("3PA")')
     assert names(flipped) == ["Jamal Murray", "Aaron Gordon"]
-    assert "change in 3PM, low to high" in flipped
+    assert "change in 3PA, low to high" in flipped
     assert names(render(data, 'sortBy("name")')) == ["Aaron Gordon", "Jamal Murray"]
 
 
@@ -154,3 +174,13 @@ async def test_a_teammate_with_nothing_to_sort_by_stays_last_either_way(call):
 
     assert names(render(data, 'sortBy("PTS")')) == ["Aaron Gordon", "Jamal Murray"]
     assert names(render(data, 'sortBy("PTS")', 'sortBy("PTS")')) == ["Aaron Gordon", "Jamal Murray"]
+
+
+async def test_a_phone_shows_surnames_and_initials_only_when_two_share_one(call):
+    result = await call("get_on_off", JOKIC_OFF)
+    data = deepcopy(result.structured_content)
+
+    assert '<span class="short">Murray</span>' in render(data)
+    data["players"][1]["name"] = "Aaron Murray"
+    html = render(data)
+    assert '<span class="short">J. Murray</span>' in html and '<span class="short">A. Murray</span>' in html
