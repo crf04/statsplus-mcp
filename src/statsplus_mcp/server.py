@@ -470,7 +470,7 @@ def build_server(
             list[game_logs.StatFilter] | None,
             Field(
                 description="Ranges on his own stat line; keep only games where every one holds, e.g. "
-                "[{stat: 'PTS', min: 30}] = 30+ points. Inclusive; FG_PCT is a 0-1 fraction."
+                "[{stat: 'PTS', min: 30}] = 30+ points. Inclusive; FG_PCT is a 0-1 fraction; USG% is PBPStats usage on a 0-100 scale."
             ),
         ] = None,
         from_date: Annotated[
