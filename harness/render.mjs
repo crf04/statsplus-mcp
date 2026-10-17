@@ -24,6 +24,7 @@ const edges = [
   { ...loadFixture("game-logs", "game-logs-namesake"), name: "game-logs-namesake" },
   { ...loadFixture("game-logs", "game-logs-user-line"), name: "game-logs-user-line" },
   { ...loadFixture("game-logs", "game-logs-closing"), name: "game-logs-closing" },
+  { ...loadFixture("game-logs", "game-logs-posted-line"), name: "game-logs-posted-line" },
   ...["slate", "matchup", "game-logs"].flatMap((card) =>
     ["fresh", "stale", "unavailable"].map((s) => ({ ...loadFixture(card, `${card}-as-of-${s}`), name: `${card}-as-of-${s}` }))
   ),

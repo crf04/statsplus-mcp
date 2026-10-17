@@ -113,6 +113,11 @@
   function legendLine(d, line) {
     const { esc } = window.sp;
     const label = esc(lineSourceLabel(d.line.source));
+    if (d.line.source === "posted_line") {
+      const game = [d.line.matchup, d.line.game_date].find(Boolean);
+      const parts = [`${esc(d.line.label || "Today's line")} <b>${fmt(line)}</b>`, d.line.provider, game].filter(Boolean).map((x, i) => (i === 0 ? x : esc(x)));
+      return `<span><i class="dash"></i>${parts.join(" · ")}</span>`;
+    }
     if (d.line.source !== "closing") {
       return `<span><i class="dash"></i>${label} <b>${d.line.source === "user" ? String(line) : fmt(line)}</b></span>`;
     }

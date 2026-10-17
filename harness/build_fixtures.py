@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from fixture_api import (  # noqa: E402
     MIXED_CLOSING_LINES,
     NOW,
+    POSTED_LINE,
     TODAY,
     FixtureTransport,
     full_slate,
@@ -161,6 +162,13 @@ async def build() -> None:
     _write(
         "game-logs-closing.json",
         await game_logs.run(closing_api, today=lambda: TODAY, vs=None, date=None, **common),
+    )
+
+    # Today's posted line (crf04/statsplus#238): one line across every bar, no closing ticks.
+    posted_api = make_api(game_logs_with_closing(MIXED_CLOSING_LINES, posted_line=POSTED_LINE))
+    _write(
+        "game-logs-posted-line.json",
+        await game_logs.run(posted_api, today=lambda: TODAY, vs=None, date=None, **common),
     )
 
     empty_body = {**body, "game_logs": [], "averages": []}

@@ -489,8 +489,15 @@ def build_server(
                 le=game_logs.MAX_LINE,
                 allow_inf_nan=False,
                 description="The line to count games over for `market`, 0 to 1000 (a game exactly on it is not over); "
-                "omit it and a points game with a stored sportsbook closing line is counted against that line, "
-                "every other game against his season average rounded to 1 decimal.",
+                "omit it and the line day's line for `market` is used when there is one, else a points game "
+                "with a stored sportsbook closing line is counted against that line, every other game against his season average rounded to 1 decimal.",
+            ),
+        ] = None,
+        line_date: Annotated[
+            str | None,
+            Field(
+                description="YYYY-MM-DD of the game whose line to count over when the question is about a specific "
+                "day's game (a game or Matchup the user named); omit it for today's line."
             ),
         ] = None,
     ) -> CallToolResult:
@@ -517,6 +524,7 @@ def build_server(
                 from_date=from_date,
                 to_date=to_date,
                 line=line,
+                line_date=line_date,
             )
 
         return await call(
@@ -539,6 +547,7 @@ def build_server(
                 "from_date": from_date,
                 "to_date": to_date,
                 "line": line,
+                "line_date": line_date,
             },
             work=work,
         )
