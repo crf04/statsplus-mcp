@@ -258,9 +258,10 @@ class FixtureTransport(httpx.AsyncBaseTransport):
 #   2026-01-15   30  DraftKings 31.5     31.5             no
 #   2025-12-30   32  DraftKings 28.5     28.5             yes
 #   2025-12-12   29  none                25.8             yes
-#   2025-11-21   31  DraftKings 30.5     30.5             yes
+#   2025-11-21   31  DraftKings 32.5     32.5             no
 #
-# Over: 7 of 11. Newest 5: 3 of 5; newest 10: 6 of 10. Against the season average alone it is 9 of 11.
+# Over: 6 of 11. Newest 5: 3 of 5, oldest 5: 2 of 5; newest 10: 6 of 10, oldest 10: 5 of 10. Against the
+# season average alone it is 9 of 11.
 MIXED_CLOSING_LINES = {
     "2026-04-12": (30.5, "draftkings"),
     "2026-03-27": (28.0, "draftkings"),
@@ -272,7 +273,7 @@ MIXED_CLOSING_LINES = {
     "2026-01-15": (31.5, "draftkings"),
     "2025-12-30": (28.5, "draftkings"),
     "2025-12-12": None,
-    "2025-11-21": (30.5, "draftkings"),
+    "2025-11-21": (32.5, "draftkings"),
 }
 
 
@@ -283,6 +284,7 @@ def game_logs_with_closing(
     drop_key: bool = False,
     games: int | None = None,
     season_average: bool = True,
+    season_pts: float | None = None,
 ) -> FixtureTransport:
     """The Cade Cunningham logs where each game's `closing_line` is `closing[date]` (None: null), or
     `every_row` on all of them; `drop_key` removes the key as a backend before #216 did."""
@@ -301,6 +303,8 @@ def game_logs_with_closing(
     body = {**body, "game_logs": rows}
     if games == 0:
         body["averages"] = []
+    if season_pts is not None:
+        body["season_averages"] = [{**body["season_averages"][0], "PTS": season_pts}]
     if not season_average:
         body = {**body, "season_averages": [], "season_game_count": 0}
     return FixtureTransport({"/games/game_logs": lambda r: httpx.Response(200, json=body)})

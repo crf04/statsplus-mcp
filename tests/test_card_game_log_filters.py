@@ -157,14 +157,14 @@ async def test_the_card_draws_each_games_closing_line_and_counts_the_bars_agains
         )
     ).structured_content
     html, svg = render_card("game-logs", structured), chart_svg(structured)
-    # Oldest first: 31/30.5 29/25.8 32/28.5 30/31.5 22/22.5 27/25.8 36/33.5 24/26.5 31/25.8 28/28 33/30.5.
+    # Oldest first: 31/32.5 29/25.8 32/28.5 30/31.5 22/22.5 27/25.8 36/33.5 24/26.5 31/25.8 28/28 33/30.5.
     assert re.findall(r'<rect class="(over|under)"', svg) == [
-        *("over", "over", "over", "under", "under", "over", "over", "under", "over", "under", "over")
+        *("under", "over", "over", "under", "under", "over", "over", "under", "over", "under", "over")
     ]
     # A tick across every bar: solid on the 8 closing lines, dashed on the 3 season-average games; no single line.
     assert svg.count('class="tick"') == 8 and svg.count('class="tick avg"') == 3
     assert 'class="line"' not in svg
-    assert '<div class="k">Over line</div><div class="v">7/11</div>' in html
+    assert '<div class="k">Over line</div><div class="v">6/11</div>' in html
     assert '<i class="tick"></i>Closing line <b>DraftKings, FanDuel</b>' in html
     assert '<i class="dash"></i>Season avg <b>25.8</b> · 3 games' in html
 
@@ -211,3 +211,84 @@ async def test_without_closing_lines_the_card_keeps_its_single_dashed_line(call)
     svg = chart_svg(structured)
     assert svg.count('class="line"') == 1 and 'class="tick' not in svg and "closing line" not in svg
     assert '<i class="dash"></i>Season avg <b>25.8</b></span>' in render_card("game-logs", structured)
+
+
+# The chart is 150 high with 8 above and 22 below its plot, so a value v sits at y = 128 - 120 * v / ymax, and
+# the highest value here (36 points) gives ymax 40.
+CLOSING_TICK = r'<line class="tick( avg)?" x1="[\d.]+" x2="[\d.]+" y1="([\d.]+)"'
+
+
+def ticks(svg: str) -> list[tuple[bool, float]]:
+    """(fell back to the season average, y) of each tick, oldest game first."""
+
+    return [(bool(avg), float(y)) for avg, y in re.findall(CLOSING_TICK, svg)]
+
+
+async def test_each_tick_sits_at_its_own_games_line(call):
+    structured = (
+        await call(
+            "query_game_logs",
+            {"player": "Cade Cunningham"},
+            via=game_logs_with_closing(MIXED_CLOSING_LINES),
+        )
+    ).structured_content
+    # Oldest first: 32.5, 25.8 (average), 28.5, 31.5, 22.5, 25.8 (average), 33.5, 26.5, 25.8 (average), 28, 30.5.
+    expected = [
+        (False, 128 - 3 * 32.5),
+        (True, 128 - 3 * 25.8),
+        (False, 128 - 3 * 28.5),
+        (False, 128 - 3 * 31.5),
+        (False, 128 - 3 * 22.5),
+        (True, 128 - 3 * 25.8),
+        (False, 128 - 3 * 33.5),
+        (False, 128 - 3 * 26.5),
+        (True, 128 - 3 * 25.8),
+        (False, 128 - 3 * 28),
+        (False, 128 - 3 * 30.5),
+    ]
+    assert [(avg, pytest.approx(y)) for avg, y in ticks(chart_svg(structured))] == expected
+
+
+async def test_a_closing_line_above_every_score_widens_the_chart_to_hold_it(call):
+    closing = {**MIXED_CLOSING_LINES, "2026-01-28": (60.5, "draftkings")}
+    structured = (
+        await call("query_game_logs", {"player": "Cade Cunningham"}, via=game_logs_with_closing(closing))
+    ).structured_content
+    svg = chart_svg(structured)
+    # 60.5 needs the axis to reach 70 (step 10, top x 1.08 rounded up); the scores alone stop at 40.
+    assert ">70</text>" in svg
+    assert (False, pytest.approx(128 - 120 * 60.5 / 70)) in [(a, pytest.approx(y)) for a, y in ticks(svg)]
+
+
+async def test_a_resize_redraws_the_ticks_and_the_bars_against_the_same_lines(call):
+    structured = (
+        await call(
+            "query_game_logs",
+            {"player": "Cade Cunningham"},
+            via=game_logs_with_closing(MIXED_CLOSING_LINES),
+        )
+    ).structured_content
+    # The card builds its observer before the bridge does, so the first callback captured is the card's.
+    capture = (
+        "globalThis.ResizeObserver = class { constructor(cb) { globalThis.resized ??= cb; } observe() {} };"
+    )
+    expression = (
+        'window.renderCard(input), document.getElementById("chart").innerHTML = "", globalThis.resized(), '
+        'document.getElementById("chart").innerHTML'
+    )
+    redrawn = run_js([capture, *card_scripts("game-logs")], f"({expression})", structured)
+    assert redrawn == chart_svg(structured)
+    assert redrawn.count('class="tick avg"') == 3 and redrawn.count('class="tick"') == 8
+
+
+async def test_a_season_average_game_is_counted_against_the_rounded_average(call):
+    # 26.96 rounds to 27.0: the 27-point game without a closing line is not over 27.0 (it is over 26.96).
+    data = (
+        await call(
+            "query_game_logs",
+            {"player": "Cade Cunningham"},
+            via=game_logs_with_closing(MIXED_CLOSING_LINES, season_pts=26.96),
+        )
+    ).structured_content
+    assert data["line"]["season_average_value"] == 27.0
+    assert data["display"]["over_line"] == "5/11"

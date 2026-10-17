@@ -33,7 +33,7 @@ async def test_each_game_with_a_closing_line_counts_against_its_own_and_the_rest
     result = await call("query_game_logs", PLAYER, via=game_logs_with_closing(MIXED_CLOSING_LINES))
     data = result.structured_content
     disp = data["display"]
-    assert (disp["over_line"], disp["over_line_pct"]) == ("7/11", 63.6)
+    assert (disp["over_line"], disp["over_line_pct"]) == ("6/11", 54.5)
     assert (disp["over_line_last5"], disp["over_line_last10"]) == ("3/5", "6/10")
     assert data["line"] == {
         "source": "closing",
@@ -57,7 +57,7 @@ async def test_the_games_carry_the_line_they_were_counted_against(call):
     ).structured_content
     # Oldest first.
     assert [(g["date"], g["closing_line"]) for g in data["games"]][:4] == [
-        ("2025-11-21", {"value": 30.5, "book": "DraftKings"}),
+        ("2025-11-21", {"value": 32.5, "book": "DraftKings"}),
         ("2025-12-12", None),
         ("2025-12-30", {"value": 28.5, "book": "DraftKings"}),
         ("2026-01-15", {"value": 31.5, "book": "DraftKings"}),
@@ -70,8 +70,8 @@ async def test_the_hit_rate_sentence_names_the_book_and_how_many_games_had_a_rea
     assert hit_rate_sentence(result) == (
         "Chart stat PTS; line source closing: No line was named, so each game with a stored closing points "
         "line is counted against its own line and each game without one against his season average rounded "
-        "to 1 decimal, as the web app draws it. PTS over his DraftKings and FanDuel closing lines in 7/11 "
-        "games (63.6%), last 5 3/5, last 10 6/10; 8 of the 11 games had a closing line and 3 had none, "
+        "to 1 decimal, as the web app draws it. PTS over his DraftKings and FanDuel closing lines in 6/11 "
+        "games (54.5%), last 5 3/5, last 10 6/10; 8 of the 11 games had a closing line and 3 had none, "
         "counted against his 25.8 season average (strictly greater: a game exactly on its line is not "
         "over; a game with no reported PTS counts as under its line and still counts as a game, matching "
         "the web app)."
