@@ -1,0 +1,54 @@
+{
+  "slate_date": "2026-03-30",
+  "freshness": {
+    "schedule": {
+      "status": "fresh",
+      "retrieved_at": "2026-04-11T04:10:00+00:00"
+    },
+    "pool": {
+      "state": "missing",
+      "observed_at": null,
+      "status": "unavailable",
+      "retrieved_at": null,
+      "providers": {
+        "prizepicks": {
+          "status": "missing",
+          "retrieved_at": null
+        },
+        "underdog": {
+          "status": "missing",
+          "retrieved_at": null
+        }
+      }
+    }
+  },
+  "games": [
+    {
+      "game_id": "0022501097",
+      "away_team": {
+        "team_id": 1610612765,
+        "tricode": "DET",
+        "name": "Detroit Pistons",
+        "targetable_player_count": 0
+      },
+      "home_team": {
+        "team_id": 1610612760,
+        "tricode": "OKC",
+        "name": "Oklahoma City Thunder",
+        "targetable_player_count": 0
+      },
+      "scheduled_at": "2026-03-30T23:00:00+00:00",
+      "status": {
+        "state": "final",
+        "label": "Final"
+      },
+      "classification": null,
+      "preseason": false,
+      "projection_state": {
+        "state": "missing",
+        "observed_at": null
+      },
+      "injury_counts": null
+    }
+  ]
+}

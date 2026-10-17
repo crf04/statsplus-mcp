@@ -25,6 +25,7 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "rank_in_base": (r"\(#{v} in ",),
     "game_count": (r"\b{v} games\b",),
     "games": (r"(?<![\d.]){v} games?\b",),
+    "periods": (r"(?<![\d.]){v} periods\b",),
     "excluded_thin": (r"\({v} low-confidence\b",),
     "live_count": (r"\b{v} live\b",),
     "players": (r"(?<![\d.]){v} players?\b",),

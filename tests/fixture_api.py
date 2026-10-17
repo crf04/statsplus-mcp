@@ -134,7 +134,9 @@ class FixtureTransport(httpx.AsyncBaseTransport):
                 if response is not None:
                     return response
         if path == "/games/slate":
-            return httpx.Response(200, json=load("slate-2026-04-10.json"))
+            # 2026-03-30 is DET @ OKC in overtime; any other date is the 2026-04-10 Slate.
+            day = "2026-03-30" if request.url.params.get("date") == "2026-03-30" else "2026-04-10"
+            return httpx.Response(200, json=load(f"slate-{day}.json"))
         if path == "/games/matchup":
             game_id = request.url.params["game_id"]
             if game_id in self.matchups:
@@ -443,7 +445,11 @@ ROTATION_PLAYERS = {
 
 
 def _rotation(request: httpx.Request) -> httpx.Response:
-    """`GET /api/games/rotation` (crf04/statsplus#223): exactly one of `player_name` or `team`.
+    """`GET /api/games/rotation` (crf04/statsplus#223): exactly one of `player_name`, `team` or `game_id`.
+
+    `game_id` (crf04/statsplus-backend#445, crf04/statsplus#233) reads one game's rotation: the fixtures
+    hold the Slate's DET @ CHA (0022501151, 2026-04-10) and DET @ OKC in overtime (0022501097,
+    2026-03-30); any other id is `404 no_rotation_data`, and `last_n` or `season` with it is a 400.
 
     The fixtures hold Ausar Thompson, Ron Holland II (a DNP in his recent games) and the Pistons in
     2025-26. `Jalen Williams` is a namesake (DEN and OKC) until narrowed by `player_team`; any other
@@ -459,6 +465,16 @@ def _rotation(request: httpx.Request) -> httpx.Response:
             error["details"] = details
         return httpx.Response(400, json={"error": error})
 
+    if "game_id" in params:
+        if len({"game_id", "player_name", "team", "player_team"} & set(params)) > 1 or {
+            "last_n",
+            "season",
+        } & set(params):
+            return invalid("game_id cannot be combined with another selector, last_n or season.")
+        file = FIXTURES / f"rotation-game-{params['game_id']}.json"
+        if not file.exists():
+            return httpx.Response(404, json=load("rotation-real-404-season.json"))
+        return httpx.Response(200, json=load(file.name))
     if ("player_name" in params) == ("team" in params):
         return invalid("Pass exactly one of player_name or team.")
     if "player_team" in params and "player_name" not in params:

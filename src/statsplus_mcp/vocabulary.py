@@ -586,7 +586,10 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         " box scores (get_rotation). **Recent** is up to his current team's last N games that list him on the box"
         " score (games before a trade do not count; a listed game he missed counts as 0 minutes); **season** is all his stored games. **Started** = box-score starter;"
         " **closed** = on court at the end of the fourth quarter; a **stint** is one stretch on court, from"
-        " the period and clock he came in to those he went out.",
+        " the period and clock he came in to those he went out. The **game view** (`game` + `date`) is one game's"
+        " rotation for both teams, away first: each player who played with his stints on a whole-game timeline"
+        " (Q1-Q4 720 s each, each OT 300 s), starters first and then by minutes, and the players who did not"
+        " play (**DNP**) counted and named.",
         "- **Thin**: a game-log or Backtest sample with too few games to lean on.",
         "- **Target**: a user's saved opponent plus Qualifiers (Diet share thresholds). A player who meets"
         " every Qualifier is a **Fit**.",

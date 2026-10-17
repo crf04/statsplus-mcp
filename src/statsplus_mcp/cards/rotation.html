@@ -1,0 +1,143 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CourtAI Rotation card</title>
+<style>
+/*SHARED_CSS*/
+  /* get_rotation for one game (crf04/statsplus#233, crf04/statsplus-mcp#87), ported from the prototype on
+     crf04/statsplus `evidence/rotation-card-prototype` (variant g): wider than 520px the card is C, the two
+     teams side by side in dense rows; 520px or narrower it is D, the teams stacked with players under
+     10 minutes folded. The width is the card's own (the host's iframe), so the breakpoint is a media query. */
+  .team { margin-top: 10px; }
+  .team h3 { margin: 0 0 2px; font-size: 12px; font-weight: 600; display: flex; justify-content: space-between; }
+  .team h3 span { color: var(--faint); font-weight: 400; font-size: 11px; }
+  .axis, .row { display: grid; grid-template-columns: var(--name-w, 140px) 1fr 36px; align-items: center; column-gap: 8px; }
+  .axis { font-size: 10px; color: var(--faint); height: 14px; }
+  .ticks { position: relative; height: 100%; }
+  .ticks span { position: absolute; transform: translateX(-50%); top: 1px; }
+  .row { height: var(--row-h, 18px); }
+  .row + .row { border-top: 1px solid var(--line); }
+  .row.bench-start { border-top: 1px solid var(--line-strong); }
+  .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--name-fs, 12px); }
+  .name b { font-weight: 400; color: var(--faint); font-size: 9px; }
+  .track { position: relative; height: var(--track-h, 8px); background: var(--tint); border-radius: 2px; }
+  .grid { position: absolute; top: -4px; bottom: -4px; width: 1px; background: var(--line-strong); }
+  .stint { position: absolute; top: 0; bottom: 0; background: var(--fg); opacity: .78; border-radius: 1.5px; }
+  .home .stint { background: var(--amber); opacity: .9; }
+  .stint:hover { opacity: 1; outline: 2px solid var(--amber); outline-offset: 1px; }
+  .mins { text-align: right; font-size: var(--name-fs, 12px); }
+  .fold { font: inherit; font-size: 11.5px; color: var(--muted); padding: 4px 0 0; cursor: pointer; border: 0; background: none; text-align: left; }
+  .fold:hover { color: var(--fg); }
+  .tip { position: fixed; pointer-events: none; background: #1f1e1d; color: #f5f4ef; font-size: 11px; padding: 4px 7px; border-radius: 5px; display: none; z-index: 9; white-space: nowrap; }
+  .foot { margin-top: 10px; padding-top: 8px; color: var(--muted); font-size: 11px; }
+  .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .dense { --row-h: 13px; --track-h: 7px; --name-fs: 10.5px; --name-w: 74px; }
+  .dense .row + .row { border-top: 0; }
+  .dense .axis, .dense .row { grid-template-columns: var(--name-w) 1fr 26px; column-gap: 5px; }
+  @media (max-width: 520px) {
+    .card { padding: 10px; }
+    .axis, .row { --name-w: 76px; grid-template-columns: var(--name-w) 1fr 30px; column-gap: 5px; }
+    .name { font-size: 11px; } .mins { font-size: 11px; }
+    .only-desk { display: none; }
+  }
+  @media (min-width: 521px) { .only-phone { display: none; } }
+</style>
+</head>
+<body>
+<div id="root" class="empty">Loading the rotation…</div>
+<div class="tip" id="tip"></div>
+<script>
+  const esc = (s) => window.sp.esc(s);
+  const one = (v) => window.sp.fixed(v, 1);
+  const FOLD_UNDER = 10; // minutes: the phone layout folds players under this into one line
+  // Q1-Q4 are 720 s each and every overtime is 300 s; the timeline is the whole game.
+  const periodStart = (p) => (p <= 4 ? (p - 1) * 720 : 2880 + (p - 5) * 300);
+  const periodLen = (p) => (p <= 4 ? 720 : 300);
+  const pname = (p) => (p <= 4 ? `Q${p}` : p === 5 ? "OT" : `${p - 4}OT`);
+  // The tool's label for a stint's in or out, "Q2 7:12" or "OT 2:36" or "2OT 0:30" -> its period and clock.
+  const parse = (label) => {
+    const m = /^(?:Q(\d)|(\d*)OT) (\d+):(\d\d)$/.exec(label);
+    const period = m[1] ? Number(m[1]) : 4 + Number(m[2] || 1);
+    return { period, seconds: Number(m[3]) * 60 + Number(m[4]) };
+  };
+  // Seconds into the game: the period's start, plus its length, less the clock still to run.
+  const at = (label) => { const { period, seconds } = parse(label); return periodStart(period) + periodLen(period) - seconds; };
+  const surname = (n) => n.replace(/ (Jr\.|Sr\.|II|III|IV)$/, "").split(" ").slice(-1)[0];
+  const unfolded = {}; // team index -> its phone fold is expanded
+  let data = null;
+
+  function draw() {
+    const root = document.getElementById("root");
+    const g = data.game, periods = g.periods;
+    const total = periodStart(periods) + periodLen(periods);
+    const pct = (s) => `${+((100 * s) / total).toFixed(2)}%`;
+    const bounds = Array.from({ length: periods }, (_, i) => i + 1);
+    const axis = (short) => `<div class="axis"><div></div><div class="ticks">${bounds.map((p) => `<span style="left:${pct(periodStart(p) + periodLen(p) / 2)}">${short && p <= 4 ? p : pname(p)}</span>`).join("")}</div><div></div></div>`;
+    const grid = bounds.slice(1).map((p) => `<i class="grid" style="left:${pct(periodStart(p))}"></i>`).join("");
+    const bars = (p) => p.stints.map((s) => {
+      const a = at(s.in), b = at(s.out);
+      const tip = `${p.name}: in ${s.in} → out ${s.out} · ${one(s.minutes)} min`;
+      return `<i class="stint" style="left:${pct(a)};width:${pct(b - a)}" data-tip="${esc(tip)}" aria-label="${esc(tip)}"></i>`;
+    }).join("");
+    const mark = (p) => (p.started ? ' <b title="Starter">s</b>' : "");
+    const row = (p, extra = "") => `<div class="row ${extra}"><div class="name" title="${esc(p.name)}">${esc(surname(p.name))}${mark(p)}</div><div class="track">${grid}${bars(p)}</div><div class="mins num">${one(p.minutes)}</div></div>`;
+    // The server's order, never re-sorted: a bench row is marked where the starters end.
+    const rows = (ps) => ps.map((p, k) => row(p, k > 0 && !p.started && ps[k - 1].started ? "bench-start" : "")).join("");
+    const dnp = (t) => (Array.isArray(t.dnp) ? t.dnp.length : 0);
+    const head = (t) => `<h3>${esc(t.team)} <span>${t.players.length} played${dnp(t) ? `, ${dnp(t)} DNP` : ""}</span></h3>`;
+    const side = (t) => (t.team === g.home ? "home" : "away");
+
+    // Wider than 520px: C, the teams side by side, every player who played.
+    const desk = `<div class="duo dense">${data.teams.map((t) => `<section class="team ${side(t)}">${head(t)}${axis(true)}${t.players.map((p) => row(p)).join("")}</section>`).join("")}</div>`;
+    // 520px or narrower: D, the teams stacked, players under 10 minutes folded into one line.
+    const phone = data.teams.map((t, i) => {
+      const ps = t.players, main = ps.filter((p) => p.minutes >= FOLD_UNDER), rest = ps.filter((p) => p.minutes < FOLD_UNDER);
+      const restMin = rest.reduce((s, p) => s + p.minutes, 0);
+      const fold = !rest.length ? ""
+        : unfolded[i] ? rows(rest) + `<button class="fold" data-fold="${i}">Hide</button>`
+        : `<button class="fold" data-fold="${i}">+ ${rest.length} more · ${one(restMin)} min (${rest.map((p) => esc(surname(p.name))).join(", ")})</button>`;
+      return `<section class="team ${side(t)}">${head(t)}${axis(false)}${rows(main)}${fold}</section>`;
+    }).join("");
+
+    const day = new Date(`${g.game_date}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+    root.className = "card";
+    root.innerHTML = `<div class="head"><div><div class="title">${esc(g.away)} @ ${esc(g.home)}</div><div class="sub">${esc(day)}${periods > 4 ? " · OT" : ""}</div></div><div class="brand">CourtAI · Rotation</div></div>
+      <div class="only-desk">${desk}</div><div class="only-phone">${phone}</div>
+      <div class="foot rule">Bars are time on court, from play-by-play substitutions. s = starter. Hover or tap a bar for its in/out clock.</div>`;
+  }
+
+  window.renderCard = function (d) {
+    const root = document.getElementById("root");
+    // Only a game answer has a card; the player and team views and the no-rotation answer are text.
+    if (!d || !d.game || !Array.isArray(d.teams) || !d.teams.length) {
+      root.className = "empty"; root.innerHTML = "No game rotation to draw. Ask for one game with its date."; return;
+    }
+    data = d;
+    root.onclick = (event) => {
+      const b = event.target && event.target.closest && event.target.closest("[data-fold]");
+      if (!b) return;
+      unfolded[b.dataset.fold] = !unfolded[b.dataset.fold];
+      draw();
+    };
+    draw();
+  };
+
+  const tip = document.getElementById("tip");
+  const showTip = (e) => {
+    const s = e.target && e.target.closest && e.target.closest(".stint");
+    if (!s) { tip.style.display = "none"; return; }
+    tip.textContent = s.dataset.tip; tip.style.display = "block";
+    tip.style.left = Math.max(4, Math.min(e.clientX + 12, window.innerWidth - tip.offsetWidth - 6)) + "px";
+    tip.style.top = (e.clientY + 14) + "px";
+  };
+  document.addEventListener("pointermove", showTip);
+  document.addEventListener("pointerdown", showTip);
+</script>
+<script>
+/*BRIDGE_JS*/
+</script>
+</body>
+</html>

@@ -6,8 +6,9 @@ SDK traps from crf04/statsplus#79:
   for every tool, each UI-bound (get_slate, get_matchup, query_game_logs,
   crf04/statsplus-mcp#2; get_targets and backtest_draft_target,
   crf04/statsplus#154; get_on_off, crf04/statsplus#229), before the `MCPServer(...)`
-  call. `get_injuries`, `get_injury_scenarios` and `get_rotation` (crf04/statsplus#223)
-  have no card and are added to the built server instead.
+  call. `get_rotation` (crf04/statsplus#223) has a card for one game only (crf04/statsplus#233): its
+  player and team views stay text-only. `get_injury_scenarios` has no card and is added to the built
+  server instead.
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
 """
@@ -59,7 +60,8 @@ _INSTRUCTIONS = (
     "For how a player has played recently or whether he went over a number or his line, call "
     "query_game_logs before searching the web. "
     "For who starts, how many minutes a player plays, when he plays or whose minutes changed lately, call "
-    "get_rotation. "
+    "get_rotation. For one game's rotation (who played when, did they rest the starters, the rotation in last "
+    "night's game), call get_rotation with `game` and `date`. "
     "For how teammates produce while a player is on or off the floor (sits, on the bench), call get_on_off; "
     "for games a player missed, query_game_logs `without`; for who benefits if a player on the day's injury "
     "report sits, get_injury_scenarios. "
@@ -658,16 +660,35 @@ def build_server(
         season: Annotated[
             str | None, Field(description="Season as 'YYYY-YY', e.g. '2025-26'. Omit for the current season.")
         ] = None,
+        game: Annotated[
+            str | None,
+            Field(
+                description="One game's rotation, both teams: the game by its teams, e.g. 'DET @ CHA' or "
+                "'Pistons at Hornets'. Needs `date`; cannot be combined with `player`, `team`, `last_n` or "
+                "`season`."
+            ),
+        ] = None,
+        date: Annotated[
+            str | None,
+            Field(description="With `game`: the Slate date it is played on, YYYY-MM-DD (US Eastern)."),
+        ] = None,
     ) -> CallToolResult:
-        # Text-only (no card), and per-call: the backend computes the figures, nothing is cached here.
+        # Per-call: the backend computes the figures, nothing is cached here. Only the game view has a card.
         async def work() -> ToolOutput:
-            return await rotation.run(await api(), player, team, last_n, season)
+            return await rotation.run(await api(), player, team, last_n, season, game=game, date=date)
 
         return await call(
             ctx,
-            None,
+            date,
             tool="get_rotation",
-            arguments={"player": player, "team": team, "last_n": last_n, "season": season},
+            arguments={
+                "player": player,
+                "team": team,
+                "last_n": last_n,
+                "season": season,
+                "game": game,
+                "date": date,
+            },
             work=work,
         )
 
@@ -761,6 +782,7 @@ def build_server(
         ),
         (get_on_off, "get_on_off", "On/off splits", on_off.DESCRIPTION, "on-off"),
         (get_injuries, "get_injuries", "Injury report", injuries.DESCRIPTION, "injuries"),
+        (get_rotation, "get_rotation", "Rotation", rotation.DESCRIPTION, "rotation"),
     ):
         apps.tool(
             resource_uri=f"ui://statsplus/{card}.html",
@@ -769,7 +791,7 @@ def build_server(
             description=description,
             annotations=READ_ONLY,
         )(fn)
-    for card in ("slate", "matchup", "game-logs", "on-off", "injuries", *FONT_CARDS):
+    for card in ("slate", "matchup", "game-logs", "on-off", "injuries", "rotation", *FONT_CARDS):
         apps.add_html_resource(
             f"ui://statsplus/{card}.html",
             build_card(card),
@@ -788,17 +810,13 @@ def build_server(
         auth=auth,
     )
 
-    # These three have no card, so they are registered plainly, after the Apps tools (above).
-    for fn, name, title, description in (
-        (get_rotation, "get_rotation", "Rotation", rotation.DESCRIPTION),
-        (
-            get_injury_scenarios,
-            "get_injury_scenarios",
-            "Injury Scenarios",
-            injury_scenarios.DESCRIPTION,
-        ),
-    ):
-        server.tool(name=name, title=title, description=description, annotations=READ_ONLY)(fn)
+    # This one has no card, so it is registered plainly, after the Apps tools (above).
+    server.tool(
+        name="get_injury_scenarios",
+        title="Injury Scenarios",
+        description=injury_scenarios.DESCRIPTION,
+        annotations=READ_ONLY,
+    )(get_injury_scenarios)
 
     @server.resource(
         "statsplus://vocabulary",

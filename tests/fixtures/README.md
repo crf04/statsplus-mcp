@@ -37,6 +37,9 @@ set on purpose so that tests can pin behavior:
 | `matchup-unscheduled-det-cha.json` | `GET /api/matchups/unscheduled?team=DET&opponent=CHA` |
 | `rotation-player-ausar-thompson.json` | `GET /api/games/rotation?player_name=Ausar Thompson` (five recent games, one in overtime) |
 | `rotation-player-ron-holland-ii.json` | `GET /api/games/rotation?player_name=Ron Holland II` (his newest game is a DNP: `minutes: 0.0`, `stints: []`, `started: false`) |
+| `slate-2026-03-30.json` | `GET /api/games/slate?date=2026-03-30` (one game, DET @ OKC, which went to overtime) |
+| `rotation-game-0022501151.json` | `GET /api/games/rotation?game_id=0022501151` (DET @ CHA, 2026-04-10: 14 DET and 13 CHA players played, the rest DNPs; built from the card prototype's stints on crf04/statsplus `evidence/rotation-card-prototype`, in the contract of crf04/statsplus#233, not recorded: backend#445 is not deployed) |
+| `rotation-game-0022501097.json` | `GET /api/games/rotation?game_id=0022501097` (DET @ OKC, 2026-03-30, `periods: 5`: one overtime; same provenance) |
 | `rotation-team-det.json` | `GET /api/games/rotation?team=DET` (`players` sorted by `abs(minutes_change)` descending, then name) |
 | `players.json` | `GET /api/players` |
 | `targets-resolve-2026-04-10.json` | `GET /api/user/targets/resolve?date=2026-04-10` (the CHA Target carries Conditions and stat preferences; the MIA Target has neither) |
