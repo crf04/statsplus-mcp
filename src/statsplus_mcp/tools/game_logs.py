@@ -58,7 +58,8 @@ _DESCRIPTION = (
     "inclusive) keep only his games in that range, and with a Slate `date` the earlier end applies; `to_date` "
     "also stops the season averages at that date. `stats` keeps only games where his own stat line is in a "
     "range: a list of {{stat, min, max}} (inclusive; give min, max or both; e.g. {{stat: 'PTS', min: 30}} = 30+ "
-    "points); FG_PCT is a 0-1 fraction. `last_n` keeps his last N games; "
+    "points); FG_PCT is a 0-1 fraction; USG% is "
+    "PBPStats usage on a 0-100 scale (e.g. 25 to 40). `last_n` keeps his last N games; "
     "`season` is 'YYYY-YY' (default: the date's season, else the current one); `market` picks the charted "
     "stat (default PTS); `line` (0 to 1000) is the number to count that stat's games over (a game exactly on it is not "
     "over; omit it to count each points game against its stored closing line and any other game against his "
@@ -187,12 +188,12 @@ MinutesRange = Annotated[
 ]
 
 
-# The backend's `self_filters[STAT]` keys, plus `3PM`, the `market` spelling of FG3M.
+# The backend's `self_filters[STAT]` keys, plus `3PM`, the `market` spelling of FG3M, and `USG%`, the label of USG_PCT.
 Stat = Literal[
     "MIN", "PTS", "REB", "AST", "FGM", "FGA", "FG_PCT", "FG3M", "3PM", "FG3A", "FTM", "FTA", "OREB",
-    "DREB", "TOV", "STL", "BLK", "PF", "PRA", "PA", "PR", "RA", "STKS", "FD_PTS",
+    "DREB", "TOV", "STL", "BLK", "PF", "PRA", "PA", "PR", "RA", "STKS", "FD_PTS", "USG%",
 ]  # fmt: skip
-STAT_COLUMNS = {stat: stat for stat in get_args(Stat)} | {"3PM": "FG3M"}
+STAT_COLUMNS = {stat: stat for stat in get_args(Stat)} | {"3PM": "FG3M", "USG%": "USG_PCT"}
 # The web app sends an open-ended range with these ends (statsplus-frontend src/filterUtils.js).
 OPEN_MIN, OPEN_MAX = 0, 999
 
