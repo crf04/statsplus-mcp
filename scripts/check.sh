@@ -13,4 +13,4 @@ fi
 
 "$PYTHON_BIN" -m ruff check src tests harness scripts
 "$PYTHON_BIN" -m ruff format --check src tests harness scripts
-"$PYTHON_BIN" -m pytest
+"$PYTHON_BIN" -m pytest -n auto
