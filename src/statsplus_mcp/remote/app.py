@@ -17,7 +17,9 @@ import logging
 import os
 from collections.abc import Callable
 from datetime import date as Date
+from urllib.parse import urlsplit
 
+import httpx
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions
 from mcp.server.mcpserver import MCPServer
@@ -41,6 +43,26 @@ from statsplus_mcp.server import build_server
 
 logger = logging.getLogger(__name__)
 
+# What the `/__/auth/*` proxy forwards upstream, and what it strips from the answer: httpx
+# has already decoded the body, so content-encoding/length no longer describe it, and
+# hop-by-hop headers and cookies belong to the upstream connection, not this host.
+_PROXY_REQUEST_HEADERS = frozenset({"accept", "accept-language", "content-type", "user-agent"})
+_PROXY_DROPPED_RESPONSE_HEADERS = frozenset(
+    {
+        "connection",
+        "content-encoding",
+        "content-length",
+        "keep-alive",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "set-cookie",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+    }
+)
+
 
 def build_remote_server(
     *,
@@ -50,13 +72,15 @@ def build_remote_server(
     jwks=None,
     today: Callable[[], Date] = Date.today,
     firebase_http_client=None,
+    auth_proxy_http_client=None,
     api_transport=None,
     limiter: RateLimiter | None = None,
     cache: SharedCache | None = None,
 ) -> MCPServer:
     """`firebase_http_client` and `api_transport` are test seams: they inject the
     transport `GrantTokenProvider`'s Firebase exchange and each grant's `StatsPlusAPI`
-    use, so tests never touch the real network. Both default to `None`, which is a
+    use, so tests never touch the real network; `auth_proxy_http_client` is the client the
+    `/__/auth/*` proxy to Firebase's hosted sign-in handler uses. All default to `None`, which is a
     real `httpx.AsyncClient` (production).
 
     `limiter`/`cache` let tests inject their own `RateLimiter`/`SharedCache` (fake clock,
@@ -181,11 +205,44 @@ def build_remote_server(
         return HTMLResponse(
             login_page_html(
                 api_key=settings.firebase_api_key,
-                auth_domain=f"{settings.firebase_project_id}.firebaseapp.com",
+                auth_domain=urlsplit(settings.issuer_url).netloc,
                 project_id=settings.firebase_project_id,
                 flow_id=flow_id,
                 callback_url=f"{settings.issuer_url.rstrip('/')}/login/callback",
             )
+        )
+
+    # Firebase redirect best practices, option 3 (crf04/statsplus#237): the login page's
+    # `authDomain` is this server's own host, so Firebase's redirect handler and helper must
+    # answer here. Browsers that partition third-party storage otherwise return signed out.
+    proxy_client = auth_proxy_http_client or httpx.AsyncClient(timeout=10.0)
+    firebase_auth_origin = f"https://{settings.firebase_project_id}.firebaseapp.com"
+
+    @server.custom_route("/__/auth/{path:path}", methods=["GET", "HEAD", "POST"])
+    async def firebase_auth_proxy(request: Request) -> Response:
+        upstream_headers = {
+            name: value for name, value in request.headers.items() if name.lower() in _PROXY_REQUEST_HEADERS
+        }
+        try:
+            upstream = await proxy_client.request(
+                request.method,
+                f"{firebase_auth_origin}/__/auth/{request.path_params['path']}",
+                params=request.query_params,
+                headers=upstream_headers,
+                content=await request.body(),
+                follow_redirects=False,
+            )
+        except httpx.HTTPError:
+            logger.warning("firebase auth proxy: upstream request failed")
+            return PlainTextResponse("sign-in service unavailable", status_code=502)
+        return Response(
+            upstream.content,
+            status_code=upstream.status_code,
+            headers={
+                name: value
+                for name, value in upstream.headers.items()
+                if name.lower() not in _PROXY_DROPPED_RESPONSE_HEADERS
+            },
         )
 
     @server.custom_route("/login/callback", methods=["POST"])
