@@ -99,7 +99,7 @@ simpler; ask for one only when a number would otherwise be wrong.
   column, following statsplus-frontend `src/targets/statValues.js` and
   `TargetRecord.js`, ported in `tools/backtest_record.py`). Whenever the
   structured data carries it, the text must state it too.
-- **Line priority (crf04/statsplus#180, decided 2026-10-16).** A line the user names counts every game.
+- **Line priority (crf04/statsplus#180, decided 2026-10-16).** The line is the standard a game-log answer leads with. A line the user names counts every game.
   With none named, a PTS game whose `/games/game_logs` row carries a usable `closing_line` (crf04/statsplus#216)
   is counted against it and every other game against the season average rounded to 1 decimal. Then
   `line.source` is `closing`, `line.value` and `display.line` are null (no single line), `line.closing_games`,

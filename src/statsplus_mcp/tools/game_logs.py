@@ -115,8 +115,10 @@ Market = Literal[
     "PTS", "REB", "AST", "3PM", "STL", "BLK", "TOV", "PRA", "PA", "PR", "RA", "STKS", "FGA", "FG3A"
 ]
 READING = (
-    "Reading: give the filtered vs season average, the per-36 change and the games over the line; fewer "
-    "than 8 games is thin. The game list is reference. End by offering one next step. Under 150 words, no extra sections."
+    "Reading: the line is the standard, so lead with the games over it: overall, last 5 and last 10, naming "
+    "the line (his season average when none was named); then the filtered vs season average and the per-36 "
+    "change; fewer than 8 games is thin. The game list is reference. End by offering one next step. Under "
+    "150 words, no extra sections."
 )
 # When the user names a line, the hit rate is the answer they asked for, so it leads.
 READING_LINE = (

@@ -30,8 +30,10 @@ ANSWER_SHAPE = (
     "otherwise; never re-list the "
     "Slate, and mention players left out for low-confidence scores only when asked or when a player the user named "
     "was left out. A Slate looks ahead: its next step is one named player's full Matchup against that "
-    "opponent (get_matchup), never how he played that night. For game logs, give the filtered vs "
-    "season average, the per-36 change and the games over the line, and call fewer than 8 games thin. "
+    "opponent (get_matchup), never how he played that night. For game logs, the line is the standard "
+    "every game is measured against: lead with the games over it (overall, last 5 and last 10), naming the "
+    "line and its source, then give the filtered vs season average and the per-36 change, and call fewer "
+    "than 8 games thin. "
     "Follow-ups are short prose that build on results already in the conversation without repeating them; "
     "call a tool again when the player, date or market changes. End with one offered next step. "
     "Keep a Matchup or Slate answer under 150 words and a follow-up under 120. Add no sections beyond these: "
@@ -56,8 +58,10 @@ READING_SLATE = (
     "(get_matchup), never how he played that night. Under 150 words, no extra sections."
 )
 READING_LOGS = (
-    "Reading: give the filtered vs season average, the per-36 change and the games over the line; fewer "
-    "than 8 games is thin. The game list is reference. End by offering one next step. Under 150 words, no extra sections."
+    "Reading: the line is the standard, so lead with the games over it: overall, last 5 and last 10, naming "
+    "the line (his season average when none was named); then the filtered vs season average and the per-36 "
+    "change; fewer than 8 games is thin. The game list is reference. End by offering one next step. Under "
+    "150 words, no extra sections."
 )
 READING_LOGS_LINE = (
     "Reading: the user named a line, so lead with the games over it: overall, last 5 and last 10, naming the "

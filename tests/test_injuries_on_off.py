@@ -446,11 +446,11 @@ async def test_on_off_translates_names_to_ids_and_renders_every_teammate(call, t
         "2026-04-10T18:00:00+00:00), compared with Nikola Jokić on the floor (status ok, cached "
         "2026-04-10T18:05:00+00:00): 2 players with minutes.",
         "Jamal Murray: minutes 946, possessions 1856, usage 29.62%; per 36 PTS 25.76, REB 4.26, AST 8.45, "
-        "3PM 2.85, FGA 18.76 | with Nikola Jokić on the floor: minutes 1702, usage 25.08%; per 36 PTS 21.22, "
-        "REB 4, AST 6.39, 3PM 2.96, FGA 16.71.",
+        "3PM 2.85, FGA 18.76, 3PA 6.74, TOV 3.35, FTA 6.09 | with Nikola Jokić on the floor: minutes 1702, usage "
+        "25.08%; per 36 PTS 21.22, REB 4, AST 6.39, 3PM 2.96, FGA 16.71, 3PA 8.16, TOV 2.22, FTA 4.02.",
         "Aaron Gordon: minutes 355, possessions 700, usage 18.4%; per 36 PTS 21.3, REB 9.63, AST 4.56, "
-        "3PM 2.03, FGA 15.21 | with Nikola Jokić on the floor: minutes 1388, usage 17.02%; per 36 PTS 16.86, "
-        "REB 7, AST 3.63, 3PM 1.56, FGA 12.19.",
+        "3PM 2.03, FGA 15.21, 3PA 5.68, TOV 3.04, FTA 6.08 | with Nikola Jokić on the floor: minutes 1388, usage "
+        "17.02%; per 36 PTS 16.86, REB 7, AST 3.63, 3PM 1.56, FGA 12.19, 3PA 3.89, TOV 1.56, FTA 2.85.",
         "Limit: Per-36 rates are the backend's totals * 36 / minutes from PBPStats' whole-number minutes; no "
         "minimum-minutes threshold is applied, so state each rate with its minutes.",
     ]
@@ -460,11 +460,29 @@ async def test_on_off_translates_names_to_ids_and_renders_every_teammate(call, t
         "minutes": 946,
         "possessions": 1856,
         "usage": 29.62,
-        "per36": {"PTS": 25.76, "REB": 4.26, "AST": 8.45, "3PM": 2.85, "FGA": 18.76},
+        "per36": {
+            "PTS": 25.76,
+            "REB": 4.26,
+            "AST": 8.45,
+            "3PM": 2.85,
+            "FGA": 18.76,
+            "3PA": 6.74,
+            "TOV": 3.35,
+            "FTA": 6.09,
+        },
         "compare": {
             "minutes": 1702,
             "usage": 25.08,
-            "per36": {"PTS": 21.22, "REB": 4.0, "AST": 6.39, "3PM": 2.96, "FGA": 16.71},
+            "per36": {
+                "PTS": 21.22,
+                "REB": 4.0,
+                "AST": 6.39,
+                "3PM": 2.96,
+                "FGA": 16.71,
+                "3PA": 8.16,
+                "TOV": 2.22,
+                "FTA": 4.02,
+            },
         },
     }
     assert result.structured_content["compare"] == {
@@ -625,7 +643,7 @@ async def test_only_on_players_compare_with_those_players_off_the_floor(call, tr
     # Jokić himself has no minutes with himself off the floor.
     assert lines_of(result)[1] == (
         "Nikola Jokić: minutes 2210, possessions 4450, usage 30.11%; per 36 PTS 26.24, REB 12.51, AST 9.61, "
-        "3PM 1.95, FGA 18.73 | with Nikola Jokić off the floor: no minutes."
+        "3PM 1.95, FGA 18.73, 3PA 3.34, TOV 2.61, FTA 5.38 | with Nikola Jokić off the floor: no minutes."
     )
     assert result.structured_content["players"][0]["compare"] is None
     assert missing_from_text(result.structured_content, text_of(result)) == []
@@ -722,6 +740,21 @@ async def test_an_unavailable_split_with_too_many_on_still_says_why_there_is_no_
     )
 
 
+async def test_a_rate_an_older_backend_copy_lacks_reads_n_a_never_zero(call):
+    def before_fg3a_tov_fta(body):
+        for p in body["players"]:
+            for key in ("fg3a", "tov", "fta"):
+                p["per36"].pop(key)
+
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(before_fg3a_tov_fta))
+
+    assert lines_of(result)[1].startswith(
+        "Jamal Murray: minutes 946, possessions 1856, usage 29.62%; per 36 PTS 25.76, REB 4.26, AST 8.45, "
+        "3PM 2.85, FGA 18.76, 3PA n/a, TOV n/a, FTA n/a | with Nikola Jokić on the floor:"
+    )
+    assert result.structured_content["players"][0]["per36"]["TOV"] is None
+
+
 async def test_a_stale_comparison_is_stated_next_to_its_numbers(call):
     def stale(body):
         body.update(stale=True, cached_at="2026-04-08T18:00:00+00:00")
@@ -755,7 +788,7 @@ async def test_a_failed_comparison_still_answers_with_the_asked_state(call, comp
     assert not result.is_error
     assert lines_of(result)[1] == (
         "Jamal Murray: minutes 946, possessions 1856, usage 29.62%; per 36 PTS 25.76, REB 4.26, AST 8.45, "
-        "3PM 2.85, FGA 18.76."
+        "3PM 2.85, FGA 18.76, 3PA 6.74, TOV 3.35, FTA 6.09."
     )
     assert (
         "Limit: The comparison with Nikola Jokić on the floor is unavailable; give the asked state's numbers "
