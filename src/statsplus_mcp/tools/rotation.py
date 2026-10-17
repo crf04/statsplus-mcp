@@ -338,13 +338,30 @@ def _without_team_output(body: dict[str, Any]) -> ToolOutput:
     n_without, n_with = split["games_without"], split["games_with"]
     note = _insufficient(split["insufficient"], n_without)
     names = _names(absent)
-    starters = [{key: s[key] for key in ("name", "starts_without", "starts_with")} for s in split["starters"]]
+    # A starter's denominators are his own games on each side (his `players` entry), not the team's: he may
+    # have missed some of the team's games. Looked up in the whole list, before it is trimmed to the largest
+    # changes; the team's counts stand in only if the backend sends no entry for him.
+    own = {p["name"]: p for p in split["players"]}
+    starters = []
+    for s in split["starters"]:
+        mine = own.get(s["name"])
+        starters.append(
+            {
+                "name": s["name"],
+                "starts_without": s["starts_without"],
+                "games_without": mine["without"]["games"] if mine else n_without,
+                "starts_with": s["starts_with"],
+                "games_with": mine["with"]["games"] if mine else n_with,
+                **({"insufficient": mine["insufficient"]} if mine and "insufficient" in mine else {}),
+            }
+        )
     players = [
         {
             "name": p["name"],
             "without": _split(p["without"]),
             "with": _split(p["with"]),
             "minutes_change": p["minutes_change"],
+            **({"insufficient": p["insufficient"]} if "insufficient" in p else {}),
         }
         for p in split["players"][:TEAM_PLAYERS]
     ]
@@ -364,8 +381,9 @@ def _without_team_output(body: dict[str, Any]) -> ToolOutput:
     if starters:
         lines.append(f"Started in the {_games(n_without)} without {names}{note}, most starts first:")
         lines += [
-            f"- {s['name']}: started {s['starts_without']} of {_games(n_without)} without vs "
-            f"{s['starts_with']} of {_games(n_with)} with"
+            f"- {s['name']}: started {s['starts_without']} of {_games(s['games_without'])} without vs "
+            f"{s['starts_with']} of {_games(s['games_with'])} with"
+            f"{_insufficient(s.get('insufficient', False), s['games_without'])}"
             for s in starters
         ]
     else:
@@ -382,7 +400,7 @@ def _without_team_output(body: dict[str, Any]) -> ToolOutput:
         )
         lines.append(
             f"- {p['name']}: {_side_text('without', p['without'])}; {_side_text('with', p['with'])}; "
-            f"change {change}"
+            f"change {change}{_insufficient(p.get('insufficient', False), p['without']['games'])}"
         )
     if len(split["players"]) > len(players):
         lines.append(

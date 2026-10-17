@@ -269,3 +269,69 @@ async def test_a_team_player_with_an_empty_side_and_a_null_change_keeps_the_back
     ) in lines
     assert result.structured_content["without"]["players"][0]["name"] == "Ausar Thompson"
     assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+def served_team(mutate):
+    body = load("rotation-without-team-det.json")
+    mutate(body["without"])
+    return FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
+
+
+def entry(body, name):
+    return next(p for p in body["players"] if p["name"] == name)
+
+
+async def test_a_starter_line_uses_his_own_games_not_the_teams(call):
+    def own(body):
+        harris = entry(body, "Tobias Harris")
+        harris["without"] = {"games": 2, "played": 2, "starts": 2, "minutes": 30.0, "closed": 1}
+        harris["with"] = {"games": 5, "played": 5, "starts": 4, "minutes": 28.0, "closed": 3}
+        next(s for s in body["starters"] if s["name"] == "Tobias Harris").update(
+            starts_without=2, starts_with=4
+        )
+        # Harris is not among the ten largest changes shown, but his starter line still finds his entry.
+        harris["minutes_change"] = 0.1
+
+    result = await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"}, via=served_team(own))
+    lines = text_of(result).splitlines()
+    assert "- Tobias Harris: started 2 of 2 games without vs 4 of 5 games with" in lines
+    assert "- Ausar Thompson: started 6 of 6 games without vs 54 of 70 games with" in lines
+    harris = next(s for s in result.structured_content["without"]["starters"] if s["name"] == "Tobias Harris")
+    assert (harris["games_without"], harris["games_with"]) == (2, 5)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_an_insufficient_player_row_and_his_starter_line_say_so(call):
+    def thin(body):
+        levert = entry(body, "Caris LeVert")
+        levert["without"] = {"games": 2, "played": 2, "starts": 2, "minutes": 25.0, "closed": 1}
+        levert["insufficient"] = True
+        next(s for s in body["starters"] if s["name"] == "Caris LeVert")["starts_without"] = 2
+
+    result = await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"}, via=served_team(thin))
+    lines = text_of(result).splitlines()
+    note = " (insufficient sample: 2 games without, under the 3 needed; not a finding)"
+    assert f"- Caris LeVert: started 2 of 2 games without vs 12 of 70 games with{note}" in lines
+    assert (
+        "- Caris LeVert: without 25.0 min over 2 games (played 2, starts 2, closed 1); with 23.0 min over "
+        f"70 games (played 55, starts 12, closed 12); change +1.0 min{note}"
+    ) in lines
+    assert not any("Ausar Thompson" in line and "insufficient" in line for line in lines)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_the_backends_minutes_change_is_never_recomputed_from_the_rounded_sides(call):
+    # 34.2 - 27.1 is 7.1; the backend rounds once from exact values and says 7.0.
+    player = load("rotation-without-player-ausar-thompson.json")
+    player["without"]["minutes_change"] = 7.0
+    via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=player)})
+    result = await call("get_rotation", {"player": "Ausar Thompson", "without": "Cade Cunningham"}, via=via)
+    assert "Minutes change, without vs with: +7.0 min per game, over 6 games without" in text_of(result)
+    assert result.structured_content["without"]["minutes_change"] == 7.0
+
+    def team(body):
+        entry(body, "Ausar Thompson")["minutes_change"] = 7.0
+
+    result = await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"}, via=served_team(team))
+    assert "with 27.1 min over 70 games (played 64, starts 54, closed 40); change +7.0 min" in text_of(result)
+    assert result.structured_content["without"]["players"][0]["minutes_change"] == 7.0

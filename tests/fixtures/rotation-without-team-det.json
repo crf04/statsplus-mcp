@@ -52,7 +52,8 @@
           "minutes": 27.1,
           "closed": 40
         },
-        "minutes_change": 7.1
+        "minutes_change": 7.1,
+        "insufficient": false
       },
       {
         "name": "Wendell Moore Jr.",
@@ -70,7 +71,8 @@
           "minutes": 7.9,
           "closed": 0
         },
-        "minutes_change": -6.9
+        "minutes_change": -6.9,
+        "insufficient": false
       },
       {
         "name": "Ron Holland II",
@@ -88,7 +90,8 @@
           "minutes": 14.8,
           "closed": 2
         },
-        "minutes_change": 6.7
+        "minutes_change": 6.7,
+        "insufficient": false
       },
       {
         "name": "Javonte Green",
@@ -106,7 +109,8 @@
           "minutes": 14.0,
           "closed": 0
         },
-        "minutes_change": -6.0
+        "minutes_change": -6.0,
+        "insufficient": false
       },
       {
         "name": "Daniss Jenkins",
@@ -124,7 +128,8 @@
           "minutes": 7.7,
           "closed": 0
         },
-        "minutes_change": -4.6
+        "minutes_change": -4.6,
+        "insufficient": false
       },
       {
         "name": "Isaiah Stewart",
@@ -142,7 +147,8 @@
           "minutes": 18.1,
           "closed": 10
         },
-        "minutes_change": 3.9
+        "minutes_change": 3.9,
+        "insufficient": false
       },
       {
         "name": "Marcus Sasser",
@@ -160,7 +166,8 @@
           "minutes": 9.9,
           "closed": 0
         },
-        "minutes_change": -3.7
+        "minutes_change": -3.7,
+        "insufficient": false
       },
       {
         "name": "Tobias Harris",
@@ -178,7 +185,8 @@
           "minutes": 28.0,
           "closed": 41
         },
-        "minutes_change": 2.4
+        "minutes_change": 2.4,
+        "insufficient": false
       },
       {
         "name": "Jalen Duren",
@@ -196,7 +204,8 @@
           "minutes": 29.5,
           "closed": 40
         },
-        "minutes_change": 1.5
+        "minutes_change": 1.5,
+        "insufficient": false
       },
       {
         "name": "Caris LeVert",
@@ -214,7 +223,8 @@
           "minutes": 23.0,
           "closed": 12
         },
-        "minutes_change": 1.0
+        "minutes_change": 1.0,
+        "insufficient": false
       },
       {
         "name": "Duncan Robinson",
@@ -232,7 +242,8 @@
           "minutes": 28.6,
           "closed": 30
         },
-        "minutes_change": -0.5
+        "minutes_change": -0.5,
+        "insufficient": false
       }
     ]
   }

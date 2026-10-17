@@ -187,3 +187,21 @@ async def test_a_questionable_players_plays_rows_do_not_print_rotation_a_second_
     lines = lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served()))
     spots = [line for line in lines if " sits: avg " in line and "Cade Cunningham" in line]
     assert len(spots) == 3 and all(len(re.findall(r"rotation(?::| \()", line)) == 1 for line in spots)
+
+
+async def test_the_backends_minutes_change_is_never_recomputed_from_the_rounded_sides(call):
+    def odd(body):
+        for branch in scenario(body, "Cade Cunningham")["branches"]:
+            for row in branch["rows"]:
+                if row["player"] == "Tobias Harris":
+                    row["rotation"]["minutes_change"] = 3.4  # 31.4 - 27.9 is 3.5
+
+    result = await call("get_injury_scenarios", {"date": DATE}, via=served(odd))
+    harris = next(line for line in lines_of(result) if line.startswith("Tobias Harris PTS, if Cade"))
+    assert "31.4 min a game without vs 27.9 with, +3.4 min (2025-26)" in harris
+    spot = next(
+        s
+        for s in result.structured_content["games"][0]["spots"]
+        if s["teammate"] == "Tobias Harris" and s["market"] == "PTS"
+    )
+    assert spot["rotation"]["minutes_change"] == 3.4
