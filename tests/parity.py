@@ -47,6 +47,11 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "spots_left_out": (r"(?<![\d.]){v} flagged spots? left out\b",),
     "player_games": (r"(?<![\d.]){v} player-games\b",),
     "closing_games": (r"(?<![\d.]){v} of the \d+ games had a closing line\b",),
+    "games_without": (r"(?<![\d.]){v} games? without\b",),
+    "games_with": (r"(?<![\d.]){v} games? with\b",),
+    "starts_without": (r"\bstarted {v} of\b",),
+    "starts_with": (r"\bvs {v} of \d+ games? with\b",),
+    "missing_games": (r"(?<![\d.]){v} games? without him (?:have|has) no stored rotation\b",),
     "season_average_games": (r"\bgames had a closing line and {v} had none\b",),
 }
 
