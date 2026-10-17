@@ -184,3 +184,15 @@ async def test_a_phone_shows_surnames_and_initials_only_when_two_share_one(call)
     data["players"][1]["name"] = "Aaron Murray"
     html = render(data)
     assert '<span class="short">J. Murray</span>' in html and '<span class="short">A. Murray</span>' in html
+
+
+async def test_a_tiny_turnover_rate_cannot_paint_a_large_change(call):
+    result = await call("get_on_off", JOKIC_OFF)
+    data = deepcopy(result.structured_content)
+    data["players"][0]["per36"]["TOV"] = 0.2
+    data["players"][0]["compare"]["per36"]["TOV"] = 0.1  # doubled, but by 0.1: shaded against a floor of 1
+
+    assert (
+        '<td class="c" style="background:rgba(var(--up-rgb), 0.047)"><b>0.2</b><i class="up">+0.1</i></td>'
+        in render(data)
+    )

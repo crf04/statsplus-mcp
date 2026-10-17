@@ -63,6 +63,9 @@
     .tbl th .state { display: none; }
     .tbl th .tight { display: inline; }
     .tbl th, .tbl td { padding-left: 1px; padding-right: 1px; }
+    /* A header never spills into its neighbour, so a tap on its arrow sorts that column. */
+    .tbl th { overflow: hidden; }
+    .tbl th button { max-width: 100%; }
     .tbl th:nth-child(2), .tbl td:nth-child(2) { width: 9%; }
     .tbl th:nth-child(n+3), .tbl td:nth-child(n+3) { width: 9%; }
     .tbl th { font-size: 9.5px; letter-spacing: 0; }
@@ -159,7 +162,8 @@
     const short = shortNames(d.players);
     const big = all.filter((p) => p.minutes >= MIN_MINUTES), small = all.filter((p) => p.minutes < MIN_MINUTES);
     // "Min off" reads "Min" on a phone: the state word is the part that can go without losing the column.
-    const label = (text) => esc(text).replace(/^Min (off|on)$/, 'Min<span class="state"> $1</span>').replace(/^Teammate$/, '<span class="state">Teammate</span><span class="tight">Player</span>');
+    const label = (text) => esc(text).replace(/^Min (off|on)$/, 'Min<span class="state"> $1</span>').replace(/^Teammate$/, '<span class="state">Teammate</span><span class="tight">Player</span>')
+      .replace(/^USG%$/, 'USG<span class="state">%</span>');
     const th = (col, text) => `<th class="${col === view.col ? "sorted" : ""}"><button data-sort="${col}" aria-label="Sort by ${esc(text)}">${label(text)}<span class="arr">${col === view.col ? (view.dir < 0 ? "↓" : "↑") : ""}</span></button></th>`;
     const by = view.col === "minutes" ? `${minsLabel(d).replace("Min", "minutes")}` : view.col === "name" ? "name" : `${view.by === "change" ? "change in" : "per 36"} ${LABEL[view.col]}`;
     const order = view.col === "name" ? (view.dir > 0 ? "A to Z" : "Z to A") : view.dir < 0 ? "high to low" : "low to high";
