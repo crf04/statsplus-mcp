@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
+from mcp import Client
 
 from fixture_api import FixtureTransport, load, strip_opening
 from parity import missing_from_text
@@ -216,3 +217,14 @@ async def test_the_subject_named_in_without_is_the_backends_refusal(call):
 async def test_the_existing_views_send_last_n_and_no_without(call, transport):
     await call("get_rotation", {"player": "Ausar Thompson"})
     assert transport.rotation_params() == [{"player_name": "Ausar Thompson", "last_n": "5"}]
+
+
+async def test_the_routing_and_the_vocabulary_name_without(server_for, transport):
+    async with Client(server_for(transport)) as client:
+        told = client.instructions
+        vocabulary = (await client.read_resource("statsplus://vocabulary")).contents[0].text
+    assert (
+        "For who starts or whose minutes go up when a player is out, call get_injury_scenarios when he is on "
+        "today's injury report, otherwise get_rotation with `without`."
+    ) in told
+    assert "**Without** (`without`, one or more players) splits the whole season into games" in vocabulary
