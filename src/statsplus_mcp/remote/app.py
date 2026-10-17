@@ -17,7 +17,7 @@ import logging
 import os
 from collections.abc import Callable
 from datetime import date as Date
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -220,13 +220,18 @@ def build_remote_server(
 
     @server.custom_route("/__/auth/{path:path}", methods=["GET", "HEAD", "POST"])
     async def firebase_auth_proxy(request: Request) -> Response:
+        path = request.path_params["path"]
+        # The path arrives decoded (`..%2F` is `../`): refuse anything that could climb out of
+        # `/__/auth/` on the Firebase host.
+        if not path or any(segment in (".", "..") for segment in path.replace("\\", "/").split("/")):
+            return PlainTextResponse("not found", status_code=404)
         upstream_headers = {
             name: value for name, value in request.headers.items() if name.lower() in _PROXY_REQUEST_HEADERS
         }
         try:
             upstream = await proxy_client.request(
                 request.method,
-                f"{firebase_auth_origin}/__/auth/{request.path_params['path']}",
+                f"{firebase_auth_origin}/__/auth/{quote(path, safe='/')}",
                 params=request.query_params,
                 headers=upstream_headers,
                 content=await request.body(),

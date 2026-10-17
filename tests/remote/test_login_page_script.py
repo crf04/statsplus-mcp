@@ -1,0 +1,69 @@
+"""Executes the served `/login` page's script under Node, with Firebase and the browser stubbed, so
+the sign-in behavior (not just the HTML text) is tested."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+from statsplus_mcp.remote.login import login_page_html
+
+RUNNER = Path(__file__).with_name("login_page_runner.js")
+FLOW = "flow-123"
+CALLBACK = "https://mcp.statsplus.test/login/callback"
+
+
+def _run(*, redirect_result, callback_status=200, click=False) -> dict:
+    assert shutil.which("node"), "node is required to run the login page script"
+    html = login_page_html(
+        api_key="k", auth_domain="mcp.statsplus.test", project_id="p", flow_id=FLOW, callback_url=CALLBACK
+    )
+    script = re.search(r'<script type="module">(.*?)</script>', html, re.S).group(1)
+    scenario = {"redirectResult": redirect_result, "callbackStatus": callback_status, "click": click}
+    out = subprocess.run(
+        ["node", str(RUNNER)],
+        input=json.dumps({"script": script, "scenario": scenario}),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(out.stdout)
+
+
+def test_without_a_redirect_result_the_button_is_enabled_and_a_click_starts_one_redirect():
+    loaded = _run(redirect_result=None)
+    assert loaded["signInCalls"] == 0
+    assert loaded["buttonEnabledOnLoad"] is True
+    assert loaded["fetchCalls"] == []
+
+    clicked = _run(redirect_result=None, click=True)
+    assert clicked["signInCalls"] == 1
+    assert clicked["buttonDisabled"] is True
+
+
+def test_a_returned_user_is_posted_to_the_callback_and_the_page_follows_the_redirect():
+    state = _run(redirect_result="user")
+    assert len(state["fetchCalls"]) == 1
+    call = state["fetchCalls"][0]
+    assert call["url"] == CALLBACK
+    assert call["init"]["method"] == "POST"
+    assert call["init"]["body"] == {"flow": FLOW, "id_token": "id-token", "refresh_token": "refresh-token"}
+    assert state["replaced"] == ["https://claude.ai/api/mcp/auth_callback?code=abc"]
+    assert state["signInCalls"] == 0
+
+
+def test_a_refused_callback_shows_the_error_and_re_enables_the_button():
+    state = _run(redirect_result="user", callback_status=400)
+    assert state["replaced"] == []
+    assert state["status"] == "Sign-in failed: callback refused"
+    assert state["buttonDisabled"] is False
+
+
+def test_a_failed_redirect_result_is_shown_in_the_status():
+    state = _run(redirect_result="reject")
+    assert state["status"] == "Sign-in failed: Error: redirect failed"
+    assert state["buttonDisabled"] is False
+    assert state["fetchCalls"] == []

@@ -933,3 +933,28 @@ async def test_auth_proxy_answers_502_when_firebase_is_unreachable():
         response = await c.get("/__/auth/handler")
 
     assert response.status_code == 502
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/__/auth/",
+        "/__/auth/..%2F..%2Fx",
+        "/__/auth/%2E%2E/x",
+        "/__/auth/a%2F..%2Fx",
+        "/__/auth/..%5Cx",
+    ],
+)
+async def test_auth_proxy_refuses_paths_that_could_leave_the_auth_prefix(path):
+    seen: list[httpx.Request] = []
+
+    def firebase(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, content=b"leaked")
+
+    async with httpx.AsyncClient(transport=_proxy_app(firebase), base_url=ISSUER) as c:
+        response = await c.get(path)
+
+    assert response.status_code == 404
+    assert seen == []
