@@ -291,6 +291,9 @@ async def test_a_starter_line_uses_his_own_games_not_the_teams(call):
         )
         # Harris is not among the ten largest changes shown, but his starter line still finds his entry.
         harris["minutes_change"] = 0.1
+        body["players"].remove(harris)
+        body["players"].append(harris)
+        assert body["players"].index(harris) >= 10
 
     result = await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"}, via=served_team(own))
     lines = text_of(result).splitlines()
