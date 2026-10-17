@@ -37,17 +37,18 @@
   .dense { --row-h: 13px; --track-h: 7px; --name-fs: 10.5px; --name-w: 74px; }
   .dense .row + .row { border-top: 0; }
   .dense .axis, .dense .row { grid-template-columns: var(--name-w) 1fr 26px; column-gap: 5px; }
+  .only-phone { display: none; }
   @media (max-width: 520px) {
     .card { padding: 10px; }
     .axis, .row { --name-w: 76px; grid-template-columns: var(--name-w) 1fr 30px; column-gap: 5px; }
     .name { font-size: 11px; } .mins { font-size: 11px; }
     .only-desk { display: none; }
+    .only-phone { display: block; }
   }
-  @media (min-width: 521px) { .only-phone { display: none; } }
 </style>
 </head>
 <body>
-<div id="root" class="empty">Loading the rotation…</div>
+<div id="root"></div>
 <div class="tip" id="tip"></div>
 <script>
   const esc = (s) => window.sp.esc(s);
@@ -87,7 +88,7 @@
     // The server's order, never re-sorted: a bench row is marked where the starters end.
     const rows = (ps) => ps.map((p, k) => row(p, k > 0 && !p.started && ps[k - 1].started ? "bench-start" : "")).join("");
     const dnp = (t) => (Array.isArray(t.dnp) ? t.dnp.length : 0);
-    const head = (t) => `<h3>${esc(t.team)} <span>${t.players.length} played${dnp(t) ? `, ${dnp(t)} DNP` : ""}</span></h3>`;
+    const head = (t) => `<h3>${esc(t.team)} <span>${t.players.length} played, ${dnp(t)} DNP</span></h3>`;
     const side = (t) => (t.team === g.home ? "home" : "away");
 
     // Wider than 520px: C, the teams side by side, every player who played.
@@ -96,10 +97,13 @@
     const phone = data.teams.map((t, i) => {
       const ps = t.players, main = ps.filter((p) => p.minutes >= FOLD_UNDER), rest = ps.filter((p) => p.minutes < FOLD_UNDER);
       const restMin = rest.reduce((s, p) => s + p.minutes, 0);
+      // Expanded, the whole team is drawn again in the server's order, so a short-minute starter stays
+      // above a bench player with more minutes; folded, only the 10-minute players show.
+      const open = rest.length && unfolded[i];
       const fold = !rest.length ? ""
-        : unfolded[i] ? rows(rest) + `<button class="fold" data-fold="${i}">Hide</button>`
+        : open ? `<button class="fold" data-fold="${i}">Hide</button>`
         : `<button class="fold" data-fold="${i}">+ ${rest.length} more · ${one(restMin)} min (${rest.map((p) => esc(surname(p.name))).join(", ")})</button>`;
-      return `<section class="team ${side(t)}">${head(t)}${axis(false)}${rows(main)}${fold}</section>`;
+      return `<section class="team ${side(t)}">${head(t)}${axis(false)}${rows(open ? ps : main)}${fold}</section>`;
     }).join("");
 
     const day = new Date(`${g.game_date}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
@@ -111,9 +115,11 @@
 
   window.renderCard = function (d) {
     const root = document.getElementById("root");
-    // Only a game answer has a card; the player and team views and the no-rotation answer are text.
+    // Only a game answer has a card. The player and team views, the game candidates and the no-rotation
+    // answer are text, but an Apps host mounts this card for every get_rotation call, so those draw nothing:
+    // no text and, with the root empty, a zero-height document that reports its size as 0.
     if (!d || !d.game || !Array.isArray(d.teams) || !d.teams.length) {
-      root.className = "empty"; root.innerHTML = "No game rotation to draw. Ask for one game with its date."; return;
+      data = null; root.onclick = null; root.className = ""; root.innerHTML = ""; return;
     }
     data = d;
     root.onclick = (event) => {

@@ -10,6 +10,7 @@ from copy import deepcopy
 import pytest
 
 from card_js import card_scripts, needs_node, render_card, run_js
+from statsplus_mcp.server import build_card
 from test_rotation_game import GAME, serving, small_game, stint
 
 pytestmark = [pytest.mark.anyio, needs_node]
@@ -185,7 +186,7 @@ async def test_each_team_header_counts_who_played_and_who_did_not(call):
     for half in (wide, narrow):
         det, cha = sections(half)
         assert "<h3>DET <span>2 played, 1 DNP</span></h3>" in det
-        assert "<h3>CHA <span>1 played</span></h3>" in cha
+        assert "<h3>CHA <span>1 played, 0 DNP</span></h3>" in cha
         # A DNP is counted, not drawn.
         assert "Tolu Smith" not in half
 
@@ -287,15 +288,53 @@ async def test_the_fold_expands_in_place_and_collapses_again(call):
     assert "+ 1 more" in sections(narrow_closed)[0]
 
 
-async def test_an_answer_with_no_game_draws_a_note_not_a_card(call):
+async def test_an_answer_with_no_game_draws_nothing_at_all(call):
     player = await structured(call, None, {"player": "Ausar Thompson"})
     team = await structured(call, None, {"team": "DET"})
     nothing = await structured(call, None, {"game": "DET @ BOS", "date": "2026-04-10"})
 
-    for data in (player, team, nothing):
-        html = render_card("rotation", data)
-        assert html == "No game rotation to draw. Ask for one game with its date."
-    assert render_card("rotation", None) == "No game rotation to draw. Ask for one game with its date."
+    # An Apps host mounts the card for every get_rotation call: these must leave it empty (zero height).
+    for data in (player, team, nothing, None):
+        assert render_card("rotation", data) == ""
+
+
+async def test_the_card_starts_with_no_visible_text():
+    assert re.search(r'<div id="root"></div>', build_card("rotation"))
+
+
+async def test_an_expanded_fold_keeps_the_servers_order(call):
+    # A short-minute starter sits above a bench player with more minutes: folded, only the bench player
+    # shows; expanded, both must read in the order the server sent.
+    body = body_with([p("Low Starter", True, 5.0), p("High Bench", False, 20.0)], [p("Ed Only", True, 12.0)])
+    data = await structured(call, body)
+    scripts = card_scripts("rotation")
+
+    _, folded = halves(run_js(scripts, click_fold("0", 2), data))
+    _, expanded = halves(run_js(scripts, click_fold("0"), data))
+
+    assert names(sections(folded)[0]) == ["High Bench"]
+    assert names(sections(expanded)[0]) == ["Low Starter", "High Bench"]
+
+
+async def test_the_phone_layout_is_the_one_at_520px_or_narrower_and_the_wide_one_is_the_default():
+    css = build_card("rotation")
+
+    assert re.search(r"\n  \.only-phone \{ display: none; \}", css)
+    media = re.search(r"@media \(max-width: 520px\) \{(.*?)\n  \}", css, re.S).group(1)
+    assert ".only-desk { display: none; }" in media and ".only-phone { display: block; }" in media
+    assert "min-width: 521px" not in css
+
+
+async def test_names_are_escaped_in_the_rows_and_the_tooltips(call):
+    name = '<b>X</b> & "Y"'
+    body = body_with([p(name, True, 12.0, [stint(1, "12:00", 1, "6:00", 6.0)])], [])
+
+    wide, narrow = halves(render_card("rotation", await structured(call, body)))
+
+    for half in (wide, narrow):
+        assert "<b>X</b>" not in half
+        assert 'title="&lt;b&gt;X&lt;/b&gt; &amp; &quot;Y&quot;"' in half
+        assert 'data-tip="&lt;b&gt;X&lt;/b&gt; &amp; &quot;Y&quot;: in Q1 12:00' in half
 
 
 async def test_a_player_in_the_payload_without_stints_or_dnp_list_still_renders(call):
@@ -305,5 +344,5 @@ async def test_a_player_in_the_payload_without_stints_or_dnp_list_still_renders(
 
     wide, _ = halves(render_card("rotation", data))
 
-    assert "<h3>DET <span>2 played</span></h3>" in sections(wide)[0]
+    assert "<h3>DET <span>2 played, 0 DNP</span></h3>" in sections(wide)[0]
     assert bars(sections(wide)[1], "LaMelo Ball") == []

@@ -102,13 +102,13 @@ async def test_one_game_is_both_teams_away_first_with_every_stint_stated(call):
     assert not result.is_error
     assert strip_opening(text_of(result)).splitlines()[2:] == [
         "DET: 2 played, 1 DNP.",
-        "- Cade Cunningham: started, 14.6 min; by period Q1 9.4, Q2 5.2, Q3 0.0, Q4 0.0, OT 0.0; "
+        "- Cade Cunningham: started, 14.6 min, did not close; by period Q1 9.4, Q2 5.2, Q3 0.0, Q4 0.0, OT 0.0; "
         "stints: in Q1 12:00 → out Q1 2:36 (9.4 min); in Q2 7:12 → out Q2 2:00 (5.2 min)",
         "- Ronald Holland II: bench, 3.0 min, closed; by period Q1 0.0, Q2 0.0, Q3 0.0, Q4 3.0, OT 0.0; "
         "stints: in Q4 3:00 → out Q4 0:00 (3.0 min)",
         "DNP: Tolu Smith.",
         "CHA: 1 played, 0 DNP.",
-        "- LaMelo Ball: started, 2.5 min; by period Q1 2.5, Q2 0.0, Q3 0.0, Q4 0.0, OT 0.0; "
+        "- LaMelo Ball: started, 2.5 min, did not close; by period Q1 2.5, Q2 0.0, Q3 0.0, Q4 0.0, OT 0.0; "
         "stints: in Q1 12:00 → out Q1 9:30 (2.5 min)",
     ]
 
@@ -273,3 +273,28 @@ async def test_the_rotation_tool_carries_the_card_and_the_routing_for_one_game(s
     assert tools["get_rotation"].meta["ui"]["resourceUri"] == "ui://statsplus/rotation.html"
     assert "call get_rotation with `game` and `date`" in told
     assert set(tools["get_rotation"].input_schema["properties"]) >= {"game", "date"}
+
+
+async def test_every_played_line_says_whether_he_closed(call):
+    result = await call("get_rotation", GAME, via=serving(small_game()))
+
+    lines = {line.split(":")[0]: line for line in text_of(result).splitlines() if line.startswith("- ")}
+    assert ", closed; by period" in lines["- Ronald Holland II"]
+    assert ", did not close; by period" in lines["- Cade Cunningham"]
+    assert ", did not close; by period" in lines["- LaMelo Ball"]
+    assert "closed" not in lines["- Cade Cunningham"].replace("did not close", "")
+
+
+async def test_an_empty_slate_names_the_game_that_was_asked_for(call):
+    empty = FixtureTransport(
+        {"/games/slate": lambda r: httpx.Response(200, json={"slate_date": "2026-07-04", "games": []})}
+    )
+
+    result = await call("get_rotation", {"game": "DET @ CHA", "date": "2026-07-04"}, via=empty)
+
+    assert (
+        text_of(result)
+        .splitlines()[0]
+        .startswith('No games on the 2026-07-04 Slate (asked for "DET @ CHA").')
+    )
+    assert result.structured_content["game"] == "DET @ CHA"

@@ -35,8 +35,8 @@ DESCRIPTION = (
     "Or pass `game` (e.g. 'DET @ CHA') with its `date` (YYYY-MM-DD) for one game's rotation, both teams, away "
     "first: each player's starter flag, minutes, closed flag, minutes by period and every stint with its in and "
     "out period and clock, starters first and then by minutes, with the players who did not play counted and "
-    "named (shown as a card where the client supports it). `game` cannot be combined with `player`, `team`, "
-    "`last_n` or `season`; a game with no stored rotation says so. "
+    "named (shown as a card where the client supports it). `game` cannot be combined with `player` or `team`, and `last_n` and "
+    "`season` are ignored with it; a game with no stored rotation says so. "
     "Cannot answer: picks, predictions or probabilities; lineups or plus-minus (for on/off-floor splits use get_on_off)."
 )
 READING = (
@@ -276,7 +276,7 @@ async def _game(api: StatsPlusAPI, query: str, date: str) -> ToolOutput:
     if match.game is None:
         data = {"game": query, "date": slate_date, "game_candidates": match.candidates}
         if not games:
-            lines = [f"No games on the {slate_date} Slate. {EMPTY_SLATE}"]
+            lines = [f'No games on the {slate_date} Slate (asked for "{query}"). {EMPTY_SLATE}']
         else:
             lines = [
                 f'"{query}" does not name exactly one game on the {slate_date} Slate. Games: '
@@ -356,7 +356,8 @@ def _game_output(body: dict[str, Any]) -> ToolOutput:
                 f"in {s['in']} \u2192 out {s['out']} ({s['minutes']} min)" for s in p["stints"]
             )
             lines.append(
-                f"- {p['name']}: {role}, {p['minutes']} min{', closed' if p['closed'] else ''}; "
+                f"- {p['name']}: {role}, {p['minutes']} min, "
+                f"{'closed' if p['closed'] else 'did not close'}; "
                 f"by period {_periods(p['minutes_by_period'])}; stints: {stints}"
             )
         if team["dnp"]:

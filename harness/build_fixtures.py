@@ -115,6 +115,7 @@ async def build() -> None:
 
     _write("slate.json", await slate.run(api, DATE, sheet_filters=False))
     # crf04/statsplus#233: the rotation card's overtime game, which the stdio smoke run (DET @ CHA) is not.
+    _write("rotation-player.json", await rotation.run(api, "Ausar Thompson", None, 5, None))
     _write(
         "rotation-ot.json",
         await rotation.run(api, None, None, None, None, game="DET @ OKC", date="2026-03-30"),

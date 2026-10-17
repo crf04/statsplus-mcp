@@ -31,6 +31,8 @@ const edges = [
   { ...loadFixture("slate", "slate-as-of-full"), name: "slate-as-of-full" },
   // crf04/statsplus#233: the rotation card's overtime game.
   { ...loadFixture("rotation", "rotation-ot"), name: "rotation-ot" },
+  // A player-mode call: an Apps host still mounts the card, which must draw nothing.
+  { ...loadFixture("rotation", "rotation-player"), name: "rotation-player" },
   // crf04/statsplus#154: the Targets (T2) and Backtest (B1) cards' edge states.
   ...["targets-unavailable", "targets-as-of-stale"].map((name) => ({ ...loadFixture("targets", name), name })),
   ...["backtest-full", "backtest-empty", "backtest-needs-choice"].map((name) => ({ ...loadFixture("backtest", name), name })),
@@ -324,6 +326,12 @@ for (const j of jobs) {
   // crf04/statsplus#233: the phone layout folds players under 10 minutes into one line that expands in place
   // and collapses again; the wide layout has no fold.
   if (j.card === "rotation" && j.structured && j.structured.game) await rotationChecks(page, frame, j);
+  if (j.card === "rotation" && j.structured && !j.structured.game) {
+    const seen = await frame.evaluate(() => ({ text: document.body.innerText.trim(), height: Math.ceil(document.documentElement.getBoundingClientRect().height) }));
+    const sizes = await page.evaluate(() => window.__log.sizes);
+    if (sizes[sizes.length - 1] !== 0) errors.push(`${j.file}: reported sizes ${JSON.stringify(sizes)}, not 0`);
+    if (seen.text !== "" || seen.height !== 0) errors.push(`${j.file}: a non-game rotation result drew ${JSON.stringify(seen)}`);
+  }
   await page.close();
 }
 await browser.close();

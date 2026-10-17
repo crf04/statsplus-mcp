@@ -664,8 +664,8 @@ def build_server(
             str | None,
             Field(
                 description="One game's rotation, both teams: the game by its teams, e.g. 'DET @ CHA' or "
-                "'Pistons at Hornets'. Needs `date`; cannot be combined with `player`, `team`, `last_n` or "
-                "`season`."
+                "'Pistons at Hornets'. Needs `date`; cannot be combined with `player` or `team`, and `last_n` and "
+                "`season` are ignored."
             ),
         ] = None,
         date: Annotated[
