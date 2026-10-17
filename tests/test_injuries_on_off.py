@@ -321,6 +321,31 @@ def test_parity_accepts_the_no_minutes_phrase_for_zero_games_only():
     assert missing_from_text({"injuries": [entry]}, line) != []  # 57 games is not stated
 
 
+async def test_an_empty_team_report_still_states_the_published_season(call):
+    result = await call("get_injuries", {"date": SLATE_DATE, "team": "WAS"})
+
+    assert lines_of(result)[0] == (
+        "2026-10-22 official NBA injury report for WAS: no players listed; minutes are the 2026-27 season's "
+        "unless a line says otherwise."
+    )
+    assert result.structured_content["minutes_published_season"] == "2026-27"
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_the_fallback_limit_follows_the_published_season_field_not_the_report_date(call):
+    def mutate(body):  # a 2026-04-10 report (2025-26 by its date) whose backend published 2026-27
+        body["minutes_published_season"] = "2026-27"
+        body["injuries"][0].update(average_minutes=20.0, games_played=3, minutes_season="2025-26")
+        body["injuries"][1].update(average_minutes=21.0, games_played=9, minutes_season="2026-27")
+
+    result = await call("get_injuries", {"date": DATE}, via=injuries_with(mutate))
+
+    assert (
+        "Limit: 1 of 4 entries' minutes are 2025-26 averages, not 2026-27 (under 5 games in 2026-27 so far); "
+        "state the season with those minutes." in lines_of(result)
+    )
+
+
 async def test_the_description_and_reading_lead_with_the_players_who_average_the_most_minutes(
     server_for, transport
 ):

@@ -135,7 +135,7 @@ async def run(api: StatsPlusAPI, date: str, team: str | None) -> ToolOutput:
     lines = [
         f"{scope}: {len(injuries)} players listed{across}{published}."
         if injuries
-        else f"{scope}: no players listed."
+        else f"{scope}: no players listed{published}."
     ]
     lines += [_line(i) for i in injuries]
     return read_from(body, ToolOutput(data, lines + limit_lines(limits), reading=READING, card=True))

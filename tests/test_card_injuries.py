@@ -239,6 +239,33 @@ async def test_an_unavailable_report_shows_the_tools_limit_not_bars(call):
     assert "bar = summed" not in html and "abbr" not in html
 
 
+async def test_the_footer_names_the_latest_report_and_the_oldest_retrieval(call):
+    def mutate(body):
+        body["injuries"][0].update(
+            report_time="2026-10-22T15:30:00-04:00", retrieved_at="2026-10-22T20:05:00+00:00"
+        )
+        body["injuries"][1].update(
+            report_time="2026-10-22T18:45:00-04:00", retrieved_at="2026-10-22T22:40:00+00:00"
+        )
+
+    html = render_card("injuries", await structured(call, via=report_with(mutate)))
+
+    # Report times 3:30, 5:00 (the rest) and 6:45 PM: the latest. Retrievals 4:05, 5:12 and 6:40 PM: the oldest.
+    assert '<div class="as-of rule">Report 6:45 PM ET · retrieved 4:05 PM ET</div>' in html
+
+
+async def test_the_fallback_note_follows_the_published_season_field_not_the_report_date(call):
+    def mutate(body):
+        body["minutes_published_season"] = "2027-28"  # the 2026-10-22 report date falls in 2026-27
+
+    html = render_card("injuries", await structured(call, via=report_with(mutate)))
+
+    assert (
+        "<p>20 players on the report have 2025-26 and 2026-27 minutes: fewer than 5 games so far in 2027-28 "
+        "(4 Probable or Available, so without a chip).</p>" in html
+    )
+
+
 async def test_stale_entries_are_flagged_in_the_note_and_the_footer(call):
     def mutate(body):
         for row in body["injuries"][:3]:
