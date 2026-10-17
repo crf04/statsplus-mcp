@@ -298,6 +298,7 @@ def game_logs_with_closing(
     season_average: bool = True,
     season_pts: float | None = None,
     posted_line: dict | None = None,
+    null_posted_line: bool = False,
 ) -> FixtureTransport:
     """The Cade Cunningham logs where each game's `closing_line` is `closing[date]` (None: null), or
     `every_row` on all of them; `drop_key` removes the key as a backend before #216 did."""
@@ -316,6 +317,8 @@ def game_logs_with_closing(
     body = {**body, "game_logs": rows}
     if posted_line is not None:
         body["posted_line"] = posted_line
+    elif null_posted_line:
+        body["posted_line"] = None
     if games == 0:
         body["averages"] = []
     if season_pts is not None:

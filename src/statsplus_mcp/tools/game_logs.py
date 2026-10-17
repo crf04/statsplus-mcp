@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ from typing import Annotated, Any, Literal, get_args
 from pydantic import BaseModel, Field, model_validator
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.ops.cache import eastern_today
 from statsplus_mcp.resolve import (
     TEAM_NAMES,
     Candidate,
@@ -142,6 +144,13 @@ READING_CLOSING = (
     "and last 10, naming the book and how many of the games had a closing line (the rest used his season "
     "average); then the filtered vs season average; fewer than 8 games is thin. The game list is reference. "
     "End by offering one next step. Under 150 words, no extra sections."
+)
+# No line was named and every game is counted over the line day's posted line: its day, provider and game lead.
+READING_POSTED = (
+    "Reading: no line was named, so lead with the games over the posted line in `line`: overall, last 5 and "
+    "last 10, naming it as today's line or, when `line.label` names a day, that day's line, with its provider "
+    "and the game; then the filtered vs season average; fewer than 8 games is thin. The game list is "
+    "reference. End by offering one next step. Under 150 words, no extra sections."
 )
 MAX_LINE = 1000  # no market comes near it; a larger value only breaks the card's chart scale
 DEFAULT_MARKETS = ("PTS", "REB", "AST")
@@ -270,6 +279,7 @@ async def run(
     to_date: str | None = None,
     line: float | None = None,
     line_date: str | None = None,
+    now: Callable[[], float] = time.time,
 ) -> ToolOutput:
     if line is not None and not (math.isfinite(line) and 0 <= line <= MAX_LINE):
         return _error(f"line must be a finite number from 0 to {MAX_LINE}, got {line!r}.", "line")
@@ -493,7 +503,7 @@ async def run(
         # Today's posted line for the charted stat (crf04/statsplus#238): one value for every game.
         line_value = posted["value"]
         # The line day defaults to today; a named day other than today is worded as that day.
-        is_today = line_day is None or line_day == today()
+        is_today = line_day is None or line_day.isoformat() == eastern_today(now)
         label = "Today's line" if is_today else f"Line on {line_day:%b} {line_day.day}"  # type: ignore[union-attr]
         line_data = {
             "source": "posted_line",
@@ -548,7 +558,12 @@ async def run(
     }
     if found.suggestions:
         data["suggestions"] = found.suggestions
-    reading = READING_LINE if line is not None else READING if closing is None else READING_CLOSING
+    if line is not None:
+        reading = READING_LINE
+    elif line_data["source"] == "posted_line":
+        reading = READING_POSTED
+    else:
+        reading = READING if closing is None else READING_CLOSING
     return read_from(body, ToolOutput(data, _lines(data), reading=reading, card=True))
 
 

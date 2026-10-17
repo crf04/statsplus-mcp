@@ -5,10 +5,11 @@ then the season average. `line_date` names another day than today and is forward
 
 from __future__ import annotations
 
+import httpx
 import pytest
 
 from card_js import card_scripts, needs_node, render_card, run_js
-from fixture_api import MIXED_CLOSING_LINES, POSTED_LINE, game_logs_with_closing
+from fixture_api import MIXED_CLOSING_LINES, POSTED_LINE, FixtureTransport, game_logs_with_closing, load
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -67,14 +68,55 @@ async def test_a_named_line_beats_the_posted_line(call):
     assert (data["display"]["line"], data["display"]["over_line"]) == (30.5, "5/11")
 
 
-@pytest.mark.parametrize("absent", ["null", "missing"])
-async def test_without_a_posted_line_the_closing_lines_still_apply(call, absent):
-    via = game_logs_with_closing(MIXED_CLOSING_LINES)
-    if absent == "null":
-        via = game_logs_with_closing(MIXED_CLOSING_LINES, posted_line={**POSTED_LINE, "lines": {}})
+@pytest.mark.parametrize(
+    "posted_line", [{**POSTED_LINE, "lines": {}}, None, "absent"], ids=["no-lines", "null", "absent"]
+)
+async def test_without_a_posted_line_the_closing_lines_still_apply(call, posted_line):
+    via = game_logs_with_closing(MIXED_CLOSING_LINES, posted_line=posted_line)
+    if posted_line is None or posted_line == "absent":
+        via = game_logs_with_closing(
+            MIXED_CLOSING_LINES, posted_line=None, null_posted_line=posted_line is None
+        )
     data = (await call("query_game_logs", PLAYER, via=via)).structured_content
     assert data["line"]["source"] == "closing"
     assert data["display"]["over_line"] == "6/11"
+
+
+async def test_a_missing_stat_counts_as_under_a_posted_line(call):
+    body = load("game-logs-cade-cunningham.json")
+    rows = [{**r, "PTS": None} if r["GAME_DATE"] == "2026-04-12" else r for r in body["game_logs"]]
+    via = FixtureTransport(
+        {
+            "/games/game_logs": lambda r: httpx.Response(
+                200, json={**body, "game_logs": rows, "posted_line": POSTED_LINE}
+            )
+        }
+    )
+    data = (await call("query_game_logs", PLAYER, via=via)).structured_content
+    # The newest game has no PTS: under, and still in the denominator (8 of 11 becomes 7 of 11).
+    assert (data["display"]["over_line"], data["display"]["over_line_last5"]) == ("7/11", "3/5")
+
+
+async def test_the_reading_for_a_posted_line_names_its_day_provider_and_game_not_the_season_average(call):
+    result = await call("query_game_logs", PLAYER, via=posted())
+    reading = next(t.text for t in result.content if t.text.startswith("Reading:"))
+    assert "his season average when none was named" not in reading
+    assert reading.startswith(
+        "Reading: no line was named, so lead with the games over the posted line in `line`: overall, last 5 and "
+        "last 10, naming it as today's line or, when `line.label` names a day, that day's line, with its "
+        "provider and the game; then the filtered vs season average; fewer than 8 games is thin. The game "
+        "list is reference. End by offering one next step. Under 150 words, no extra sections."
+    )
+
+
+async def test_the_server_day_is_the_eastern_slate_date(call):
+    from datetime import UTC, datetime
+
+    late = datetime(2026, 10, 18, 2, 0, tzinfo=UTC).timestamp  # still Oct 17 in Eastern
+    today = await call("query_game_logs", {**PLAYER, "line_date": "2026-10-17"}, via=posted(), clock=late)
+    next_day = await call("query_game_logs", {**PLAYER, "line_date": "2026-10-18"}, via=posted(), clock=late)
+    assert today.structured_content["line"]["label"] == "Today's line"
+    assert next_day.structured_content["line"]["label"] == "Line on Oct 18"
 
 
 async def test_a_posted_line_for_another_stat_falls_through_to_the_season_average(call):
@@ -138,9 +180,9 @@ async def test_the_card_draws_one_line_and_names_todays_line_provider_and_game(c
         structured,
     )
     assert svg.count('class="line"') == 1 and 'class="tick' not in svg
-    assert '<i class="dash"></i>Today&#39;s line <b>27.5</b> · PrizePicks · DET vs CHA</span>' in html or (
-        '<i class="dash"></i>Today\'s line <b>27.5</b> · PrizePicks · DET vs CHA</span>' in html
-    )
+    # Solid, unlike a line the user named: the chart and the legend marker both say so.
+    assert '<div class="chart solid" id="chart">' in html and '<i class="dash solid"></i>' in html
+    assert '<i class="dash solid"></i>Today&#39;s line <b>27.5</b> · PrizePicks · DET vs CHA</span>' in html
     assert '<div class="k">Over line</div><div class="v">8/11</div>' in html
 
 
@@ -160,3 +202,10 @@ async def test_the_card_names_a_past_line_day(call):
     ).structured_content
     html = render_card("game-logs", structured)
     assert "Line on Apr 10 <b>27.5</b> · DraftKings · DET @ CHA</span>" in html
+
+
+@needs_node
+async def test_a_user_named_line_stays_dashed_on_the_card(call):
+    structured = (await call("query_game_logs", {**PLAYER, "line": 27.5}, via=posted())).structured_content
+    html = render_card("game-logs", structured)
+    assert '<div class="chart" id="chart">' in html and '<i class="dash"></i>Your line' in html

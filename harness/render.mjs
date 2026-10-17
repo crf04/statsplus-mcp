@@ -203,7 +203,7 @@ for (const j of jobs) {
   // The game-log legend derives its label from display.line.source (LINE_SOURCE_LABEL in game-logs.html)
   // rather than a hard-coded string.
   if (j.card === "game-logs" && j.structured && j.structured.line) {
-    const label = { season_average: "Season avg", posted_line: "Line", user: "Your line", closing: "Closing line" }[j.structured.line.source] || j.structured.line.source;
+    const label = { season_average: "Season avg", posted_line: j.structured.line.label, user: "Your line", closing: "Closing line" }[j.structured.line.source] || j.structured.line.source;
     const legend = await frame.locator(".legend").first().innerText().catch(() => "");
     if (j.structured.games && j.structured.games.length && !legend.includes(label)) {
       errors.push(`${j.file}: legend missing line-source label "${label}" (got "${legend}")`);

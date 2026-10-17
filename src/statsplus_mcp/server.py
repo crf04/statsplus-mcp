@@ -525,6 +525,7 @@ def build_server(
                 to_date=to_date,
                 line=line,
                 line_date=line_date,
+                now=clock,
             )
 
         return await call(

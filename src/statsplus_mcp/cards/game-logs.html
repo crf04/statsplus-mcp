@@ -30,6 +30,9 @@
   .chart .over { fill: rgba(var(--up-rgb), 0.8); }
   .chart .under { fill: rgba(var(--down-rgb), 0.72); }
   .chart .line { stroke: var(--amber); stroke-width: 1.5; stroke-dasharray: 6 4; }
+  /* Today's (or the named day's) posted line is one solid line, unlike a line the user named. */
+  .chart.solid .line { stroke-dasharray: none; }
+  .legend .dash.solid { border-top-style: solid; }
   /* Games counted against their own closing line: a tick across each bar (dashed where the game fell back to the season average). */
   .chart .tick { stroke: var(--amber); stroke-width: 2.5; }
   .chart .tick.avg { stroke-width: 1.5; stroke-dasharray: 4 3; }
@@ -116,7 +119,7 @@
     if (d.line.source === "posted_line") {
       const game = [d.line.matchup, d.line.game_date].find(Boolean);
       const parts = [`${esc(d.line.label || "Today's line")} <b>${fmt(line)}</b>`, d.line.provider, game].filter(Boolean).map((x, i) => (i === 0 ? x : esc(x)));
-      return `<span><i class="dash"></i>${parts.join(" · ")}</span>`;
+      return `<span><i class="dash solid"></i>${parts.join(" · ")}</span>`;
     }
     if (d.line.source !== "closing") {
       return `<span><i class="dash"></i>${label} <b>${d.line.source === "user" ? String(line) : fmt(line)}</b></span>`;
@@ -198,7 +201,7 @@
       </div>
       ${chips}
       <div class="legend">${legendLine(d, line)}<span><i class="sw" style="background:rgba(var(--up-rgb),.8)"></i>over</span><span><i class="sw" style="background:rgba(var(--down-rgb),.72)"></i>under</span></div>
-      <div class="chart" id="chart"></div>
+      <div class="chart${d.line.source === "posted_line" ? " solid" : ""}" id="chart"></div>
       ${others ? `<div class="others">${others}</div>` : ""}
       <div class="others-note">Filtered vs season, per 36 minutes (MIN per game). Teams: ${a.teams_matched.length ? a.teams_matched.map(esc).join(", ") : "none reported"}.</div>
       ${window.sp.asOf(d)}`;
