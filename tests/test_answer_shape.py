@@ -9,6 +9,7 @@ from mcp import Client
 from conftest import APPS
 from fixture_api import MIXED_CLOSING_LINES, NOW, game_logs_with_closing
 from statsplus_mcp.ops.cache import SharedCache
+from statsplus_mcp.tools import injuries
 
 pytestmark = pytest.mark.anyio
 
@@ -133,6 +134,15 @@ async def test_an_apps_client_gets_the_card_line_second_and_a_text_only_client_n
     with_card = await call(*tool, apps=True)
     text_only = await call(*tool, apps=False)
     assert _lines(with_card)[1] == CARD_LINE
+    assert CARD_LINE not in text_only.content[0].text
+
+
+async def test_an_apps_client_gets_the_injury_card_line_second_and_a_text_only_client_never(call):
+    with_card = await call("get_injuries", {"date": "2026-10-22"}, apps=True)
+    text_only = await call("get_injuries", {"date": "2026-10-22"}, apps=False)
+    assert _lines(with_card)[0] == injuries.READING
+    assert _lines(with_card)[1] == CARD_LINE
+    assert _lines(text_only)[0] == injuries.READING
     assert CARD_LINE not in text_only.content[0].text
 
 

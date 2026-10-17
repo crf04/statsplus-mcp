@@ -351,8 +351,13 @@ def _injuries(request: httpx.Request) -> httpx.Response:
     date = params["date"]
     # 2026-10-22 carries the minutes fields (crf04/statsplus-backend#441); 2026-04-10 is a backend without them.
     stored = load(f"injuries-{date}.json") if date in ("2026-04-10", "2026-10-22") else {"injuries": []}
+    published = (
+        {"minutes_published_season": stored["minutes_published_season"]}
+        if "minutes_published_season" in stored
+        else {}
+    )
     entries = [e for e in stored["injuries"] if team is None or e["team"] == team]
-    return httpx.Response(200, json={"date": date, "team": team, "injuries": entries})
+    return httpx.Response(200, json={"date": date, "team": team, "injuries": entries, **published})
 
 
 def _injury_scenarios(request: httpx.Request) -> httpx.Response:

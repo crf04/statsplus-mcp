@@ -178,7 +178,10 @@ async def test_each_entry_states_its_minutes_games_and_season_by_team_then_minut
     result = await call("get_injuries", {"date": SLATE_DATE})
 
     lines = lines_of(result)
-    assert lines[0] == "2026-10-22 official NBA injury report: 21 players listed across 4 games."
+    assert lines[0] == (
+        "2026-10-22 official NBA injury report: 21 players listed across 4 games; minutes are the 2026-27 "
+        "season's unless a line says otherwise."
+    )
     # Teams alphabetically; within a team minutes high to low, and a player with none (Irving) last.
     assert [line.split(":")[0] for line in lines[1:21]] == [
         "Jayson Tatum (BOS)",
@@ -226,6 +229,7 @@ async def test_each_entry_states_its_minutes_games_and_season_by_team_then_minut
         "minutes_season": None,
     }
     assert result.structured_content["games"] == 4
+    assert result.structured_content["minutes_published_season"] == "2026-27"
 
 
 async def test_prior_season_and_missing_minutes_are_limits_with_their_counts(call):
@@ -280,17 +284,41 @@ async def test_a_backend_without_the_minutes_fields_reads_as_null_and_says_so(ca
     assert not any("averages, not" in line for line in lines_of(result))
 
 
-async def test_minutes_from_the_report_dates_own_season_add_no_prior_season_limit(call):
+async def test_minutes_from_the_published_season_add_no_prior_season_limit(call):
     def mutate(body):
+        body["minutes_published_season"] = "2025-26"
         for row in body["injuries"]:
             row.update(average_minutes=20.0, games_played=40, minutes_season="2025-26")
 
     result = await call("get_injuries", {"date": DATE}, via=injuries_with(mutate))
 
-    # 2026-04-10 is inside the 2025-26 season, so these are the published season's own minutes.
     assert result.structured_content["limits"] == [
         "Statuses are the official NBA report's own words, not a prediction of who plays."
     ]
+
+
+async def test_without_the_published_season_each_season_is_stated_but_nothing_is_called_a_fallback(call):
+    def mutate(body):
+        body["injuries"][0].update(average_minutes=20.0, games_played=40, minutes_season="2024-25")
+        body["minutes_published_season"] = None
+
+    result = await call("get_injuries", {"date": DATE}, via=injuries_with(mutate))
+
+    assert result.structured_content["minutes_published_season"] is None
+    assert (
+        f"Brandon Miller (CHA): Out (Right knee soreness); 20.0 min per game over 40 games in 2024-25; {REPORT}."
+        in lines_of(result)
+    )
+    assert not any("averages, not" in line for line in lines_of(result))
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+def test_parity_accepts_the_no_minutes_phrase_for_zero_games_only():
+    entry = {"player": "A B", "team": "DAL", "average_minutes": None, "games_played": 57}
+    line = "A B (DAL): Out; no regular-season minutes on record; report time x."
+
+    assert missing_from_text({"injuries": [{**entry, "games_played": 0}]}, line) == []
+    assert missing_from_text({"injuries": [entry]}, line) != []  # 57 games is not stated
 
 
 async def test_the_description_and_reading_lead_with_the_players_who_average_the_most_minutes(

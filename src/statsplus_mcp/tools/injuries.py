@@ -55,17 +55,6 @@ def _entry(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def published_season(date: str) -> str | None:
-    """The NBA season a report date falls in (Oct-Dec start it): the season the backend's minutes prefer."""
-
-    try:
-        year, month = int(date[:4]), int(date[5:7])
-    except ValueError:
-        return None
-    start = year if month >= 10 else year - 1
-    return f"{start}-{(start + 1) % 100:02d}"
-
-
 def _by_team_then_minutes(injuries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """By team, then minutes high to low with none last; ties keep the backend's order (status, then name)."""
 
@@ -116,8 +105,10 @@ async def run(api: StatsPlusAPI, date: str, team: str | None) -> ToolOutput:
             "with those statuses."
         )
     report_date = body.get("date") or date
-    season = published_season(report_date)
-    prior = [i for i in injuries if i["minutes_season"] and i["minutes_season"] != season]
+    # The backend names the season it compared against (crf04/statsplus-backend#442); an old backend sends
+    # none, and then no entry is called a fallback, though each still states its own season.
+    season = body.get("minutes_published_season") or None
+    prior = [i for i in injuries if season and i["minutes_season"] and i["minutes_season"] != season]
     if prior:
         seasons = " and ".join(sorted({i["minutes_season"] for i in prior}, reverse=True))
         limits.append(
@@ -134,16 +125,20 @@ async def run(api: StatsPlusAPI, date: str, team: str | None) -> ToolOutput:
         "date": report_date,
         "team": body.get("team") or tricode,
         "games": games,
+        "minutes_published_season": season,
         "injuries": injuries,
         "limits": limits,
     }
     scope = f"{data['date']} official NBA injury report" + (f" for {data['team']}" if data["team"] else "")
     across = f" across {games} game{'' if games == 1 else 's'}" if games else ""
+    published = f"; minutes are the {season} season's unless a line says otherwise" if season else ""
     lines = [
-        f"{scope}: {len(injuries)} players listed{across}." if injuries else f"{scope}: no players listed."
+        f"{scope}: {len(injuries)} players listed{across}{published}."
+        if injuries
+        else f"{scope}: no players listed."
     ]
     lines += [_line(i) for i in injuries]
-    return read_from(body, ToolOutput(data, lines + limit_lines(limits), reading=READING))
+    return read_from(body, ToolOutput(data, lines + limit_lines(limits), reading=READING, card=True))
 
 
 def _line(i: dict[str, Any]) -> str:

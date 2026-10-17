@@ -11,13 +11,21 @@ import httpx
 import pytest
 
 from card_js import needs_node, render_card
-from fixture_api import FixtureTransport
+from fixture_api import FixtureTransport, load
 from statsplus_mcp.server import build_card
 
 pytestmark = [pytest.mark.anyio, needs_node]
 
 SLATE = "2026-10-22"
 OLD_BACKEND = "2026-04-10"
+
+
+def report_with(mutate) -> FixtureTransport:
+    """The 2026-10-22 fixture report, passed through `mutate`, as the backend's answer."""
+
+    body = load("injuries-2026-10-22.json")
+    mutate(body)
+    return FixtureTransport({"/injuries": lambda r: httpx.Response(200, json=deepcopy(body))})
 
 
 async def structured(call, arguments=None, *, via=None) -> dict:
@@ -143,9 +151,46 @@ async def test_the_legend_and_footer_notes(call):
         "<p>2 players on the report have 2025-26 minutes: fewer than 5 games so far in 2026-27.</p>" in html
     )
     assert (
-        "<p>1 player on the report has no regular-season minutes on record: shown as —, counted as 0 in the "
-        "bar.</p>" in html
+        "<p>1 player on the report has no regular-season minutes on record: chips show —, and the bar counts "
+        "0.</p>" in html
     )
+
+
+async def test_the_minutes_notes_count_every_entry_and_say_who_has_no_chip(call):
+    def mutate(body):
+        for row in body["injuries"]:
+            if row["player"] == "Ron Holland II":  # Available: no chip
+                row.update(minutes_season="2025-26")
+            if row["player"] == "Cooper Flagg":  # Available, no minutes
+                row.update(average_minutes=None, games_played=0, minutes_season=None)
+
+    html = render_card("injuries", await structured(call, via=report_with(mutate)))
+
+    assert (
+        "<p>3 players on the report have 2025-26 minutes: fewer than 5 games so far in 2026-27 "
+        "(1 Probable or Available, so without a chip).</p>" in html
+    )
+    assert (
+        "<p>2 players on the report have no regular-season minutes on record: chips show —, and the bar counts "
+        "0 (1 Probable or Available, so without a chip).</p>" in html
+    )
+
+
+async def test_an_old_backend_without_the_published_season_gives_no_fallback_note(call):
+    def mutate(body):
+        del body["minutes_published_season"]
+
+    html = render_card("injuries", await structured(call, via=report_with(mutate)))
+
+    assert "fewer than 5 games" not in html
+    assert "minutes per game from 2026-27 and 2025-26</div>" in html  # each entry's season is still stated
+
+
+async def test_the_footer_is_the_reports_own_time_and_when_it_was_retrieved(call):
+    html = render_card("injuries", await structured(call))
+
+    # No provenance comes with /injuries, so the as-of line is built from the entries' own times (ET).
+    assert '<div class="as-of rule">Report 5:00 PM ET · retrieved 5:12 PM ET</div>' in html
 
 
 async def test_a_backend_without_minutes_shows_every_flagged_player_with_a_dash(call):
@@ -156,7 +201,10 @@ async def test_a_backend_without_minutes_shows_every_flagged_player_with_a_dash(
     assert widths(html, "DET") == [0.0, 0.0, 0.0]
     assert "<p>Probable and Available are left out (1 player).</p>" in html
     assert "minutes per game from" not in html
-    assert "<p>3 players on the report have no regular-season minutes on record" in html
+    assert (
+        "<p>4 players on the report have no regular-season minutes on record: chips show —, and the bar counts "
+        "0 (1 Probable or Available, so without a chip).</p>" in html
+    )
 
 
 async def test_one_team_is_one_row(call):
@@ -191,15 +239,13 @@ async def test_an_unavailable_report_shows_the_tools_limit_not_bars(call):
     assert "bar = summed" not in html and "abbr" not in html
 
 
-async def test_stale_entries_are_flagged_and_the_as_of_line_shows_stale(call):
-    data = deepcopy(await structured(call))
-    for entry in data["injuries"][:3]:
-        entry["stale"] = True
-    data["data_as_of"] = [
-        "Data as of: injuries retrieved 2026-10-22T21:12:00+00:00.",
-        "Stale: injuries (1 hour old).",
-    ]
-    data["data_age"] = {"as_of": "2026-10-22", "state": "stale"}
+async def test_stale_entries_are_flagged_in_the_note_and_the_footer(call):
+    def mutate(body):
+        for row in body["injuries"][:3]:
+            row["stale"] = True
+
+    data = await structured(call, via=report_with(mutate))
+    assert "data_as_of" not in data  # the backend sent no provenance: nothing for sp.asOf to show
 
     html = render_card("injuries", data)
 
@@ -207,8 +253,26 @@ async def test_stale_entries_are_flagged_and_the_as_of_line_shows_stale(call):
         '<p class="warn">Stale: 3 of 21 entries were last retrieved over 45 minutes before tip-off.</p>'
         in html
     )
-    assert '<summary>Data as of Oct 22 <span class="stale">· stale</span></summary>' in html
+    assert (
+        '<div class="as-of rule">Report 5:00 PM ET · retrieved 5:12 PM ET <span class="stale">· stale</span></div>'
+        in html
+    )
     assert teams(html)[0] == "MEM"  # a stale report is still drawn
+
+
+async def test_a_name_and_reason_are_escaped_in_the_chip_and_its_tooltip(call):
+    hostile = "<img src=x onerror=1>"
+
+    def mutate(body):
+        body["injuries"][0].update(player=f"{hostile} \"Q\" 'x'", reason=f'{hostile} "q"')
+
+    html = render_card("injuries", await structured(call, via=report_with(mutate)))
+
+    assert "<img" not in html
+    assert (
+        'title="&lt;img src=x onerror=1&gt; &quot;q&quot;"><span class="st doubt">Doubt</span>'
+        "&lt;img src=x onerror=1&gt; &quot;Q&quot; &#39;x&#39; " in html
+    )
 
 
 async def test_no_card_data_is_an_empty_state_not_a_crash():

@@ -51,13 +51,6 @@
   const one = (v) => window.sp.fixed(v, 1);
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-  // The NBA season a report date falls in (Oct-Dec start it), as the tool words its prior-season limit.
-  function seasonOf(date) {
-    const m = /^(\d{4})-(\d{2})/.exec(date || "");
-    if (!m) return null;
-    const start = Number(m[2]) >= 10 ? Number(m[1]) : Number(m[1]) - 1;
-    return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
-  }
   const minutes = (i) => (typeof i.average_minutes === "number" ? i.average_minutes : null);
   // Minutes high to low; a player with none sorts last, and ties keep the report's order.
   const byMinutes = (a, b) => (minutes(b) ?? -1) - (minutes(a) ?? -1);
@@ -79,7 +72,7 @@
   window.renderCard = function (d) {
     const root = document.getElementById("root");
     if (!d || !Array.isArray(d.injuries)) { root.className = "empty"; root.innerHTML = "No injury report."; return; }
-    const all = d.injuries, season = seasonOf(d.date);
+    const all = d.injuries, season = d.minutes_published_season || null;
     const seasons = [...new Set(all.filter((i) => minutes(i) != null && i.minutes_season).map((i) => i.minutes_season))].sort().reverse();
     const sub = ["Official NBA injury report", d.team, d.date ? day(d.date) : null,
       d.games ? plural(d.games, "game") : null,
@@ -98,14 +91,23 @@
     const scale = Math.max(0, ...teams.map((t) => t.total));
     const w = (v) => `${scale ? (v / scale) * 100 : 0}%`;
     const left = all.filter((i) => !FLAGGED.includes(i.status)).length;
-    const flagged = all.filter((i) => FLAGGED.includes(i.status));
-    const prior = flagged.filter((i) => minutes(i) != null && i.minutes_season && i.minutes_season !== season);
-    const none = flagged.filter((i) => minutes(i) == null);
+    // Every entry on the report is counted, as the tool's limits count them; a Probable or Available player
+    // has no chip, so the note says how many of them are not shown.
+    const unshown = (list) => { const n = list.filter((i) => !FLAGGED.includes(i.status)).length; return n ? ` (${n} Probable or Available, so without a chip)` : ""; };
+    const prior = season ? all.filter((i) => minutes(i) != null && i.minutes_season && i.minutes_season !== season) : [];
+    const none = all.filter((i) => minutes(i) == null);
     const stale = all.filter((i) => i.stale);
     const notes = ["<p>Statuses are the official report's own words, not a prediction of who plays.</p>"];
-    if (prior.length) notes.push(`<p>${esc(plural(prior.length, "player"))} on the report ${prior.length === 1 ? "has" : "have"} ${esc([...new Set(prior.map((i) => i.minutes_season))].join(" and "))} minutes: fewer than ${PRIOR_AFTER} games so far in ${esc(season)}.</p>`);
-    if (none.length) notes.push(`<p>${esc(plural(none.length, "player"))} on the report ${none.length === 1 ? "has" : "have"} no regular-season minutes on record: shown as —, counted as 0 in the bar.</p>`);
+    if (prior.length) notes.push(`<p>${esc(plural(prior.length, "player"))} on the report ${prior.length === 1 ? "has" : "have"} ${esc([...new Set(prior.map((i) => i.minutes_season))].join(" and "))} minutes: fewer than ${PRIOR_AFTER} games so far in ${esc(season)}${esc(unshown(prior))}.</p>`);
+    if (none.length) notes.push(`<p>${esc(plural(none.length, "player"))} on the report ${none.length === 1 ? "has" : "have"} no regular-season minutes on record: chips show —, and the bar counts 0${esc(unshown(none))}.</p>`);
     if (stale.length) notes.unshift(`<p class="warn">Stale: ${stale.length} of ${all.length} entries were last retrieved over 45 minutes before tip-off.</p>`);
+    // /injuries sends no provenance, so the footer is the entries' own report and retrieval times.
+    const clock = (iso) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+    const times = (key) => all.map((i) => i[key]).filter((t) => t && !Number.isNaN(Date.parse(t))).sort((a, b) => Date.parse(a) - Date.parse(b));
+    const reported = times("report_time").pop(), retrieved = times("retrieved_at")[0];
+    const footer = reported || retrieved
+      ? `<div class="as-of rule">${[reported && `Report ${esc(clock(reported))} ET`, retrieved && `retrieved ${esc(clock(retrieved))} ET`].filter(Boolean).join(" · ")}${stale.length ? ' <span class="stale">· stale</span>' : ""}</div>`
+      : "";
     root.innerHTML = `${head}
       <div class="legend"><span><i style="background:rgba(var(--down-rgb),.75)"></i>Out</span><span><i style="background:rgba(var(--down-rgb),.4)"></i>Doubtful</span><span><i style="background:rgba(201,138,40,.7)"></i>Questionable</span><span>bar = summed minutes per game</span></div>
       ${teams.length ? `<div class="teams">${teams.map((t) => `<div class="team">
@@ -117,7 +119,7 @@
       : `<div class="notes rule"><p>No Out, Doubtful or Questionable player is on the report.</p></div>`}
       ${left ? `<div class="notes plain"><p>Probable and Available are left out (${plural(left, "player")}).</p></div>` : ""}
       <div class="notes rule">${notes.join("")}</div>
-      ${window.sp.asOf(d)}`;
+      ${footer}${window.sp.asOf(d)}`;
   };
 </script>
 <script>
