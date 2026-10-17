@@ -27,7 +27,7 @@ class RemoteSettings:
     firebase_project_id: str
     database_url: str
     encryption_key: bytes
-    issuer_url: str  # the MCP's own public HTTPS URL, e.g. https://statsplus-mcp.up.railway.app
+    issuer_url: str  # the MCP's own public HTTPS URL, e.g. https://mcp.courtai.app
     send_date_to: bool = False
     sheet_filters: bool = False
 
