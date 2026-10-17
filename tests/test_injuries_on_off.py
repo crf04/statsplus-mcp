@@ -19,6 +19,7 @@ from parity import missing_from_text
 pytestmark = pytest.mark.anyio
 
 DATE = "2026-04-10"
+CAIN = "1641000"  # Jamal Cain's NBA person id in the DEN roster fixture
 REPORT = "report time 2026-04-10T17:00:00-04:00, retrieved 2026-04-10T21:30:00+00:00"
 
 
@@ -241,7 +242,7 @@ async def test_on_off_translates_names_to_ids_and_renders_every_teammate(call, t
         [("team", "DEN"), ("season", "2025-26"), ("on[]", "203999")],
     ]
     assert lines_of(result) == [
-        "DEN 2025-26 with Nikola Jokić off the floor (status ok, source pbpstats, cached "
+        "Denver Nuggets (DEN) 2025-26 with Nikola Jokić off the floor (status ok, source pbpstats, cached "
         "2026-04-10T18:00:00+00:00), compared with Nikola Jokić on the floor (status ok, cached "
         "2026-04-10T18:05:00+00:00): 2 players with minutes.",
         "Jamal Murray: minutes 946, possessions 1856, usage 29.62%; per 36 PTS 25.76, REB 4.26, AST 8.45, "
@@ -301,7 +302,7 @@ async def test_on_off_sends_on_and_off_players_and_the_requested_season(call, tr
         [("team", "DEN"), ("season", "2024-25"), ("on[]", "1627750"), ("on[]", "203999"), ("on[]", "203932")],
     ]
     assert lines_of(result)[0] == (
-        "DEN 2024-25 with Jamal Murray on the floor and Nikola Jokić and Aaron Gordon off the floor "
+        "Denver Nuggets (DEN) 2024-25 with Jamal Murray on the floor and Nikola Jokić and Aaron Gordon off the floor "
         "(status ok, source pbpstats, cached 2026-04-10T18:00:00+00:00), compared with Jamal Murray and "
         "Nikola Jokić and Aaron Gordon on the floor (status ok, cached 2026-04-10T18:00:00+00:00): no player "
         "with minutes."
@@ -393,15 +394,20 @@ async def test_an_unavailable_split_returns_no_numbers_and_says_so(call):
     result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(unavailable))
 
     assert not result.is_error
-    assert lines_of(result)[0] == "DEN 2025-26 with Nikola Jokić off the floor: unavailable."
+    assert lines_of(result)[0] == (
+        "Denver Nuggets (DEN) 2025-26 with Nikola Jokić off the floor: unavailable (source pbpstats), compared with Nikola "
+        "Jokić "
+        "on the floor (status ok, cached 2026-04-10T18:05:00+00:00)."
+    )
     assert (
         "Limit: On/off splits are unavailable (PBPStats could not be reached and no cached copy exists); say "
         "so and do not estimate them." in lines_of(result)
     )
     assert result.structured_content["players"] == []
     assert result.structured_content["status"] == "unavailable"
-    # Nothing to compare an unavailable split with, so the comparison is never requested.
-    assert result.structured_content["compare"]["status"] == "not_fetched"
+    # The comparison is still read and stated, so the answer says what each state holds.
+    assert result.structured_content["compare"]["status"] == "ok"
+    assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
 async def test_only_on_players_compare_with_those_players_off_the_floor(call, transport):
@@ -412,7 +418,7 @@ async def test_only_on_players_compare_with_those_players_off_the_floor(call, tr
         [("team", "DEN"), ("season", "2025-26"), ("off[]", "203999")],
     ]
     assert lines_of(result)[0].startswith(
-        "DEN 2025-26 with Nikola Jokić on the floor (status ok, source pbpstats, cached "
+        "Denver Nuggets (DEN) 2025-26 with Nikola Jokić on the floor (status ok, source pbpstats, cached "
         "2026-04-10T18:05:00+00:00), compared with Nikola Jokić off the floor (status ok, cached "
         "2026-04-10T18:00:00+00:00): 3 players with minutes."
     )
@@ -426,12 +432,7 @@ async def test_only_on_players_compare_with_those_players_off_the_floor(call, tr
 
 
 async def test_more_than_five_on_the_floor_has_no_comparison_and_says_so(call):
-    roster = load("teams-season-minutes-den.json")
-    roster["players"] += [
-        {**roster["players"][0], "name": name, "player_id": 900 + i}
-        for i, name in enumerate(["Peyton Watson", "Christian Braun"])
-    ]
-    via = FixtureTransport({"/teams/DEN/season-minutes": lambda r: httpx.Response(200, json=roster)})
+    via = den_roster_of("Peyton Watson", "Christian Braun")
 
     result = await call(
         "get_on_off",
@@ -449,6 +450,50 @@ async def test_more_than_five_on_the_floor_has_no_comparison_and_says_so(call):
         "Limit: No comparison: putting every named player on the floor together would be more than 5 players."
         in lines_of(result)
     )
+
+
+def den_roster_of(*extra: str) -> FixtureTransport:
+    roster = load("teams-season-minutes-den.json")
+    roster["players"] += [
+        {**roster["players"][0], "name": name, "player_id": 900 + i} for i, name in enumerate(extra)
+    ]
+    return FixtureTransport({"/teams/DEN/season-minutes": lambda r: httpx.Response(200, json=roster)})
+
+
+async def test_exactly_five_on_the_floor_still_has_its_comparison(call):
+    via = den_roster_of("Peyton Watson")
+
+    result = await call(
+        "get_on_off",
+        {"team": "DEN", "on": ["Murray", "Peyton Watson", "Jamal Cain"], "off": ["Jokic", "Aaron Gordon"]},
+        via=via,
+    )
+
+    assert via.paths().count("/api/on_off") == 2
+    assert [v for k, v in via.on_off_params()[1] if k == "on[]"] == [
+        "1627750",
+        "900",
+        CAIN,
+        "203999",
+        "203932",
+    ]
+    assert result.structured_content["compare"]["on"] == [
+        "Jamal Murray",
+        "Peyton Watson",
+        "Jamal Cain",
+        "Nikola Jokić",
+        "Aaron Gordon",
+    ]
+
+
+async def test_a_player_named_twice_counts_once(call, transport):
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic", "Nikola Jokic", "jokic"]})
+
+    assert transport.on_off_params() == [
+        [("team", "DEN"), ("season", "2025-26"), ("off[]", "203999")],
+        [("team", "DEN"), ("season", "2025-26"), ("on[]", "203999")],
+    ]
+    assert result.structured_content["off"] == ["Nikola Jokić"]
 
 
 async def test_a_stale_comparison_is_stated_next_to_its_numbers(call):
@@ -472,8 +517,9 @@ async def test_a_stale_comparison_is_stated_next_to_its_numbers(call):
     [
         lambda body: body.update(status="unavailable", cached_at=None, players=[]),
         httpx.Response(503, json={"error": {"code": "upstream_unavailable", "message": "PBPStats is down."}}),
+        httpx.Response(429, json={"error": {"code": "rate_limited", "message": "Slow down."}}),
     ],
-    ids=["unavailable", "backend error"],
+    ids=["unavailable", "backend error", "account refusal"],
 )
 async def test_a_failed_comparison_still_answers_with_the_asked_state(call, compare):
     result = await call(

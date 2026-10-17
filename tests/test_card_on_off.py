@@ -32,7 +32,10 @@ async def test_each_cell_is_the_asked_rate_over_its_change_shaded_by_size(call):
     html = render(result.structured_content)
 
     assert '<div class="title">With Nikola Jokić off the floor</div>' in html
-    assert "DEN · 2025-26 · per 36 minutes · PBPStats on/off · change vs Nikola Jokić on the floor" in html
+    assert (
+        "Denver Nuggets · 2025-26 · per 36 minutes · PBPStats on/off · change vs Nikola Jokić on the floor"
+        in html
+    )
     # Murray PTS: 25.76 with Jokić off, 21.22 with him on: +4.54, shaded by 4.54 / 21.22 of the 0.6 cap.
     assert (
         '<td class="c" style="background:rgba(var(--up-rgb), 0.100)"><b>25.8</b><i class="up">+4.5</i></td>'
@@ -87,11 +90,24 @@ async def test_without_a_comparison_the_rates_stand_alone_and_the_card_says_why(
 
     html = render(data)
 
-    assert '<td class="c"><b>25.8</b><i class="">—</i></td>' in html
+    # No comparison at all: the rates stand alone, with no change line under any of them.
+    assert '<td class="c"><b>25.8</b></td>' in html
+    assert "<i" not in html.split("<tbody>")[1].split("</tbody>")[0]
     assert "would be more than 5 players" in html
     assert "change vs" not in html
     # Sorting by change has nothing to sort by, so the order stays as it was.
     assert names(render(data, 'sortBy("PTS")')) == ["Jamal Murray", "Aaron Gordon"]
+
+
+async def test_one_teammate_without_comparison_minutes_shows_a_dash(call):
+    result = await call("get_on_off", JOKIC_OFF)
+    data = deepcopy(result.structured_content)
+    data["players"][1]["compare"] = None
+
+    html = render(data)
+
+    assert '<td class="c"><b>21.3</b><i class="">—</i></td>' in html
+    assert '<i class="up">+4.5</i>' in html
 
 
 async def test_an_unavailable_split_shows_no_table(call):

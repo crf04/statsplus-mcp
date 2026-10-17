@@ -18,7 +18,14 @@ from difflib import get_close_matches
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
-from statsplus_mcp.resolve import Candidate, needs_choice_lines, resolve_player, resolve_team, team_list
+from statsplus_mcp.resolve import (
+    TEAM_NAMES,
+    Candidate,
+    needs_choice_lines,
+    resolve_player,
+    resolve_team,
+    team_list,
+)
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.backtest import SEASONS
 
@@ -90,12 +97,13 @@ async def run(
                 return _not_on_roster(
                     name, tricode, roster.get("season") or roster_season, [p["name"] for p in players]
                 )
-            ids[side].append(found.player.key)
-            shown[side].append(found.player.name)
+            if found.player.key not in ids[side]:  # the same player named twice counts once
+                ids[side].append(found.player.key)
+                shown[side].append(found.player.name)
     if set(ids["on"]) & set(ids["off"]):
         return _error("A player cannot be both on and off the floor.")
     body = await api.on_off(tricode, roster_season, ids["on"], ids["off"])
-    compare = await _compare(api, tricode, roster_season, ids, shown, body)
+    compare = await _compare(api, tricode, roster_season, ids, shown)
     return read_from(body, _output(body, tricode, roster_season, shown, compare))
 
 
@@ -115,22 +123,18 @@ async def _compare(
     season: str,
     ids: dict[str, list[int]],
     shown: dict[str, list[str]],
-    body: dict[str, Any],
 ) -> dict[str, Any]:
-    """The comparison state's request and response: never a tool failure. `body` None = not fetched
-    (`reason` says why), or the backend's response, which may itself be unavailable or stale."""
+    """The comparison state's request and response: never a tool failure (crf04/statsplus#229 AC3), so
+    any backend error, an account refusal included, leaves the asked state's answer standing. `body`
+    None = no comparison (`names` None: too many on the floor) or a failed read (`reason` "error")."""
 
     lineup = _flipped(ids)
     names = _flipped(shown)
     if lineup is None or names is None:
         return {"names": None, "body": None, "reason": "too_many_on"}
-    if (body.get("status") or "ok") == "unavailable":
-        return {"names": names, "body": None, "reason": "asked_unavailable"}
     try:
         return {"names": names, "body": await api.on_off(tricode, season, lineup["on"], lineup["off"])}
-    except APIError as error:
-        if error.refuses_the_account:
-            raise
+    except APIError:
         return {"names": names, "body": None, "reason": "error"}
 
 
@@ -210,9 +214,9 @@ def _output(
                 stale=bool(other.get("stale")),
             )
         else:
-            against["status"] = "not_fetched"
+            against["status"] = "unavailable"
         words = _lineup(names["on"], names["off"])
-        if against["status"] == "unavailable" or compare.get("reason") == "error":
+        if against["status"] == "unavailable":
             limits.append(
                 f"The comparison with {words} is unavailable; give the asked state's numbers alone."
             )
@@ -227,6 +231,7 @@ def _output(
         )
     data: dict[str, Any] = {
         "team": tricode,
+        "team_name": TEAM_NAMES.get(tricode, tricode),
         "season": body.get("season") or season,
         "on": shown["on"],
         "off": shown["off"],
@@ -251,9 +256,9 @@ def _lineup(on: list[str], off: list[str]) -> str:
 
 
 def _lines(d: dict[str, Any]) -> list[str]:
-    head = f"{d['team']} {d['season']} with {_lineup(d['on'], d['off'])}"
+    head = f"{d['team_name']} ({d['team']}) {d['season']} with {_lineup(d['on'], d['off'])}"
     if d["status"] == "unavailable":
-        lines = [f"{head}: unavailable."]
+        lines = [f"{head}: unavailable (source {d['source']}){_against(d['compare'])}."]
     else:
         cached = f", cached {d['cached_at']}" if d["cached_at"] else ""
         stale = ", stale" if d["stale"] else ""
