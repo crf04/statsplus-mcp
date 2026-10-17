@@ -23,7 +23,9 @@ from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.game_logs import _suggestions
 from statsplus_mcp.tools.matchup_reading import (
     COMBO_MARKETS,
+    CORE_BASES,
     InjuryReport,
+    active_bases,
     components_by_base,
     diet_of,
     diet_slices,
@@ -40,10 +42,10 @@ from statsplus_mcp.tools.matchup_reading import (
 )
 from statsplus_mcp.vocabulary import (
     BASE_LABELS,
-    BASE_ORDER,
-    BASES,
     EMPTY_SLATE,
     RANK_SCALE,
+    REBOUND_MARKETS,
+    allows_words,
     chain_text,
     matchup_rank,
     percent_text,
@@ -60,7 +62,7 @@ _DESCRIPTION = (
     "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', and pass the Slate "
     "`date` (YYYY-MM-DD; omit for today). With `player`: per market, the Season Matchup Score (and Last 15, "
     "saying whether it agrees), the component score for each Base (Shot types, Shot zones, Play types, Assist "
-    "locations, Traditional; null = no component), low-confidence flags, and the 1-2 driving Bases: the opponent's "
+    "locations, Traditional, and Rebound types once the backend sends it; null = no component), low-confidence flags, and the 1-2 driving Bases: the opponent's "
     "Defense Sheet row (its metric), the opponent's rank on a 1-30 scale where 30 = allows the most, % vs "
     "league, the player's Diet share and {chain} It also gives his minutes in his last 10 games, his whole "
     "Diet in each Base (largest share first, with the league-average share) once, and per market the "
@@ -468,6 +470,7 @@ def _player_output(
     injury: tuple[dict[str, Any], bool] | None = None,
 ) -> ToolOutput:
     opponent = opponent_of(matchup, row.get("tricode"))
+    bases = active_bases(matchup, row, opponent)
     markets = []
     # Every market goes to the card, which switches between them; with `only_market` the text states
     # only that one (crf04/statsplus#143), so the answer stays short while the card stays whole.
@@ -487,9 +490,9 @@ def _player_output(
             "season": season,
             "last15": last15,
             "last15_agrees": last15_agrees,
-            "components": components_by_base(season_window),
+            "components": components_by_base(season_window, bases),
             "drivers": _drivers(row, opponent, market, season_window, season, sheet_filters),
-            "bases": _market_bases(row, opponent, market, season_window),
+            "bases": _market_bases(row, opponent, market, season_window, bases),
         }
         missing = season_window.get("missing_inputs") or []
         if missing:
@@ -510,8 +513,8 @@ def _player_output(
         **context,
         "player": player,
         "rank_scale": RANK_SCALE,
-        "bases": BASE_ORDER,
-        "diet": diet_of(row),
+        "bases": [label for _, label in bases],
+        "diet": diet_of(row, bases),
         "markets": markets,
         "limits": [
             *limits,
@@ -575,16 +578,25 @@ def _drivers(
 
 
 def _market_bases(
-    player: dict[str, Any], opponent: dict[str, Any] | None, market: str, window: dict[str, Any]
+    player: dict[str, Any],
+    opponent: dict[str, Any] | None,
+    market: str,
+    window: dict[str, Any],
+    bases_in_use: tuple[tuple[str, str], ...] = CORE_BASES,
 ) -> list[dict[str, Any]]:
     """For each Base with a component in this market, the opponent's rank and % vs league in every slice
     of his Diet there, in the order `diet` lists them (crf04/statsplus-mcp#28). Traditional has no Diet:
     it carries its one row for the market (metric, rank, % vs league), whether or not it drives the
-    score, so the card's rank-pill row never depends on the driver choice."""
+    score, so the card's rank-pill row never depends on the driver choice. Rebound types is context for
+    a rebound market (REB, PR, RA, PRA) whether or not it is a component: it always carries its slices,
+    or says in words why it cannot (crf04/statsplus#234)."""
 
     components = window.get("components") or {}
     bases = []
-    for key, label in BASES:
+    for key, label in bases_in_use:
+        if key == "rebound_types" and market in REBOUND_MARKETS:
+            bases.append(_rebound_base(player, opponent, market, label))
+            continue
         cell = components.get(key)
         if not cell or cell.get("value") is None:
             continue
@@ -614,6 +626,24 @@ def _market_bases(
     return bases
 
 
+def _rebound_base(
+    player: dict[str, Any], opponent: dict[str, Any] | None, market: str, label: str
+) -> dict[str, Any]:
+    slices = [
+        {k: s[k] for k in ("slice", "opponent_rank", "vs_league")}
+        for s in diet_slices(player, opponent, "rebound_types", market)
+    ]
+    entry: dict[str, Any] = {"base": label, "slices": slices}
+    if not slices:
+        entry["unavailable"] = f"his {label} Diet is unavailable"
+    elif all(s["opponent_rank"] is None for s in slices):
+        entry["slices"] = []
+        entry["unavailable"] = f"the opponent's {label} rows are unavailable"
+    elif (player.get("diet_thin") or {}).get("rebound_types"):
+        entry["diet_thin"] = True
+    return entry
+
+
 def _missing_words(item: str) -> str:
     kind, _, base = item.partition(":")
     label = BASE_LABELS.get(base, base)
@@ -634,11 +664,30 @@ def _cell_text(cell: dict[str, Any] | None) -> str:
 
 
 def _driver_text(d: dict[str, Any], opponent: str | None) -> str:
+    if d["base"] == BASE_LABELS["rebound_types"]:
+        return _rebound_driver_text(d, opponent)
     text = f"driven by {d['base']} ({d['slice']}): {opponent} ranks {d['opponent_rank']} in {d['metric']}"
     text += f" ({d['vs_league']} vs league)" if d["vs_league"] else " (% vs league not reported)"
     text += (
         f", {d['diet_share']} of his {d['base']} Diet" if d["diet_share"] else ", no Diet share for this Base"
     )
+    return f"{text}; {chain_text(d)}"
+
+
+def _rebound_driver_text(d: dict[str, Any], opponent: str | None) -> str:
+    """ "driven by Rebound types (DREB off 3PT misses): CHA allows the 4th-most defensive rebounds off
+    three-point misses (rank 27 of 30, +9% vs league), 41% of his Rebound types Diet (thin: ...)".
+    The rank, the Diet share and any thin flag share the sentence with the number they qualify."""
+
+    phrase = d["metric"].removesuffix(" allowed per 48")
+    text = f"driven by {d['base']} ({d['slice']}): {opponent} {allows_words(d['opponent_rank'])} {phrase}"
+    text += f" (rank {d['opponent_rank']} of 30"
+    text += f", {d['vs_league']} vs league)" if d["vs_league"] else ", % vs league not reported)"
+    if d["diet_share"]:
+        thin = " (thin: his Diet rests on few rebounds per game)" if d.get("diet_thin") else ""
+        text += f", {d['diet_share']} of his {d['base']} Diet{thin}"
+    else:
+        text += ", no Diet share for this Base"
     return f"{text}; {chain_text(d)}"
 
 
@@ -673,6 +722,8 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
             line += f"; Last 15 agrees: {_cell_text(m['last15_agrees'])}"
         parts = []
         for base in d["bases"]:
+            if base not in m["components"]:
+                continue  # an optional Base the backend does not score in this market
             c = m["components"][base]
             parts.append(
                 f"{base} {percent_text(c['value'])}{' [low confidence]' if c['thin'] else ''}"
@@ -714,12 +765,13 @@ def _diet_lines(diet: list[dict[str, Any]]) -> list[str]:
         return ["His Diet: none reported."]
     lines = ["His Diet by Base, largest share first (league-average share and usage SD in brackets):"]
     for b in diet:
+        thin = " (thin: few rebounds per game)" if b.get("thin") else ""
         slices = [
             f"{s['slice']} {s['share']} (league {s['league_share'] or 'not reported'}"
             f"{', ' + s['sd'] if s['sd'] else ''})"
             for s in b["slices"]
         ]
-        lines.append(f"  {b['base']}: {'; '.join(slices)}.")
+        lines.append(f"  {b['base']}{thin}: {'; '.join(slices)}.")
     return lines
 
 
@@ -730,13 +782,16 @@ def _market_base_line(market: str, b: dict[str, Any], opponent: str | None) -> s
             f"  {market} Traditional, {opponent}: {t['slice']} ranks {t['opponent_rank']}, "
             f"{t['vs_league']} vs league ({t['metric']})."
         )
+    if b.get("unavailable"):
+        return f"  {market} {b['base']}, {opponent}: unavailable ({b['unavailable']})."
     slices = [
         f"{s['slice']} no opponent row"
         if s["opponent_rank"] is None
         else f"{s['slice']} ranks {s['opponent_rank']}, {s['vs_league']} vs league"
         for s in b["slices"]
     ]
-    return f"  {market} {b['base']}, {opponent} by slice of his Diet: {'; '.join(slices)}."
+    diet = "his thin Diet (few rebounds per game)" if b.get("diet_thin") else "his Diet"
+    return f"  {market} {b['base']}, {opponent} by slice of {diet}: {'; '.join(slices)}."
 
 
 def _for_game(

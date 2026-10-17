@@ -151,9 +151,14 @@ BASES: tuple[tuple[str, str], ...] = (
     ("play_types", "Play types"),
     ("assist_locations", "Assist locations"),
     ("traditional", "Traditional"),
+    ("rebound_types", "Rebound types"),
 )
 BASE_LABELS = dict(BASES)
 BASE_ORDER = [label for _, label in BASES]
+# A Base the backend sends only once its streams ship (crf04/statsplus#234): a Matchup that carries
+# none of it is read, and worded, exactly as before (`matchup_reading.active_bases`).
+OPTIONAL_BASES = frozenset({"rebound_types"})
+REBOUND_MARKETS = frozenset({"REB", "PR", "RA", "PRA"})
 
 SLICE_LABELS: dict[str, dict[str, str]] = {
     "play_types": {
@@ -185,6 +190,24 @@ SLICE_LABELS: dict[str, dict[str, str]] = {
         "OPP_STL": "Steals",
         "OPP_BLK": "Blocks",
     },
+    "rebound_types": {
+        "DefTwoPtRebounds": "DREB off 2PT misses",
+        "DefThreePtRebounds": "DREB off 3PT misses",
+        "FTDefRebounds": "DREB off FT misses",
+        "OffTwoPtRebounds": "OREB off 2PT misses",
+        "OffThreePtRebounds": "OREB off 3PT misses",
+        "FTOffRebounds": "OREB off FT misses",
+    },
+}
+
+# Each Rebound types slice in words, for a driver sentence and a row's metric.
+REBOUND_PHRASES: dict[str, str] = {
+    "DefTwoPtRebounds": "defensive rebounds off two-point misses",
+    "DefThreePtRebounds": "defensive rebounds off three-point misses",
+    "FTDefRebounds": "defensive rebounds off free-throw misses",
+    "OffTwoPtRebounds": "offensive rebounds off two-point misses",
+    "OffThreePtRebounds": "offensive rebounds off three-point misses",
+    "FTOffRebounds": "offensive rebounds off free-throw misses",
 }
 
 # The slices a Target Qualifier may name, per Base, in publication order: a copy of
@@ -312,6 +335,8 @@ def row_metric(base: str, row_key: str, *, with_slice: bool = True) -> str:
 
     slice_key, stat_key = split_row_key(row_key)
     name = slice_label(base, slice_key)
+    if base == "rebound_types":
+        return f"{REBOUND_PHRASES.get(slice_key, name)} allowed per 48"
     if base == "assist_locations":
         subject = "assists (assist locations)" if slice_key == "Assists" else f"{name.lower()} assists"
         return f"{subject} allowed per 48"
@@ -351,6 +376,9 @@ def filter_for_row(base: str, slice_key: str, stat_key: str) -> RowFilter | None
         token, exact = ("OPP_AST", False) if slice_key == "Assists" else (slice_key, True)
     elif base == "traditional":
         token, exact = slice_key, True
+    elif base == "rebound_types":
+        # No game-log equivalent: the six slices sum to OPP_REB, the nearest metric.
+        token, exact = "OPP_REB", False
     elif base == "shot_types":
         token = (
             "Less Than 10 ft"
@@ -385,7 +413,7 @@ def chain_filter(base: str, row_key: str, *, sheet_filters: bool) -> dict[str, A
     reason in words.
     """
 
-    if sheet_filters:
+    if sheet_filters and base != "rebound_types":
         return {"row": sheet_reference(base, row_key), "filter_match": "exact"}
     slice_key, stat_key = split_row_key(row_key)
     found = filter_for_row(base, slice_key, stat_key)
@@ -412,6 +440,21 @@ def chain_text(chain: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 # Ranks
 # ---------------------------------------------------------------------------
+
+
+def _ordinal(n: int) -> str:
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def allows_words(rank: int) -> str:
+    """A Matchup rank (30 = allows the most) as "allows the most", "allows the 4th-most" (rank 27),
+    "allows the fewest" or "allows the 4th-fewest" (rank 4). Words describe amounts, never quality."""
+
+    if rank > RANK_TEAMS // 2:
+        place = RANK_TEAMS + 1 - rank
+        return "allows the most" if place == 1 else f"allows the {_ordinal(place)}-most"
+    return "allows the fewest" if rank == 1 else f"allows the {_ordinal(rank)}-fewest"
 
 
 def matchup_rank(rank: int | None) -> int | None:

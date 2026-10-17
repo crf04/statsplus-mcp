@@ -1,0 +1,4520 @@
+{
+  "game": {
+    "game_id": "0022501151",
+    "away_team": {
+      "team_id": 1610612765,
+      "tricode": "DET",
+      "name": "Detroit Pistons",
+      "targetable_player_count": 0
+    },
+    "home_team": {
+      "team_id": 1610612766,
+      "tricode": "CHA",
+      "name": "Charlotte Hornets",
+      "targetable_player_count": 0
+    },
+    "scheduled_at": "2026-04-10T23:00:00+00:00",
+    "status": {
+      "state": "final",
+      "label": "Final"
+    },
+    "classification": null,
+    "preseason": false
+  },
+  "experience": {
+    "mode": "historical",
+    "player_source": "game_logs",
+    "sections": {
+      "schedule": {
+        "status": "available",
+        "source": "event_catalog",
+        "context": "completed_season_catalog",
+        "unavailable_reason": null,
+        "collected_at": "2026-04-11T04:10:00+00:00"
+      },
+      "participants": {
+        "status": "available",
+        "source": "player_game_logs",
+        "context": "completed_season",
+        "unavailable_reason": null
+      },
+      "season_defense": {
+        "status": "available",
+        "source": "team_matchup_publication",
+        "context": "completed_season",
+        "unavailable_reason": null
+      },
+      "last_15_defense": {
+        "status": "unavailable",
+        "source": null,
+        "context": null,
+        "unavailable_reason": "no_point_in_time_snapshot"
+      },
+      "injuries": {
+        "status": "unavailable",
+        "source": null,
+        "context": null,
+        "unavailable_reason": "no_pregame_snapshot"
+      }
+    }
+  },
+  "league": {
+    "surface_availability": {
+      "play_types": {
+        "season": {
+          "status": "available",
+          "unavailable_reason": null
+        },
+        "last_15": {
+          "status": "unavailable",
+          "unavailable_reason": "provider_window_unsupported"
+        }
+      },
+      "shot_zones": {
+        "season": {
+          "status": "available",
+          "unavailable_reason": null
+        },
+        "last_15": {
+          "status": "unavailable",
+          "unavailable_reason": "no_point_in_time_snapshot"
+        }
+      },
+      "shot_types": {
+        "season": {
+          "status": "available",
+          "unavailable_reason": null
+        },
+        "last_15": {
+          "status": "unavailable",
+          "unavailable_reason": "no_point_in_time_snapshot"
+        }
+      },
+      "assist_locations": {
+        "season": {
+          "status": "available",
+          "unavailable_reason": null
+        },
+        "last_15": {
+          "status": "unavailable",
+          "unavailable_reason": "no_point_in_time_snapshot"
+        }
+      },
+      "traditional": {
+        "season": {
+          "status": "available",
+          "unavailable_reason": null
+        },
+        "last_15": {
+          "status": "unavailable",
+          "unavailable_reason": "no_point_in_time_snapshot"
+        }
+      },
+      "rebound_types": {
+        "season": {
+          "status": "available",
+          "unavailable_reason": null
+        },
+        "last_15": {
+          "status": "unavailable",
+          "unavailable_reason": "no_point_in_time_snapshot"
+        }
+      }
+    },
+    "defense_sheet": {
+      "play_types": [
+        {
+          "key": "Transition:POSS",
+          "season": {
+            "average_allowed_per_48": 7.01,
+            "sigma": 0.5608
+          },
+          "last_15": null
+        },
+        {
+          "key": "Transition:PTS",
+          "season": {
+            "average_allowed_per_48": 3.14,
+            "sigma": 0.2512
+          },
+          "last_15": null
+        },
+        {
+          "key": "Isolation:POSS",
+          "season": {
+            "average_allowed_per_48": 14.38,
+            "sigma": 1.1504
+          },
+          "last_15": null
+        },
+        {
+          "key": "Isolation:PTS",
+          "season": {
+            "average_allowed_per_48": 5.74,
+            "sigma": 0.4592
+          },
+          "last_15": null
+        },
+        {
+          "key": "PRBallHandler:POSS",
+          "season": {
+            "average_allowed_per_48": 6.27,
+            "sigma": 0.5016
+          },
+          "last_15": null
+        },
+        {
+          "key": "PRBallHandler:PTS",
+          "season": {
+            "average_allowed_per_48": 19.74,
+            "sigma": 1.5792
+          },
+          "last_15": null
+        },
+        {
+          "key": "PRRollMan:POSS",
+          "season": {
+            "average_allowed_per_48": 8.94,
+            "sigma": 0.7152
+          },
+          "last_15": null
+        },
+        {
+          "key": "PRRollMan:PTS",
+          "season": {
+            "average_allowed_per_48": 16.65,
+            "sigma": 1.332
+          },
+          "last_15": null
+        },
+        {
+          "key": "OffRebound:POSS",
+          "season": {
+            "average_allowed_per_48": 16.7,
+            "sigma": 1.336
+          },
+          "last_15": null
+        },
+        {
+          "key": "OffRebound:PTS",
+          "season": {
+            "average_allowed_per_48": 7.83,
+            "sigma": 0.6264
+          },
+          "last_15": null
+        },
+        {
+          "key": "Spotup:POSS",
+          "season": {
+            "average_allowed_per_48": 19.08,
+            "sigma": 1.5264
+          },
+          "last_15": null
+        },
+        {
+          "key": "Spotup:PTS",
+          "season": {
+            "average_allowed_per_48": 20.1,
+            "sigma": 1.608
+          },
+          "last_15": null
+        },
+        {
+          "key": "Cut:POSS",
+          "season": {
+            "average_allowed_per_48": 6.2,
+            "sigma": 0.496
+          },
+          "last_15": null
+        },
+        {
+          "key": "Cut:PTS",
+          "season": {
+            "average_allowed_per_48": 19.45,
+            "sigma": 1.556
+          },
+          "last_15": null
+        },
+        {
+          "key": "Handoff:POSS",
+          "season": {
+            "average_allowed_per_48": 19.9,
+            "sigma": 1.592
+          },
+          "last_15": null
+        },
+        {
+          "key": "Handoff:PTS",
+          "season": {
+            "average_allowed_per_48": 16.66,
+            "sigma": 1.3328
+          },
+          "last_15": null
+        },
+        {
+          "key": "OffScreen:POSS",
+          "season": {
+            "average_allowed_per_48": 11.62,
+            "sigma": 0.9296
+          },
+          "last_15": null
+        },
+        {
+          "key": "OffScreen:PTS",
+          "season": {
+            "average_allowed_per_48": 19.42,
+            "sigma": 1.5536
+          },
+          "last_15": null
+        },
+        {
+          "key": "Misc:POSS",
+          "season": {
+            "average_allowed_per_48": 19.21,
+            "sigma": 1.5368
+          },
+          "last_15": null
+        },
+        {
+          "key": "Misc:PTS",
+          "season": {
+            "average_allowed_per_48": 20.54,
+            "sigma": 1.6432
+          },
+          "last_15": null
+        },
+        {
+          "key": "Postup:POSS",
+          "season": {
+            "average_allowed_per_48": 20.12,
+            "sigma": 1.6096
+          },
+          "last_15": null
+        },
+        {
+          "key": "Postup:PTS",
+          "season": {
+            "average_allowed_per_48": 9.17,
+            "sigma": 0.7336
+          },
+          "last_15": null
+        }
+      ],
+      "shot_zones": [
+        {
+          "key": "Restricted Area:FGA",
+          "season": {
+            "average_allowed_per_48": 6.82,
+            "sigma": 0.5456
+          },
+          "last_15": null
+        },
+        {
+          "key": "Restricted Area:FGM",
+          "season": {
+            "average_allowed_per_48": 2.41,
+            "sigma": 0.1928
+          },
+          "last_15": null
+        },
+        {
+          "key": "In The Paint (Non-RA):FGA",
+          "season": {
+            "average_allowed_per_48": 17.49,
+            "sigma": 1.3992
+          },
+          "last_15": null
+        },
+        {
+          "key": "In The Paint (Non-RA):FGM",
+          "season": {
+            "average_allowed_per_48": 12.96,
+            "sigma": 1.0368
+          },
+          "last_15": null
+        },
+        {
+          "key": "Mid-Range:FGA",
+          "season": {
+            "average_allowed_per_48": 9.81,
+            "sigma": 0.7848
+          },
+          "last_15": null
+        },
+        {
+          "key": "Mid-Range:FGM",
+          "season": {
+            "average_allowed_per_48": 12.43,
+            "sigma": 0.9944
+          },
+          "last_15": null
+        },
+        {
+          "key": "Corner 3:FGA",
+          "season": {
+            "average_allowed_per_48": 20.48,
+            "sigma": 1.6384
+          },
+          "last_15": null
+        },
+        {
+          "key": "Corner 3:FGM",
+          "season": {
+            "average_allowed_per_48": 6.45,
+            "sigma": 0.516
+          },
+          "last_15": null
+        },
+        {
+          "key": "Above the Break 3:FGA",
+          "season": {
+            "average_allowed_per_48": 17.26,
+            "sigma": 1.3808
+          },
+          "last_15": null
+        },
+        {
+          "key": "Above the Break 3:FGM",
+          "season": {
+            "average_allowed_per_48": 19.25,
+            "sigma": 1.54
+          },
+          "last_15": null
+        }
+      ],
+      "shot_types": [
+        {
+          "key": "Catch and Shoot:FG2A",
+          "season": {
+            "average_allowed_per_48": 12.09,
+            "sigma": 0.9672
+          },
+          "last_15": null
+        },
+        {
+          "key": "Catch and Shoot:FG2M",
+          "season": {
+            "average_allowed_per_48": 8.71,
+            "sigma": 0.6968
+          },
+          "last_15": null
+        },
+        {
+          "key": "Catch and Shoot:FG3A",
+          "season": {
+            "average_allowed_per_48": 2.24,
+            "sigma": 0.1792
+          },
+          "last_15": null
+        },
+        {
+          "key": "Catch and Shoot:FG3M",
+          "season": {
+            "average_allowed_per_48": 10.27,
+            "sigma": 0.8216
+          },
+          "last_15": null
+        },
+        {
+          "key": "Pullups:FG2A",
+          "season": {
+            "average_allowed_per_48": 16.5,
+            "sigma": 1.32
+          },
+          "last_15": null
+        },
+        {
+          "key": "Pullups:FG2M",
+          "season": {
+            "average_allowed_per_48": 21.69,
+            "sigma": 1.7352
+          },
+          "last_15": null
+        },
+        {
+          "key": "Pullups:FG3A",
+          "season": {
+            "average_allowed_per_48": 2.05,
+            "sigma": 0.164
+          },
+          "last_15": null
+        },
+        {
+          "key": "Pullups:FG3M",
+          "season": {
+            "average_allowed_per_48": 8.31,
+            "sigma": 0.6648
+          },
+          "last_15": null
+        },
+        {
+          "key": "Less Than 10 ft:FG2A",
+          "season": {
+            "average_allowed_per_48": 10.14,
+            "sigma": 0.8112
+          },
+          "last_15": null
+        },
+        {
+          "key": "Less Than 10 ft:FG2M",
+          "season": {
+            "average_allowed_per_48": 18.81,
+            "sigma": 1.5048
+          },
+          "last_15": null
+        },
+        {
+          "key": "Less Than 10 ft:FG3A",
+          "season": {
+            "average_allowed_per_48": 13.03,
+            "sigma": 1.0424
+          },
+          "last_15": null
+        },
+        {
+          "key": "Less Than 10 ft:FG3M",
+          "season": {
+            "average_allowed_per_48": 2.51,
+            "sigma": 0.2008
+          },
+          "last_15": null
+        }
+      ],
+      "assist_locations": [
+        {
+          "key": "Assists",
+          "season": {
+            "average_allowed_per_48": 18.41,
+            "sigma": 1.4728
+          },
+          "last_15": null
+        },
+        {
+          "key": "Arc3Assists",
+          "season": {
+            "average_allowed_per_48": 11.27,
+            "sigma": 0.9016
+          },
+          "last_15": null
+        },
+        {
+          "key": "Corner3Assists",
+          "season": {
+            "average_allowed_per_48": 2.12,
+            "sigma": 0.1696
+          },
+          "last_15": null
+        },
+        {
+          "key": "AtRimAssists",
+          "season": {
+            "average_allowed_per_48": 21.88,
+            "sigma": 1.7504
+          },
+          "last_15": null
+        },
+        {
+          "key": "ShortMidRangeAssists",
+          "season": {
+            "average_allowed_per_48": 2.97,
+            "sigma": 0.2376
+          },
+          "last_15": null
+        },
+        {
+          "key": "LongMidRangeAssists",
+          "season": {
+            "average_allowed_per_48": 18.85,
+            "sigma": 1.508
+          },
+          "last_15": null
+        }
+      ],
+      "traditional": [
+        {
+          "key": "OPP_REB",
+          "season": {
+            "average_allowed_per_48": 13.11,
+            "sigma": 1.0488
+          },
+          "last_15": null
+        },
+        {
+          "key": "OPP_TOV",
+          "season": {
+            "average_allowed_per_48": 12.22,
+            "sigma": 0.9776
+          },
+          "last_15": null
+        },
+        {
+          "key": "OPP_STL",
+          "season": {
+            "average_allowed_per_48": 2.92,
+            "sigma": 0.2336
+          },
+          "last_15": null
+        },
+        {
+          "key": "OPP_BLK",
+          "season": {
+            "average_allowed_per_48": 9.55,
+            "sigma": 0.764
+          },
+          "last_15": null
+        }
+      ],
+      "rebound_types": [
+        {
+          "key": "DefTwoPtRebounds",
+          "season": {
+            "average_allowed_per_48": 6.2,
+            "sigma": 0.52
+          },
+          "last_15": null
+        },
+        {
+          "key": "DefThreePtRebounds",
+          "season": {
+            "average_allowed_per_48": 3.1,
+            "sigma": 0.41
+          },
+          "last_15": null
+        },
+        {
+          "key": "FTDefRebounds",
+          "season": {
+            "average_allowed_per_48": 0.49,
+            "sigma": 0.06
+          },
+          "last_15": null
+        },
+        {
+          "key": "OffTwoPtRebounds",
+          "season": {
+            "average_allowed_per_48": 1.98,
+            "sigma": 0.21
+          },
+          "last_15": null
+        },
+        {
+          "key": "OffThreePtRebounds",
+          "season": {
+            "average_allowed_per_48": 0.78,
+            "sigma": 0.1
+          },
+          "last_15": null
+        },
+        {
+          "key": "FTOffRebounds",
+          "season": {
+            "average_allowed_per_48": 0.15,
+            "sigma": 0.03
+          },
+          "last_15": null
+        }
+      ]
+    },
+    "defensive_columns": {
+      "OPP_TOV": {
+        "season": {
+          "average_per_48": 12.22,
+          "sigma": 0.9776
+        },
+        "last_15": null
+      },
+      "OPP_STL": {
+        "season": {
+          "average_per_48": 2.92,
+          "sigma": 0.2336
+        },
+        "last_15": null
+      },
+      "OPP_BLK": {
+        "season": {
+          "average_per_48": 9.55,
+          "sigma": 0.764
+        },
+        "last_15": null
+      }
+    }
+  },
+  "teams": [
+    {
+      "team_id": 1610612765,
+      "tricode": "DET",
+      "name": "Detroit Pistons",
+      "defense_sheet": {
+        "play_types": [
+          {
+            "key": "Transition:POSS",
+            "label": "Transition POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 5.7797,
+              "percent_vs_league_average": -17.55,
+              "sigma_deviation": -2.1938,
+              "rank": 2
+            },
+            "last_15": null
+          },
+          {
+            "key": "Transition:PTS",
+            "label": "Transition PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 2.7522,
+              "percent_vs_league_average": -12.35,
+              "sigma_deviation": -1.5437,
+              "rank": 6
+            },
+            "last_15": null
+          },
+          {
+            "key": "Isolation:POSS",
+            "label": "Isolation POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 17.0906,
+              "percent_vs_league_average": 18.85,
+              "sigma_deviation": 2.3563,
+              "rank": 30
+            },
+            "last_15": null
+          },
+          {
+            "key": "Isolation:PTS",
+            "label": "Isolation PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 6.225,
+              "percent_vs_league_average": 8.45,
+              "sigma_deviation": 1.0562,
+              "rank": 22
+            },
+            "last_15": null
+          },
+          {
+            "key": "PRBallHandler:POSS",
+            "label": "PRBallHandler POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 7.2074,
+              "percent_vs_league_average": 14.95,
+              "sigma_deviation": 1.8687,
+              "rank": 27
+            },
+            "last_15": null
+          },
+          {
+            "key": "PRBallHandler:PTS",
+            "label": "PRBallHandler PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 22.6911,
+              "percent_vs_league_average": 14.95,
+              "sigma_deviation": 1.8687,
+              "rank": 27
+            },
+            "last_15": null
+          },
+          {
+            "key": "PRRollMan:POSS",
+            "label": "PRRollMan POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 8.9981,
+              "percent_vs_league_average": 0.65,
+              "sigma_deviation": 0.0813,
+              "rank": 16
+            },
+            "last_15": null
+          },
+          {
+            "key": "PRRollMan:PTS",
+            "label": "PRRollMan PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 15.4595,
+              "percent_vs_league_average": -7.15,
+              "sigma_deviation": -0.8938,
+              "rank": 10
+            },
+            "last_15": null
+          },
+          {
+            "key": "OffRebound:POSS",
+            "label": "OffRebound POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 19.8479,
+              "percent_vs_league_average": 18.85,
+              "sigma_deviation": 2.3563,
+              "rank": 30
+            },
+            "last_15": null
+          },
+          {
+            "key": "OffRebound:PTS",
+            "label": "OffRebound PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 6.863,
+              "percent_vs_league_average": -12.35,
+              "sigma_deviation": -1.5437,
+              "rank": 6
+            },
+            "last_15": null
+          },
+          {
+            "key": "Spotup:POSS",
+            "label": "Spotup POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 21.6844,
+              "percent_vs_league_average": 13.65,
+              "sigma_deviation": 1.7063,
+              "rank": 26
+            },
+            "last_15": null
+          },
+          {
+            "key": "Spotup:PTS",
+            "label": "Spotup PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 18.4016,
+              "percent_vs_league_average": -8.45,
+              "sigma_deviation": -1.0562,
+              "rank": 9
+            },
+            "last_15": null
+          },
+          {
+            "key": "Cut:POSS",
+            "label": "Cut POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 6.8851,
+              "percent_vs_league_average": 11.05,
+              "sigma_deviation": 1.3813,
+              "rank": 24
+            },
+            "last_15": null
+          },
+          {
+            "key": "Cut:PTS",
+            "label": "Cut PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 20.5878,
+              "percent_vs_league_average": 5.85,
+              "sigma_deviation": 0.7312,
+              "rank": 20
+            },
+            "last_15": null
+          },
+          {
+            "key": "Handoff:POSS",
+            "label": "Handoff POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 18.2184,
+              "percent_vs_league_average": -8.45,
+              "sigma_deviation": -1.0562,
+              "rank": 9
+            },
+            "last_15": null
+          },
+          {
+            "key": "Handoff:PTS",
+            "label": "Handoff PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 14.6025,
+              "percent_vs_league_average": -12.35,
+              "sigma_deviation": -1.5437,
+              "rank": 6
+            },
+            "last_15": null
+          },
+          {
+            "key": "OffScreen:POSS",
+            "label": "OffScreen POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 12.7529,
+              "percent_vs_league_average": 9.75,
+              "sigma_deviation": 1.2188,
+              "rank": 23
+            },
+            "last_15": null
+          },
+          {
+            "key": "OffScreen:PTS",
+            "label": "OffScreen PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 18.2839,
+              "percent_vs_league_average": -5.85,
+              "sigma_deviation": -0.7312,
+              "rank": 11
+            },
+            "last_15": null
+          },
+          {
+            "key": "Misc:POSS",
+            "label": "Misc POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 15.5889,
+              "percent_vs_league_average": -18.85,
+              "sigma_deviation": -2.3563,
+              "rank": 1
+            },
+            "last_15": null
+          },
+          {
+            "key": "Misc:PTS",
+            "label": "Misc PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 22.2756,
+              "percent_vs_league_average": 8.45,
+              "sigma_deviation": 1.0562,
+              "rank": 22
+            },
+            "last_15": null
+          },
+          {
+            "key": "Postup:POSS",
+            "label": "Postup POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 20.2508,
+              "percent_vs_league_average": 0.65,
+              "sigma_deviation": 0.0813,
+              "rank": 16
+            },
+            "last_15": null
+          },
+          {
+            "key": "Postup:PTS",
+            "label": "Postup PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 8.6336,
+              "percent_vs_league_average": -5.85,
+              "sigma_deviation": -0.7312,
+              "rank": 11
+            },
+            "last_15": null
+          }
+        ],
+        "shot_zones": [
+          {
+            "key": "Restricted Area:FGA",
+            "label": "Restricted Area FGA",
+            "markets": [
+              "FGA",
+              "FG2A"
+            ],
+            "season": {
+              "allowed_per_48": 5.8004,
+              "percent_vs_league_average": -14.95,
+              "sigma_deviation": -1.8687,
+              "rank": 4
+            },
+            "last_15": null
+          },
+          {
+            "key": "Restricted Area:FGM",
+            "label": "Restricted Area FGM",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 2.3317,
+              "percent_vs_league_average": -3.25,
+              "sigma_deviation": -0.4062,
+              "rank": 13
+            },
+            "last_15": null
+          },
+          {
+            "key": "In The Paint (Non-RA):FGA",
+            "label": "In The Paint (Non-RA) FGA",
+            "markets": [
+              "FGA",
+              "FG2A"
+            ],
+            "season": {
+              "allowed_per_48": 17.8311,
+              "percent_vs_league_average": 1.95,
+              "sigma_deviation": 0.2437,
+              "rank": 17
+            },
+            "last_15": null
+          },
+          {
+            "key": "In The Paint (Non-RA):FGM",
+            "label": "In The Paint (Non-RA) FGM",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 14.2236,
+              "percent_vs_league_average": 9.75,
+              "sigma_deviation": 1.2188,
+              "rank": 23
+            },
+            "last_15": null
+          },
+          {
+            "key": "Mid-Range:FGA",
+            "label": "Mid-Range FGA",
+            "markets": [
+              "FGA",
+              "FG2A"
+            ],
+            "season": {
+              "allowed_per_48": 11.5317,
+              "percent_vs_league_average": 17.55,
+              "sigma_deviation": 2.1938,
+              "rank": 29
+            },
+            "last_15": null
+          },
+          {
+            "key": "Mid-Range:FGM",
+            "label": "Mid-Range FGM",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 13.6419,
+              "percent_vs_league_average": 9.75,
+              "sigma_deviation": 1.2188,
+              "rank": 23
+            },
+            "last_15": null
+          },
+          {
+            "key": "Corner 3:FGA",
+            "label": "Corner 3 FGA",
+            "markets": [
+              "FGA",
+              "FG3A"
+            ],
+            "season": {
+              "allowed_per_48": 20.0806,
+              "percent_vs_league_average": -1.95,
+              "sigma_deviation": -0.2437,
+              "rank": 14
+            },
+            "last_15": null
+          },
+          {
+            "key": "Corner 3:FGM",
+            "label": "Corner 3 FGM",
+            "markets": [
+              "PTS",
+              "3PM"
+            ],
+            "season": {
+              "allowed_per_48": 6.7435,
+              "percent_vs_league_average": 4.55,
+              "sigma_deviation": 0.5687,
+              "rank": 19
+            },
+            "last_15": null
+          },
+          {
+            "key": "Above the Break 3:FGA",
+            "label": "Above the Break 3 FGA",
+            "markets": [
+              "FGA",
+              "FG3A"
+            ],
+            "season": {
+              "allowed_per_48": 19.3916,
+              "percent_vs_league_average": 12.35,
+              "sigma_deviation": 1.5437,
+              "rank": 25
+            },
+            "last_15": null
+          },
+          {
+            "key": "Above the Break 3:FGM",
+            "label": "Above the Break 3 FGM",
+            "markets": [
+              "PTS",
+              "3PM"
+            ],
+            "season": {
+              "allowed_per_48": 20.3761,
+              "percent_vs_league_average": 5.85,
+              "sigma_deviation": 0.7312,
+              "rank": 20
+            },
+            "last_15": null
+          }
+        ],
+        "shot_types": [
+          {
+            "key": "Catch and Shoot:FG2A",
+            "label": "Catch and Shoot FG2A",
+            "markets": [
+              "FGA",
+              "FG2A"
+            ],
+            "season": {
+              "allowed_per_48": 13.1116,
+              "percent_vs_league_average": 8.45,
+              "sigma_deviation": 1.0562,
+              "rank": 22
+            },
+            "last_15": null
+          },
+          {
+            "key": "Catch and Shoot:FG2M",
+            "label": "Catch and Shoot FG2M",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 9.5592,
+              "percent_vs_league_average": 9.75,
+              "sigma_deviation": 1.2188,
+              "rank": 23
+            },
+            "last_15": null
+          },
+          {
+            "key": "Catch and Shoot:FG3A",
+            "label": "Catch and Shoot FG3A",
+            "markets": [
+              "FGA",
+              "FG3A"
+            ],
+            "season": {
+              "allowed_per_48": 1.876,
+              "percent_vs_league_average": -16.25,
+              "sigma_deviation": -2.0312,
+              "rank": 3
+            },
+            "last_15": null
+          },
+          {
+            "key": "Catch and Shoot:FG3M",
+            "label": "Catch and Shoot FG3M",
+            "markets": [
+              "3PM",
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 10.7373,
+              "percent_vs_league_average": 4.55,
+              "sigma_deviation": 0.5687,
+              "rank": 19
+            },
+            "last_15": null
+          },
+          {
+            "key": "Pullups:FG2A",
+            "label": "Pullups FG2A",
+            "markets": [
+              "FGA",
+              "FG2A"
+            ],
+            "season": {
+              "allowed_per_48": 15.1058,
+              "percent_vs_league_average": -8.45,
+              "sigma_deviation": -1.0562,
+              "rank": 9
+            },
+            "last_15": null
+          },
+          {
+            "key": "Pullups:FG2M",
+            "label": "Pullups FG2M",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 23.8048,
+              "percent_vs_league_average": 9.75,
+              "sigma_deviation": 1.2188,
+              "rank": 23
+            },
+            "last_15": null
+          },
+          {
+            "key": "Pullups:FG3A",
+            "label": "Pullups FG3A",
+            "markets": [
+              "FGA",
+              "FG3A"
+            ],
+            "season": {
+              "allowed_per_48": 1.9567,
+              "percent_vs_league_average": -4.55,
+              "sigma_deviation": -0.5687,
+              "rank": 12
+            },
+            "last_15": null
+          },
+          {
+            "key": "Pullups:FG3M",
+            "label": "Pullups FG3M",
+            "markets": [
+              "3PM",
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 6.7436,
+              "percent_vs_league_average": -18.85,
+              "sigma_deviation": -2.3563,
+              "rank": 1
+            },
+            "last_15": null
+          },
+          {
+            "key": "Less Than 10 ft:FG2A",
+            "label": "Less Than 10 ft FG2A",
+            "markets": [
+              "FGA",
+              "FG2A"
+            ],
+            "season": {
+              "allowed_per_48": 9.9423,
+              "percent_vs_league_average": -1.95,
+              "sigma_deviation": -0.2437,
+              "rank": 14
+            },
+            "last_15": null
+          },
+          {
+            "key": "Less Than 10 ft:FG2M",
+            "label": "Less Than 10 ft FG2M",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 15.7534,
+              "percent_vs_league_average": -16.25,
+              "sigma_deviation": -2.0312,
+              "rank": 3
+            },
+            "last_15": null
+          },
+          {
+            "key": "Less Than 10 ft:FG3A",
+            "label": "Less Than 10 ft FG3A",
+            "markets": [
+              "FGA",
+              "FG3A"
+            ],
+            "season": {
+              "allowed_per_48": 11.5902,
+              "percent_vs_league_average": -11.05,
+              "sigma_deviation": -1.3813,
+              "rank": 7
+            },
+            "last_15": null
+          },
+          {
+            "key": "Less Than 10 ft:FG3M",
+            "label": "Less Than 10 ft FG3M",
+            "markets": [
+              "3PM",
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 2.2979,
+              "percent_vs_league_average": -8.45,
+              "sigma_deviation": -1.0562,
+              "rank": 9
+            },
+            "last_15": null
+          }
+        ],
+        "assist_locations": [
+          {
+            "key": "Assists",
+            "label": "Assists",
+            "markets": [
+              "AST",
+              "PA",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 17.8117,
+              "percent_vs_league_average": -3.25,
+              "sigma_deviation": -0.4062,
+              "rank": 13
+            },
+            "last_15": null
+          },
+          {
+            "key": "Arc3Assists",
+            "label": "Arc3Assists",
+            "markets": [
+              "AST",
+              "PA",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 11.7828,
+              "percent_vs_league_average": 4.55,
+              "sigma_deviation": 0.5687,
+              "rank": 19
+            },
+            "last_15": null
+          },
+          {
+            "key": "Corner3Assists",
+            "label": "Corner3Assists",
+            "markets": [
+              "AST",
+              "PA",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 2.4921,
+              "percent_vs_league_average": 17.55,
+              "sigma_deviation": 2.1938,
+              "rank": 29
+            },
+            "last_15": null
+          },
+          {
+            "key": "AtRimAssists",
+            "label": "AtRimAssists",
+            "markets": [
+              "AST",
+              "PA",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 22.5911,
+              "percent_vs_league_average": 3.25,
+              "sigma_deviation": 0.4062,
+              "rank": 18
+            },
+            "last_15": null
+          },
+          {
+            "key": "ShortMidRangeAssists",
+            "label": "ShortMidRangeAssists",
+            "markets": [
+              "AST",
+              "PA",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 3.5298,
+              "percent_vs_league_average": 18.85,
+              "sigma_deviation": 2.3563,
+              "rank": 30
+            },
+            "last_15": null
+          },
+          {
+            "key": "LongMidRangeAssists",
+            "label": "LongMidRangeAssists",
+            "markets": [
+              "AST",
+              "PA",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 18.2374,
+              "percent_vs_league_average": -3.25,
+              "sigma_deviation": -0.4062,
+              "rank": 13
+            },
+            "last_15": null
+          }
+        ],
+        "traditional": [
+          {
+            "key": "OPP_REB",
+            "label": "OPP_REB",
+            "markets": [
+              "REB",
+              "PR",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 15.4108,
+              "percent_vs_league_average": 17.55,
+              "sigma_deviation": 2.1938,
+              "rank": 29
+            },
+            "last_15": null
+          },
+          {
+            "key": "OPP_TOV",
+            "label": "OPP_TOV",
+            "markets": [
+              "TOV"
+            ],
+            "season": {
+              "allowed_per_48": 10.0754,
+              "percent_vs_league_average": -17.55,
+              "sigma_deviation": -2.1938,
+              "rank": 2
+            },
+            "last_15": null
+          },
+          {
+            "key": "OPP_STL",
+            "label": "OPP_STL",
+            "markets": [
+              "STL",
+              "STKS"
+            ],
+            "season": {
+              "allowed_per_48": 2.5214,
+              "percent_vs_league_average": -13.65,
+              "sigma_deviation": -1.7063,
+              "rank": 5
+            },
+            "last_15": null
+          },
+          {
+            "key": "OPP_BLK",
+            "label": "OPP_BLK",
+            "markets": [
+              "BLK",
+              "STKS"
+            ],
+            "season": {
+              "allowed_per_48": 10.2328,
+              "percent_vs_league_average": 7.15,
+              "sigma_deviation": 0.8938,
+              "rank": 21
+            },
+            "last_15": null
+          }
+        ],
+        "rebound_types": [
+          {
+            "key": "DefTwoPtRebounds",
+            "label": "DefTwoPtRebounds",
+            "markets": [
+              "REB",
+              "PR",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 6.3,
+              "percent_vs_league_average": 1.6,
+              "sigma_deviation": 0.19,
+              "rank": 18
+            },
+            "last_15": null
+          },
+          {
+            "key": "DefThreePtRebounds",
+            "label": "DefThreePtRebounds",
+            "markets": [
+              "REB",
+              "PR",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 2.9,
+              "percent_vs_league_average": -6.5,
+              "sigma_deviation": -0.49,
+              "rank": 9
+            },
+            "last_15": null
+          },
+          {
+            "key": "FTDefRebounds",
+            "label": "FTDefRebounds",
+            "markets": [
+              "REB",
+              "PR",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 0.47,
+              "percent_vs_league_average": -4.1,
+              "sigma_deviation": -0.33,
+              "rank": 10
+            },
+            "last_15": null
+          },
+          {
+            "key": "OffTwoPtRebounds",
+            "label": "OffTwoPtRebounds",
+            "markets": [
+              "REB",
+              "PR",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 2.1,
+              "percent_vs_league_average": 6.1,
+              "sigma_deviation": 0.58,
+              "rank": 22
+            },
+            "last_15": null
+          },
+          {
+            "key": "OffThreePtRebounds",
+            "label": "OffThreePtRebounds",
+            "markets": [
+              "REB",
+              "PR",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 0.74,
+              "percent_vs_league_average": -5.1,
+              "sigma_deviation": -0.4,
+              "rank": 11
+            },
+            "last_15": null
+          },
+          {
+            "key": "FTOffRebounds",
+            "label": "FTOffRebounds",
+            "markets": [
+              "REB",
+              "PR",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 0.16,
+              "percent_vs_league_average": 6.7,
+              "sigma_deviation": 0.33,
+              "rank": 23
+            },
+            "last_15": null
+          }
+        ]
+      },
+      "defensive_columns": {
+        "OPP_TOV": {
+          "season": {
+            "per_48": 10.0754,
+            "percent_vs_league_average": -17.55
+          },
+          "last_15": null
+        },
+        "OPP_STL": {
+          "season": {
+            "per_48": 2.5214,
+            "percent_vs_league_average": -13.65
+          },
+          "last_15": null
+        },
+        "OPP_BLK": {
+          "season": {
+            "per_48": 10.2328,
+            "percent_vs_league_average": 7.15
+          },
+          "last_15": null
+        }
+      }
+    },
+    {
+      "team_id": 1610612766,
+      "tricode": "CHA",
+      "name": "Charlotte Hornets",
+      "defense_sheet": {
+        "play_types": [
+          {
+            "key": "Transition:POSS",
+            "label": "Transition POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 7.8757,
+              "percent_vs_league_average": 12.35,
+              "sigma_deviation": 1.5437,
+              "rank": 25
+            },
+            "last_15": null
+          },
+          {
+            "key": "Transition:PTS",
+            "label": "Transition PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 2.7522,
+              "percent_vs_league_average": -12.35,
+              "sigma_deviation": -1.5437,
+              "rank": 6
+            },
+            "last_15": null
+          },
+          {
+            "key": "Isolation:POSS",
+            "label": "Isolation POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 15.5951,
+              "percent_vs_league_average": 8.45,
+              "sigma_deviation": 1.0562,
+              "rank": 22
+            },
+            "last_15": null
+          },
+          {
+            "key": "Isolation:PTS",
+            "label": "Isolation PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 6.4489,
+              "percent_vs_league_average": 12.35,
+              "sigma_deviation": 1.5437,
+              "rank": 25
+            },
+            "last_15": null
+          },
+          {
+            "key": "PRBallHandler:POSS",
+            "label": "PRBallHandler POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 6.7998,
+              "percent_vs_league_average": 8.45,
+              "sigma_deviation": 1.0562,
+              "rank": 22
+            },
+            "last_15": null
+          },
+          {
+            "key": "PRBallHandler:PTS",
+            "label": "PRBallHandler PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 22.4345,
+              "percent_vs_league_average": 13.65,
+              "sigma_deviation": 1.7063,
+              "rank": 26
+            },
+            "last_15": null
+          },
+          {
+            "key": "PRRollMan:POSS",
+            "label": "PRRollMan POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 10.1603,
+              "percent_vs_league_average": 13.65,
+              "sigma_deviation": 1.7063,
+              "rank": 26
+            },
+            "last_15": null
+          },
+          {
+            "key": "PRRollMan:PTS",
+            "label": "PRRollMan PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 15.2431,
+              "percent_vs_league_average": -8.45,
+              "sigma_deviation": -1.0562,
+              "rank": 9
+            },
+            "last_15": null
+          },
+          {
+            "key": "OffRebound:POSS",
+            "label": "OffRebound POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 17.2427,
+              "percent_vs_league_average": 3.25,
+              "sigma_deviation": 0.4062,
+              "rank": 18
+            },
+            "last_15": null
+          },
+          {
+            "key": "OffRebound:PTS",
+            "label": "OffRebound PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 7.6773,
+              "percent_vs_league_average": -1.95,
+              "sigma_deviation": -0.2437,
+              "rank": 14
+            },
+            "last_15": null
+          },
+          {
+            "key": "Spotup:POSS",
+            "label": "Spotup POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 16.9717,
+              "percent_vs_league_average": -11.05,
+              "sigma_deviation": -1.3813,
+              "rank": 7
+            },
+            "last_15": null
+          },
+          {
+            "key": "Spotup:PTS",
+            "label": "Spotup PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 19.1855,
+              "percent_vs_league_average": -4.55,
+              "sigma_deviation": -0.5687,
+              "rank": 12
+            },
+            "last_15": null
+          },
+          {
+            "key": "Cut:POSS",
+            "label": "Cut POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 5.1925,
+              "percent_vs_league_average": -16.25,
+              "sigma_deviation": -2.0312,
+              "rank": 3
+            },
+            "last_15": null
+          },
+          {
+            "key": "Cut:PTS",
+            "label": "Cut PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 21.0935,
+              "percent_vs_league_average": 8.45,
+              "sigma_deviation": 1.0562,
+              "rank": 22
+            },
+            "last_15": null
+          },
+          {
+            "key": "Handoff:POSS",
+            "label": "Handoff POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 18.9946,
+              "percent_vs_league_average": -4.55,
+              "sigma_deviation": -0.5687,
+              "rank": 12
+            },
+            "last_15": null
+          },
+          {
+            "key": "Handoff:PTS",
+            "label": "Handoff PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 19.8004,
+              "percent_vs_league_average": 18.85,
+              "sigma_deviation": 2.3563,
+              "rank": 30
+            },
+            "last_15": null
+          },
+          {
+            "key": "OffScreen:POSS",
+            "label": "OffScreen POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 10.7892,
+              "percent_vs_league_average": -7.15,
+              "sigma_deviation": -0.8938,
+              "rank": 10
+            },
+            "last_15": null
+          },
+          {
+            "key": "OffScreen:PTS",
+            "label": "OffScreen PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 17.5266,
+              "percent_vs_league_average": -9.75,
+              "sigma_deviation": -1.2188,
+              "rank": 8
+            },
+            "last_15": null
+          },
+          {
+            "key": "Misc:POSS",
+            "label": "Misc POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 20.8332,
+              "percent_vs_league_average": 8.45,
+              "sigma_deviation": 1.0562,
+              "rank": 22
+            },
+            "last_15": null
+          },
+          {
+            "key": "Misc:PTS",
+            "label": "Misc PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 20.1395,
+              "percent_vs_league_average": -1.95,
+              "sigma_deviation": -0.2437,
+              "rank": 14
+            },
+            "last_15": null
+          },
+          {
+            "key": "Postup:POSS",
+            "label": "Postup POSS",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 16.5889,
+              "percent_vs_league_average": -17.55,
+              "sigma_deviation": -2.1938,
+              "rank": 2
+            },
+            "last_15": null
+          },
+          {
+            "key": "Postup:PTS",
+            "label": "Postup PTS",
+            "markets": [
+              "PTS",
+              "PA",
+              "PR",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 8.6336,
+              "percent_vs_league_average": -5.85,
+              "sigma_deviation": -0.7312,
+              "rank": 11
+            },
+            "last_15": null
+          }
+        ],
+        "shot_zones": [
+          {
+            "key": "Restricted Area:FGA",
+            "label": "Restricted Area FGA",
+            "markets": [
+              "FGA",
+              "FG2A"
+            ],
+            "season": {
+              "allowed_per_48": 7.3076,
+              "percent_vs_league_average": 7.15,
+              "sigma_deviation": 0.8938,
+              "rank": 21
+            },
+            "last_15": null
+          },
+          {
+            "key": "Restricted Area:FGM",
+            "label": "Restricted Area FGM",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 2.7076,
+              "percent_vs_league_average": 12.35,
+              "sigma_deviation": 1.5437,
+              "rank": 25
+            },
+            "last_15": null
+          },
+          {
+            "key": "In The Paint (Non-RA):FGA",
+            "label": "In The Paint (Non-RA) FGA",
+            "markets": [
+              "FGA",
+              "FG2A"
+            ],
+            "season": {
+              "allowed_per_48": 17.1489,
+              "percent_vs_league_average": -1.95,
+              "sigma_deviation": -0.2437,
+              "rank": 14
+            },
+            "last_15": null
+          },
+          {
+            "key": "In The Paint (Non-RA):FGM",
+            "label": "In The Paint (Non-RA) FGM",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 12.5388,
+              "percent_vs_league_average": -3.25,
+              "sigma_deviation": -0.4062,
+              "rank": 13
+            },
+            "last_15": null
+          },
+          {
+            "key": "Mid-Range:FGA",
+            "label": "Mid-Range FGA",
+            "markets": [
+              "FGA",
+              "FG2A"
+            ],
+            "season": {
+              "allowed_per_48": 10.3839,
+              "percent_vs_league_average": 5.85,
+              "sigma_deviation": 0.7312,
+              "rank": 20
+            },
+            "last_15": null
+          },
+          {
+            "key": "Mid-Range:FGM",
+            "label": "Mid-Range FGM",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 12.834,
+              "percent_vs_league_average": 3.25,
+              "sigma_deviation": 0.4062,
+              "rank": 18
+            },
+            "last_15": null
+          },
+          {
+            "key": "Corner 3:FGA",
+            "label": "Corner 3 FGA",
+            "markets": [
+              "FGA",
+              "FG3A"
+            ],
+            "season": {
+              "allowed_per_48": 18.217,
+              "percent_vs_league_average": -11.05,
+              "sigma_deviation": -1.3813,
+              "rank": 7
+            },
+            "last_15": null
+          },
+          {
+            "key": "Corner 3:FGM",
+            "label": "Corner 3 FGM",
+            "markets": [
+              "PTS",
+              "3PM"
+            ],
+            "season": {
+              "allowed_per_48": 5.318,
+              "percent_vs_league_average": -17.55,
+              "sigma_deviation": -2.1938,
+              "rank": 2
+            },
+            "last_15": null
+          },
+          {
+            "key": "Above the Break 3:FGA",
+            "label": "Above the Break 3 FGA",
+            "markets": [
+              "FGA",
+              "FG3A"
+            ],
+            "season": {
+              "allowed_per_48": 16.2503,
+              "percent_vs_league_average": -5.85,
+              "sigma_deviation": -0.7312,
+              "rank": 11
+            },
+            "last_15": null
+          },
+          {
+            "key": "Above the Break 3:FGM",
+            "label": "Above the Break 3 FGM",
+            "markets": [
+              "PTS",
+              "3PM"
+            ],
+            "season": {
+              "allowed_per_48": 22.6284,
+              "percent_vs_league_average": 17.55,
+              "sigma_deviation": 2.1938,
+              "rank": 29
+            },
+            "last_15": null
+          }
+        ],
+        "shot_types": [
+          {
+            "key": "Catch and Shoot:FG2A",
+            "label": "Catch and Shoot FG2A",
+            "markets": [
+              "FGA",
+              "FG2A"
+            ],
+            "season": {
+              "allowed_per_48": 13.4259,
+              "percent_vs_league_average": 11.05,
+              "sigma_deviation": 1.3813,
+              "rank": 24
+            },
+            "last_15": null
+          },
+          {
+            "key": "Catch and Shoot:FG2M",
+            "label": "Catch and Shoot FG2M",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 8.7666,
+              "percent_vs_league_average": 0.65,
+              "sigma_deviation": 0.0813,
+              "rank": 16
+            },
+            "last_15": null
+          },
+          {
+            "key": "Catch and Shoot:FG3A",
+            "label": "Catch and Shoot FG3A",
+            "markets": [
+              "FGA",
+              "FG3A"
+            ],
+            "season": {
+              "allowed_per_48": 2.2254,
+              "percent_vs_league_average": -0.65,
+              "sigma_deviation": -0.0813,
+              "rank": 15
+            },
+            "last_15": null
+          },
+          {
+            "key": "Catch and Shoot:FG3M",
+            "label": "Catch and Shoot FG3M",
+            "markets": [
+              "3PM",
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 10.3368,
+              "percent_vs_league_average": 0.65,
+              "sigma_deviation": 0.0813,
+              "rank": 16
+            },
+            "last_15": null
+          },
+          {
+            "key": "Pullups:FG2A",
+            "label": "Pullups FG2A",
+            "markets": [
+              "FGA",
+              "FG2A"
+            ],
+            "season": {
+              "allowed_per_48": 17.4653,
+              "percent_vs_league_average": 5.85,
+              "sigma_deviation": 0.7312,
+              "rank": 20
+            },
+            "last_15": null
+          },
+          {
+            "key": "Pullups:FG2M",
+            "label": "Pullups FG2M",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 18.4473,
+              "percent_vs_league_average": -14.95,
+              "sigma_deviation": -1.8687,
+              "rank": 4
+            },
+            "last_15": null
+          },
+          {
+            "key": "Pullups:FG3A",
+            "label": "Pullups FG3A",
+            "markets": [
+              "FGA",
+              "FG3A"
+            ],
+            "season": {
+              "allowed_per_48": 1.7169,
+              "percent_vs_league_average": -16.25,
+              "sigma_deviation": -2.0312,
+              "rank": 3
+            },
+            "last_15": null
+          },
+          {
+            "key": "Pullups:FG3M",
+            "label": "Pullups FG3M",
+            "markets": [
+              "3PM",
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 7.8239,
+              "percent_vs_league_average": -5.85,
+              "sigma_deviation": -0.7312,
+              "rank": 11
+            },
+            "last_15": null
+          },
+          {
+            "key": "Less Than 10 ft:FG2A",
+            "label": "Less Than 10 ft FG2A",
+            "markets": [
+              "FGA",
+              "FG2A"
+            ],
+            "season": {
+              "allowed_per_48": 11.6559,
+              "percent_vs_league_average": 14.95,
+              "sigma_deviation": 1.8687,
+              "rank": 27
+            },
+            "last_15": null
+          },
+          {
+            "key": "Less Than 10 ft:FG2M",
+            "label": "Less Than 10 ft FG2M",
+            "markets": [
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 19.9104,
+              "percent_vs_league_average": 5.85,
+              "sigma_deviation": 0.7312,
+              "rank": 20
+            },
+            "last_15": null
+          },
+          {
+            "key": "Less Than 10 ft:FG3A",
+            "label": "Less Than 10 ft FG3A",
+            "markets": [
+              "FGA",
+              "FG3A"
+            ],
+            "season": {
+              "allowed_per_48": 14.6392,
+              "percent_vs_league_average": 12.35,
+              "sigma_deviation": 1.5437,
+              "rank": 25
+            },
+            "last_15": null
+          },
+          {
+            "key": "Less Than 10 ft:FG3M",
+            "label": "Less Than 10 ft FG3M",
+            "markets": [
+              "3PM",
+              "PTS"
+            ],
+            "season": {
+              "allowed_per_48": 2.7221,
+              "percent_vs_league_average": 8.45,
+              "sigma_deviation": 1.0562,
+              "rank": 22
+            },
+            "last_15": null
+          }
+        ],
+        "assist_locations": [
+          {
+            "key": "Assists",
+            "label": "Assists",
+            "markets": [
+              "AST",
+              "PA",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 15.6577,
+              "percent_vs_league_average": -14.95,
+              "sigma_deviation": -1.8687,
+              "rank": 4
+            },
+            "last_15": null
+          },
+          {
+            "key": "Arc3Assists",
+            "label": "Arc3Assists",
+            "markets": [
+              "AST",
+              "PA",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 12.9549,
+              "percent_vs_league_average": 14.95,
+              "sigma_deviation": 1.8687,
+              "rank": 27
+            },
+            "last_15": null
+          },
+          {
+            "key": "Corner3Assists",
+            "label": "Corner3Assists",
+            "markets": [
+              "AST",
+              "PA",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 2.244,
+              "percent_vs_league_average": 5.85,
+              "sigma_deviation": 0.7312,
+              "rank": 20
+            },
+            "last_15": null
+          },
+          {
+            "key": "AtRimAssists",
+            "label": "AtRimAssists",
+            "markets": [
+              "AST",
+              "PA",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 24.0133,
+              "percent_vs_league_average": 9.75,
+              "sigma_deviation": 1.2188,
+              "rank": 23
+            },
+            "last_15": null
+          },
+          {
+            "key": "ShortMidRangeAssists",
+            "label": "ShortMidRangeAssists",
+            "markets": [
+              "AST",
+              "PA",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 3.1051,
+              "percent_vs_league_average": 4.55,
+              "sigma_deviation": 0.5687,
+              "rank": 19
+            },
+            "last_15": null
+          },
+          {
+            "key": "LongMidRangeAssists",
+            "label": "LongMidRangeAssists",
+            "markets": [
+              "AST",
+              "PA",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 18.4824,
+              "percent_vs_league_average": -1.95,
+              "sigma_deviation": -0.2437,
+              "rank": 14
+            },
+            "last_15": null
+          }
+        ],
+        "traditional": [
+          {
+            "key": "OPP_REB",
+            "label": "OPP_REB",
+            "markets": [
+              "REB",
+              "PR",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 12.0022,
+              "percent_vs_league_average": -8.45,
+              "sigma_deviation": -1.0562,
+              "rank": 9
+            },
+            "last_15": null
+          },
+          {
+            "key": "OPP_TOV",
+            "label": "OPP_TOV",
+            "markets": [
+              "TOV"
+            ],
+            "season": {
+              "allowed_per_48": 11.9817,
+              "percent_vs_league_average": -1.95,
+              "sigma_deviation": -0.2437,
+              "rank": 14
+            },
+            "last_15": null
+          },
+          {
+            "key": "OPP_STL",
+            "label": "OPP_STL",
+            "markets": [
+              "STL",
+              "STKS"
+            ],
+            "season": {
+              "allowed_per_48": 3.1667,
+              "percent_vs_league_average": 8.45,
+              "sigma_deviation": 1.0562,
+              "rank": 22
+            },
+            "last_15": null
+          },
+          {
+            "key": "OPP_BLK",
+            "label": "OPP_BLK",
+            "markets": [
+              "BLK",
+              "STKS"
+            ],
+            "season": {
+              "allowed_per_48": 8.4947,
+              "percent_vs_league_average": -11.05,
+              "sigma_deviation": -1.3813,
+              "rank": 7
+            },
+            "last_15": null
+          }
+        ],
+        "rebound_types": [
+          {
+            "key": "DefTwoPtRebounds",
+            "label": "DefTwoPtRebounds",
+            "markets": [
+              "REB",
+              "PR",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 6.076,
+              "percent_vs_league_average": -2.0,
+              "sigma_deviation": -0.2385,
+              "rank": 12
+            },
+            "last_15": null
+          },
+          {
+            "key": "DefThreePtRebounds",
+            "label": "DefThreePtRebounds",
+            "markets": [
+              "REB",
+              "PR",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 3.379,
+              "percent_vs_league_average": 9.0,
+              "sigma_deviation": 0.7,
+              "rank": 27
+            },
+            "last_15": null
+          },
+          {
+            "key": "FTDefRebounds",
+            "label": "FTDefRebounds",
+            "markets": [
+              "REB",
+              "PR",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 0.4975,
+              "percent_vs_league_average": 1.5,
+              "sigma_deviation": 0.1,
+              "rank": 17
+            },
+            "last_15": null
+          },
+          {
+            "key": "OffTwoPtRebounds",
+            "label": "OffTwoPtRebounds",
+            "markets": [
+              "REB",
+              "PR",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 1.9008,
+              "percent_vs_league_average": -4.0,
+              "sigma_deviation": -0.3743,
+              "rank": 8
+            },
+            "last_15": null
+          },
+          {
+            "key": "OffThreePtRebounds",
+            "label": "OffThreePtRebounds",
+            "markets": [
+              "REB",
+              "PR",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 0.7956,
+              "percent_vs_league_average": 2.0,
+              "sigma_deviation": 0.156,
+              "rank": 20
+            },
+            "last_15": null
+          },
+          {
+            "key": "FTOffRebounds",
+            "label": "FTOffRebounds",
+            "markets": [
+              "REB",
+              "PR",
+              "RA",
+              "PRA"
+            ],
+            "season": {
+              "allowed_per_48": 0.1485,
+              "percent_vs_league_average": -1.0,
+              "sigma_deviation": -0.05,
+              "rank": 14
+            },
+            "last_15": null
+          }
+        ]
+      },
+      "defensive_columns": {
+        "OPP_TOV": {
+          "season": {
+            "per_48": 11.9817,
+            "percent_vs_league_average": -1.95
+          },
+          "last_15": null
+        },
+        "OPP_STL": {
+          "season": {
+            "per_48": 3.1667,
+            "percent_vs_league_average": 8.45
+          },
+          "last_15": null
+        },
+        "OPP_BLK": {
+          "season": {
+            "per_48": 8.4947,
+            "percent_vs_league_average": -11.05
+          },
+          "last_15": null
+        }
+      }
+    }
+  ],
+  "players": [
+    {
+      "canonical_id": 1630595,
+      "name": "Cade Cunningham",
+      "team_id": 1610612765,
+      "tricode": "DET",
+      "player_source": "game_logs",
+      "stat_categories": [
+        "PTS",
+        "REB",
+        "AST",
+        "3PM",
+        "PRA",
+        "TOV"
+      ],
+      "focal_game_line": null,
+      "posted_markets": [],
+      "provenance": {},
+      "season_scoring": 25.8,
+      "last_10_minutes": [
+        35.0,
+        36.0,
+        34.0,
+        37.0,
+        35.0,
+        33.0,
+        36.0,
+        38.0,
+        35.0,
+        34.0
+      ],
+      "diet_shares": {
+        "play_types": [
+          {
+            "key": "Transition",
+            "season": {
+              "share": 0.13,
+              "volume": 143.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.124,
+              "sigma_deviation": 0.06
+            }
+          },
+          {
+            "key": "Isolation",
+            "season": {
+              "share": 0.14,
+              "volume": 154.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.132,
+              "sigma_deviation": 0.08
+            }
+          },
+          {
+            "key": "PRBallHandler",
+            "season": {
+              "share": 0.37,
+              "volume": 407.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.316,
+              "sigma_deviation": 0.54
+            }
+          },
+          {
+            "key": "PRRollMan",
+            "season": {
+              "share": 0.01,
+              "volume": 11.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.028,
+              "sigma_deviation": -0.18
+            }
+          },
+          {
+            "key": "OffRebound",
+            "season": {
+              "share": 0.01,
+              "volume": 11.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.028,
+              "sigma_deviation": -0.18
+            }
+          },
+          {
+            "key": "Spotup",
+            "season": {
+              "share": 0.08,
+              "volume": 88.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.084,
+              "sigma_deviation": -0.04
+            }
+          },
+          {
+            "key": "Cut",
+            "season": {
+              "share": 0.02,
+              "volume": 22.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.036,
+              "sigma_deviation": -0.16
+            }
+          },
+          {
+            "key": "Handoff",
+            "season": {
+              "share": 0.05,
+              "volume": 55.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.06,
+              "sigma_deviation": -0.1
+            }
+          },
+          {
+            "key": "OffScreen",
+            "season": {
+              "share": 0.02,
+              "volume": 22.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.036,
+              "sigma_deviation": -0.16
+            }
+          },
+          {
+            "key": "Misc",
+            "season": {
+              "share": 0.14,
+              "volume": 154.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.132,
+              "sigma_deviation": 0.08
+            }
+          },
+          {
+            "key": "Postup",
+            "season": {
+              "share": 0.03,
+              "volume": 33.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.044,
+              "sigma_deviation": -0.14
+            }
+          }
+        ],
+        "shot_zones": [
+          {
+            "key": "Restricted Area",
+            "season": {
+              "share": 0.31,
+              "volume": 372.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.268,
+              "sigma_deviation": 0.42
+            }
+          },
+          {
+            "key": "In The Paint (Non-RA)",
+            "season": {
+              "share": 0.18,
+              "volume": 216.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.164,
+              "sigma_deviation": 0.16
+            }
+          },
+          {
+            "key": "Mid-Range",
+            "season": {
+              "share": 0.21,
+              "volume": 252.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.188,
+              "sigma_deviation": 0.22
+            }
+          },
+          {
+            "key": "Corner 3",
+            "season": {
+              "share": 0.04,
+              "volume": 48.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.052,
+              "sigma_deviation": -0.12
+            }
+          },
+          {
+            "key": "Above the Break 3",
+            "season": {
+              "share": 0.26,
+              "volume": 312.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.228,
+              "sigma_deviation": 0.32
+            }
+          }
+        ],
+        "shot_types": [
+          {
+            "key": "Catch and Shoot",
+            "season": {
+              "share": 0.18,
+              "volume": 216.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.164,
+              "sigma_deviation": 0.16
+            }
+          },
+          {
+            "key": "Pullups",
+            "season": {
+              "share": 0.47,
+              "volume": 564.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.396,
+              "sigma_deviation": 0.74
+            }
+          },
+          {
+            "key": "Less Than 10 ft",
+            "season": {
+              "share": 0.35,
+              "volume": 420.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.3,
+              "sigma_deviation": 0.5
+            }
+          }
+        ],
+        "assist_locations": [
+          {
+            "key": "AtRimAssists",
+            "season": {
+              "share": 0.41,
+              "volume": 205.0,
+              "games_played": 60,
+              "volume_unit": "assists",
+              "league_average_share": 0.348,
+              "sigma_deviation": 0.62
+            }
+          },
+          {
+            "key": "Arc3Assists",
+            "season": {
+              "share": 0.24,
+              "volume": 120.0,
+              "games_played": 60,
+              "volume_unit": "assists",
+              "league_average_share": 0.212,
+              "sigma_deviation": 0.28
+            }
+          },
+          {
+            "key": "Corner3Assists",
+            "season": {
+              "share": 0.12,
+              "volume": 60.0,
+              "games_played": 60,
+              "volume_unit": "assists",
+              "league_average_share": 0.116,
+              "sigma_deviation": 0.04
+            }
+          },
+          {
+            "key": "ShortMidRangeAssists",
+            "season": {
+              "share": 0.13,
+              "volume": 65.0,
+              "games_played": 60,
+              "volume_unit": "assists",
+              "league_average_share": 0.124,
+              "sigma_deviation": 0.06
+            }
+          },
+          {
+            "key": "LongMidRangeAssists",
+            "season": {
+              "share": 0.1,
+              "volume": 50.0,
+              "games_played": 60,
+              "volume_unit": "assists",
+              "league_average_share": 0.1,
+              "sigma_deviation": -0.0
+            }
+          }
+        ],
+        "rebound_types": [
+          {
+            "key": "DefThreePtRebounds",
+            "season": {
+              "share": 0.38,
+              "volume": 228.0,
+              "games_played": 60,
+              "volume_unit": "rebounds",
+              "league_average_share": 0.3,
+              "sigma_deviation": 0.84
+            }
+          },
+          {
+            "key": "DefTwoPtRebounds",
+            "season": {
+              "share": 0.34,
+              "volume": 204.0,
+              "games_played": 60,
+              "volume_unit": "rebounds",
+              "league_average_share": 0.46,
+              "sigma_deviation": -0.9
+            }
+          },
+          {
+            "key": "OffTwoPtRebounds",
+            "season": {
+              "share": 0.1,
+              "volume": 60.0,
+              "games_played": 60,
+              "volume_unit": "rebounds",
+              "league_average_share": 0.09,
+              "sigma_deviation": 0.2
+            }
+          },
+          {
+            "key": "OffThreePtRebounds",
+            "season": {
+              "share": 0.08,
+              "volume": 48.0,
+              "games_played": 60,
+              "volume_unit": "rebounds",
+              "league_average_share": 0.05,
+              "sigma_deviation": 0.6
+            }
+          },
+          {
+            "key": "FTDefRebounds",
+            "season": {
+              "share": 0.06,
+              "volume": 36.0,
+              "games_played": 60,
+              "volume_unit": "rebounds",
+              "league_average_share": 0.07,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "FTOffRebounds",
+            "season": {
+              "share": 0.04,
+              "volume": 24.0,
+              "games_played": 60,
+              "volume_unit": "rebounds",
+              "league_average_share": 0.03,
+              "sigma_deviation": 0.2
+            }
+          }
+        ]
+      },
+      "diet_thin": {
+        "play_types": false,
+        "shot_zones": false,
+        "shot_types": false,
+        "assist_locations": false,
+        "rebound_types": false
+      },
+      "scores": {
+        "PTS": {
+          "season": {
+            "components": {
+              "play_types": {
+                "value": 0.12,
+                "thin": false
+              },
+              "shot_zones": {
+                "value": 0.07,
+                "thin": false
+              },
+              "shot_types": {
+                "value": 0.05,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": 0.08,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        },
+        "REB": {
+          "season": {
+            "components": {
+              "traditional": {
+                "value": -0.05,
+                "thin": false
+              },
+              "rebound_types": {
+                "value": 0.06,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": 0.005,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional",
+              "team_defense:rebound_types"
+            ],
+            "blend": null
+          }
+        },
+        "AST": {
+          "season": {
+            "components": {
+              "assist_locations": {
+                "value": 0.1,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": 0.1,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        },
+        "3PM": {
+          "season": {
+            "components": {
+              "shot_zones": {
+                "value": 0.03,
+                "thin": false
+              },
+              "shot_types": {
+                "value": -0.02,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": 0.005,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        },
+        "PRA": {
+          "season": {
+            "components": {
+              "play_types": {
+                "value": 0.07,
+                "thin": false
+              },
+              "shot_zones": {
+                "value": 0.04,
+                "thin": false
+              },
+              "shot_types": {
+                "value": 0.03,
+                "thin": false
+              },
+              "assist_locations": {
+                "value": 0.02,
+                "thin": false
+              },
+              "traditional": {
+                "value": -0.01,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": 0.03,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional",
+              "team_defense:rebound_types"
+            ],
+            "blend": null
+          }
+        },
+        "TOV": {
+          "season": {
+            "components": {
+              "traditional": {
+                "value": 0.04,
+                "thin": false
+              }
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ]
+          }
+        }
+      },
+      "injury_badge_ref": null
+    },
+    {
+      "canonical_id": 1631105,
+      "name": "Jalen Duren",
+      "team_id": 1610612765,
+      "tricode": "DET",
+      "player_source": "game_logs",
+      "stat_categories": [
+        "PTS",
+        "REB"
+      ],
+      "focal_game_line": null,
+      "posted_markets": [],
+      "provenance": {},
+      "season_scoring": 12.1,
+      "last_10_minutes": [
+        35.0,
+        36.0,
+        34.0,
+        37.0,
+        35.0,
+        33.0,
+        36.0,
+        38.0,
+        35.0,
+        34.0
+      ],
+      "diet_shares": {
+        "play_types": [
+          {
+            "key": "Transition",
+            "season": {
+              "share": 0.06,
+              "volume": 66.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.068,
+              "sigma_deviation": -0.08
+            }
+          },
+          {
+            "key": "Isolation",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "PRBallHandler",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "PRRollMan",
+            "season": {
+              "share": 0.34,
+              "volume": 374.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.292,
+              "sigma_deviation": 0.48
+            }
+          },
+          {
+            "key": "OffRebound",
+            "season": {
+              "share": 0.22,
+              "volume": 242.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.196,
+              "sigma_deviation": 0.24
+            }
+          },
+          {
+            "key": "Spotup",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "Cut",
+            "season": {
+              "share": 0.28,
+              "volume": 308.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.244,
+              "sigma_deviation": 0.36
+            }
+          },
+          {
+            "key": "Handoff",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "OffScreen",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "Misc",
+            "season": {
+              "share": 0.04,
+              "volume": 44.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.052,
+              "sigma_deviation": -0.12
+            }
+          },
+          {
+            "key": "Postup",
+            "season": {
+              "share": 0.06,
+              "volume": 66.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.068,
+              "sigma_deviation": -0.08
+            }
+          }
+        ],
+        "shot_zones": [
+          {
+            "key": "Restricted Area",
+            "season": {
+              "share": 0.82,
+              "volume": 984.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.676,
+              "sigma_deviation": 1.44
+            }
+          },
+          {
+            "key": "In The Paint (Non-RA)",
+            "season": {
+              "share": 0.15,
+              "volume": 180.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.14,
+              "sigma_deviation": 0.1
+            }
+          },
+          {
+            "key": "Mid-Range",
+            "season": {
+              "share": 0.03,
+              "volume": 36.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.044,
+              "sigma_deviation": -0.14
+            }
+          },
+          {
+            "key": "Corner 3",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "Above the Break 3",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          }
+        ],
+        "shot_types": [
+          {
+            "key": "Catch and Shoot",
+            "season": {
+              "share": 0.02,
+              "volume": 24.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.036,
+              "sigma_deviation": -0.16
+            }
+          },
+          {
+            "key": "Pullups",
+            "season": {
+              "share": 0.01,
+              "volume": 12.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.028,
+              "sigma_deviation": -0.18
+            }
+          },
+          {
+            "key": "Less Than 10 ft",
+            "season": {
+              "share": 0.97,
+              "volume": 1164.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.796,
+              "sigma_deviation": 1.74
+            }
+          }
+        ],
+        "assist_locations": [
+          {
+            "key": "AtRimAssists",
+            "season": {
+              "share": 0.6,
+              "volume": 300.0,
+              "games_played": 60,
+              "volume_unit": "assists",
+              "league_average_share": 0.5,
+              "sigma_deviation": 1.0
+            }
+          },
+          {
+            "key": "Arc3Assists",
+            "season": {
+              "share": 0.15,
+              "volume": 75.0,
+              "games_played": 60,
+              "volume_unit": "assists",
+              "league_average_share": 0.14,
+              "sigma_deviation": 0.1
+            }
+          },
+          {
+            "key": "Corner3Assists",
+            "season": {
+              "share": 0.1,
+              "volume": 50.0,
+              "games_played": 60,
+              "volume_unit": "assists",
+              "league_average_share": 0.1,
+              "sigma_deviation": -0.0
+            }
+          },
+          {
+            "key": "ShortMidRangeAssists",
+            "season": {
+              "share": 0.1,
+              "volume": 50.0,
+              "games_played": 60,
+              "volume_unit": "assists",
+              "league_average_share": 0.1,
+              "sigma_deviation": -0.0
+            }
+          },
+          {
+            "key": "LongMidRangeAssists",
+            "season": {
+              "share": 0.05,
+              "volume": 25.0,
+              "games_played": 60,
+              "volume_unit": "assists",
+              "league_average_share": 0.06,
+              "sigma_deviation": -0.1
+            }
+          }
+        ]
+      },
+      "diet_thin": {
+        "play_types": false,
+        "shot_zones": false,
+        "shot_types": false,
+        "assist_locations": false
+      },
+      "scores": {
+        "PTS": {
+          "season": {
+            "components": {
+              "play_types": {
+                "value": 0.05,
+                "thin": false
+              },
+              "shot_zones": {
+                "value": 0.1,
+                "thin": false
+              },
+              "shot_types": {
+                "value": 0.04,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": 0.0633,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        },
+        "REB": {
+          "season": {
+            "components": {
+              "traditional": {
+                "value": 0.09,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": 0.09,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        }
+      },
+      "injury_badge_ref": null
+    },
+    {
+      "canonical_id": 1641842,
+      "name": "Ron Holland II",
+      "team_id": 1610612765,
+      "tricode": "DET",
+      "player_source": "game_logs",
+      "stat_categories": [
+        "PTS",
+        "REB"
+      ],
+      "focal_game_line": null,
+      "posted_markets": [],
+      "provenance": {},
+      "season_scoring": 5.3,
+      "last_10_minutes": [
+        35.0,
+        36.0,
+        34.0,
+        37.0,
+        35.0,
+        33.0,
+        36.0,
+        38.0,
+        35.0,
+        34.0
+      ],
+      "diet_shares": {
+        "play_types": [
+          {
+            "key": "Transition",
+            "season": {
+              "share": 0.4,
+              "volume": 440.0,
+              "games_played": 4,
+              "volume_unit": "possessions",
+              "league_average_share": 0.34,
+              "sigma_deviation": 0.6
+            }
+          },
+          {
+            "key": "Isolation",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 4,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "PRBallHandler",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 4,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "PRRollMan",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 4,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "OffRebound",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 4,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "Spotup",
+            "season": {
+              "share": 0.2,
+              "volume": 220.0,
+              "games_played": 4,
+              "volume_unit": "possessions",
+              "league_average_share": 0.18,
+              "sigma_deviation": 0.2
+            }
+          },
+          {
+            "key": "Cut",
+            "season": {
+              "share": 0.2,
+              "volume": 220.0,
+              "games_played": 4,
+              "volume_unit": "possessions",
+              "league_average_share": 0.18,
+              "sigma_deviation": 0.2
+            }
+          },
+          {
+            "key": "Handoff",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 4,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "OffScreen",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 4,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "Misc",
+            "season": {
+              "share": 0.2,
+              "volume": 220.0,
+              "games_played": 4,
+              "volume_unit": "possessions",
+              "league_average_share": 0.18,
+              "sigma_deviation": 0.2
+            }
+          },
+          {
+            "key": "Postup",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 4,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          }
+        ],
+        "shot_zones": [],
+        "shot_types": [],
+        "assist_locations": []
+      },
+      "diet_thin": {
+        "play_types": true,
+        "shot_zones": true,
+        "shot_types": true,
+        "assist_locations": true
+      },
+      "scores": {
+        "PTS": {
+          "season": {
+            "components": {
+              "play_types": {
+                "value": 0.15,
+                "thin": true
+              },
+              "shot_zones": {
+                "value": 0.13,
+                "thin": true
+              },
+              "shot_types": {
+                "value": 0.14,
+                "thin": true
+              }
+            },
+            "blend": {
+              "value": 0.14,
+              "thin": true
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        },
+        "REB": {
+          "season": {
+            "components": {
+              "traditional": {
+                "value": 0.11,
+                "thin": true
+              }
+            },
+            "blend": {
+              "value": 0.11,
+              "thin": true
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        }
+      },
+      "injury_badge_ref": null
+    },
+    {
+      "canonical_id": 1630163,
+      "name": "LaMelo Ball",
+      "team_id": 1610612766,
+      "tricode": "CHA",
+      "player_source": "game_logs",
+      "stat_categories": [
+        "PTS",
+        "AST",
+        "3PM"
+      ],
+      "focal_game_line": null,
+      "posted_markets": [],
+      "provenance": {},
+      "season_scoring": 24.9,
+      "last_10_minutes": [
+        35.0,
+        36.0,
+        34.0,
+        37.0,
+        35.0,
+        33.0,
+        36.0,
+        38.0,
+        35.0,
+        34.0
+      ],
+      "diet_shares": {
+        "play_types": [
+          {
+            "key": "Transition",
+            "season": {
+              "share": 0.16,
+              "volume": 176.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.148,
+              "sigma_deviation": 0.12
+            }
+          },
+          {
+            "key": "Isolation",
+            "season": {
+              "share": 0.1,
+              "volume": 110.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.1,
+              "sigma_deviation": -0.0
+            }
+          },
+          {
+            "key": "PRBallHandler",
+            "season": {
+              "share": 0.41,
+              "volume": 451.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.348,
+              "sigma_deviation": 0.62
+            }
+          },
+          {
+            "key": "PRRollMan",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "OffRebound",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "Spotup",
+            "season": {
+              "share": 0.12,
+              "volume": 132.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.116,
+              "sigma_deviation": 0.04
+            }
+          },
+          {
+            "key": "Cut",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "Handoff",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "OffScreen",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "Misc",
+            "season": {
+              "share": 0.21,
+              "volume": 231.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.188,
+              "sigma_deviation": 0.22
+            }
+          },
+          {
+            "key": "Postup",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          }
+        ],
+        "shot_zones": [
+          {
+            "key": "Restricted Area",
+            "season": {
+              "share": 0.2,
+              "volume": 240.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.18,
+              "sigma_deviation": 0.2
+            }
+          },
+          {
+            "key": "In The Paint (Non-RA)",
+            "season": {
+              "share": 0.1,
+              "volume": 120.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.1,
+              "sigma_deviation": -0.0
+            }
+          },
+          {
+            "key": "Mid-Range",
+            "season": {
+              "share": 0.1,
+              "volume": 120.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.1,
+              "sigma_deviation": -0.0
+            }
+          },
+          {
+            "key": "Corner 3",
+            "season": {
+              "share": 0.05,
+              "volume": 60.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.06,
+              "sigma_deviation": -0.1
+            }
+          },
+          {
+            "key": "Above the Break 3",
+            "season": {
+              "share": 0.55,
+              "volume": 660.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.46,
+              "sigma_deviation": 0.9
+            }
+          }
+        ],
+        "shot_types": [
+          {
+            "key": "Catch and Shoot",
+            "season": {
+              "share": 0.22,
+              "volume": 264.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.196,
+              "sigma_deviation": 0.24
+            }
+          },
+          {
+            "key": "Pullups",
+            "season": {
+              "share": 0.58,
+              "volume": 696.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.484,
+              "sigma_deviation": 0.96
+            }
+          },
+          {
+            "key": "Less Than 10 ft",
+            "season": {
+              "share": 0.2,
+              "volume": 240.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.18,
+              "sigma_deviation": 0.2
+            }
+          }
+        ],
+        "assist_locations": [
+          {
+            "key": "AtRimAssists",
+            "season": {
+              "share": 0.3,
+              "volume": 150.0,
+              "games_played": 60,
+              "volume_unit": "assists",
+              "league_average_share": 0.26,
+              "sigma_deviation": 0.4
+            }
+          },
+          {
+            "key": "Arc3Assists",
+            "season": {
+              "share": 0.35,
+              "volume": 175.0,
+              "games_played": 60,
+              "volume_unit": "assists",
+              "league_average_share": 0.3,
+              "sigma_deviation": 0.5
+            }
+          },
+          {
+            "key": "Corner3Assists",
+            "season": {
+              "share": 0.15,
+              "volume": 75.0,
+              "games_played": 60,
+              "volume_unit": "assists",
+              "league_average_share": 0.14,
+              "sigma_deviation": 0.1
+            }
+          },
+          {
+            "key": "ShortMidRangeAssists",
+            "season": {
+              "share": 0.1,
+              "volume": 50.0,
+              "games_played": 60,
+              "volume_unit": "assists",
+              "league_average_share": 0.1,
+              "sigma_deviation": -0.0
+            }
+          },
+          {
+            "key": "LongMidRangeAssists",
+            "season": {
+              "share": 0.1,
+              "volume": 50.0,
+              "games_played": 60,
+              "volume_unit": "assists",
+              "league_average_share": 0.1,
+              "sigma_deviation": -0.0
+            }
+          }
+        ]
+      },
+      "diet_thin": {
+        "play_types": false,
+        "shot_zones": false,
+        "shot_types": false,
+        "assist_locations": false
+      },
+      "scores": {
+        "PTS": {
+          "season": {
+            "components": {
+              "play_types": {
+                "value": 0.02,
+                "thin": false
+              },
+              "shot_zones": {
+                "value": -0.04,
+                "thin": false
+              },
+              "shot_types": {
+                "value": 0.06,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": 0.0133,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        },
+        "AST": {
+          "season": {
+            "components": {
+              "assist_locations": {
+                "value": 0.03,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": 0.03,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        },
+        "3PM": {
+          "season": {
+            "components": {
+              "shot_zones": {
+                "value": 0.01,
+                "thin": false
+              },
+              "shot_types": {
+                "value": 0.05,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": 0.03,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        }
+      },
+      "injury_badge_ref": null
+    },
+    {
+      "canonical_id": 1628970,
+      "name": "Miles Bridges",
+      "team_id": 1610612766,
+      "tricode": "CHA",
+      "player_source": "game_logs",
+      "stat_categories": [
+        "PTS",
+        "REB"
+      ],
+      "focal_game_line": null,
+      "posted_markets": [],
+      "provenance": {},
+      "season_scoring": 20.2,
+      "last_10_minutes": [
+        35.0,
+        36.0,
+        34.0,
+        37.0,
+        35.0,
+        33.0,
+        36.0,
+        38.0,
+        35.0,
+        34.0
+      ],
+      "diet_shares": {
+        "play_types": [
+          {
+            "key": "Transition",
+            "season": {
+              "share": 0.2,
+              "volume": 220.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.18,
+              "sigma_deviation": 0.2
+            }
+          },
+          {
+            "key": "Isolation",
+            "season": {
+              "share": 0.12,
+              "volume": 132.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.116,
+              "sigma_deviation": 0.04
+            }
+          },
+          {
+            "key": "PRBallHandler",
+            "season": {
+              "share": 0.1,
+              "volume": 110.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.1,
+              "sigma_deviation": -0.0
+            }
+          },
+          {
+            "key": "PRRollMan",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "OffRebound",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "Spotup",
+            "season": {
+              "share": 0.26,
+              "volume": 286.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.228,
+              "sigma_deviation": 0.32
+            }
+          },
+          {
+            "key": "Cut",
+            "season": {
+              "share": 0.08,
+              "volume": 88.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.084,
+              "sigma_deviation": -0.04
+            }
+          },
+          {
+            "key": "Handoff",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "OffScreen",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          },
+          {
+            "key": "Misc",
+            "season": {
+              "share": 0.24,
+              "volume": 264.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.212,
+              "sigma_deviation": 0.28
+            }
+          },
+          {
+            "key": "Postup",
+            "season": {
+              "share": 0.0,
+              "volume": 0.0,
+              "games_played": 60,
+              "volume_unit": "possessions",
+              "league_average_share": 0.02,
+              "sigma_deviation": -0.2
+            }
+          }
+        ],
+        "shot_zones": [
+          {
+            "key": "Restricted Area",
+            "season": {
+              "share": 0.28,
+              "volume": 336.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.244,
+              "sigma_deviation": 0.36
+            }
+          },
+          {
+            "key": "In The Paint (Non-RA)",
+            "season": {
+              "share": 0.15,
+              "volume": 180.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.14,
+              "sigma_deviation": 0.1
+            }
+          },
+          {
+            "key": "Mid-Range",
+            "season": {
+              "share": 0.17,
+              "volume": 204.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.156,
+              "sigma_deviation": 0.14
+            }
+          },
+          {
+            "key": "Corner 3",
+            "season": {
+              "share": 0.1,
+              "volume": 120.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.1,
+              "sigma_deviation": -0.0
+            }
+          },
+          {
+            "key": "Above the Break 3",
+            "season": {
+              "share": 0.3,
+              "volume": 360.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.26,
+              "sigma_deviation": 0.4
+            }
+          }
+        ],
+        "shot_types": [
+          {
+            "key": "Catch and Shoot",
+            "season": {
+              "share": 0.35,
+              "volume": 420.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.3,
+              "sigma_deviation": 0.5
+            }
+          },
+          {
+            "key": "Pullups",
+            "season": {
+              "share": 0.3,
+              "volume": 360.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.26,
+              "sigma_deviation": 0.4
+            }
+          },
+          {
+            "key": "Less Than 10 ft",
+            "season": {
+              "share": 0.35,
+              "volume": 420.0,
+              "games_played": 60,
+              "volume_unit": "FGA",
+              "league_average_share": 0.3,
+              "sigma_deviation": 0.5
+            }
+          }
+        ],
+        "assist_locations": []
+      },
+      "diet_thin": {
+        "play_types": false,
+        "shot_zones": false,
+        "shot_types": false,
+        "assist_locations": false
+      },
+      "scores": {
+        "PTS": {
+          "season": {
+            "components": {
+              "play_types": {
+                "value": 0.01,
+                "thin": false
+              },
+              "shot_zones": {
+                "value": -0.02,
+                "thin": false
+              },
+              "shot_types": {
+                "value": 0.0,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": -0.0033,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        },
+        "REB": {
+          "season": {
+            "components": {
+              "traditional": {
+                "value": 0.02,
+                "thin": false
+              }
+            },
+            "blend": {
+              "value": 0.02,
+              "thin": false
+            },
+            "missing_inputs": []
+          },
+          "last_15": {
+            "components": {},
+            "missing_inputs": [
+              "team_defense:play_types",
+              "team_defense:shot_zones",
+              "team_defense:shot_types",
+              "team_defense:assist_locations",
+              "team_defense:traditional"
+            ],
+            "blend": null
+          }
+        }
+      },
+      "injury_badge_ref": null
+    }
+  ],
+  "injuries": {
+    "status": "unavailable",
+    "unavailable_reason": "no_pregame_snapshot",
+    "retrieved_at": null,
+    "source": "rotowire",
+    "source_url": "https://www.rotowire.com/basketball/injury-report.php",
+    "teams": []
+  },
+  "freshness": {
+    "schedule": {
+      "status": "fresh",
+      "retrieved_at": "2026-04-11T04:10:00+00:00"
+    },
+    "pool": {
+      "state": "missing",
+      "observed_at": null,
+      "retrieved_at": null,
+      "status": "unavailable",
+      "providers": {
+        "prizepicks": {
+          "status": "missing",
+          "retrieved_at": null
+        },
+        "underdog": {
+          "status": "missing",
+          "retrieved_at": null
+        }
+      }
+    },
+    "stats": {
+      "status": "fresh",
+      "retrieved_at": "2026-04-11T09:00:00+00:00"
+    },
+    "injuries": {
+      "status": "unavailable",
+      "retrieved_at": null
+    },
+    "player_game_logs": {
+      "status": "fresh",
+      "retrieved_at": "2026-04-11T09:05:00+00:00"
+    },
+    "player_diets": {
+      "surfaces": {}
+    },
+    "team_matchups": {
+      "season": {
+        "surfaces": {}
+      },
+      "last_15": {
+        "surfaces": {}
+      }
+    }
+  }
+}

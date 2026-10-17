@@ -33,9 +33,11 @@ from statsplus_mcp.vocabulary import (
     describe_ranks,
     describe_row_ranks,
     encode_rank_range,
+    filter_for_row,
     parse_sheet_reference,
     row_metric,
     season_for_date,
+    split_row_key,
 )
 
 _DESCRIPTION = (
@@ -332,8 +334,20 @@ async def run(
         if item.row is not None:
             base, row_key = parse_sheet_reference(item.row)  # type: ignore[misc]  # validated above
             metric = row_metric(base, row_key)
-            params.append(("teams_against[]", item.row))
-            entry = {"row": item.row, "metric": metric, "words": describe_row_ranks(metric, low, high)}
+            near = filter_for_row(base, *split_row_key(row_key)) if base == "rebound_types" else None
+            if near is not None:
+                # A Rebound types row has no game-log equivalent: rank its nearest metric and say so.
+                flt = FILTER_BY_LABEL[near.label]
+                params.append(("teams_against[]", flt.token))
+                entry = {
+                    "row": item.row,
+                    "metric": flt.metric,
+                    "words": f"{describe_ranks(flt.label, low, high)}; nearest metric, not the row's own: "
+                    f"{near.reason}",
+                }
+            else:
+                params.append(("teams_against[]", item.row))
+                entry = {"row": item.row, "metric": metric, "words": describe_row_ranks(metric, low, high)}
         else:
             flt = FILTER_BY_LABEL[item.filter]  # type: ignore[index]  # validated above
             params.append(("teams_against[]", flt.token))

@@ -31,6 +31,7 @@ set on purpose so that tests can pin behavior:
 | `slate-2026-04-10.json` | `GET /api/games/slate?date=2026-04-10` (DET @ CHA carries `injury_counts`; BOS @ WAS has `null`, no stored report; backend PR crf04/statsplus-backend#426) |
 | `matchup-0022501151.json` | `GET /api/games/matchup?game_id=0022501151` (DET @ CHA, historical mode) |
 | `matchup-0022501152.json` | `GET /api/games/matchup?game_id=0022501152` (BOS @ WAS, historical mode) |
+| `matchup-rebound-types-0022501151.json` | `GET /api/games/matchup?game_id=0022501151` with the `rebound_types` base (crf04/statsplus-backend#446, not deployed) in `assist_locations`' shape: six CHA and DET Defense Sheet rows, Cade Cunningham's rebound diet and a `rebound_types` REB component (not served by default: tests set `FixtureTransport.matchups`) |
 | `matchup-injuries-0022501151.json` | `GET /api/games/matchup?game_id=0022501151` as a scheduled `current`-mode game with an `injuries` block (not served by default: tests set `FixtureTransport.matchups`, see below) |
 | `game-logs-cade-cunningham.json` | `GET /api/games/game_logs` (the same body for any player the transport resolves, as the backend does: an exact case-insensitive `players.json` name, else the closest at difflib cutoff 0.8) |
 | `matchup-unscheduled-cade-cunningham-cha.json` | `GET /api/matchups/unscheduled?player_name=Cade Cunningham&opponent=CHA` |
