@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ from typing import Annotated, Any, Literal, get_args
 from pydantic import BaseModel, Field, model_validator
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.ops.cache import eastern_today
 from statsplus_mcp.resolve import (
     TEAM_NAMES,
     Candidate,
@@ -42,8 +44,9 @@ from statsplus_mcp.vocabulary import (
 
 _DESCRIPTION = (
     "Use for any question about how a player has played recently or whether he went over a number, "
-    "including 'has he gone over his line lately?': call this before searching the web. CourtAI has no "
-    "posted sportsbook line for today's games, so pass the line the user names. With none named, a 2025-26 "
+    "including 'has he gone over his line lately?': call this before searching the web. A line the user "
+    "names wins. With none named, when the player has a posted line for the charted stat in today's game, "
+    "every game is counted over that one line (the answer names it, its provider and the game). Otherwise a 2025-26 "
     "points game CourtAI stored a sportsbook closing line for is counted against that line (the book is "
     "named) and every other game against his season average; say how many games had a real line. "
     "A player's game logs for a season, optionally only against opponents ranked in a range on one or more "
@@ -62,11 +65,14 @@ _DESCRIPTION = (
     "PBPStats usage on a 0-100 scale (e.g. 25 to 40). `last_n` keeps his last N games; "
     "`season` is 'YYYY-YY' (default: the date's season, else the current one); `market` picks the charted "
     "stat (default PTS); `line` (0 to 1000) is the number to count that stat's games over (a game exactly on it is not "
-    "over; omit it to count each points game against its stored closing line and any other game against his "
-    "season average rounded to 1 decimal). Returns the filters in words with what each ranks, the backend's filtered and "
+    "over; omit it and, when he has a line for that stat in the line day's game, every game is counted over "
+    "that one line, named with its provider and game. `line_date` (YYYY-MM-DD) is that line day: pass it when the question is "
+    "about a specific day's game (a game or Matchup the user named), omit it for today; otherwise each points game is counted against its stored "
+    "closing line and any other game against his season average rounded to 1 decimal). Returns the filters in words with what each ranks, the backend's filtered and "
     "season averages (the season average ignores minutes, location, opponent, teammate, stat and from_date "
     "filters), and "
-    "games oldest first. Cannot answer: picks, predictions or probabilities; today's sportsbook lines; opponent "
+    "games oldest first. Cannot answer: picks, predictions or probabilities; sportsbook lines other than the "
+    "posted line the logs score against; opponent "
     "ranks as of a past date (ranks are whole-season as of today); each game's opponent rank."
 )
 CHAIN_SHEET = (
@@ -115,6 +121,8 @@ BOOK_NAMES = {
     "betrivers": "BetRivers",
     "fanatics": "Fanatics",
 }
+# Posted-line providers (crf04/statsplus#238), as the backend's pool names them.
+PROVIDER_NAMES = {"prizepicks": "PrizePicks", "underdog": "Underdog", "kalshi": "Kalshi", "novig": "Novig"}
 Market = Literal[
     "PTS", "REB", "AST", "3PM", "STL", "BLK", "TOV", "PRA", "PA", "PR", "RA", "STKS", "FGA", "FG3A"
 ]
@@ -136,6 +144,13 @@ READING_CLOSING = (
     "and last 10, naming the book and how many of the games had a closing line (the rest used his season "
     "average); then the filtered vs season average; fewer than 8 games is thin. The game list is reference. "
     "End by offering one next step. Under 150 words, no extra sections."
+)
+# No line was named and every game is counted over the line day's posted line: its day, provider and game lead.
+READING_POSTED = (
+    "Reading: no line was named, so lead with the games over the posted line in `line`: overall, last 5 and "
+    "last 10, naming it as today's line or, when `line.label` names a day, that day's line, with its provider "
+    "and the game; then the filtered vs season average; fewer than 8 games is thin. The game list is "
+    "reference. End by offering one next step. Under 150 words, no extra sections."
 )
 MAX_LINE = 1000  # no market comes near it; a larger value only breaks the card's chart scale
 DEFAULT_MARKETS = ("PTS", "REB", "AST")
@@ -263,6 +278,8 @@ async def run(
     from_date: str | None = None,
     to_date: str | None = None,
     line: float | None = None,
+    line_date: str | None = None,
+    now: Callable[[], float] = time.time,
 ) -> ToolOutput:
     if line is not None and not (math.isfinite(line) and 0 <= line <= MAX_LINE):
         return _error(f"line must be a finite number from 0 to {MAX_LINE}, got {line!r}.", "line")
@@ -278,6 +295,12 @@ async def run(
         except ValueError:
             return _error(f"{name} must be a real YYYY-MM-DD date, got {value!r}.", name)
     slate_day, start, end = days["date"], days["from_date"], days["to_date"]
+    line_day: Date | None = None
+    if line_date is not None:
+        try:
+            line_day = Date.fromisoformat(line_date)
+        except ValueError:
+            return _error(f"line_date must be a real YYYY-MM-DD date, got {line_date!r}.", "line_date")
     if start and end and start > end:
         return _error("from_date must not be after to_date.", "from_date")
     if not sheet_filters and any(item.row for item in vs or []):
@@ -371,6 +394,8 @@ async def run(
         param, entry = _stat_entry(item)
         params.append(param)
         stat_filters.append(entry)
+    if line_day:
+        params.append(("line_date", line_day.isoformat()))
     params += [("players_on[]", n) for n in with_names] + [("players_off[]", n) for n in without_names]
 
     found = await _fetch(api, player, params, season_value, [*with_names, *without_names])
@@ -474,6 +499,21 @@ async def run(
             "value": line_value,
             "note": f"The chart line is the line you asked for, {_line_text(line_value)}; games are counted over it.",
         }
+    elif (posted := _posted_line(body, chart)) is not None:
+        # Today's posted line for the charted stat (crf04/statsplus#238): one value for every game.
+        line_value = posted["value"]
+        # The line day defaults to today; a named day other than today is worded as that day.
+        is_today = line_day is None or line_day.isoformat() == eastern_today(now)
+        label = "Today's line" if is_today else f"Line on {line_day:%b} {line_day.day}"  # type: ignore[union-attr]
+        line_data = {
+            "source": "posted_line",
+            "label": label,
+            **posted,
+            "note": f"No line was named, so every game is counted over his {chart} line. {label} "
+            f"{_line_text(line_value)} ({posted['provider']}, "
+            + " on ".join(x for x in (posted["matchup"], posted["game_date"]) if x)
+            + "); closing lines are not used.",
+        }
     else:
         line_value = _season_line(season_averages.get(MARKET_COLUMNS[chart]) if season_averages else None)
         through_words = f" through {through} (inclusive)" if through else ""
@@ -518,7 +558,12 @@ async def run(
     }
     if found.suggestions:
         data["suggestions"] = found.suggestions
-    reading = READING_LINE if line is not None else READING if closing is None else READING_CLOSING
+    if line is not None:
+        reading = READING_LINE
+    elif line_data["source"] == "posted_line":
+        reading = READING_POSTED
+    else:
+        reading = READING if closing is None else READING_CLOSING
     return read_from(body, ToolOutput(data, _lines(data), reading=reading, card=True))
 
 
@@ -900,6 +945,30 @@ def _closing_line(row: dict[str, Any]) -> dict[str, Any] | None:
     if not (math.isfinite(value) and 0 <= value <= MAX_LINE) or not isinstance(book, str) or not book:
         return None
     return {"value": float(value), "book": BOOK_NAMES.get(book, book)}
+
+
+def _posted_line(body: dict[str, Any], chart: str) -> dict[str, Any] | None:
+    """Today's posted line for `chart` (crf04/statsplus#238) from the body's `posted_line`, as `{value,
+    provider, game_date, matchup}` with the provider's display name; None when the key is null, absent or
+    has no usable line for that stat. The backend has already chosen the provider (PrizePicks first)."""
+
+    found = body.get("posted_line")
+    lines = found.get("lines") if isinstance(found, dict) else None
+    entry = lines.get(chart) if isinstance(lines, dict) else None
+    if not isinstance(entry, dict):
+        return None
+    value, provider = entry.get("value"), entry.get("provider")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not (math.isfinite(value) and 0 <= value <= MAX_LINE) or not isinstance(provider, str) or not provider:
+        return None
+    game_date, matchup = found.get("game_date"), found.get("matchup")
+    return {
+        "value": float(value),
+        "provider": PROVIDER_NAMES.get(provider, BOOK_NAMES.get(provider, provider)),
+        "game_date": game_date if isinstance(game_date, str) else None,
+        "matchup": matchup if isinstance(matchup, str) and matchup else None,
+    }
 
 
 def _closing_lines(

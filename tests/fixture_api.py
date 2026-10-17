@@ -264,6 +264,16 @@ class FixtureTransport(httpx.AsyncBaseTransport):
 #
 # Over: 6 of 11. Newest 5: 3 of 5, oldest 5: 2 of 5; newest 10: 6 of 10, oldest 10: 5 of 10. Against the
 # season average alone it is 9 of 11.
+# The backend's `posted_line` (crf04/statsplus#238): PTS 27.5 from PrizePicks, REB 5.5 from DraftKings.
+POSTED_LINE = {
+    "game_id": "0022600012",
+    "game_date": "2026-10-21",
+    "matchup": "DET vs CHA",
+    "lines": {
+        "PTS": {"value": 27.5, "provider": "prizepicks"},
+        "REB": {"value": 5.5, "provider": "draftkings"},
+    },
+}
 MIXED_CLOSING_LINES = {
     "2026-04-12": (30.5, "draftkings"),
     "2026-03-27": (28.0, "draftkings"),
@@ -287,6 +297,8 @@ def game_logs_with_closing(
     games: int | None = None,
     season_average: bool = True,
     season_pts: float | None = None,
+    posted_line: dict | None = None,
+    null_posted_line: bool = False,
 ) -> FixtureTransport:
     """The Cade Cunningham logs where each game's `closing_line` is `closing[date]` (None: null), or
     `every_row` on all of them; `drop_key` removes the key as a backend before #216 did."""
@@ -303,6 +315,10 @@ def game_logs_with_closing(
                 row["closing_line"] = None if found is None else {"value": found[0], "book": found[1]}
         rows.append(row)
     body = {**body, "game_logs": rows}
+    if posted_line is not None:
+        body["posted_line"] = posted_line
+    elif null_posted_line:
+        body["posted_line"] = None
     if games == 0:
         body["averages"] = []
     if season_pts is not None:
