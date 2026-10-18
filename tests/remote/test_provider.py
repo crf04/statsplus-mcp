@@ -963,3 +963,89 @@ async def test_purge_expired_sweeps_stale_access_tokens(provider: StatsPlusAuthP
     )
 
     assert access_token.token not in provider._access_tokens
+
+
+def _authorize_params(state: str | None = "s") -> AuthorizationParams:
+    return AuthorizationParams(
+        state=state,
+        scopes=[SCOPE],
+        code_challenge=_pkce_pair()[1],
+        redirect_uri=AnyUrl(CLAUDE_AI_CALLBACK),
+        redirect_uri_provided_explicitly=True,
+        resource=RESOURCE_URL,
+    )
+
+
+@pytest.mark.anyio
+async def test_authorize_refuses_a_state_over_512_bytes(provider: StatsPlusAuthProvider) -> None:
+    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    with pytest.raises(AuthorizeError) as excinfo:
+        await provider.authorize(client, _authorize_params("é" * 257))  # 514 bytes
+    assert excinfo.value.error == "invalid_request"
+    assert len(provider._pending) == 0
+    await provider.authorize(client, _authorize_params("é" * 256))  # 512 bytes
+    assert len(provider._pending) == 1
+
+
+@pytest.mark.anyio
+async def test_one_client_keeps_at_most_20_pending_logins_evicting_its_oldest(
+    provider: StatsPlusAuthProvider,
+) -> None:
+    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    other = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    await provider.authorize(other, _authorize_params())
+    first_url = await provider.authorize(client, _authorize_params())
+    for _ in range(24):
+        await provider.authorize(client, _authorize_params())
+    assert sum(p.client_id == client.client_id for p in provider._pending.values()) == 20
+    assert sum(p.client_id == other.client_id for p in provider._pending.values()) == 1
+    with pytest.raises(LoginFlowError):
+        provider.pending_authorization(first_url.split("flow=")[1])
+
+
+@pytest.mark.anyio
+async def test_total_pending_logins_are_capped_at_2000(provider: StatsPlusAuthProvider) -> None:
+    for _ in range(100):
+        client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+        for _ in range(20):
+            await provider.authorize(client, _authorize_params())
+    assert len(provider._pending) == 2000
+    newcomer = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    with pytest.raises(AuthorizeError) as excinfo:
+        await provider.authorize(newcomer, _authorize_params())
+    assert excinfo.value.error == "temporarily_unavailable"
+    assert len(provider._pending) == 2000
+
+
+@pytest.mark.anyio
+async def test_the_same_refresh_token_presented_twice_succeeds_exactly_once(keypair) -> None:  # noqa: F811
+    """Both callers loaded the token while it was valid; the second reaches the exchange after
+    the first rotated it, so it must lose even though the grant now carries a fresh hash."""
+
+    provider = _build_provider(keypair)
+    client, tokens, first = await _signed_in(provider)
+    second = await provider.load_refresh_token(client, tokens.refresh_token)
+    assert second is not None
+
+    rotated = await provider.exchange_refresh_token(client, first, [SCOPE])
+    with pytest.raises(TokenError) as excinfo:
+        await provider.exchange_refresh_token(client, second, [SCOPE])
+    assert excinfo.value.error == "invalid_grant"
+    # The legitimate client's new token is still the live one.
+    assert await provider.load_refresh_token(client, rotated.refresh_token) is not None
+
+
+@pytest.mark.anyio
+async def test_concurrent_refreshes_with_one_token_yield_one_success(keypair) -> None:  # noqa: F811
+    import asyncio
+
+    provider = _build_provider(keypair)
+    client, tokens, first = await _signed_in(provider)
+    second = await provider.load_refresh_token(client, tokens.refresh_token)
+    results = await asyncio.gather(
+        provider.exchange_refresh_token(client, first, [SCOPE]),
+        provider.exchange_refresh_token(client, second, [SCOPE]),
+        return_exceptions=True,
+    )
+    assert sum(not isinstance(r, Exception) for r in results) == 1
+    assert sum(isinstance(r, TokenError) for r in results) == 1

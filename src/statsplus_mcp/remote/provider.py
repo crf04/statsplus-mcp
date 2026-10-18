@@ -53,6 +53,21 @@ ACCESS_TOKEN_TTL = timedelta(hours=1)
 AUTH_CODE_TTL = timedelta(minutes=10)
 PENDING_FLOW_TTL = timedelta(minutes=10)
 
+# Bounds on what an unauthenticated caller can make this process or its database hold.
+# `state` is opaque to us and echoed back; real clients send 16-64 random characters.
+MAX_STATE_BYTES = 512
+# Pending logins live in memory for PENDING_FLOW_TTL. A login holds one entry, so a client with
+# more than this many in flight is abandoning flows: its oldest are evicted. The total is a hard
+# ceiling (~2 KB each, about 4 MB); past it `/authorize` refuses until entries expire.
+MAX_PENDING_PER_CLIENT = 20
+MAX_PENDING_TOTAL = 2000
+# Dynamic Client Registration is open and its documents persist, so each is small. Real
+# registrations (Claude, ChatGPT, Grok Bot, Claude Code) are well under 1 KB.
+MAX_CLIENT_NAME_CHARS = 100
+MAX_REDIRECT_URIS = 5
+MAX_REDIRECT_URI_CHARS = 2048
+MAX_CLIENT_DOCUMENT_BYTES = 4096
+
 
 class LoginFlowError(RuntimeError):
     """A `/login` or `/login/callback` request could not be completed."""
@@ -142,6 +157,7 @@ class StatsPlusAuthProvider(
         return await self.client_store.get(client_id)
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
+        self._check_client_metadata_size(client_info)
         for uri in client_info.redirect_uris or []:
             if not redirect_allowed(uri):
                 raise RegistrationError(
@@ -152,6 +168,21 @@ class StatsPlusAuthProvider(
                 )
         await self.client_store.put(client_info)
 
+    @staticmethod
+    def _check_client_metadata_size(client_info: OAuthClientInformationFull) -> None:
+        def refuse(description: str) -> RegistrationError:
+            return RegistrationError(error="invalid_client_metadata", error_description=description)
+
+        if client_info.client_name is not None and len(client_info.client_name) > MAX_CLIENT_NAME_CHARS:
+            raise refuse(f"client_name is longer than {MAX_CLIENT_NAME_CHARS} characters")
+        uris = client_info.redirect_uris or []
+        if len(uris) > MAX_REDIRECT_URIS:
+            raise refuse(f"more than {MAX_REDIRECT_URIS} redirect_uris")
+        if any(len(str(uri)) > MAX_REDIRECT_URI_CHARS for uri in uris):
+            raise refuse(f"a redirect_uri is longer than {MAX_REDIRECT_URI_CHARS} characters")
+        if len(client_info.model_dump_json().encode()) > MAX_CLIENT_DOCUMENT_BYTES:
+            raise refuse(f"client metadata is larger than {MAX_CLIENT_DOCUMENT_BYTES} bytes")
+
     # -- /authorize -> our own /login -----------------------------------
 
     async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
@@ -161,7 +192,12 @@ class StatsPlusAuthProvider(
             raise AuthorizeError(
                 error="invalid_target", error_description=f"unknown resource {params.resource!r}"
             )
+        if params.state is not None and len(params.state.encode()) > MAX_STATE_BYTES:
+            raise AuthorizeError(
+                error="invalid_request", error_description=f"state is longer than {MAX_STATE_BYTES} bytes"
+            )
         self._purge_expired()
+        self._make_room_for_pending(client.client_id)
         flow_id = new_token("flow")
         self._pending[flow_id] = PendingAuthorization(
             flow_id=flow_id,
@@ -175,6 +211,20 @@ class StatsPlusAuthProvider(
             expires_at=self._clock() + PENDING_FLOW_TTL,
         )
         return f"{self.login_base_url}/login?flow={flow_id}"
+
+    def _make_room_for_pending(self, client_id: str) -> None:
+        """Evicts this client's oldest pending logins down to its cap, then refuses if the
+        process-wide ceiling is still reached. Dicts keep insertion order, so the first match
+        is the oldest."""
+
+        own = [flow_id for flow_id, pending in self._pending.items() if pending.client_id == client_id]
+        for flow_id in own[: max(0, len(own) - MAX_PENDING_PER_CLIENT + 1)]:
+            del self._pending[flow_id]
+        if len(self._pending) >= MAX_PENDING_TOTAL:
+            raise AuthorizeError(
+                error="temporarily_unavailable",
+                error_description="too many sign-ins are in progress; try again in a few minutes",
+            )
 
     def pending_authorization(self, flow_id: str) -> PendingAuthorization:
         pending = self._pending.get(flow_id)
@@ -305,10 +355,11 @@ class StatsPlusAuthProvider(
         grant = await self.grant_store.get(refresh_token.grant_id)
         if grant is None:
             raise TokenError(error="invalid_grant", error_description="grant no longer exists")
-        # Captured now, before the Firebase exchange and the rotation below: the compare-and-swap
-        # this hash drives at `rotate_refresh_token` is exactly what makes two concurrent refreshes
-        # presenting the same MCP refresh token unable to both succeed (LOW review round 3 finding).
-        presented_hash = grant.refresh_token_hash
+        # The hash of the token the caller presented, not the grant's current hash: the
+        # compare-and-swap this drives at `rotate_refresh_token` is what makes two concurrent
+        # refreshes presenting the same MCP refresh token unable to both succeed. Re-reading the
+        # grant's hash here would adopt a rotation a concurrent refresh already committed.
+        presented_hash = hash_refresh_token(refresh_token.token)
 
         # Confirm the underlying Firebase credential is still good, rather than only rolling
         # the MCP-issued refresh token: a viewer who disabled or deleted their Google account

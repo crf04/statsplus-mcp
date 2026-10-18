@@ -958,3 +958,133 @@ async def test_auth_proxy_refuses_paths_that_could_leave_the_auth_prefix(path):
 
     assert response.status_code == 404
     assert seen == []
+
+
+# -- input bounds and rate limits on the unauthenticated endpoints --------------------------
+
+# Registration bodies as the real clients send them (small: a name, a callback, a few flags).
+_REAL_REGISTRATIONS = {
+    "claude": {
+        "client_name": "Claude",
+        "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+        "scope": "statsplus.read",
+    },
+    "chatgpt": {
+        "client_name": "ChatGPT",
+        "redirect_uris": ["https://chatgpt.com/connector_platform_oauth_redirect"],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "client_secret_post",
+    },
+    "grok-bot": {
+        "client_name": "Cursor",
+        "redirect_uris": ["https://www.cursor.com/agents/mcp/oauth/callback"],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+    },
+    "claude-code": {
+        "client_name": "Claude Code (statsplus)",
+        "redirect_uris": ["http://localhost:54123/callback", "http://127.0.0.1:54123/callback"],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+        "software_id": "claude-code",
+        "software_version": "2.1.0",
+    },
+}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("name", sorted(_REAL_REGISTRATIONS))
+async def test_real_client_registrations_still_succeed(client: httpx.AsyncClient, name: str) -> None:
+    response = await client.post("/register", json=_REAL_REGISTRATIONS[name])
+    assert response.status_code == 201, response.text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"client_name": "x" * 101},
+        {"redirect_uris": [f"http://localhost:{n}/cb" for n in range(6)]},
+        {"redirect_uris": ["http://localhost/" + "a" * 2100]},
+        {"software_id": "x" * 5000},
+    ],
+    ids=["name-101", "six-redirects", "long-redirect", "document-over-4kb"],
+)
+async def test_oversized_registration_is_invalid_client_metadata(
+    client: httpx.AsyncClient, override: dict
+) -> None:
+    body = {**_REAL_REGISTRATIONS["claude-code"], **override}
+    response = await client.post("/register", json=body)
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_client_metadata"
+
+
+@pytest.mark.anyio
+async def test_a_100_character_client_name_is_still_accepted(client: httpx.AsyncClient) -> None:
+    response = await client.post(
+        "/register", json={**_REAL_REGISTRATIONS["claude"], "client_name": "x" * 100}
+    )
+    assert response.status_code == 201
+
+
+@pytest.mark.anyio
+async def test_an_oversized_state_is_refused_without_creating_a_login(client: httpx.AsyncClient) -> None:
+    callback = "https://claude.ai/api/mcp/auth_callback"
+    client_info = await _register_client(client, callback)
+    response = await _authorize(
+        client, client_info["client_id"], callback, resource=f"{ISSUER}/mcp", state="s" * 513
+    )
+    assert response.status_code == 302
+    destination, params = _split_redirect(response.headers["location"])
+    assert destination == callback
+    assert params["error"] == ["invalid_request"]
+    assert "flow" not in params
+
+
+@pytest.mark.anyio
+async def test_a_512_byte_state_still_reaches_sign_in(client: httpx.AsyncClient) -> None:
+    callback = "https://claude.ai/api/mcp/auth_callback"
+    client_info = await _register_client(client, callback)
+    response = await _authorize(
+        client, client_info["client_id"], callback, resource=f"{ISSUER}/mcp", state="s" * 512
+    )
+    assert response.status_code == 302
+    assert response.headers["location"].startswith("https://mcp.statsplus.test/login?flow=")
+
+
+@pytest.mark.anyio
+async def test_a_3mb_client_name_is_refused_before_it_is_parsed(client: httpx.AsyncClient) -> None:
+    body = {**_REAL_REGISTRATIONS["claude"], "client_name": "x" * 3_000_000}
+    response = await client.post("/register", json=body)
+    assert response.status_code == 413
+
+
+@pytest.mark.anyio
+async def test_register_is_rate_limited_per_ip_with_429_and_retry_after(client: httpx.AsyncClient) -> None:
+    body = _REAL_REGISTRATIONS["claude"]
+    statuses = [(await client.post("/register", json=body)).status_code for _ in range(11)]
+    assert statuses == [201] * 10 + [429]
+    limited = await client.post("/register", json=body)
+    assert limited.json()["error"] == "temporarily_unavailable"
+    assert int(limited.headers["retry-after"]) >= 1
+    # A different caller, as the trusted proxy reports it, has its own bucket.
+    other = await client.post("/register", json=body, headers={"x-forwarded-for": "203.0.113.9"})
+    assert other.status_code == 201
+
+
+@pytest.mark.anyio
+async def test_a_forged_leading_forwarded_for_entry_does_not_escape_the_limit(
+    client: httpx.AsyncClient,
+) -> None:
+    body = _REAL_REGISTRATIONS["claude"]
+    statuses = []
+    for n in range(11):
+        forged = {"x-forwarded-for": f"198.51.100.{n}, 203.0.113.7"}
+        statuses.append((await client.post("/register", json=body, headers=forged)).status_code)
+    assert statuses == [201] * 10 + [429]

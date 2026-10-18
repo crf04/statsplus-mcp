@@ -37,6 +37,7 @@ from statsplus_mcp.remote.issuer_identification import IssuerIdentification
 from statsplus_mcp.remote.legacy_hosts import LegacyHosts
 from statsplus_mcp.remote.login import login_page_html
 from statsplus_mcp.remote.provider import SCOPE, LoginFlowError, StatsPlusAuthProvider
+from statsplus_mcp.remote.request_limits import RequestLimits
 from statsplus_mcp.remote.settings import RemoteSettings
 from statsplus_mcp.remote.token_provider import GrantTokenProvider, RemoteAuthError
 from statsplus_mcp.server import build_server
@@ -285,6 +286,8 @@ def build_remote_server(
             app.add_middleware(
                 LegacyHosts, issuer_url=settings.issuer_url, legacy_issuer_urls=settings.legacy_issuer_urls
             )
+        # Added last, so outermost: an over-limit request is refused before anything parses it.
+        app.add_middleware(RequestLimits)
         return app
 
     server.streamable_http_app = streamable_http_app  # type: ignore[method-assign]
