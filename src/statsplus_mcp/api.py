@@ -37,24 +37,49 @@ ALLOWED_ENDPOINTS = frozenset(
         ("GET", "/injuries"),
         ("GET", "/on_off"),
         ("GET", "/injury_scenarios"),
+        ("GET", "/user/profile"),
         ("POST", "/user/targets/preview"),
     }
 )
-# The backend answers these without the waitlist gate (`/players` takes optional authentication), so
-# a 2xx from one proves nothing about the account.
-UNGATED_PATHS = frozenset({"/players"})
-# The cheapest stored read behind the backend's full account gate (`require_auth`: a verified
-# token and a non-waitlisted account), for `confirm_access`.
-ACCESS_PROBE = ("/teams/OKC/season-minutes", ())
+# Endpoints verified (statsplus-backend `require_auth`, which includes the waitlist refusal) to refuse a
+# waitlisted account. Only a 2xx from one of these vouches for the caller's account. Everything else
+# allowlisted is excluded on purpose: `/games/slate` is public and `/players` takes optional
+# authentication, so a waitlisted caller gets 200 from both. A new endpoint is ungated until checked.
+GATED_ENDPOINTS = frozenset(
+    {
+        ("GET", "/games/matchup"),
+        ("GET", "/games/game_logs"),
+        ("GET", "/games/rotation"),
+        ("GET", "/matchups/unscheduled"),
+        ("GET", "/user/targets/resolve"),
+        ("GET", "/user/targets/backtests"),
+        ("GET", "/user/targets/<id>/backtest"),
+        ("GET", "/teams/<tricode>/season-minutes"),
+        ("GET", "/injuries"),
+        ("GET", "/on_off"),
+        ("GET", "/injury_scenarios"),
+        ("GET", "/user/profile"),
+        ("POST", "/user/targets/preview"),
+    }
+)
+# The cheapest read behind that gate, for `confirm_access`: the caller's own profile row.
+ACCESS_PROBE = "/user/profile"
 _TEMPLATES = (
     (re.compile(r"/teams/[A-Z]{3}/season-minutes"), "/teams/<tricode>/season-minutes"),
     (re.compile(r"/user/targets/[1-9][0-9]*/backtest"), "/user/targets/<id>/backtest"),
 )
 
 
+def _template(path: str) -> str:
+    return next((t for pattern, t in _TEMPLATES if pattern.fullmatch(path)), path)
+
+
 def endpoint_allowed(method: str, path: str) -> bool:
-    template = next((t for pattern, t in _TEMPLATES if pattern.fullmatch(path)), path)
-    return "<" not in path and (method, template) in ALLOWED_ENDPOINTS
+    return "<" not in path and (method, _template(path)) in ALLOWED_ENDPOINTS
+
+
+def endpoint_gated(method: str, path: str) -> bool:
+    return (method, _template(path)) in GATED_ENDPOINTS
 
 
 Params = Sequence[tuple[str, str]]
@@ -177,7 +202,7 @@ class StatsPlusAPI:
             _, response = await self._send(method, path, params, body)
         if response.status_code >= 400:
             raise _api_error(response)
-        if path not in UNGATED_PATHS:
+        if endpoint_gated(method, path):
             note_authorized()
         try:
             return response.json()
@@ -201,16 +226,16 @@ class StatsPlusAPI:
         return token, response
 
     async def confirm_access(self) -> None:
-        """Raise the backend's `APIError` unless it lets this caller's account in: one gated read with
-        the caller's own token. Sets the authorized mark on success. A 4xx other than 401 means the
-        gate was passed and the probe itself failed (e.g. a season not published), so the account
-        is let in; 401, 5xx and network failures are re-raised, because the account is unconfirmed."""
+        """Raise the backend's `APIError` unless it lets this caller's account in: one read of the
+        caller's own profile with their own token (`require_auth`, waitlist refusal included). Any
+        401/403 or other failure leaves the account unconfirmed. The one error that proves the gate
+        was passed is `resource_not_found` (404): the profile route takes no input, so it can only
+        come from the view, after authentication, when the account has no stored row."""
 
-        path, params = ACCESS_PROBE
         try:
-            await self.get(path, params)
+            await self.get(ACCESS_PROBE)
         except APIError as error:
-            if error.refuses_the_account or error.status == 401 or not 400 <= error.status < 500:
+            if error.status != 404 or error.code != "resource_not_found":
                 raise
             note_authorized()
 

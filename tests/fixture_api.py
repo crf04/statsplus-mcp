@@ -197,6 +197,8 @@ class FixtureTransport(httpx.AsyncBaseTransport):
                 message = "season must be 2025-26 or 2026-27."
                 return httpx.Response(400, json={"error": {"code": "invalid_input", "message": message}})
             return httpx.Response(200, json={**load("teams-season-minutes-den.json"), "season": season})
+        if path == "/user/profile":
+            return httpx.Response(200, json={"success": True, "user": {}})
         if path == "/injuries":
             return _injuries(request)
         if path == "/on_off":

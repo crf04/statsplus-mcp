@@ -28,7 +28,7 @@ WAIT_TEXT = (
     "You're on the waitlist and we'll let you in soon."
 )
 DATA_PATHS = ("/api/games/slate", "/api/games/matchup", "/api/matchups/unscheduled")
-PROBE_PATH = "/api/teams/OKC/season-minutes"
+PROBE_PATH = "/api/user/profile"
 WAITLISTED = {"user-b"}
 
 
@@ -82,9 +82,10 @@ class Backend:
     def __init__(self, clock=NOW.timestamp):
         self.transport = FixtureTransport(
             {
-                "/games/slate": gate,
+                # The real backend serves /games/slate publicly (no require_auth), so it is not gated here.
                 "/games/matchup": gate,
                 "/matchups/unscheduled": gate,
+                "/user/profile": gate,
                 "/teams/OKC/season-minutes": gate,
             }
         )
@@ -187,10 +188,41 @@ async def test_an_account_waitlisted_after_being_memoised_is_refused_at_the_next
 async def test_an_unconfirmed_account_is_not_served_when_the_check_fails():
     backend = Backend()
     await backend.call("user-a")
-    backend.transport.overrides["/teams/OKC/season-minutes"] = lambda request: httpx.Response(
+    backend.transport.overrides["/user/profile"] = lambda request: httpx.Response(
         503, json={"error": {"code": "service_unavailable", "message": "down"}}
     )
 
     refused = await backend.call("user-c")
 
     assert refused.is_error and "Slate" not in refused.content[0].text
+
+
+async def test_a_waitlisted_caller_cannot_vouch_for_themselves_with_the_public_slate():
+    """get_matchup for a game that does not exist fetches only the public Slate, which a waitlisted
+    account may read; that 200 must not memoise access to what another caller warmed."""
+
+    backend = Backend()
+    await backend.call("user-a")
+    await backend.call("user-a", "get_matchup", {"game": "DET @ CHA", "date": DATE})
+
+    await backend.call("user-b", "get_matchup", {"game": "XXX @ YYY", "date": DATE})
+    refused = await backend.call("user-b")
+
+    assert (refused.is_error, refused.content[0].text) == (True, WAIT_TEXT)
+
+
+@pytest.mark.parametrize(
+    "status, code",
+    [(403, "forbidden"), (401, "unauthorized"), (503, "season_unavailable"), (500, "internal_error")],
+)
+async def test_any_other_refusal_of_the_check_leaves_the_account_unconfirmed(status, code):
+    backend = Backend()
+    await backend.call("user-a")
+    backend.transport.overrides["/user/profile"] = lambda request: httpx.Response(
+        status, json={"error": {"code": code, "message": "no"}}
+    )
+
+    refused = await backend.call("user-c")
+
+    assert refused.is_error and "Slate" not in refused.content[0].text
+    assert backend.paths().count(PROBE_PATH) >= 1

@@ -128,6 +128,7 @@ python3 -m venv .venv
 | `STATSPLUS_LIMIT_PER_DAY` | No | Default `300`. The per-uid daily tool-call cap, independent of the per-minute one. |
 | `STATSPLUS_CACHE_TODAY_TTL_SECONDS` | No | Default `60`. How long a `get_slate`/`get_matchup` result for today's Slate date stays in the shared cache. A past Slate date is cached for one hour, so a new Publication or correction reaches it within the hour; `get_targets` and `query_game_logs` are per-user and are never put in this cache. |
 | `STATSPLUS_CACHE_MAX_ENTRIES` | No | Default `500`. Caps the shared cache's entry count; over the cap, the least recently used entry is evicted first. |
+| `STATSPLUS_ACCESS_TTL_SECONDS` | No | Default `300`. How long, per process, the server remembers that a caller's account passed the backend's gates (signed in, not waitlisted) before it serves that caller a shared-cache hit again. A caller whose memo has lapsed costs one `GET /user/profile` with their own token; a waitlisted account never gets a hit. Account standing changes reach the cache within this time. |
 
 The server starts and lists its tools without these variables. A tool call then
 reports which variable is missing.
