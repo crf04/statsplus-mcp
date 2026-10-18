@@ -19,6 +19,7 @@ from typing import Any, Protocol
 import httpx
 
 from statsplus_mcp.envutil import flag
+from statsplus_mcp.ops.access import note_authorized
 from statsplus_mcp.ops.call_log import note_backend_call
 
 ALLOWED_ENDPOINTS = frozenset(
@@ -39,6 +40,12 @@ ALLOWED_ENDPOINTS = frozenset(
         ("POST", "/user/targets/preview"),
     }
 )
+# The backend answers these without the waitlist gate (`/players` takes optional authentication), so
+# a 2xx from one proves nothing about the account.
+UNGATED_PATHS = frozenset({"/players"})
+# The cheapest stored read behind the backend's full account gate (`require_auth`: a verified
+# token and a non-waitlisted account), for `confirm_access`.
+ACCESS_PROBE = ("/teams/OKC/season-minutes", ())
 _TEMPLATES = (
     (re.compile(r"/teams/[A-Z]{3}/season-minutes"), "/teams/<tricode>/season-minutes"),
     (re.compile(r"/user/targets/[1-9][0-9]*/backtest"), "/user/targets/<id>/backtest"),
@@ -170,6 +177,8 @@ class StatsPlusAPI:
             _, response = await self._send(method, path, params, body)
         if response.status_code >= 400:
             raise _api_error(response)
+        if path not in UNGATED_PATHS:
+            note_authorized()
         try:
             return response.json()
         except ValueError as error:
@@ -190,6 +199,20 @@ class StatsPlusAPI:
                 0, "network_error", f"CourtAI could not be reached ({type(error).__name__})."
             ) from error
         return token, response
+
+    async def confirm_access(self) -> None:
+        """Raise the backend's `APIError` unless it lets this caller's account in: one gated read with
+        the caller's own token. Sets the authorized mark on success. A 4xx other than 401 means the
+        gate was passed and the probe itself failed (e.g. a season not published), so the account
+        is let in; 401, 5xx and network failures are re-raised, because the account is unconfirmed."""
+
+        path, params = ACCESS_PROBE
+        try:
+            await self.get(path, params)
+        except APIError as error:
+            if error.refuses_the_account or error.status == 401 or not 400 <= error.status < 500:
+                raise
+            note_authorized()
 
     # Typed helpers, one per allowlisted endpoint.
 

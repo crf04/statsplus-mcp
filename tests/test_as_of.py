@@ -488,10 +488,13 @@ async def test_a_past_date_entry_is_refetched_after_its_one_hour_lifetime(call):
 
     clock.now += 3599
     held = await call("get_matchup", GAME_MATCHUPS[0], via=transport, cache=cache)
-    assert len(transport.requests) == made
+    # The caller's access memo (minutes) has lapsed, so the hit costs the one account check and no data.
+    assert len(transport.requests) == made + 1
+    assert transport.requests[-1].url.path == "/api/teams/OKC/season-minutes"
     assert footer(held) == [MATCHUP_FRESH]
 
     clock.now += 1  # one hour after it was cached
+    made = len(transport.requests)
     refetched = await call("get_matchup", GAME_MATCHUPS[0], via=transport, cache=cache)
     assert len(transport.requests) > made
     assert footer(refetched)[1] == (
