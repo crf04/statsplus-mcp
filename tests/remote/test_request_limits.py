@@ -139,3 +139,27 @@ async def test_a_flood_of_distinct_callers_cannot_grow_the_table_or_reset_existi
     clock.now += 3600
     assert await _status(app, "/token", headers("11.0.0.1")) == 200
     assert len(app._buckets) <= 10_000
+
+
+@pytest.mark.anyio
+async def test_a_full_table_is_scanned_at_most_once_per_interval_however_many_requests_overflow() -> None:
+    clock = Clock()
+    app = RequestLimits(_ok_app, limits={"/token": Limit(burst=1, per_minute=1)}, clock=clock)
+    for n in range(10_000):
+        await _status(app, "/token", [(b"x-forwarded-for", f"10.{n // 256}.{n % 256}.1".encode())])
+
+    scans = 0
+
+    class CountingDict(dict):
+        def items(self):
+            nonlocal scans
+            scans += 1
+            return super().items()
+
+    app._buckets = CountingDict(app._buckets)
+    for n in range(50):  # 50 refused newcomers within the same instant
+        assert await _status(app, "/token", [(b"x-forwarded-for", f"11.0.0.{n}".encode())]) == 429
+    assert scans == 1
+    clock.now += 1.5
+    await _status(app, "/token", [(b"x-forwarded-for", b"12.0.0.1")])
+    assert scans == 2

@@ -1112,7 +1112,10 @@ async def test_get_authorize_with_an_oversized_code_challenge_is_refused(client:
 
 
 @pytest.mark.anyio
-async def test_post_authorize_with_an_oversized_challenge_or_2000_scopes(client: httpx.AsyncClient) -> None:
+async def test_post_authorize_with_an_oversized_challenge_or_2000_scopes(
+    client: httpx.AsyncClient, app_and_key
+) -> None:
+    _app, _key, server = app_and_key
     callback = "https://claude.ai/api/mcp/auth_callback"
     client_info = await _register_client(client, callback)
     _verifier, challenge = _pkce_pair()
@@ -1131,3 +1134,6 @@ async def test_post_authorize_with_an_oversized_challenge_or_2000_scopes(client:
     many = await client.post("/authorize", data={**form, "scope": " ".join(["statsplus.read"] * 2000)})
     assert many.status_code == 302
     assert many.headers["location"].startswith("https://mcp.statsplus.test/login?flow=")
+    # What the server retained for that login: one scope, not 2,000.
+    pending = list(server._auth_server_provider._pending.values())
+    assert [p.scopes for p in pending] == [["statsplus.read"]]

@@ -1120,3 +1120,75 @@ async def test_a_failed_login_attempt_leaves_the_flow_retryable(provider: StatsP
     with pytest.raises(LoginFlowError):
         await provider.complete_login(flow_id, id_token="not-a-jwt", firebase_refresh_token="r")
     assert provider.pending_authorization(flow_id).flow_id == flow_id
+
+
+@pytest.mark.anyio
+async def test_a_failed_callback_cannot_push_either_pending_limit_past_its_cap(keypair) -> None:  # noqa: F811
+    import asyncio
+
+    release = asyncio.Event()
+    entered = asyncio.Event()
+
+    async def failing_handler(request: httpx.Request) -> httpx.Response:
+        entered.set()
+        await release.wait()
+        return httpx.Response(500)  # Firebase unavailable: the callback fails
+
+    provider = _build_provider(keypair, firebase_handler=failing_handler)
+    first = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    first_flow = (await provider.authorize(first, _authorize_params())).split("flow=")[1]
+    for _ in range(19):
+        await provider.authorize(first, _authorize_params())
+    for _ in range(99):  # 99 more clients x 20 flows: with the claimed flow, exactly 2,000
+        other = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+        for _ in range(20):
+            await provider.authorize(other, _authorize_params())
+
+    login = asyncio.create_task(
+        provider.complete_login(
+            first_flow, id_token=_id_token(provider), firebase_refresh_token="firebase-refresh-token"
+        )
+    )
+    await entered.wait()
+    # The claimed flow still counts: both limits are full, so a new sign-in is refused...
+    assert provider._in_flight() == 2000 and provider._in_flight(first.client_id) == 20
+    newcomer = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    with pytest.raises(AuthorizeError) as excinfo:
+        await provider.authorize(newcomer, _authorize_params())
+    assert excinfo.value.error == "temporarily_unavailable"
+    # ...and the claimed flow cannot be evicted by the same client's next authorization.
+    await provider.authorize(first, _authorize_params())
+    assert provider._in_flight(first.client_id) == 20
+
+    release.set()
+    with pytest.raises(LoginFlowError):
+        await login
+    # Its slot was held while it was away, so it comes back without making 21 or 2,001.
+    assert provider._in_flight(first.client_id) == 20
+    assert provider._in_flight() == 2000
+    assert first_flow in provider._pending
+
+
+@pytest.mark.anyio
+async def test_a_legacy_registration_with_a_huge_sole_redirect_uri_is_refused_at_authorize(
+    provider: StatsPlusAuthProvider,
+) -> None:
+    huge = AnyUrl("http://localhost/" + "x" * 1_000_000)
+    legacy = OAuthClientInformationFull(
+        client_id="legacy",
+        redirect_uris=[huge],
+        grant_types=["authorization_code", "refresh_token"],
+        response_types=["code"],
+        token_endpoint_auth_method="none",
+    )
+    await provider.client_store.put(legacy)  # stored before the DCR size cap existed
+    client = await provider.get_client("legacy")
+    assert client is not None
+    selected = client.validate_redirect_uri(None)  # the request omitted redirect_uri
+    params = _authorize_params().model_copy(
+        update={"redirect_uri": selected, "redirect_uri_provided_explicitly": False}
+    )
+    with pytest.raises(AuthorizeError) as excinfo:
+        await provider.authorize(client, params)
+    assert excinfo.value.error == "invalid_request"
+    assert len(provider._pending) == 0

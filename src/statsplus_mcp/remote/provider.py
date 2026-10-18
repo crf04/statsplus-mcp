@@ -151,6 +151,10 @@ class StatsPlusAuthProvider(
         self._on_refresh_exchanged = on_refresh_exchanged
 
         self._pending: dict[str, PendingAuthorization] = {}
+        # Flows whose `/login/callback` is awaiting Firebase. They are out of `_pending` (so
+        # eviction cannot take them and a second callback cannot reuse them) but still count
+        # toward both caps.
+        self._claimed: dict[str, PendingAuthorization] = {}
         self._codes: dict[str, StatsPlusAuthorizationCode] = {}
         self._access_tokens: dict[str, StatsPlusAccessToken] = {}
 
@@ -205,6 +209,13 @@ class StatsPlusAuthProvider(
             )
         # Every retained field is now bounded: state, challenge, scopes (only SCOPE exists, so
         # at most one), and the redirect URI and resource, which must match registered values.
+        if len(str(params.redirect_uri)) > MAX_REDIRECT_URI_CHARS:
+            # Registrations made before the DCR size cap reload unvalidated, and an omitted
+            # redirect_uri selects the sole registered one.
+            raise AuthorizeError(
+                error="invalid_request",
+                error_description=f"redirect_uri is longer than {MAX_REDIRECT_URI_CHARS} characters",
+            )
         scopes = list(dict.fromkeys(params.scopes or [SCOPE]))
         if scopes != [SCOPE]:
             raise AuthorizeError(error="invalid_scope", error_description=f"only {SCOPE} is supported")
@@ -224,15 +235,20 @@ class StatsPlusAuthProvider(
         )
         return f"{self.login_base_url}/login?flow={flow_id}"
 
+    def _in_flight(self, client_id: str | None = None) -> int:
+        flows = [*self._pending.values(), *self._claimed.values()]
+        return sum(1 for p in flows if client_id is None or p.client_id == client_id)
+
     def _make_room_for_pending(self, client_id: str) -> None:
-        """Evicts this client's oldest pending logins down to its cap, then refuses if the
-        process-wide ceiling is still reached. Dicts keep insertion order, so the first match
-        is the oldest."""
+        """Evicts this client's oldest unclaimed pending logins down to its cap, then refuses if
+        its cap (claimed flows included) or the process-wide ceiling is still reached. Dicts keep
+        insertion order, so the first match is the oldest."""
 
         own = [flow_id for flow_id, pending in self._pending.items() if pending.client_id == client_id]
-        for flow_id in own[: max(0, len(own) - MAX_PENDING_PER_CLIENT + 1)]:
+        excess = self._in_flight(client_id) - MAX_PENDING_PER_CLIENT + 1
+        for flow_id in own[: max(0, excess)]:
             del self._pending[flow_id]
-        if len(self._pending) >= MAX_PENDING_TOTAL:
+        if self._in_flight(client_id) >= MAX_PENDING_PER_CLIENT or self._in_flight() >= MAX_PENDING_TOTAL:
             raise AuthorizeError(
                 error="temporarily_unavailable",
                 error_description="too many sign-ins are in progress; try again in a few minutes",
@@ -257,14 +273,25 @@ class StatsPlusAuthProvider(
         # before the grant exists puts it back so the user can retry the same sign-in link.
         pending = self.pending_authorization(flow_id)
         del self._pending[flow_id]
+        self._claimed[flow_id] = pending
         try:
             return await self._complete_claimed_login(
                 pending, id_token=id_token, firebase_refresh_token=firebase_refresh_token
             )
         except BaseException:
-            if pending.expires_at >= self._clock():
+            # The claimed flow held its slot, so it normally fits again and the user can retry the
+            # same link. The check is a backstop: if the limits are somehow full, the flow is
+            # dropped (not reinserted over the cap) and the user starts sign-in over.
+            del self._claimed[flow_id]
+            if (
+                pending.expires_at >= self._clock()
+                and self._in_flight(pending.client_id) < MAX_PENDING_PER_CLIENT
+                and self._in_flight() < MAX_PENDING_TOTAL
+            ):
                 self._pending[flow_id] = pending
             raise
+        finally:
+            self._claimed.pop(flow_id, None)
 
     async def _complete_claimed_login(
         self, pending: PendingAuthorization, *, id_token: str, firebase_refresh_token: str
