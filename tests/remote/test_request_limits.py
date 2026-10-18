@@ -55,3 +55,87 @@ async def test_bucket_refills_over_time() -> None:
 async def test_unlisted_paths_are_not_limited() -> None:
     app = RequestLimits(_ok_app, limits={"/token": Limit(burst=1, per_minute=1)})
     assert [await _status(app, "/mcp") for _ in range(5)] == [200] * 5
+
+
+def _chunked_scope(path: str = "/register") -> dict:
+    return {"type": "http", "path": path, "headers": [], "client": ("10.0.0.1", 1)}
+
+
+async def _post_chunks(app, chunks: list[bytes]) -> tuple[int, list[bytes]]:
+    """Feeds `chunks` as a chunked body; returns the status and what the endpoint read."""
+
+    messages = [
+        {"type": "http.request", "body": chunk, "more_body": i < len(chunks) - 1}
+        for i, chunk in enumerate(chunks)
+    ]
+    sent: list[dict] = []
+
+    async def receive():
+        return messages.pop(0) if messages else {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    await app(_chunked_scope(), receive, send)
+    return sent[0]["status"], app.app.seen
+
+
+class _BodyRecordingApp:
+    def __init__(self) -> None:
+        self.seen: list[bytes] = []
+
+    async def __call__(self, scope, receive, send) -> None:
+        body = b""
+        while True:
+            message = await receive()
+            body += message.get("body", b"")
+            if not message.get("more_body", False):
+                break
+        self.seen.append(body)
+        await send({"type": "http.response.start", "status": 201, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("split", [1, 10, 11, 20])
+async def test_a_chunked_body_over_the_cap_is_413_even_when_a_valid_prefix_fits(split: int) -> None:
+    valid_prefix = b'{"redirect_uris": ["http://localhost/cb"]}'
+    body = valid_prefix + b" " * 100  # 143 bytes against a 100-byte cap
+    app = RequestLimits(_BodyRecordingApp(), max_body_bytes=100)
+    chunks = [body[:split], body[split : split + 60], body[split + 60 :]]
+    status, seen = await _post_chunks(app, [c for c in chunks if c])
+    assert status == 413
+    assert seen == []  # the endpoint never ran
+
+
+@pytest.mark.anyio
+async def test_a_chunked_body_within_the_cap_reaches_the_endpoint_whole() -> None:
+    app = RequestLimits(_BodyRecordingApp(), max_body_bytes=100)
+    status, seen = await _post_chunks(app, [b'{"a":', b" 1", b"}"])
+    assert (status, seen) == (201, [b'{"a": 1}'])
+
+
+@pytest.mark.anyio
+async def test_a_flood_of_distinct_callers_cannot_grow_the_table_or_reset_existing_limits() -> None:
+    clock = Clock()
+    app = RequestLimits(_ok_app, limits={"/token": Limit(burst=2, per_minute=1)}, clock=clock)
+
+    def headers(ip: str) -> list[tuple[bytes, bytes]]:
+        return [(b"x-forwarded-for", ip.encode())]
+
+    # A caller who has spent its burst, then 10,000 other callers, each with a spent bucket.
+    assert [await _status(app, "/token", headers("9.9.9.9")) for _ in range(3)] == [200, 200, 429]
+    for n in range(9_999):
+        await _status(app, "/token", headers(f"10.{n // 256}.{n % 256}.1"))
+    assert len(app._buckets) == 10_000
+
+    # The table is full: a new caller is refused, the table does not grow, and the spent caller
+    # is still limited rather than evicted into a fresh bucket.
+    assert await _status(app, "/token", headers("11.0.0.1")) == 429
+    assert len(app._buckets) == 10_000
+    assert await _status(app, "/token", headers("9.9.9.9")) == 429
+
+    # Once buckets refill, space is reclaimed and new callers are admitted again.
+    clock.now += 3600
+    assert await _status(app, "/token", headers("11.0.0.1")) == 200
+    assert len(app._buckets) <= 10_000

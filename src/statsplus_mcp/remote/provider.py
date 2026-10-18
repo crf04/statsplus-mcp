@@ -11,6 +11,7 @@ carries the viewer's Firebase `uid`.
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -56,6 +57,8 @@ PENDING_FLOW_TTL = timedelta(minutes=10)
 # Bounds on what an unauthenticated caller can make this process or its database hold.
 # `state` is opaque to us and echoed back; real clients send 16-64 random characters.
 MAX_STATE_BYTES = 512
+# RFC 7636 S256: base64url of a 32-byte SHA-256 digest, unpadded, always 43 characters.
+CODE_CHALLENGE_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 # Pending logins live in memory for PENDING_FLOW_TTL. A login holds one entry, so a client with
 # more than this many in flight is abandoning flows: its oldest are evicted. The total is a hard
 # ceiling (~2 KB each, about 4 MB); past it `/authorize` refuses until entries expire.
@@ -196,6 +199,15 @@ class StatsPlusAuthProvider(
             raise AuthorizeError(
                 error="invalid_request", error_description=f"state is longer than {MAX_STATE_BYTES} bytes"
             )
+        if not CODE_CHALLENGE_PATTERN.fullmatch(params.code_challenge):
+            raise AuthorizeError(
+                error="invalid_request", error_description="code_challenge must be 43 base64url characters"
+            )
+        # Every retained field is now bounded: state, challenge, scopes (only SCOPE exists, so
+        # at most one), and the redirect URI and resource, which must match registered values.
+        scopes = list(dict.fromkeys(params.scopes or [SCOPE]))
+        if scopes != [SCOPE]:
+            raise AuthorizeError(error="invalid_scope", error_description=f"only {SCOPE} is supported")
         self._purge_expired()
         self._make_room_for_pending(client.client_id)
         flow_id = new_token("flow")
@@ -206,7 +218,7 @@ class StatsPlusAuthProvider(
             redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly,
             code_challenge=params.code_challenge,
             state=params.state,
-            scopes=params.scopes or [SCOPE],
+            scopes=scopes,
             resource=params.resource,
             expires_at=self._clock() + PENDING_FLOW_TTL,
         )
@@ -240,7 +252,23 @@ class StatsPlusAuthProvider(
         `redirect_uri?code=...&state=...&iss=...` the login page should send the browser to
         next (`iss` is RFC 9207's authorization-response issuer, see `issuer_identification`)."""
 
+        # Claim the flow now: it is single-use, and once claimed neither admission eviction nor a
+        # second callback can remove it while the Firebase calls below are awaited. A failure
+        # before the grant exists puts it back so the user can retry the same sign-in link.
         pending = self.pending_authorization(flow_id)
+        del self._pending[flow_id]
+        try:
+            return await self._complete_claimed_login(
+                pending, id_token=id_token, firebase_refresh_token=firebase_refresh_token
+            )
+        except BaseException:
+            if pending.expires_at >= self._clock():
+                self._pending[flow_id] = pending
+            raise
+
+    async def _complete_claimed_login(
+        self, pending: PendingAuthorization, *, id_token: str, firebase_refresh_token: str
+    ) -> str:
         try:
             claims = await verify_id_token(id_token, project_id=self.firebase_project_id, jwks=self.jwks)
         except FirebaseVerificationError as error:
@@ -280,7 +308,6 @@ class StatsPlusAuthProvider(
         )
 
         code = new_token("code")
-        del self._pending[flow_id]
         self._codes[code] = StatsPlusAuthorizationCode(
             code=code,
             scopes=pending.scopes,

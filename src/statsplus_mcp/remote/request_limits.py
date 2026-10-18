@@ -38,6 +38,8 @@ DEFAULT_LIMITS: dict[str, Limit] = {
 }
 MAX_BODY_BYTES = 32 * 1024
 MAX_TRACKED_BUCKETS = 10_000
+# Reclaiming refilled buckets scans the table, so a full table does it at most this often.
+CLEANUP_INTERVAL_SECONDS = 1.0
 
 
 def client_ip(scope: Scope, trusted_proxy_hops: int = 1) -> str:
@@ -67,6 +69,7 @@ class RequestLimits:
         self.max_body_bytes = max_body_bytes
         self._clock = clock
         self._buckets: dict[tuple[str, str], tuple[float, float]] = {}  # -> (tokens, updated)
+        self._last_cleanup = float("-inf")
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path")
@@ -77,11 +80,11 @@ class RequestLimits:
         if retry_after is not None:
             await self._refuse(send, 429, "temporarily_unavailable", "too many requests", retry_after)
             return
-        declared = dict(scope.get("headers", [])).get(b"content-length", b"0")
-        if declared.isdigit() and int(declared) > self.max_body_bytes:
+        body = await self._read_bounded(receive)
+        if body is None:
             await self._refuse(send, 413, "invalid_request", "request body too large")
             return
-        await self.app(scope, self._bounded(receive), send)
+        await self.app(scope, self._replay(body, receive), send)
 
     def _take(self, ip: str, path: str) -> int | None:
         """Spends one token; returns the seconds to wait if the bucket is empty."""
@@ -89,38 +92,60 @@ class RequestLimits:
         limit = self.limits[path]
         rate = limit.per_minute / 60
         now = self._clock()
-        tokens, updated = self._buckets.get((ip, path), (float(limit.burst), now))
+        known = self._buckets.get((ip, path))
+        if known is None and len(self._buckets) >= MAX_TRACKED_BUCKETS:
+            # Hard bound. Existing callers keep their (possibly spent) buckets; a new key is
+            # admitted only if reclaiming refilled buckets makes room, else it is refused.
+            self._forget_full_buckets(now)
+            if len(self._buckets) >= MAX_TRACKED_BUCKETS:
+                return int(60 / max(limit.per_minute, 1)) + 1
+        tokens, updated = known if known is not None else (float(limit.burst), now)
         tokens = min(float(limit.burst), tokens + (now - updated) * rate)
         if tokens < 1:
             self._buckets[(ip, path)] = (tokens, now)
             return max(1, int((1 - tokens) / rate) + 1)
         self._buckets[(ip, path)] = (tokens - 1, now)
-        if len(self._buckets) > MAX_TRACKED_BUCKETS:
-            self._forget_full_buckets(now)
         return None
 
     def _forget_full_buckets(self, now: float) -> None:
+        if now - self._last_cleanup < CLEANUP_INTERVAL_SECONDS:
+            return
+        self._last_cleanup = now
         for key, (tokens, updated) in list(self._buckets.items()):
             limit = self.limits[key[1]]
             if tokens + (now - updated) * limit.per_minute / 60 >= limit.burst:
                 del self._buckets[key]
 
-    def _bounded(self, receive: Receive) -> Receive:
-        """Ends a chunked body that outgrows the cap (no Content-Length to refuse up front);
-        the truncated body then fails the endpoint's own parsing with a 400."""
+    async def _read_bounded(self, receive: Receive) -> bytes | None:
+        """The whole body, or None as soon as it passes the cap (declared or streamed). Buffering
+        at most `max_body_bytes` is the point: the endpoint then never sees a truncated body."""
 
-        seen = 0
-
-        async def bounded() -> Message:
-            nonlocal seen
+        chunks: list[bytes] = []
+        size = 0
+        while True:
             message = await receive()
-            if message["type"] == "http.request":
-                seen += len(message.get("body", b""))
-                if seen > self.max_body_bytes:
-                    return {"type": "http.request", "body": b"", "more_body": False}
-            return message
+            if message["type"] != "http.request":  # disconnect: nothing left to read
+                return b"".join(chunks)
+            chunk = message.get("body", b"")
+            size += len(chunk)
+            if size > self.max_body_bytes:
+                return None
+            chunks.append(chunk)
+            if not message.get("more_body", False):
+                return b"".join(chunks)
 
-        return bounded
+    @staticmethod
+    def _replay(body: bytes, receive: Receive) -> Receive:
+        sent = False
+
+        async def replay() -> Message:
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return await receive()
+
+        return replay
 
     @staticmethod
     async def _refuse(

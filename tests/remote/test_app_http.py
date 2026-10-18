@@ -1088,3 +1088,46 @@ async def test_a_forged_leading_forwarded_for_entry_does_not_escape_the_limit(
         forged = {"x-forwarded-for": f"198.51.100.{n}, 203.0.113.7"}
         statuses.append((await client.post("/register", json=body, headers=forged)).status_code)
     assert statuses == [201] * 10 + [429]
+
+
+@pytest.mark.anyio
+async def test_get_authorize_with_an_oversized_code_challenge_is_refused(client: httpx.AsyncClient) -> None:
+    callback = "https://claude.ai/api/mcp/auth_callback"
+    client_info = await _register_client(client, callback)
+    response = await client.get(
+        "/authorize",
+        params={
+            "client_id": client_info["client_id"],
+            "redirect_uri": callback,
+            "response_type": "code",
+            "code_challenge": "a" * 5000,
+            "code_challenge_method": "S256",
+            "resource": f"{ISSUER}/mcp",
+        },
+        follow_redirects=False,
+    )
+    _, params = _split_redirect(response.headers["location"])
+    assert params["error"] == ["invalid_request"]
+    assert "flow" not in params
+
+
+@pytest.mark.anyio
+async def test_post_authorize_with_an_oversized_challenge_or_2000_scopes(client: httpx.AsyncClient) -> None:
+    callback = "https://claude.ai/api/mcp/auth_callback"
+    client_info = await _register_client(client, callback)
+    _verifier, challenge = _pkce_pair()
+    form = {
+        "client_id": client_info["client_id"],
+        "redirect_uri": callback,
+        "response_type": "code",
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "resource": f"{ISSUER}/mcp",
+    }
+    bad = await client.post("/authorize", data={**form, "code_challenge": "a" * 20_000})
+    _, params = _split_redirect(bad.headers["location"])
+    assert params["error"] == ["invalid_request"]
+
+    many = await client.post("/authorize", data={**form, "scope": " ".join(["statsplus.read"] * 2000)})
+    assert many.status_code == 302
+    assert many.headers["location"].startswith("https://mcp.statsplus.test/login?flow=")

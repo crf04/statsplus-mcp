@@ -1049,3 +1049,74 @@ async def test_concurrent_refreshes_with_one_token_yield_one_success(keypair) ->
     )
     assert sum(not isinstance(r, Exception) for r in results) == 1
     assert sum(isinstance(r, TokenError) for r in results) == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("challenge", ["a" * 1_000_000, "a" * 42, "a" * 44, "a" * 42 + "+"])
+async def test_authorize_refuses_a_code_challenge_that_is_not_43_base64url_characters(
+    provider: StatsPlusAuthProvider, challenge: str
+) -> None:
+    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    params = _authorize_params().model_copy(update={"code_challenge": challenge})
+    with pytest.raises(AuthorizeError) as excinfo:
+        await provider.authorize(client, params)
+    assert excinfo.value.error == "invalid_request"
+    assert len(provider._pending) == 0
+
+
+@pytest.mark.anyio
+async def test_duplicate_scopes_are_collapsed_and_unknown_scopes_refused(
+    provider: StatsPlusAuthProvider,
+) -> None:
+    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    params = _authorize_params().model_copy(update={"scopes": [SCOPE] * 2000})
+    await provider.authorize(client, params)
+    assert [p.scopes for p in provider._pending.values()] == [[SCOPE]]
+    with pytest.raises(AuthorizeError) as excinfo:
+        await provider.authorize(client, params.model_copy(update={"scopes": [SCOPE, "admin"]}))
+    assert excinfo.value.error == "invalid_scope"
+
+
+@pytest.mark.anyio
+async def test_a_login_survives_20_more_authorizations_while_its_firebase_exchange_is_paused(keypair) -> None:  # noqa: F811
+    import asyncio
+
+    release = asyncio.Event()
+    entered = asyncio.Event()
+    inner = _default_firebase_handler
+
+    async def paused_handler(request: httpx.Request) -> httpx.Response:
+        entered.set()
+        await release.wait()
+        return inner(request)
+
+    grant_store = InMemoryGrantStore()
+    provider = _build_provider(keypair, grant_store=grant_store, firebase_handler=paused_handler)
+    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    flow_id = (await provider.authorize(client, _authorize_params("mine"))).split("flow=")[1]
+
+    login = asyncio.create_task(
+        provider.complete_login(
+            flow_id, id_token=_id_token(provider), firebase_refresh_token="firebase-refresh-token"
+        )
+    )
+    await entered.wait()
+    for _ in range(25):  # same public client_id: eviction would take the oldest flow
+        await provider.authorize(client, _authorize_params())
+    release.set()
+
+    redirect = await login
+    assert redirect.startswith(CLAUDE_AI_CALLBACK) and "state=mine" in redirect
+    assert len(provider._codes) == 1
+    # Single use: the flow cannot be completed again.
+    with pytest.raises(LoginFlowError):
+        provider.pending_authorization(flow_id)
+
+
+@pytest.mark.anyio
+async def test_a_failed_login_attempt_leaves_the_flow_retryable(provider: StatsPlusAuthProvider) -> None:
+    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    flow_id = (await provider.authorize(client, _authorize_params())).split("flow=")[1]
+    with pytest.raises(LoginFlowError):
+        await provider.complete_login(flow_id, id_token="not-a-jwt", firebase_refresh_token="r")
+    assert provider.pending_authorization(flow_id).flow_id == flow_id
