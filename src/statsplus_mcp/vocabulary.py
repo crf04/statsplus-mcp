@@ -633,7 +633,11 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         " the period and clock he came in to those he went out. The **game view** (`game` + `date`) is one game's"
         " rotation for both teams, away first: each player who played with his stints on a whole-game timeline"
         " (Q1-Q4 720 s each, each OT 300 s), starters first and then by minutes, and the players who did not"
-        " play (**DNP**) counted and named.",
+        " play (**DNP**) counted and named. **Without** (`without`, one or more players) splits the whole season into games"
+        " every named player missed (0 minutes on the team's box score) and games every one played, mixed games and"
+        " games before a named player joined left out: a player's starts, minutes (DNPs as 0) and closing games"
+        " without vs with, or a team's starters in the games without and its biggest minute changes; fewer than 3"
+        " games without is **insufficient**, never a finding.",
         "- **Thin**: a game-log or Backtest sample with too few games to lean on.",
         "- **Target**: a user's saved opponent plus Qualifiers (Diet share thresholds). A player who meets"
         " every Qualifier is a **Fit**.",

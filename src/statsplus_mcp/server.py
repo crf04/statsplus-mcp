@@ -60,7 +60,8 @@ _INSTRUCTIONS = (
     "For how a player has played recently or whether he went over a number or his line, call "
     "query_game_logs before searching the web. "
     "For who starts, how many minutes a player plays, when he plays or whose minutes changed lately, call "
-    "get_rotation. For one game's rotation (who played when, did they rest the starters, the rotation in last "
+    "get_rotation. For who starts or whose minutes go up when a player is out, call get_injury_scenarios when "
+    "he is on today's injury report, otherwise get_rotation with `without`. For one game's rotation (who played when, did they rest the starters, the rotation in last "
     "night's game), call get_rotation with `game` and `date`. "
     "For how teammates produce while a player is on or off the floor (sits, on the bench), call get_on_off; "
     "for games a player missed, query_game_logs `without`; for who benefits if a player on the day's injury "
@@ -685,10 +686,20 @@ def build_server(
             str | None,
             Field(description="With `game`: the Slate date it is played on, YYYY-MM-DD (US Eastern)."),
         ] = None,
+        without: Annotated[
+            str | list[str] | None,
+            Field(
+                description="With `player` or `team`: a player who is out, or a list of them, e.g. ['Cade Cunningham']. "
+                "Splits the whole season into games every one of them missed (0 minutes) and games every one "
+                "played; `last_n` is ignored and `game` cannot be combined with it."
+            ),
+        ] = None,
     ) -> CallToolResult:
         # Per-call: the backend computes the figures, nothing is cached here. Only the game view has a card.
         async def work() -> ToolOutput:
-            return await rotation.run(await api(), player, team, last_n, season, game=game, date=date)
+            return await rotation.run(
+                await api(), player, team, last_n, season, game=game, date=date, without=without
+            )
 
         return await call(
             ctx,
@@ -701,6 +712,7 @@ def build_server(
                 "season": season,
                 "game": game,
                 "date": date,
+                "without": without,
             },
             work=work,
         )

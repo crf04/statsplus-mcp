@@ -1,0 +1,250 @@
+{
+  "season": "2025-26",
+  "team": "DET",
+  "without": {
+    "absent": [
+      "Cade Cunningham"
+    ],
+    "games_without": 6,
+    "games_with": 70,
+    "insufficient": false,
+    "starters": [
+      {
+        "name": "Ausar Thompson",
+        "starts_without": 6,
+        "starts_with": 54
+      },
+      {
+        "name": "Jalen Duren",
+        "starts_without": 6,
+        "starts_with": 60
+      },
+      {
+        "name": "Tobias Harris",
+        "starts_without": 5,
+        "starts_with": 50
+      },
+      {
+        "name": "Duncan Robinson",
+        "starts_without": 4,
+        "starts_with": 30
+      },
+      {
+        "name": "Caris LeVert",
+        "starts_without": 3,
+        "starts_with": 12
+      }
+    ],
+    "players": [
+      {
+        "name": "Ausar Thompson",
+        "without": {
+          "games": 6,
+          "played": 6,
+          "starts": 6,
+          "minutes": 34.2,
+          "closed": 5
+        },
+        "with": {
+          "games": 70,
+          "played": 64,
+          "starts": 54,
+          "minutes": 27.1,
+          "closed": 40
+        },
+        "minutes_change": 7.1,
+        "insufficient": false
+      },
+      {
+        "name": "Wendell Moore Jr.",
+        "without": {
+          "games": 6,
+          "played": 1,
+          "starts": 0,
+          "minutes": 1.0,
+          "closed": 0
+        },
+        "with": {
+          "games": 70,
+          "played": 20,
+          "starts": 0,
+          "minutes": 7.9,
+          "closed": 0
+        },
+        "minutes_change": -6.9,
+        "insufficient": false
+      },
+      {
+        "name": "Ron Holland II",
+        "without": {
+          "games": 6,
+          "played": 5,
+          "starts": 0,
+          "minutes": 21.5,
+          "closed": 1
+        },
+        "with": {
+          "games": 70,
+          "played": 50,
+          "starts": 0,
+          "minutes": 14.8,
+          "closed": 2
+        },
+        "minutes_change": 6.7,
+        "insufficient": false
+      },
+      {
+        "name": "Javonte Green",
+        "without": {
+          "games": 6,
+          "played": 4,
+          "starts": 0,
+          "minutes": 8.0,
+          "closed": 0
+        },
+        "with": {
+          "games": 70,
+          "played": 45,
+          "starts": 0,
+          "minutes": 14.0,
+          "closed": 0
+        },
+        "minutes_change": -6.0,
+        "insufficient": false
+      },
+      {
+        "name": "Daniss Jenkins",
+        "without": {
+          "games": 6,
+          "played": 2,
+          "starts": 0,
+          "minutes": 3.1,
+          "closed": 0
+        },
+        "with": {
+          "games": 70,
+          "played": 30,
+          "starts": 0,
+          "minutes": 7.7,
+          "closed": 0
+        },
+        "minutes_change": -4.6,
+        "insufficient": false
+      },
+      {
+        "name": "Isaiah Stewart",
+        "without": {
+          "games": 6,
+          "played": 6,
+          "starts": 0,
+          "minutes": 22.0,
+          "closed": 2
+        },
+        "with": {
+          "games": 70,
+          "played": 60,
+          "starts": 3,
+          "minutes": 18.1,
+          "closed": 10
+        },
+        "minutes_change": 3.9,
+        "insufficient": false
+      },
+      {
+        "name": "Marcus Sasser",
+        "without": {
+          "games": 6,
+          "played": 3,
+          "starts": 0,
+          "minutes": 6.2,
+          "closed": 0
+        },
+        "with": {
+          "games": 70,
+          "played": 40,
+          "starts": 0,
+          "minutes": 9.9,
+          "closed": 0
+        },
+        "minutes_change": -3.7,
+        "insufficient": false
+      },
+      {
+        "name": "Tobias Harris",
+        "without": {
+          "games": 6,
+          "played": 6,
+          "starts": 5,
+          "minutes": 30.4,
+          "closed": 4
+        },
+        "with": {
+          "games": 70,
+          "played": 66,
+          "starts": 50,
+          "minutes": 28.0,
+          "closed": 41
+        },
+        "minutes_change": 2.4,
+        "insufficient": false
+      },
+      {
+        "name": "Jalen Duren",
+        "without": {
+          "games": 6,
+          "played": 6,
+          "starts": 6,
+          "minutes": 31.0,
+          "closed": 5
+        },
+        "with": {
+          "games": 70,
+          "played": 62,
+          "starts": 60,
+          "minutes": 29.5,
+          "closed": 40
+        },
+        "minutes_change": 1.5,
+        "insufficient": false
+      },
+      {
+        "name": "Caris LeVert",
+        "without": {
+          "games": 6,
+          "played": 5,
+          "starts": 3,
+          "minutes": 24.0,
+          "closed": 3
+        },
+        "with": {
+          "games": 70,
+          "played": 55,
+          "starts": 12,
+          "minutes": 23.0,
+          "closed": 12
+        },
+        "minutes_change": 1.0,
+        "insufficient": false
+      },
+      {
+        "name": "Duncan Robinson",
+        "without": {
+          "games": 6,
+          "played": 6,
+          "starts": 4,
+          "minutes": 28.1,
+          "closed": 4
+        },
+        "with": {
+          "games": 70,
+          "played": 64,
+          "starts": 30,
+          "minutes": 28.6,
+          "closed": 30
+        },
+        "minutes_change": -0.5,
+        "insufficient": false
+      }
+    ]
+  }
+}

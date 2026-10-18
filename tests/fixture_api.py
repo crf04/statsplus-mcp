@@ -485,14 +485,45 @@ def _rotation(request: httpx.Request) -> httpx.Response:
         if len({"game_id", "player_name", "team", "player_team"} & set(params)) > 1 or {
             "last_n",
             "season",
+            "without",
         } & set(params):
-            return invalid("game_id cannot be combined with another selector, last_n or season.")
+            return invalid("game_id cannot be combined with another selector, last_n, season or without.")
         file = FIXTURES / f"rotation-game-{params['game_id']}.json"
         if not file.exists():
             return httpx.Response(404, json=load("rotation-real-404-season.json"))
         return httpx.Response(200, json=load(file.name))
     if ("player_name" in params) == ("team" in params):
         return invalid("Pass exactly one of player_name or team.")
+    if "without" in params:
+        # crf04/statsplus#239: valid with player_name or team, never with last_n; names resolve against the
+        # subject team's box scores. The fixtures hold Cade Cunningham (and Jalen Duren) as DET's absentees.
+        if "last_n" in params:
+            return invalid("without covers the whole season; it cannot be combined with last_n.")
+        for name in params.get_list("without"):
+            if name.casefold() == params.get("player_name", "").casefold():
+                return invalid("A player cannot be compared without himself.", {"parameter": "without"})
+            if name.casefold() == "jalen williams":
+                return invalid(
+                    "The without name matches more than one player.",
+                    {
+                        "parameter": "without",
+                        "parameters": ["without"],
+                        "candidates": [
+                            {"name": "Jalen Williams", "team": "DEN"},
+                            {"name": "Jalen Williams", "team": "OKC"},
+                        ],
+                    },
+                )
+            if name.casefold() not in ("cade cunningham", "jalen duren"):
+                return invalid(
+                    f"No player named {name} has a box-score line for the team.", {"parameter": "without"}
+                )
+        if params.get("team") == "DET":
+            return httpx.Response(200, json=load("rotation-without-team-det.json"))
+        if params.get("player_name", "").casefold() == "ausar thompson":
+            return httpx.Response(200, json=load("rotation-without-player-ausar-thompson.json"))
+        message = "The requested player was not found."
+        return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": message}})
     if "player_team" in params and "player_name" not in params:
         return invalid("player_team needs player_name.")
     last_n = params.get("last_n", "5")

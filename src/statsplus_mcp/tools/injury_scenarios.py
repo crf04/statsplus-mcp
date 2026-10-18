@@ -7,6 +7,11 @@ by game, and every other row is summarised as a count. A spot is flagged by the 
 split and the on/off per-36 split both move at least 10% the same way against the teammate's baseline with the
 injured player; the server never computes a shift, a flag or a rate. Limits come back as data and are stated
 in the same line as the number they qualify. Game and player ids never reach a result.
+
+Rotation context (crf04/statsplus#239, crf04/statsplus-mcp#102): each flagged spot adds the teammate's starts and
+minutes in the games the injured player missed vs played, each scenario names who started in his place (only for
+a regular starter) and the bench players whose minutes jump. All of it is the backend's figures, trimmed and
+worded; it never changes which spots are flagged.
 """
 
 from __future__ import annotations
@@ -28,17 +33,24 @@ DESCRIPTION = (
     "branch; Out players only 'sits'. Points, rebounds, assists, PRA and threes are scored; a spot is flagged "
     "when both kinds of evidence move at least 10% the same way. Each spot carries its sample sizes and season "
     "spans, and today's posted line as 'beat X of N' in the games he missed when there is one. Samples under 3 "
-    "games without him or 150 off-floor minutes are insufficient and never flagged. "
+    "games without him or 150 off-floor minutes are insufficient and never flagged. Where the backend has "
+    "stored rotations (2025-26 onward) each flagged spot also gives the teammate's starts and minutes per "
+    "game in the games the injured player missed vs played, with the games behind each; a scenario names who "
+    "started in his place (when he is a regular starter) and lists teammates under 15 minutes a game whose "
+    "minutes jump when he sits. Rotation figures are context only and never change a flag. "
     "Cannot answer: picks, predictions or probabilities; whether the player will play or a teammate will go "
-    "over a line; combinations of several absent players (compose get_on_off and query_game_logs `without`); "
-    "opponent-side effects."
+    "over a line; combinations of several absent players (use get_rotation `without` for the rotation, and "
+    "compose get_on_off and query_game_logs `without` for the stats); opponent-side effects."
 )
 READING = (
     "Reading: lead with the flagged spots, grouped by game ('DET @ CHA', date). For each give the teammate, the "
     "market, both shifts with their samples (games, off-floor minutes) and season spans, and 'beat X of N' "
     "against today's line when the result has one; say each limit in the same sentence as the number it "
     "qualifies (a stale report, a missing line, a stale on/off split). Report what happened in past games and "
-    "minutes, never what will happen: no 'will go over' language. Summarise unflagged and insufficient rows in "
+    "minutes, never what will happen: no 'will go over' language. When a spot or scenario carries rotation "
+    "figures (starts, minutes, who started in his place, minutes jumps), give them with their games and "
+    "seasons and say every insufficient sample or missing stored rotation in the same sentence; use only "
+    "the figures stated and never compute a difference. Summarise unflagged and insufficient rows in "
     "one line per injured player. State the player's status and report time. End by offering one next step. "
     "Under 200 words unless the user asks for more."
 )
@@ -53,6 +65,11 @@ RULES = [
     "Off-floor minutes skew toward bench lineups, so read the on/off split beside the full-game split, never "
     "alone. A split under 3 games without him or under 150 off-floor minutes is insufficient and never flagged.",
 ]
+ROTATION_RULE = (
+    "Rotation figures are context from stored rotations (2025-26 onward, regular season): starts and minutes "
+    "per game with a DNP counted as 0, in the games the injured player missed vs played; they never change "
+    "which spots are flagged."
+)
 ROW_LIMIT_WORDS = {
     "no_line": "no posted line for this market today",
     "insufficient": "insufficient (under 3 games without him or under 150 off-floor minutes, so never flagged)",
@@ -70,6 +87,7 @@ SCENARIO_LIMIT_WORDS = {
     "player_unresolved": "the report's name matched no player in the Athlete Catalog, so there are no rows",
 }
 # On/off limits that stop the backend from flagging a row (on_off_stale does not).
+MIN_WITHOUT_GAMES = 3  # the backend's sample floor for a rotation split, stated beside every insufficient one
 BLOCKING = frozenset(
     {"on_off_unavailable", "on_off_not_warmed", "on_off_unsliceable", "on_off_seasons_differ", "no_baseline"}
 )
@@ -139,6 +157,34 @@ def _evidence(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _rotation_split(rotation: dict[str, Any]) -> dict[str, Any]:
+    """The backend's rotation split trimmed to what the text states: games, starts and minutes per side, the
+    change, insufficiency, the seasons and (only when there are some) the without games with no stored rotation."""
+
+    split: dict[str, Any] = {
+        side: {key: rotation[side][key] for key in ("games", "starts", "minutes")}
+        for side in ("without", "with")
+    }
+    split["minutes_change"] = rotation["minutes_change"]
+    split["insufficient"] = rotation["insufficient"]
+    split["seasons"] = rotation["seasons"]
+    if rotation.get("missing_games"):
+        split["missing_games"] = rotation["missing_games"]
+    return split
+
+
+def _teammate_rotation(sits_rows: list[dict[str, Any]], teammate: int) -> dict[str, Any]:
+    """`{"rotation": split}` from the teammate's first sits row that carries the field (the split is the
+    teammate's, so every row of his repeats it), `{"rotation": None}` when the backend says it has none, and
+    `{}` when the backend does not send the field at all."""
+
+    for row in sits_rows:
+        if row.get("player_id") == teammate and "rotation" in row:
+            rotation = row["rotation"]
+            return {"rotation": None if rotation is None else _rotation_split(rotation)}
+    return {}
+
+
 def _spot(row: dict[str, Any], injured: dict[str, Any], sits_rows: list[dict[str, Any]]) -> dict[str, Any]:
     evidence = _evidence(row)
     limits = evidence.pop("limits")
@@ -146,6 +192,7 @@ def _spot(row: dict[str, Any], injured: dict[str, Any], sits_rows: list[dict[str
         **evidence,
         "injured": injured["player"],
         "status": injured["status"],
+        **_teammate_rotation(sits_rows, row["player_id"]),
         "context": _context(sits_rows, row["player_id"]),
         "limits": limits,
     }
@@ -183,7 +230,29 @@ def _scenario(entry: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any
         summary["teammates"] = len({r["player_id"] for r in sits})
         summary["tally"] = _tally(scored)
         summary["other_rows"] = [_evidence(r) for r in scored if not r["flagged"]]
+    summary.update(_replacement(entry))
+    jumps = entry.get("minutes_jumps") or []
+    if jumps:
+        summary["minutes_jumps"] = [
+            {"name": j["name"], "rotation": _rotation_split(j["rotation"])} for j in jumps
+        ]
     return summary, spots
+
+
+def _replacement(entry: dict[str, Any]) -> dict[str, Any]:
+    """Who started in the injured player's place, only when he started more than half of the games he played
+    (the backend's `rotation_starts` over his with games); otherwise nothing is claimed and nothing is kept."""
+
+    own = entry.get("rotation_starts")
+    if not own or own["starts"] * 2 <= own["games"]:
+        return {}
+    keys = ("name", "starts_without", "games_without", "starts_with", "games_with")
+    return {
+        "rotation_starts": {"starts": own["starts"], "games": own["games"]},
+        "replacement_starters": [
+            {key: r[key] for key in keys} for r in entry.get("replacement_starters") or []
+        ],
+    }
 
 
 def _label_games(slate: dict[str, Any] | None) -> dict[str, str]:
@@ -255,6 +324,8 @@ async def run(api: StatsPlusAPI, date: str, game: str | None, player: str | None
     scenarios = sum(len(g["scenarios"]) for g in groups)
     games, omitted, counts_only, trimmed = _fit(groups)
     limits = list(RULES)
+    if _has_rotation(body):
+        limits.append(ROTATION_RULE)
     if unnamed:
         limits.append("The Slate could not be read, so games are named by the injured players' teams.")
     if counts_only:
@@ -309,6 +380,14 @@ async def run(api: StatsPlusAPI, date: str, game: str | None, player: str | None
         del data["omitted"]
     data = {key: value for key, value in data.items() if value is not None}
     return read_from(body, ToolOutput(data, _lines(data) + limit_lines(limits), reading=READING))
+
+
+def _has_rotation(body: dict[str, Any]) -> bool:
+    return any(
+        any(key in entry for key in ("rotation_starts", "minutes_jumps"))
+        or any("rotation" in row for branch in entry.get("branches") or [] for row in branch["rows"])
+        for entry in body.get("scenarios") or []
+    )
 
 
 def _no_such_game(game: str, date: str, slate: dict[str, Any], candidates: list[str]) -> ToolOutput:
@@ -422,6 +501,7 @@ def _game_lines(game: dict[str, Any]) -> list[str]:
     lines += [_spot_line(s) for s in game["spots"]]
     for scenario in game["scenarios"]:
         lines.append(_scenario_line(scenario))
+        lines += _rotation_lines(scenario)
         lines += [_row_line(r) for r in scenario.get("other_rows") or []]
     for left in game.get("left_out_players", []):
         lines.append(
@@ -489,6 +569,63 @@ def _line_text(line: dict[str, Any]) -> str:
     )
 
 
+def _rotation_text(label: str, rotation: dict[str, Any]) -> str:
+    """One rotation split in a line: starts and minutes without vs with, each beside its games, then the
+    seasons and the limits (an insufficient sample, stored rotations missing) in the same sentence."""
+
+    wo, w = rotation["without"], rotation["with"]
+    note = (
+        f" (insufficient: under {MIN_WITHOUT_GAMES} games without him, so not a finding)"
+        if rotation["insufficient"]
+        else ""
+    )
+    # A side with no games has no per-game minutes (null), and then there is no change to state.
+    left = "no minutes (0 games)" if wo["minutes"] is None else f"{_num(wo['minutes'])} min a game"
+    right = "no minutes (0 games)" if w["minutes"] is None else _num(w["minutes"])
+    change = rotation["minutes_change"]
+    shift = ", no minutes change to state" if change is None else f", {change:+.1f} min"
+    text = (
+        f"{label}{note}: starts {wo['starts']} in {_plural(wo['games'], 'game')} without him vs "
+        f"starts {w['starts']} in {_plural(w['games'], 'game')} with him; {left} without vs {right} with"
+        f"{shift} ({rotation['seasons']})"
+    )
+    missing = rotation.get("missing_games")
+    if missing:
+        has = "has" if missing == 1 else "have"
+        text += f"; {_plural(missing, 'game')} without him {has} no stored rotation"
+    return text
+
+
+def _rotation_lines(s: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    if "rotation_starts" in s:
+        own = s["rotation_starts"]
+        regular = f"{s['player']} starts {own['starts']} of his {_plural(own['games'], 'game')} played"
+        played = f"he starts {own['starts']} of his {_plural(own['games'], 'game')} played"
+        if s["replacement_starters"]:
+            lines.append(
+                f"Started in his place ({played}), teammates who started more often without him, most "
+                "starts without him first:"
+            )
+            lines += [
+                f"- {r['name']}: started {r['starts_without']} of {_plural(r['games_without'], 'game')} without "
+                f"him vs {r['starts_with']} of {_plural(r['games_with'], 'game')} with him"
+                for r in s["replacement_starters"]
+            ]
+        else:
+            lines.append(
+                f"{regular}; no teammate is listed as starting in his place (none started more often without "
+                f"him, or under {MIN_WITHOUT_GAMES} games without him)."
+            )
+    if s.get("minutes_jumps"):
+        lines.append(
+            f"Minutes jumps {_condition({'status': s['status'], 'injured': s['player']})}: teammates outside the "
+            "15-minute rotation set (no scored markets, never flagged), largest change first:"
+        )
+        lines += [f"- {_rotation_text(j['name'], j['rotation'])}." for j in s["minutes_jumps"]]
+    return lines
+
+
 def _condition(s: dict[str, Any]) -> str:
     if s["status"] == "Out":
         return f"with {s['injured']} (Out)"
@@ -511,6 +648,12 @@ def _spot_line(s: dict[str, Any]) -> str:
     ]
     if line:
         parts.append(_line_text(line))
+    if "rotation" in s:
+        parts.append(
+            "no stored rotation game falls in the window"
+            if s["rotation"] is None
+            else _rotation_text("rotation", s["rotation"])
+        )
     if s["context"]:
         parts.append("context " + ", ".join(_context_text(k, v) for k, v in s["context"].items()))
     parts += s["limits"]
@@ -541,6 +684,9 @@ def _scenario_line(s: dict[str, Any]) -> str:
         f"{t['scored_rows']} scored rows: {t['flagged_rows']} flagged, {t['insufficient_rows']} insufficient, "
         f"{t['incomplete_rows']} without complete on/off evidence, {t['unflagged_rows']} not flagged",
     ]
+    if "rotation_starts" in s:
+        own = s["rotation_starts"]
+        parts.append(f"he starts {own['starts']} of his {_plural(own['games'], 'game')} played")
     if s.get("spots_left_out"):
         parts.append(
             f"{_plural(s['spots_left_out'], 'flagged spot')} left out for size; call again with player= for them"

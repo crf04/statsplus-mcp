@@ -1,0 +1,88 @@
+{
+  "season": "2025-26",
+  "player": {
+    "name": "Ausar Thompson",
+    "team": "DET"
+  },
+  "without": {
+    "absent": [
+      "Cade Cunningham"
+    ],
+    "without": {
+      "games": 6,
+      "played": 6,
+      "starts": 6,
+      "minutes": 34.2,
+      "closed": 5,
+      "minutes_by_period": {
+        "Q1": 9.1,
+        "Q2": 8.2,
+        "Q3": 8.9,
+        "Q4": 8.0,
+        "OT": 0.0
+      },
+      "stints": 3.5
+    },
+    "with": {
+      "games": 70,
+      "played": 64,
+      "starts": 54,
+      "minutes": 27.1,
+      "closed": 40,
+      "minutes_by_period": {
+        "Q1": 7.2,
+        "Q2": 6.4,
+        "Q3": 6.9,
+        "Q4": 6.6,
+        "OT": 0.0
+      },
+      "stints": 3.4
+    },
+    "minutes_change": 7.1,
+    "insufficient": false,
+    "games": [
+      {
+        "game_date": "2026-02-27",
+        "matchup": "DET @ BOS",
+        "started": true,
+        "minutes": 36.4,
+        "closed": true
+      },
+      {
+        "game_date": "2026-02-25",
+        "matchup": "DET vs. NYK",
+        "started": true,
+        "minutes": 33.0,
+        "closed": true
+      },
+      {
+        "game_date": "2026-02-23",
+        "matchup": "DET @ CLE",
+        "started": true,
+        "minutes": 31.7,
+        "closed": false
+      },
+      {
+        "game_date": "2026-02-20",
+        "matchup": "DET vs. ORL",
+        "started": true,
+        "minutes": 38.2,
+        "closed": true
+      },
+      {
+        "game_date": "2026-02-18",
+        "matchup": "DET @ MIL",
+        "started": true,
+        "minutes": 29.9,
+        "closed": true
+      },
+      {
+        "game_date": "2026-02-16",
+        "matchup": "DET vs. IND",
+        "started": true,
+        "minutes": 35.8,
+        "closed": true
+      }
+    ]
+  }
+}
