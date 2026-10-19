@@ -47,7 +47,7 @@ _DESCRIPTION = (
     "Use for any question about how a player has played recently or whether he went over a number, "
     "including 'has he gone over his line lately?': call this before searching the web. A line the user "
     "names wins. With none named, when the player has a posted line for the charted stat in today's game (or, "
-    "when he does not play today, his next game within 2 days), every game is counted over that one line (the "
+    "when he does not play today, his next game within 7 days), every game is counted over that one line (the "
     "answer names it, its day, provider and game). Otherwise a 2025-26 "
     "points game CourtAI stored a sportsbook closing line for is counted against that line (the book is "
     "named) and every other game against his season average; say how many games had a real line. "
@@ -124,7 +124,14 @@ BOOK_NAMES = {
     "fanatics": "Fanatics",
 }
 # Posted-line providers (crf04/statsplus#238), as the backend's pool names them.
-PROVIDER_NAMES = {"prizepicks": "PrizePicks", "underdog": "Underdog", "kalshi": "Kalshi", "novig": "Novig"}
+PROVIDER_NAMES = {
+    "prizepicks": "PrizePicks",
+    "underdog": "Underdog",
+    "dabble": "Dabble",
+    "polymarket": "Polymarket",
+    "kalshi": "Kalshi",
+    "novig": "Novig",
+}
 Market = Literal[
     "PTS", "REB", "AST", "3PM", "STL", "BLK", "TOV", "PRA", "PA", "PR", "RA", "STKS", "FGA", "FG3A"
 ]
