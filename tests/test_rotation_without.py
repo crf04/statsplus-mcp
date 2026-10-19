@@ -227,6 +227,10 @@ async def test_the_routing_and_the_vocabulary_name_without(server_for, transport
         "For who starts or whose minutes go up when a player is out, call get_injury_scenarios when he is on "
         "today's injury report, otherwise get_rotation with `without`."
     ) in told
+    assert (
+        "For who does better, or whose stats go up, when a player is out, call get_rotation with `team` and "
+        "`without`"
+    ) in told
     assert "**Without** (`without`, one or more players) splits the whole season into games" in vocabulary
 
 
@@ -338,3 +342,153 @@ async def test_the_backends_minutes_change_is_never_recomputed_from_the_rounded_
     result = await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"}, via=served_team(team))
     assert "with 27.1 min over 70 games (played 64, starts 54, closed 40); change +7.0 min" in text_of(result)
     assert result.structured_content["without"]["players"][0]["minutes_change"] == 7.0
+
+
+def stats(played, minutes, pts, reb, ast, tpm, pra, fga, missing=0):
+    return {
+        "played": played, "minutes": minutes, "PTS": pts, "REB": reb, "AST": ast,
+        "3PM": tpm, "PRA": pra, "FGA": fga, "missing_logs": missing,
+    }  # fmt: skip
+
+
+def with_stats(body, name, without, with_):
+    side = entry(body, name)
+    side["without"]["stats"] = without
+    side["with"]["stats"] = with_
+
+
+def served_stats(mutate=lambda body: None):
+    def add(body):
+        with_stats(
+            body,
+            "Ausar Thompson",
+            stats(6, 34.2, 12.1, 8.0, 2.5, 0.3, 22.6, 9.0),
+            stats(64, 30.1, 10.4, 6.9, 2.1, 0.5, 19.4, 8.1),
+        )
+        with_stats(
+            body,
+            "Daniss Jenkins",
+            stats(2, 20.0, 17.3, 3.7, 7.9, 1.7, 28.9, 13.7),
+            stats(30, 12.0, 6.7, 1.9, 2.2, 0.9, 10.8, 5.5),
+        )
+        mutate(body)
+
+    return served_team(add)
+
+
+async def test_a_team_with_stats_lists_every_player_who_played_without_him_and_their_averages(call):
+    def drop_dnp(body):
+        # Isaiah Stewart never played without him: not listed.
+        stewart = entry(body, "Isaiah Stewart")
+        stewart["without"] = {"games": 6, "played": 0, "starts": 0, "minutes": 0.0, "closed": 0}
+        stewart["without"]["stats"] = None
+        stewart["with"]["stats"] = stats(60, 15.0, 5.0, 4.0, 1.0, 0.0, 10.0, 4.0)
+
+    result = await call(
+        "get_rotation", {"team": "DET", "without": "Cade Cunningham"}, via=served_stats(drop_dnp)
+    )
+    assert not result.is_error
+    lines = strip_opening(text_of(result)).splitlines()
+    assert lines[8:10] == [
+        "Every player who played in a game without Cade Cunningham: minutes per game, then stats per game "
+        "played, without vs with, largest minute change first (the order CourtAI gives):",
+        "- Ausar Thompson: without 34.2 min over 6 games (played 6, starts 6, closed 5); with 27.1 min over "
+        "70 games (played 64, starts 54, closed 40); change +7.1 min; "
+        "stats per game played: without PTS 12.1, REB 8.0, AST 2.5, 3PM 0.3, PRA 22.6, FGA 9.0, 34.2 min, "
+        "per game over 6 played; with PTS 10.4, REB 6.9, AST 2.1, 3PM 0.5, PRA 19.4, FGA 8.1, 30.1 min, "
+        "per game over 64 played",
+    ]
+    jenkins = next(i for i, line in enumerate(lines) if line.startswith("- Daniss Jenkins: without"))
+    assert lines[jenkins].endswith(
+        "stats per game played: without PTS 17.3, REB 3.7, AST 7.9, 3PM 1.7, PRA 28.9, FGA 13.7, 20.0 min, "
+        "per game over 2 played; with PTS 6.7, REB 1.9, AST 2.2, 3PM 0.9, PRA 10.8, FGA 5.5, 12.0 min, "
+        "per game over 30 played"
+    )
+    names = [p["name"] for p in result.structured_content["without"]["players"]]
+    assert len(names) == 10 and "Isaiah Stewart" not in names
+    assert not any(line.startswith("Showing the") for line in lines)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_every_player_who_played_without_him_is_listed_past_the_ten_player_cap(call):
+    def many(body):
+        for i in range(12):
+            body["players"].append(
+                {
+                    "name": f"Reserve {i}",
+                    "without": {
+                        "games": 6,
+                        "played": 1,
+                        "starts": 0,
+                        "minutes": 2.0,
+                        "closed": 0,
+                        "stats": None,
+                    },
+                    "with": {
+                        "games": 70,
+                        "played": 5,
+                        "starts": 0,
+                        "minutes": 1.0,
+                        "closed": 0,
+                        "stats": None,
+                    },
+                    "minutes_change": 1.0,
+                }
+            )
+
+    result = await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"}, via=served_stats(many))
+    assert len(result.structured_content["without"]["players"]) == 23
+    assert "- Reserve 11: without 2.0 min over 6 games" in text_of(result)
+
+
+async def test_a_side_with_stats_null_and_missing_logs_are_said_in_the_line(call):
+    def edit(body):
+        with_stats(body, "Ron Holland II", stats(5, 28.0, 14.0, 5.0, 3.0, 1.0, 22.0, 11.0, missing=1), None)
+
+    result = await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"}, via=served_stats(edit))
+    lines = text_of(result).splitlines()
+    holland = next(i for i, line in enumerate(lines) if line.startswith("- Ron Holland II: without"))
+    assert lines[holland].endswith(
+        "stats per game played: without PTS 14.0, REB 5.0, AST 3.0, 3PM 1.0, PRA 22.0, FGA 11.0, 28.0 min, "
+        "per game over 5 played; 1 game played without a game log, left out; with no games played"
+    )
+
+
+async def test_an_insufficient_player_with_stats_says_so_on_the_player_line(call):
+    def thin(body):
+        entry(body, "Caris LeVert")["insufficient"] = True
+        with_stats(body, "Caris LeVert", stats(5, 25.0, 9.0, 2.0, 1.0, 1.0, 12.0, 7.0), None)
+
+    result = await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"}, via=served_stats(thin))
+    lines = text_of(result).splitlines()
+    levert = next(i for i, line in enumerate(lines) if line.startswith("- Caris LeVert: without"))
+    assert lines[levert].endswith(
+        "with no games played (insufficient sample: 6 games without, under the 3 needed; not a finding)"
+    )
+
+
+async def test_a_player_states_his_stats_beside_his_rotation_split(call):
+    body = load("rotation-without-player-ausar-thompson.json")
+    body["without"]["without"]["stats"] = stats(6, 34.2, 12.1, 8.0, 2.5, 0.3, 22.6, 9.0, missing=2)
+    body["without"]["with"]["stats"] = None
+    via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
+    result = await call("get_rotation", {"player": "Ausar Thompson", "without": "Cade Cunningham"}, via=via)
+    lines = text_of(result).splitlines()
+    assert (
+        "Stats per game played, without vs with Cade Cunningham: without PTS 12.1, REB 8.0, AST 2.5, 3PM 0.3, "
+        "PRA 22.6, FGA 9.0, 34.2 min, per game over 6 played; 2 games played without a game log, left out; "
+        "with no games played."
+    ) in lines
+    assert result.structured_content["without"]["without"]["stats"]["PTS"] == 12.1
+    assert result.structured_content["without"]["without"]["stats"]["missing_logs"] == 2
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_an_older_backend_without_stats_keeps_todays_text(call):
+    result = await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"})
+    text = text_of(result)
+    assert "Stats per game played" not in text and "Every player who played" not in text
+    assert "Showing the 10 largest minute changes of 11 players who appeared for DET." in text
+    assert "stats" not in result.structured_content["without"]["players"][0]["without"]
+    player = await call("get_rotation", {"player": "Ausar Thompson", "without": "Cade Cunningham"})
+    assert "Stats per game" not in text_of(player)
