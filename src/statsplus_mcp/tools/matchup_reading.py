@@ -126,6 +126,22 @@ def score_cell(cell: dict[str, Any] | None) -> dict[str, Any] | None:
     return {"value": value, "label": score_label(value), "thin": bool(cell.get("thin"))}
 
 
+# The backend's `fallback` on a Slate read without a date: today had no games, so this is another day's.
+FALLBACK_NOTES = {
+    "next_game_day": "Today has no games; this is the next game day, {date} (fallback: next_game_day). Say so in your answer, naming the date.",
+    "previous_game_day": (
+        "Today has no games and none is scheduled ahead; this is the last game day, {date} (fallback: previous_game_day). "
+        "Say so in your answer, naming the date."
+    ),
+}
+
+
+def fallback_note(fallback: str | None, date: str | None) -> list[str]:
+    """The line that says a no-date read landed on another day's Slate: empty when it is today's."""
+
+    return [FALLBACK_NOTES[fallback].format(date=date)] if fallback in FALLBACK_NOTES else []
+
+
 @dataclass
 class Driver:
     base: str

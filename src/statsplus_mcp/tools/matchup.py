@@ -30,6 +30,7 @@ from statsplus_mcp.tools.matchup_reading import (
     diet_of,
     diet_slices,
     driver_for,
+    fallback_note,
     injury_report,
     injury_status,
     injury_words,
@@ -61,7 +62,7 @@ Market = Literal[
 
 _DESCRIPTION = (
     "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', and pass the Slate "
-    "`date` (YYYY-MM-DD; omit for today). With `player`: per market, the Season Matchup Score (and Last 15, "
+    "`date` (YYYY-MM-DD; omit for today, or the next game day when today has no games, which the answer says). With `player`: per market, the Season Matchup Score (and Last 15, "
     "saying whether it agrees), the component score for each Base (Shot types, Shot zones, Play types, Assist "
     "locations, Traditional, and Rebound types once the backend sends it; null = no component), low-confidence flags, and the 1-2 driving Bases: the opponent's "
     "Defense Sheet row (its metric), the opponent's rank on a 1-30 scale where 30 = allows the most, % vs "
@@ -127,8 +128,9 @@ async def run(
             "`date` for an Unscheduled Matchup."
         )
         return ToolOutput({}, [message], error=True)
-    slate = await api.slate(date)
+    slate = await api.slate(date, follow_next_game_day=True)
     slate_date = slate.get("slate_date") or date
+    note = fallback_note(slate.get("fallback") if date is None else None, slate_date)
     games = slate.get("games") or []
     match = resolve_game(game, games)
     if match.game is None:
@@ -143,15 +145,18 @@ async def run(
             ]
         if date is None:
             lines.append(RETRY_UNSCHEDULED)
-        return read_from(slate, ToolOutput(data, lines))
+        return read_from(slate, ToolOutput(data, [*note, *lines]))
 
     matchup = await api.matchup(str(match.game["game_id"]))
     header = {"label": game_label(match.game), "date": slate_date}
     limits = matchup_limits(matchup)
     if player:
         state = (match.game.get("status") or {}).get("state")
-        return read_from(matchup, _for_player(matchup, header, player, limits, sheet_filters, state, market))
-    return read_from(matchup, _for_game(matchup, {"game": header}, limits, sheet_filters))
+        output = _for_player(matchup, header, player, limits, sheet_filters, state, market)
+    else:
+        output = _for_game(matchup, {"game": header}, limits, sheet_filters)
+    output.lines[:0] = note
+    return read_from(matchup, output)
 
 
 # --- Unscheduled Matchup -------------------------------------------------------

@@ -53,6 +53,9 @@ def endpoint_allowed(method: str, path: str) -> bool:
 Params = Sequence[tuple[str, str]]
 
 
+NEXT_GAME_DAY = "next_game_day"
+
+
 class TokenProvider(Protocol):
     async def token(self) -> str: ...
 
@@ -193,8 +196,13 @@ class StatsPlusAPI:
 
     # Typed helpers, one per allowlisted endpoint.
 
-    async def slate(self, date: str | None) -> dict[str, Any]:
-        return await self.get("/games/slate", [("date", date)] if date else [])
+    async def slate(self, date: str | None, *, follow_next_game_day: bool = False) -> dict[str, Any]:
+        # get_slate and get_matchup with no date ask for the next game day when today has none
+        # (crf04/statsplus#242). An explicit date is sent alone: the backend rejects `date` with
+        # `fallback`. Other tools keep today's Slate.
+        if date:
+            return await self.get("/games/slate", [("date", date)])
+        return await self.get("/games/slate", [("fallback", NEXT_GAME_DAY)] if follow_next_game_day else [])
 
     async def matchup(self, game_id: str) -> dict[str, Any]:
         return await self.get("/games/matchup", [("game_id", game_id)])

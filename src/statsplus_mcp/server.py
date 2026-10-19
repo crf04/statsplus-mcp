@@ -33,7 +33,14 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp_types import CallToolResult, ToolAnnotations
 from pydantic import Field
 
-from statsplus_mcp.api import APIError, ConfigurationError, EndpointNotAllowed, Settings, StatsPlusAPI
+from statsplus_mcp.api import (
+    NEXT_GAME_DAY,
+    APIError,
+    ConfigurationError,
+    EndpointNotAllowed,
+    Settings,
+    StatsPlusAPI,
+)
 from statsplus_mcp.auth_local import AuthError, FirebaseTokenProvider
 from statsplus_mcp.ops.cache import CacheKey, SharedCache, eastern_today, normalize_key_text
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
@@ -144,10 +151,18 @@ DateArg = Annotated[
         "future game's date."
     ),
 ]
+SlateDateArg = Annotated[
+    str | None,
+    Field(
+        description="Slate date, YYYY-MM-DD (US Eastern). Omit for today; when today has no games the "
+        "answer is the next game day's Slate (or the last one) and says so. If the user names a date and "
+        "that Slate has no games, ask the user which date they mean; never guess a future game's date."
+    ),
+]
 MatchupDateArg = Annotated[
     str | None,
     Field(
-        description="Slate date, YYYY-MM-DD (US Eastern), for a `game`; omit for today's Slate. Omit both `date` "
+        description="Slate date, YYYY-MM-DD (US Eastern), for a `game`; omit for today's Slate, or the next game day's when today has no games (the answer says so). Omit both `date` "
         "and `game`, and pass `opponent`, for an Unscheduled Matchup (no scheduled game needed): use that "
         "whenever the user names an opponent but no game or date. If a Slate has no games, offer the "
         "Unscheduled Matchup or ask the user which date they mean; never guess a future game's date."
@@ -339,7 +354,7 @@ def build_server(
         log(response_size=response_size, cache_hit=cache_hit, outcome=outcome)
         return result
 
-    async def get_slate(ctx: Context, date: DateArg = None) -> CallToolResult:
+    async def get_slate(ctx: Context, date: SlateDateArg = None) -> CallToolResult:
         async def work() -> ToolOutput:
             return await slate.run(await api(), date, sheet_filters=sheet_filters)
 
@@ -348,7 +363,11 @@ def build_server(
             date,
             tool="get_slate",
             arguments={"date": date},
-            cache_key=("get_slate", cache.resolve_date(date)),
+            # A no-date read follows the backend's next-game-day fallback, which moves with the ET
+            # day: key it on today's ET date plus the mode, apart from an explicit date's key.
+            cache_key=("get_slate", cache.resolve_date(date))
+            if date
+            else ("get_slate", cache.resolve_date(date), NEXT_GAME_DAY),
             work=work,
         )
 
@@ -418,6 +437,9 @@ def build_server(
             cache_key=(
                 "get_matchup",
                 cache.resolve_date(date),
+                # A no-date read of a Slate game follows the next game day (an Unscheduled Matchup
+                # reads no Slate), so it is keyed apart from an explicit date, as get_slate is.
+                NEXT_GAME_DAY if date is None and not (game is None and opponent) else None,
                 normalize_key_text(game),
                 normalize_key_text(player),
                 normalize_key_text(opponent),

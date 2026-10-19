@@ -9,7 +9,8 @@ from datetime import datetime
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport
+from fixture_api import FixtureTransport, load
+from parity import missing_from_text
 from statsplus_mcp.ops.cache import EASTERN, CacheSettings, SharedCache
 from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
 
@@ -413,3 +414,56 @@ async def test_concurrent_tool_calls_do_not_leak_backend_call_counts_into_each_o
         # get_matchup makes exactly two backend calls (slate, then matchup) per call; not more,
         # which is what a leaked context would add from the concurrent sibling call.
         assert record["backend_calls"] == 2
+
+
+def _request_aware_slate(request):
+    """Like the backend: an explicit date is that day's Slate; none, with the fallback, is the next game day's."""
+
+    body = json.loads(json.dumps(load("slate-2026-04-10.json")))
+    params = request.url.params
+    if "date" in params:
+        assert "fallback" not in params
+        return httpx.Response(200, json={**body, "slate_date": params["date"], "fallback": None})
+    assert params["fallback"] == "next_game_day"
+    return httpx.Response(200, json={**body, "slate_date": "2026-10-20", "fallback": "next_game_day"})
+
+
+TODAY_ET = "2026-09-24"
+TOOLS = {
+    "get_slate": {},
+    "get_matchup": {"game": "DET @ CHA"},
+}
+
+
+@pytest.mark.parametrize("tool", sorted(TOOLS))
+@pytest.mark.parametrize("no_date_first", [True, False])
+async def test_a_no_date_read_and_an_explicit_today_read_never_share_a_cache_entry(
+    call, transport, tool, no_date_first
+):
+    transport.overrides["/games/slate"] = _request_aware_slate
+    cache = SharedCache(CacheSettings(today_ttl_seconds=120.0), clock=fixed_clock)
+    reads = [TOOLS[tool], {**TOOLS[tool], "date": TODAY_ET}]
+    results = [await call(tool, args, cache=cache) for args in (reads if no_date_first else reads[::-1])]
+    by_kind = dict(zip(("first", "second"), results, strict=True))
+    no_date, explicit = (
+        (by_kind["first"], by_kind["second"]) if no_date_first else (by_kind["second"], by_kind["first"])
+    )
+
+    assert (
+        no_date.structured_content.get("date", no_date.structured_content.get("game", {}).get("date"))
+        == "2026-10-20"
+    )
+    assert (
+        explicit.structured_content.get("date", explicit.structured_content.get("game", {}).get("date"))
+        == TODAY_ET
+    )
+    assert "this is the next game day, 2026-10-20" in text_of(no_date)
+    assert "next game day" not in text_of(explicit)
+    for result in (no_date, explicit):
+        assert missing_from_text(result.structured_content, text_of(result)) == []
+    sent = [dict(r.url.params) for r in transport.requests if r.url.path == "/api/games/slate"]
+    assert sorted(sent, key=str) == sorted([{"fallback": "next_game_day"}, {"date": TODAY_ET}], key=str)
+
+
+def text_of(result) -> str:
+    return result.content[0].text
