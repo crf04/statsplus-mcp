@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 
 import anyio
 import httpx
@@ -29,13 +30,16 @@ class UsageBackend(FixtureTransport):
     """The fixture /api plus a usage endpoint that records its events and answers `mode`:
     `ok` (204), `fail` (500), `unauthorized` (401) or `hang` (never answers)."""
 
-    def __init__(self, mode: str = "ok", **kwargs) -> None:
+    def __init__(self, mode: str = "ok", slate_delay: float = 0.0, **kwargs) -> None:
         super().__init__(**kwargs)
         self.mode = mode
+        self.slate_delay = slate_delay
         self.events: list[dict] = []
         self.release = asyncio.Event()
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/games/slate" and self.slate_delay:
+            await asyncio.sleep(self.slate_delay)
         if request.url.path != USAGE:
             return await super().handle_async_request(request)
         self.events.append(json.loads(request.content))
@@ -201,3 +205,83 @@ async def test_a_hanging_usage_endpoint_neither_delays_nor_changes_the_result(ca
         assert len(backend.events) == 1  # the post was started, and is still waiting
     finally:
         backend.release.set()
+
+
+# --- latency, bound and diagnostics ---------------------------------------------------
+
+
+async def test_the_posted_latency_is_the_calls_measured_latency(call, capsys):
+    backend = UsageBackend(slate_delay=0.2)
+    await call("get_slate", {"date": DATE}, via=backend)
+    events = await settle(backend, 1)
+    logged = json.loads(capsys.readouterr().out.strip().splitlines()[-1])["latency_ms"]
+    assert logged >= 200  # the known delay in the work
+    assert abs(events[0]["latency_ms"] - logged) <= 1
+
+
+def pending_usage_posts() -> list[asyncio.Task]:
+    return [t for t in asyncio.all_tasks() if t.get_coro().__name__ == "post_usage" and not t.done()]
+
+
+async def test_a_hanging_post_is_cancelled_within_a_few_seconds_and_leaves_no_task(call, caplog):
+    backend = UsageBackend("hang")
+    with caplog.at_level(logging.WARNING):
+        await call("get_slate", {"date": DATE}, via=backend)
+        with anyio.fail_after(5.0):
+            while pending_usage_posts():
+                await asyncio.sleep(0.05)
+    assert pending_usage_posts() == []
+    assert [r.getMessage() for r in caplog.records if "usage event" in r.getMessage()] == [
+        "usage event not recorded: tool=get_slate outcome=ok error=TimeoutError"
+    ]
+
+
+async def test_a_refused_post_warns_with_tool_outcome_and_status(call, caplog):
+    backend = UsageBackend("fail")
+    with caplog.at_level(logging.WARNING):
+        await call("get_slate", {"date": DATE}, via=backend)
+        await settle(backend, 1)
+    assert [r.getMessage() for r in caplog.records if "usage event" in r.getMessage()] == [
+        "usage event not recorded: tool=get_slate outcome=ok status=500"
+    ]
+
+
+async def test_a_post_that_raises_warns_with_the_exception_type_and_never_raises(caplog):
+    class Broken(UsageBackend):
+        async def handle_async_request(self, request):
+            raise httpx.ConnectError("secret-host")
+
+    api = StatsPlusAPI(Settings(base_url="https://statsplus.test"), StaticTokens(), transport=Broken())
+    with caplog.at_level(logging.WARNING):
+        assert await api.post_usage_event("get_slate", "error", 5) is None
+    assert [r.getMessage() for r in caplog.records] == [
+        "usage event not recorded: tool=get_slate outcome=error error=APIError"
+    ]
+
+
+async def test_an_api_factory_failure_warns_and_leaves_the_result_alone(caplog):
+    from fixture_api import NOW, TODAY
+    from statsplus_mcp.server import build_server
+
+    def factory():
+        calls.append(1)
+        if len(calls) == 1:
+            return make_api(UsageBackend())
+        raise RuntimeError("no credentials for uid-123")
+
+    calls: list[int] = []
+    server = build_server(factory, today=lambda: TODAY, clock=NOW.timestamp)
+    from mcp import Client
+
+    with caplog.at_level(logging.WARNING):
+        async with Client(server) as client:
+            result = await client.call_tool("get_slate", {"date": DATE})
+        for _ in range(100):
+            if len(calls) >= 2:
+                break
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.05)
+    assert not result.is_error
+    assert [r.getMessage() for r in caplog.records if "usage event" in r.getMessage()] == [
+        "usage event not recorded: tool=get_slate outcome=ok error=RuntimeError"
+    ]

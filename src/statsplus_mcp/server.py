@@ -377,8 +377,11 @@ def build_server(
     async def post_usage(tool: str, outcome: str, latency_ms: float) -> None:
         try:
             await (await api()).post_usage_event(tool, outcome, latency_ms)
-        except Exception:
-            return
+        except Exception as error:
+            # post_usage_event never raises, so this is the API factory (or token context) failing.
+            logger.warning(
+                "usage event not recorded: tool=%s outcome=%s error=%s", tool, outcome, type(error).__name__
+            )
 
     def report_usage(tool: str, outcome: str, latency_ms: float) -> None:
         """Fire and forget (crf04/statsplus#261): the result never waits on, or changes with, the post."""

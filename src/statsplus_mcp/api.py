@@ -15,6 +15,7 @@ only. Every request carries `X-CourtAI-Client: mcp`, so the backend counts it as
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
 from collections.abc import Sequence
@@ -26,6 +27,8 @@ import httpx
 from statsplus_mcp.envutil import flag
 from statsplus_mcp.ops.access import note_authorized
 from statsplus_mcp.ops.call_log import note_backend_call
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_ENDPOINTS = frozenset(
     {
@@ -247,14 +250,24 @@ class StatsPlusAPI:
 
     async def post_usage_event(self, tool: str, outcome: str, latency_ms: float) -> None:
         """Report one tool call (crf04/statsplus#261). Best-effort: bounded by `USAGE_TIMEOUT_SECONDS`,
-        sent once (a 401 is not retried), uncounted in the call log's `backend_calls`, and every failure,
-        a refusal included, is swallowed."""
+        sent once (a 401 is not retried), uncounted in the call log's `backend_calls`, and it never raises.
+        A refusal, an exception or a timeout is logged as a warning naming the tool, outcome and status or
+        exception type, never the token, uid or arguments."""
 
         body = {"tool": tool, "outcome": outcome, "latency_ms": max(0, round(latency_ms))}
         try:
-            await asyncio.wait_for(self._send("POST", USAGE_PATH, (), body), USAGE_TIMEOUT_SECONDS)
-        except Exception:
+            _, response = await asyncio.wait_for(
+                self._send("POST", USAGE_PATH, (), body), USAGE_TIMEOUT_SECONDS
+            )
+        except Exception as error:
+            logger.warning(
+                "usage event not recorded: tool=%s outcome=%s error=%s", tool, outcome, type(error).__name__
+            )
             return
+        if response.status_code >= 400:
+            logger.warning(
+                "usage event not recorded: tool=%s outcome=%s status=%s", tool, outcome, response.status_code
+            )
 
     async def confirm_access(self) -> None:
         """Raise the backend's `APIError` unless it lets this caller's account in: one read of the
