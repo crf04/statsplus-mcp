@@ -30,6 +30,7 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "live_count": (r"\b{v} live\b",),
     "players": (r"(?<![\d.]){v} players?\b",),
     "games_played": (r"\bover {v} games?\b",),
+    "missing_logs": (r"(?<![\d.]){v} games? played without a game log",),
     "fit_count": (r"(?<![\d.]){v} opposing players?\b",),
     "last_n": (r"\b[Ll]ast {v}\b",),
     "low": (r"(?<![\d.]){v}-\d+ minutes",),
