@@ -437,6 +437,9 @@ def build_server(
             cache_key=(
                 "get_matchup",
                 cache.resolve_date(date),
+                # A no-date read of a Slate game follows the next game day (an Unscheduled Matchup
+                # reads no Slate), so it is keyed apart from an explicit date, as get_slate is.
+                NEXT_GAME_DAY if date is None and not (game is None and opponent) else None,
                 normalize_key_text(game),
                 normalize_key_text(player),
                 normalize_key_text(opponent),
