@@ -59,7 +59,7 @@ async def test_a_draft_with_one_qualifier_and_a_defender_reads_as_its_backtest(c
         "query_game_logs for a player's game rows.",
         "Limit: Players fit on their season Diet shares; players whose Diet is thin are left out, as in the Lab.",
     ]
-    # The defender name became the opponent's canonical id, and the one write-free POST is the only POST.
+    # The defender name became the opponent's canonical id, and the write-free preview is the only POST.
     assert [(r.method, r.url.path) for r in transport.requests] == [
         ("GET", "/api/teams/OKC/season-minutes"),
         ("POST", "/api/user/targets/preview"),

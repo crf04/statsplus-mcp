@@ -266,32 +266,66 @@ def _error(message: str, field: str) -> ToolOutput:
     return ToolOutput({"error": field}, [message], error=True)
 
 
-async def run(
-    api: StatsPlusAPI,
+def minutes_words(minutes: list[int]) -> str:
+    return f"played {minutes[0]}-{minutes[1]} minutes (inclusive)"
+
+
+def location_words(location: str) -> str:
+    return f"{location} games only"
+
+
+def opponent_words(tricode: str) -> str:
+    return f"against {tricode}"
+
+
+def from_date_words(start: Date) -> str:
+    return f"from {start.isoformat()} (inclusive)"
+
+
+@dataclass
+class _Plan:
+    """What a set of game-log inputs asks of the backend: the validated, mapped query."""
+
+    params: list[tuple[str, str]]
+    filters: list[dict[str, Any]]
+    stat_filters: list[dict[str, Any]]
+    season_value: str | None
+    tricode: str | None
+    with_names: list[str]
+    without_names: list[str]
+    slate_day: Date | None
+    line_day: Date | None
+    start: Date | None
+    end: Date | None
+    cutoff: Date | None
+    through: str | None
+    chart: str
+
+
+def _plan(
     *,
-    player: str,
     vs: list[VsFilter] | None,
     last_n: int | None,
     season: str | None,
     date: str | None,
     market: str,
     send_date_to: bool,
-    sheet_filters: bool = False,
+    sheet_filters: bool,
     today: Callable[[], Date],
-    minutes: list[int] | None = None,
-    location: str | None = None,
-    opponent: str | None = None,
-    with_: list[str] | None = None,
-    without: list[str] | None = None,
-    stats: list[StatFilter] | None = None,
-    from_date: str | None = None,
-    to_date: str | None = None,
-    line: float | None = None,
-    line_date: str | None = None,
-    now: Callable[[], float] = time.time,
-) -> ToolOutput:
-    if line is not None and not (math.isfinite(line) and 0 <= line <= MAX_LINE):
-        return _error(f"line must be a finite number from 0 to {MAX_LINE}, got {line!r}.", "line")
+    minutes: list[int] | None,
+    location: str | None,
+    opponent: str | None,
+    with_: list[str] | None,
+    without: list[str] | None,
+    stats: list[StatFilter] | None,
+    from_date: str | None,
+    to_date: str | None,
+    line_date: str | None,
+) -> _Plan | ToolOutput:
+    """Validate the inputs and map them to the backend's game-log parameters: the one mapping shared by
+    `query_game_logs` and `save_filter_set`, which passes no `date` or `line_date`, so the Slate cutoff
+    and the line day never apply to a saved set."""
+
     if season is not None and not SEASON_PATTERN.match(season):
         return _error(f"season must look like 2025-26, got {season!r}.", "season")
     days: dict[str, Date | None] = {}
@@ -408,6 +442,80 @@ async def run(
     if line_day:
         params.append(("line_date", line_day.isoformat()))
     params += [("players_on[]", n) for n in with_names] + [("players_off[]", n) for n in without_names]
+    return _Plan(
+        params,
+        filters,
+        stat_filters,
+        season_value,
+        tricode,
+        with_names,
+        without_names,
+        slate_day,
+        line_day,
+        start,
+        end,
+        cutoff,
+        through,
+        chart,
+    )
+
+
+async def run(
+    api: StatsPlusAPI,
+    *,
+    player: str,
+    vs: list[VsFilter] | None,
+    last_n: int | None,
+    season: str | None,
+    date: str | None,
+    market: str,
+    send_date_to: bool,
+    sheet_filters: bool = False,
+    today: Callable[[], Date],
+    minutes: list[int] | None = None,
+    location: str | None = None,
+    opponent: str | None = None,
+    with_: list[str] | None = None,
+    without: list[str] | None = None,
+    stats: list[StatFilter] | None = None,
+    from_date: str | None = None,
+    to_date: str | None = None,
+    line: float | None = None,
+    line_date: str | None = None,
+    now: Callable[[], float] = time.time,
+) -> ToolOutput:
+    if line is not None and not (math.isfinite(line) and 0 <= line <= MAX_LINE):
+        return _error(f"line must be a finite number from 0 to {MAX_LINE}, got {line!r}.", "line")
+    plan = _plan(
+        vs=vs,
+        last_n=last_n,
+        season=season,
+        date=date,
+        market=market,
+        send_date_to=send_date_to,
+        sheet_filters=sheet_filters,
+        today=today,
+        minutes=minutes,
+        location=location,
+        opponent=opponent,
+        with_=with_,
+        without=without,
+        stats=stats,
+        from_date=from_date,
+        to_date=to_date,
+        line_date=line_date,
+    )
+    if isinstance(plan, ToolOutput):
+        return plan
+    params, filters, stat_filters, season_value = (
+        plan.params,
+        plan.filters,
+        plan.stat_filters,
+        plan.season_value,
+    )
+    tricode, with_names, without_names = plan.tricode, plan.with_names, plan.without_names
+    slate_day, start, end, cutoff, through = plan.slate_day, plan.start, plan.end, plan.cutoff, plan.through
+    chart, line_day = plan.chart, plan.line_day
 
     found = await _fetch(api, player, params, season_value, [*with_names, *without_names])
     if isinstance(found, ToolOutput):
@@ -458,15 +566,15 @@ async def run(
     extra: dict[str, Any] = {}
     if minutes is not None:
         low, high = minutes
-        extra["minutes"] = {"low": low, "high": high, "words": f"played {low}-{high} minutes (inclusive)"}
+        extra["minutes"] = {"low": low, "high": high, "words": minutes_words(minutes)}
     if location is not None:
-        extra["location"] = {"value": location, "words": f"{location} games only"}
+        extra["location"] = {"value": location, "words": location_words(location)}
     if tricode is not None:
-        extra["opponent"] = {"tricode": tricode, "words": f"against {tricode}"}
+        extra["opponent"] = {"tricode": tricode, "words": opponent_words(tricode)}
     if stat_filters:
         extra["stats"] = stat_filters
     if start:
-        extra["from_date"] = {"date": start.isoformat(), "words": f"from {start.isoformat()} (inclusive)"}
+        extra["from_date"] = {"date": start.isoformat(), "words": from_date_words(start)}
     teammates_with = [_teammate(n, "with", found.players) for n in with_names]
     teammates_without = [_teammate(n, "without", found.players) for n in without_names]
     if teammates_with:
@@ -744,6 +852,23 @@ def _teammate_names(names: list[str] | None, field: str) -> list[str] | ToolOutp
     if any(not n for n in cleaned):
         return _error(f"`{field}` names must not be empty.", field)
     return list(dict.fromkeys(cleaned))
+
+
+def teammate_line(t: dict[str, Any]) -> str:
+    """One teammate filter in words, with the disclosure when his name is not exactly a /players name
+    (shared by `query_game_logs` and `save_filter_set`)."""
+
+    line = f"Teammate filter: {t['words']}."
+    if not t["name_confirmed"]:
+        line += (
+            f' {NAME_MATCHED_BY_STATSPLUS}, not necessarily "{t["closest_match_to"]}"; do not present'
+            " it as that player."
+            if t["checked"]
+            else f' The CourtAI player list could not be read to check "{t["closest_match_to"]}".'
+        )
+        if t.get("suggestions"):
+            line += f" Close names in the CourtAI player list: {', '.join(t['suggestions'])}."
+    return line
 
 
 def _teammate(asked: str, field: str, players: list[str] | None) -> dict[str, Any]:
@@ -1134,18 +1259,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
     if "from_date" in a:
         lines.append(f"Date filter: {a['from_date']['words']}.")
     for key in ("with", "without"):
-        for t in a.get(key, []):
-            line = f"Teammate filter: {t['words']}."
-            if not t["name_confirmed"]:
-                line += (
-                    f' {NAME_MATCHED_BY_STATSPLUS}, not necessarily "{t["closest_match_to"]}"; do not present'
-                    " it as that player."
-                    if t["checked"]
-                    else f' The CourtAI player list could not be read to check "{t["closest_match_to"]}".'
-                )
-                if t.get("suggestions"):
-                    line += f" Close names in the CourtAI player list: {', '.join(t['suggestions'])}."
-            lines.append(line)
+        lines += [teammate_line(t) for t in a.get(key, [])]
     if "teammate_basis" in a:
         lines.append(a["teammate_basis"])
     if a["last_n"]:
