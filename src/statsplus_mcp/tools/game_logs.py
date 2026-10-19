@@ -584,10 +584,17 @@ def _dated_season(date: str | None, today: Date) -> str | None:
 
 
 def _served_season(body: dict[str, Any]) -> str | None:
-    """The season the backend read the player's game logs from, as its provenance names it."""
+    """The season the backend read the player's game logs from, as its provenance names it.
+
+    An unavailable read served nothing (a pinned season it refused), so it names no season.
+    """
 
     for read in (raw_block(body) or {}).get("generation") or []:
-        if read.get("stream_key") == "player_game_logs" and read.get("season"):
+        if (
+            read.get("stream_key") == "player_game_logs"
+            and read.get("freshness") != "unavailable"
+            and read.get("season")
+        ):
             return str(read["season"])
     return None
 
