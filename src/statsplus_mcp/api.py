@@ -19,6 +19,7 @@ from typing import Any, Protocol
 import httpx
 
 from statsplus_mcp.envutil import flag
+from statsplus_mcp.ops.access import note_authorized
 from statsplus_mcp.ops.call_log import note_backend_call
 
 ALLOWED_ENDPOINTS = frozenset(
@@ -36,18 +37,49 @@ ALLOWED_ENDPOINTS = frozenset(
         ("GET", "/injuries"),
         ("GET", "/on_off"),
         ("GET", "/injury_scenarios"),
+        ("GET", "/user/profile"),
         ("POST", "/user/targets/preview"),
     }
 )
+# Endpoints verified (statsplus-backend `require_auth`, which includes the waitlist refusal) to refuse a
+# waitlisted account. Only a 2xx from one of these vouches for the caller's account. Everything else
+# allowlisted is excluded on purpose: `/games/slate` is public and `/players` takes optional
+# authentication, so a waitlisted caller gets 200 from both. A new endpoint is ungated until checked.
+GATED_ENDPOINTS = frozenset(
+    {
+        ("GET", "/games/matchup"),
+        ("GET", "/games/game_logs"),
+        ("GET", "/games/rotation"),
+        ("GET", "/matchups/unscheduled"),
+        ("GET", "/user/targets/resolve"),
+        ("GET", "/user/targets/backtests"),
+        ("GET", "/user/targets/<id>/backtest"),
+        ("GET", "/teams/<tricode>/season-minutes"),
+        ("GET", "/injuries"),
+        ("GET", "/on_off"),
+        ("GET", "/injury_scenarios"),
+        ("GET", "/user/profile"),
+        ("POST", "/user/targets/preview"),
+    }
+)
+# The cheapest read behind that gate, for `confirm_access`: the caller's own profile row.
+ACCESS_PROBE = "/user/profile"
 _TEMPLATES = (
     (re.compile(r"/teams/[A-Z]{3}/season-minutes"), "/teams/<tricode>/season-minutes"),
     (re.compile(r"/user/targets/[1-9][0-9]*/backtest"), "/user/targets/<id>/backtest"),
 )
 
 
+def _template(path: str) -> str:
+    return next((t for pattern, t in _TEMPLATES if pattern.fullmatch(path)), path)
+
+
 def endpoint_allowed(method: str, path: str) -> bool:
-    template = next((t for pattern, t in _TEMPLATES if pattern.fullmatch(path)), path)
-    return "<" not in path and (method, template) in ALLOWED_ENDPOINTS
+    return "<" not in path and (method, _template(path)) in ALLOWED_ENDPOINTS
+
+
+def endpoint_gated(method: str, path: str) -> bool:
+    return (method, _template(path)) in GATED_ENDPOINTS
 
 
 Params = Sequence[tuple[str, str]]
@@ -173,6 +205,8 @@ class StatsPlusAPI:
             _, response = await self._send(method, path, params, body)
         if response.status_code >= 400:
             raise _api_error(response)
+        if endpoint_gated(method, path):
+            note_authorized()
         try:
             return response.json()
         except ValueError as error:
@@ -193,6 +227,20 @@ class StatsPlusAPI:
                 0, "network_error", f"CourtAI could not be reached ({type(error).__name__})."
             ) from error
         return token, response
+
+    async def confirm_access(self) -> None:
+        """Raise the backend's `APIError` unless it lets this caller's account in: one read of the
+        caller's own profile with their own token (`require_auth`, waitlist refusal included). Any
+        401/403 or other failure leaves the account unconfirmed. The one error that proves the gate
+        was passed is `resource_not_found` (404): the profile route takes no input, so it can only
+        come from the view, after authentication, when the account has no stored row."""
+
+        try:
+            await self.get(ACCESS_PROBE)
+        except APIError as error:
+            if error.status != 404 or error.code != "resource_not_found":
+                raise
+            note_authorized()
 
     # Typed helpers, one per allowlisted endpoint.
 
