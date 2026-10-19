@@ -221,6 +221,8 @@ async def test_the_login_page_names_the_app_asking_for_access(
         "It never edits or deletes anything in your account.</li>"
     ) in page.text
     assert "Read-only" not in page.text
+    assert '<a href="https://courtai.app/privacy">Privacy</a>' in page.text
+    assert '<a href="https://courtai.app/terms">Terms</a>' in page.text
 
 
 @pytest.mark.anyio
