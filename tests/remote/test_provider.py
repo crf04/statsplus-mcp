@@ -1018,3 +1018,232 @@ async def test_purge_expired_sweeps_stale_access_tokens(provider: StatsPlusAuthP
     )
 
     assert access_token.token not in provider._access_tokens
+
+
+def _authorize_params(state: str | None = "s") -> AuthorizationParams:
+    return AuthorizationParams(
+        state=state,
+        scopes=[SCOPE],
+        code_challenge=_pkce_pair()[1],
+        redirect_uri=AnyUrl(CLAUDE_AI_CALLBACK),
+        redirect_uri_provided_explicitly=True,
+        resource=RESOURCE_URL,
+    )
+
+
+@pytest.mark.anyio
+async def test_authorize_refuses_a_state_over_512_bytes(provider: StatsPlusAuthProvider) -> None:
+    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    with pytest.raises(AuthorizeError) as excinfo:
+        await provider.authorize(client, _authorize_params("é" * 257))  # 514 bytes
+    assert excinfo.value.error == "invalid_request"
+    assert len(provider._pending) == 0
+    await provider.authorize(client, _authorize_params("é" * 256))  # 512 bytes
+    assert len(provider._pending) == 1
+
+
+@pytest.mark.anyio
+async def test_one_client_keeps_at_most_20_pending_logins_evicting_its_oldest(
+    provider: StatsPlusAuthProvider,
+) -> None:
+    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    other = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    await provider.authorize(other, _authorize_params())
+    first_url = await provider.authorize(client, _authorize_params())
+    for _ in range(24):
+        await provider.authorize(client, _authorize_params())
+    assert sum(p.client_id == client.client_id for p in provider._pending.values()) == 20
+    assert sum(p.client_id == other.client_id for p in provider._pending.values()) == 1
+    with pytest.raises(LoginFlowError):
+        provider.pending_authorization(first_url.split("flow=")[1])
+
+
+@pytest.mark.anyio
+async def test_total_pending_logins_are_capped_at_2000(provider: StatsPlusAuthProvider) -> None:
+    for _ in range(100):
+        client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+        for _ in range(20):
+            await provider.authorize(client, _authorize_params())
+    assert len(provider._pending) == 2000
+    newcomer = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    with pytest.raises(AuthorizeError) as excinfo:
+        await provider.authorize(newcomer, _authorize_params())
+    assert excinfo.value.error == "temporarily_unavailable"
+    assert len(provider._pending) == 2000
+
+
+@pytest.mark.anyio
+async def test_the_same_refresh_token_presented_twice_succeeds_exactly_once(keypair) -> None:  # noqa: F811
+    """Both callers loaded the token while it was valid; the second reaches the exchange after
+    the first rotated it, so it must lose even though the grant now carries a fresh hash."""
+
+    provider = _build_provider(keypair)
+    client, tokens, first = await _signed_in(provider)
+    second = await provider.load_refresh_token(client, tokens.refresh_token)
+    assert second is not None
+
+    rotated = await provider.exchange_refresh_token(client, first, [SCOPE])
+    with pytest.raises(TokenError) as excinfo:
+        await provider.exchange_refresh_token(client, second, [SCOPE])
+    assert excinfo.value.error == "invalid_grant"
+    # The legitimate client's new token is still the live one.
+    assert await provider.load_refresh_token(client, rotated.refresh_token) is not None
+
+
+@pytest.mark.anyio
+async def test_concurrent_refreshes_with_one_token_yield_one_success(keypair) -> None:  # noqa: F811
+    import asyncio
+
+    provider = _build_provider(keypair)
+    client, tokens, first = await _signed_in(provider)
+    second = await provider.load_refresh_token(client, tokens.refresh_token)
+    results = await asyncio.gather(
+        provider.exchange_refresh_token(client, first, [SCOPE]),
+        provider.exchange_refresh_token(client, second, [SCOPE]),
+        return_exceptions=True,
+    )
+    assert sum(not isinstance(r, Exception) for r in results) == 1
+    assert sum(isinstance(r, TokenError) for r in results) == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("challenge", ["a" * 1_000_000, "a" * 42, "a" * 44, "a" * 42 + "+"])
+async def test_authorize_refuses_a_code_challenge_that_is_not_43_base64url_characters(
+    provider: StatsPlusAuthProvider, challenge: str
+) -> None:
+    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    params = _authorize_params().model_copy(update={"code_challenge": challenge})
+    with pytest.raises(AuthorizeError) as excinfo:
+        await provider.authorize(client, params)
+    assert excinfo.value.error == "invalid_request"
+    assert len(provider._pending) == 0
+
+
+@pytest.mark.anyio
+async def test_duplicate_scopes_are_collapsed_and_unknown_scopes_refused(
+    provider: StatsPlusAuthProvider,
+) -> None:
+    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    params = _authorize_params().model_copy(update={"scopes": [SCOPE] * 2000})
+    await provider.authorize(client, params)
+    assert [p.scopes for p in provider._pending.values()] == [[SCOPE]]
+    with pytest.raises(AuthorizeError) as excinfo:
+        await provider.authorize(client, params.model_copy(update={"scopes": [SCOPE, "admin"]}))
+    assert excinfo.value.error == "invalid_scope"
+
+
+@pytest.mark.anyio
+async def test_a_login_survives_20_more_authorizations_while_its_firebase_exchange_is_paused(keypair) -> None:  # noqa: F811
+    import asyncio
+
+    release = asyncio.Event()
+    entered = asyncio.Event()
+    inner = _default_firebase_handler
+
+    async def paused_handler(request: httpx.Request) -> httpx.Response:
+        entered.set()
+        await release.wait()
+        return inner(request)
+
+    grant_store = InMemoryGrantStore()
+    provider = _build_provider(keypair, grant_store=grant_store, firebase_handler=paused_handler)
+    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    flow_id = (await provider.authorize(client, _authorize_params("mine"))).split("flow=")[1]
+
+    login = asyncio.create_task(
+        provider.complete_login(
+            flow_id, id_token=_id_token(provider), firebase_refresh_token="firebase-refresh-token"
+        )
+    )
+    await entered.wait()
+    for _ in range(25):  # same public client_id: eviction would take the oldest flow
+        await provider.authorize(client, _authorize_params())
+    release.set()
+
+    redirect = await login
+    assert redirect.startswith(CLAUDE_AI_CALLBACK) and "state=mine" in redirect
+    assert len(provider._codes) == 1
+    # Single use: the flow cannot be completed again.
+    with pytest.raises(LoginFlowError):
+        provider.pending_authorization(flow_id)
+
+
+@pytest.mark.anyio
+async def test_a_failed_login_attempt_leaves_the_flow_retryable(provider: StatsPlusAuthProvider) -> None:
+    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    flow_id = (await provider.authorize(client, _authorize_params())).split("flow=")[1]
+    with pytest.raises(LoginFlowError):
+        await provider.complete_login(flow_id, id_token="not-a-jwt", firebase_refresh_token="r")
+    assert provider.pending_authorization(flow_id).flow_id == flow_id
+
+
+@pytest.mark.anyio
+async def test_a_failed_callback_cannot_push_either_pending_limit_past_its_cap(keypair) -> None:  # noqa: F811
+    import asyncio
+
+    release = asyncio.Event()
+    entered = asyncio.Event()
+
+    async def failing_handler(request: httpx.Request) -> httpx.Response:
+        entered.set()
+        await release.wait()
+        return httpx.Response(500)  # Firebase unavailable: the callback fails
+
+    provider = _build_provider(keypair, firebase_handler=failing_handler)
+    first = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    first_flow = (await provider.authorize(first, _authorize_params())).split("flow=")[1]
+    for _ in range(19):
+        await provider.authorize(first, _authorize_params())
+    for _ in range(99):  # 99 more clients x 20 flows: with the claimed flow, exactly 2,000
+        other = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+        for _ in range(20):
+            await provider.authorize(other, _authorize_params())
+
+    login = asyncio.create_task(
+        provider.complete_login(
+            first_flow, id_token=_id_token(provider), firebase_refresh_token="firebase-refresh-token"
+        )
+    )
+    await entered.wait()
+    # The claimed flow still counts: both limits are full, so a new sign-in is refused...
+    assert provider._in_flight() == 2000 and provider._in_flight(first.client_id) == 20
+    newcomer = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    with pytest.raises(AuthorizeError) as excinfo:
+        await provider.authorize(newcomer, _authorize_params())
+    assert excinfo.value.error == "temporarily_unavailable"
+    # ...and the claimed flow cannot be evicted by the same client's next authorization.
+    await provider.authorize(first, _authorize_params())
+    assert provider._in_flight(first.client_id) == 20
+
+    release.set()
+    with pytest.raises(LoginFlowError):
+        await login
+    # Its slot was held while it was away, so it comes back without making 21 or 2,001.
+    assert provider._in_flight(first.client_id) == 20
+    assert provider._in_flight() == 2000
+    assert first_flow in provider._pending
+
+
+@pytest.mark.anyio
+async def test_a_legacy_registration_with_a_huge_sole_redirect_uri_is_refused_at_authorize(
+    provider: StatsPlusAuthProvider,
+) -> None:
+    huge = AnyUrl("http://localhost/" + "x" * 1_000_000)
+    legacy = OAuthClientInformationFull(
+        client_id="legacy",
+        redirect_uris=[huge],
+        grant_types=["authorization_code", "refresh_token"],
+        response_types=["code"],
+        token_endpoint_auth_method="none",
+    )
+    await provider.client_store.put(legacy)  # stored before the DCR size cap existed
+    client = await provider.get_client("legacy")
+    assert client is not None
+    selected = client.validate_redirect_uri(None)  # the request omitted redirect_uri
+    params = _authorize_params().model_copy(
+        update={"redirect_uri": selected, "redirect_uri_provided_explicitly": False}
+    )
+    with pytest.raises(AuthorizeError) as excinfo:
+        await provider.authorize(client, params)
+    assert excinfo.value.error == "invalid_request"
+    assert len(provider._pending) == 0

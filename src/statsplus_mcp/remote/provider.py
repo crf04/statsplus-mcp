@@ -12,6 +12,7 @@ carries the viewer's Firebase `uid`.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -59,6 +60,23 @@ SCOPE = "statsplus.read"
 ACCESS_TOKEN_TTL = timedelta(hours=1)
 AUTH_CODE_TTL = timedelta(minutes=10)
 PENDING_FLOW_TTL = timedelta(minutes=10)
+
+# Bounds on what an unauthenticated caller can make this process or its database hold.
+# `state` is opaque to us and echoed back; real clients send 16-64 random characters.
+MAX_STATE_BYTES = 512
+# RFC 7636 S256: base64url of a 32-byte SHA-256 digest, unpadded, always 43 characters.
+CODE_CHALLENGE_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
+# Pending logins live in memory for PENDING_FLOW_TTL. A login holds one entry, so a client with
+# more than this many in flight is abandoning flows: its oldest are evicted. The total is a hard
+# ceiling (~2 KB each, about 4 MB); past it `/authorize` refuses until entries expire.
+MAX_PENDING_PER_CLIENT = 20
+MAX_PENDING_TOTAL = 2000
+# Dynamic Client Registration is open and its documents persist, so each is small. Real
+# registrations (Claude, ChatGPT, Grok Bot, Claude Code) are well under 1 KB.
+MAX_CLIENT_NAME_CHARS = 100
+MAX_REDIRECT_URIS = 5
+MAX_REDIRECT_URI_CHARS = 2048
+MAX_CLIENT_DOCUMENT_BYTES = 4096
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +171,10 @@ class StatsPlusAuthProvider(
         self._on_refresh_exchanged = on_refresh_exchanged
 
         self._pending: dict[str, PendingAuthorization] = {}
+        # Flows whose `/login/callback` is awaiting Firebase. They are out of `_pending` (so
+        # eviction cannot take them and a second callback cannot reuse them) but still count
+        # toward both caps.
+        self._claimed: dict[str, PendingAuthorization] = {}
         self._codes: dict[str, StatsPlusAuthorizationCode] = {}
         self._access_tokens: dict[str, StatsPlusAccessToken] = {}
 
@@ -162,6 +184,7 @@ class StatsPlusAuthProvider(
         return await self.client_store.get(client_id)
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
+        self._check_client_metadata_size(client_info)
         for uri in client_info.redirect_uris or []:
             if not redirect_allowed(uri):
                 raise RegistrationError(
@@ -172,6 +195,21 @@ class StatsPlusAuthProvider(
                 )
         await self.client_store.put(client_info)
 
+    @staticmethod
+    def _check_client_metadata_size(client_info: OAuthClientInformationFull) -> None:
+        def refuse(description: str) -> RegistrationError:
+            return RegistrationError(error="invalid_client_metadata", error_description=description)
+
+        if client_info.client_name is not None and len(client_info.client_name) > MAX_CLIENT_NAME_CHARS:
+            raise refuse(f"client_name is longer than {MAX_CLIENT_NAME_CHARS} characters")
+        uris = client_info.redirect_uris or []
+        if len(uris) > MAX_REDIRECT_URIS:
+            raise refuse(f"more than {MAX_REDIRECT_URIS} redirect_uris")
+        if any(len(str(uri)) > MAX_REDIRECT_URI_CHARS for uri in uris):
+            raise refuse(f"a redirect_uri is longer than {MAX_REDIRECT_URI_CHARS} characters")
+        if len(client_info.model_dump_json().encode()) > MAX_CLIENT_DOCUMENT_BYTES:
+            raise refuse(f"client metadata is larger than {MAX_CLIENT_DOCUMENT_BYTES} bytes")
+
     # -- /authorize -> our own /login -----------------------------------
 
     async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
@@ -181,7 +219,28 @@ class StatsPlusAuthProvider(
             raise AuthorizeError(
                 error="invalid_target", error_description=f"unknown resource {params.resource!r}"
             )
+        if params.state is not None and len(params.state.encode()) > MAX_STATE_BYTES:
+            raise AuthorizeError(
+                error="invalid_request", error_description=f"state is longer than {MAX_STATE_BYTES} bytes"
+            )
+        if not CODE_CHALLENGE_PATTERN.fullmatch(params.code_challenge):
+            raise AuthorizeError(
+                error="invalid_request", error_description="code_challenge must be 43 base64url characters"
+            )
+        # Every retained field is now bounded: state, challenge, scopes (only SCOPE exists, so
+        # at most one), and the redirect URI and resource, which must match registered values.
+        if len(str(params.redirect_uri)) > MAX_REDIRECT_URI_CHARS:
+            # Registrations made before the DCR size cap reload unvalidated, and an omitted
+            # redirect_uri selects the sole registered one.
+            raise AuthorizeError(
+                error="invalid_request",
+                error_description=f"redirect_uri is longer than {MAX_REDIRECT_URI_CHARS} characters",
+            )
+        scopes = list(dict.fromkeys(params.scopes or [SCOPE]))
+        if scopes != [SCOPE]:
+            raise AuthorizeError(error="invalid_scope", error_description=f"only {SCOPE} is supported")
         self._purge_expired()
+        self._make_room_for_pending(client.client_id)
         flow_id = new_token("flow")
         self._pending[flow_id] = PendingAuthorization(
             flow_id=flow_id,
@@ -190,11 +249,30 @@ class StatsPlusAuthProvider(
             redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly,
             code_challenge=params.code_challenge,
             state=params.state,
-            scopes=params.scopes or [SCOPE],
+            scopes=scopes,
             resource=params.resource,
             expires_at=self._clock() + PENDING_FLOW_TTL,
         )
         return f"{self.login_base_url}/login?flow={flow_id}"
+
+    def _in_flight(self, client_id: str | None = None) -> int:
+        flows = [*self._pending.values(), *self._claimed.values()]
+        return sum(1 for p in flows if client_id is None or p.client_id == client_id)
+
+    def _make_room_for_pending(self, client_id: str) -> None:
+        """Evicts this client's oldest unclaimed pending logins down to its cap, then refuses if
+        its cap (claimed flows included) or the process-wide ceiling is still reached. Dicts keep
+        insertion order, so the first match is the oldest."""
+
+        own = [flow_id for flow_id, pending in self._pending.items() if pending.client_id == client_id]
+        excess = self._in_flight(client_id) - MAX_PENDING_PER_CLIENT + 1
+        for flow_id in own[: max(0, excess)]:
+            del self._pending[flow_id]
+        if self._in_flight(client_id) >= MAX_PENDING_PER_CLIENT or self._in_flight() >= MAX_PENDING_TOTAL:
+            raise AuthorizeError(
+                error="temporarily_unavailable",
+                error_description="too many sign-ins are in progress; try again in a few minutes",
+            )
 
     def pending_authorization(self, flow_id: str) -> PendingAuthorization:
         pending = self._pending.get(flow_id)
@@ -210,7 +288,34 @@ class StatsPlusAuthProvider(
         `redirect_uri?code=...&state=...&iss=...` the login page should send the browser to
         next (`iss` is RFC 9207's authorization-response issuer, see `issuer_identification`)."""
 
+        # Claim the flow now: it is single-use, and once claimed neither admission eviction nor a
+        # second callback can remove it while the Firebase calls below are awaited. A failure
+        # before the grant exists puts it back so the user can retry the same sign-in link.
         pending = self.pending_authorization(flow_id)
+        del self._pending[flow_id]
+        self._claimed[flow_id] = pending
+        try:
+            return await self._complete_claimed_login(
+                pending, id_token=id_token, firebase_refresh_token=firebase_refresh_token
+            )
+        except BaseException:
+            # The claimed flow held its slot, so it normally fits again and the user can retry the
+            # same link. The check is a backstop: if the limits are somehow full, the flow is
+            # dropped (not reinserted over the cap) and the user starts sign-in over.
+            del self._claimed[flow_id]
+            if (
+                pending.expires_at >= self._clock()
+                and self._in_flight(pending.client_id) < MAX_PENDING_PER_CLIENT
+                and self._in_flight() < MAX_PENDING_TOTAL
+            ):
+                self._pending[flow_id] = pending
+            raise
+        finally:
+            self._claimed.pop(flow_id, None)
+
+    async def _complete_claimed_login(
+        self, pending: PendingAuthorization, *, id_token: str, firebase_refresh_token: str
+    ) -> str:
         try:
             claims = await verify_id_token(id_token, project_id=self.firebase_project_id, jwks=self.jwks)
         except FirebaseVerificationError as error:
@@ -250,7 +355,6 @@ class StatsPlusAuthProvider(
         )
 
         code = new_token("code")
-        del self._pending[flow_id]
         self._codes[code] = StatsPlusAuthorizationCode(
             code=code,
             scopes=pending.scopes,
@@ -325,10 +429,11 @@ class StatsPlusAuthProvider(
         grant = await self.grant_store.get(refresh_token.grant_id)
         if grant is None:
             raise TokenError(error="invalid_grant", error_description="grant no longer exists")
-        # Captured now, before the Firebase exchange and the rotation below: the compare-and-swap
-        # this hash drives at `rotate_refresh_token` is exactly what makes two concurrent refreshes
-        # presenting the same MCP refresh token unable to both succeed (LOW review round 3 finding).
-        presented_hash = grant.refresh_token_hash
+        # The hash of the token the caller presented, not the grant's current hash: the
+        # compare-and-swap this drives at `rotate_refresh_token` is what makes two concurrent
+        # refreshes presenting the same MCP refresh token unable to both succeed. Re-reading the
+        # grant's hash here would adopt a rotation a concurrent refresh already committed.
+        presented_hash = hash_refresh_token(refresh_token.token)
 
         # Confirm the underlying Firebase credential is still good, rather than only rolling
         # the MCP-issued refresh token: a viewer who disabled or deleted their Google account
