@@ -413,3 +413,16 @@ async def test_concurrent_tool_calls_do_not_leak_backend_call_counts_into_each_o
         # get_matchup makes exactly two backend calls (slate, then matchup) per call; not more,
         # which is what a leaked context would add from the concurrent sibling call.
         assert record["backend_calls"] == 2
+
+
+async def test_a_no_date_slate_never_serves_an_explicit_dates_cached_slate(call, transport):
+    cache = SharedCache(CacheSettings(today_ttl_seconds=120.0), clock=fixed_clock)
+    today = datetime.fromtimestamp(fixed_clock(), EASTERN).date().isoformat()
+    await call("get_slate", {"date": today}, cache=cache)
+    made = len(transport.requests)
+    await call("get_slate", {}, cache=cache)
+    # Same ET day, but the no-date read asks the backend for the next game day, so it is its own entry.
+    assert len(transport.requests) > made
+    assert [dict(r.url.params) for r in transport.requests if r.url.path == "/api/games/slate"][-1] == {
+        "fallback": "next_game_day"
+    }

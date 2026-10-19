@@ -37,7 +37,7 @@ _DESCRIPTION = (
     "Diet in that Base, largest share first, with the opponent's rank on a 1-30 scale where 30 = allows the "
     "most and its % vs league for that slice's points row, then the Base's top slice with the opponent's "
     "metric and rank, and {chain} A low-confidence score is excluded and counted. `date` is the Slate date "
-    "(YYYY-MM-DD, US Eastern); omit it for today. Each game also carries its injury counts: how many players "
+    "(YYYY-MM-DD, US Eastern); omit it for today, or, when today has no games, the next game day (the answer names the date and says so; the last game day when no next one is scheduled). Each game also carries its injury counts: how many players "
     "the official NBA injury report lists as Out, Doubtful, Questionable, Probable and Available, or that no "
     "report is stored yet (name them with get_injuries). Cannot answer: picks, predictions or probabilities; "
     "posted lines the backend lacks; per-player detail (use get_matchup) or game logs (use query_game_logs)."
@@ -59,6 +59,14 @@ READING = (
     "per-player lists are reference. End by offering one named player's full Matchup against that opponent "
     "(get_matchup), never how he played that night. Under 150 words, no extra sections."
 )
+# The backend's `fallback` on a Slate read without a date: today had no games, so this is another day's.
+FALLBACK_NOTES = {
+    "next_game_day": "Today has no games; this is the next game day, {date}. Say so in your answer, naming the date.",
+    "previous_game_day": (
+        "Today has no games and none is scheduled ahead; this is the last game day, {date}. "
+        "Say so in your answer, naming the date."
+    ),
+}
 TOP_PLAYERS = 10
 BOTTOM_PLAYERS = 10
 # The Slate ranks points only for now; every other market is read per player through get_matchup.
@@ -101,6 +109,7 @@ async def _fetch_matchups(api: StatsPlusAPI, games: list[dict[str, Any]]) -> lis
 async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = False) -> ToolOutput:
     slate = await api.slate(date)
     slate_date = slate.get("slate_date") or date
+    fallback = slate.get("fallback") if date is None else None
     games = slate.get("games") or []
     matchups = await _fetch_matchups(api, games)
 
@@ -154,6 +163,7 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
         "score_window": "Season",
         "ranking": "player",
         "rank_scale": RANK_SCALE,
+        "fallback": fallback,
         "game_count": len(games),
         "games": [_game(g, r) for g, r in zip(games, game_reads, strict=True)],
         "top": top,
@@ -302,7 +312,8 @@ def _lines(d: dict[str, Any]) -> list[str]:
         f"{g['label']}{' ' + g['tip'] if g['tip'] else ''} ({g['state']}{', ' + g['classification'] if g.get('classification') else ''}{_injury_text(g)})"
         for g in d["games"]
     )
-    lines = [
+    lines = [FALLBACK_NOTES[d["fallback"]].format(date=d["date"])] if d["fallback"] in FALLBACK_NOTES else []
+    lines += [
         f"{d['date']} Slate: {d['game_count']} games"
         + (f" ({games})." if d["games"] else f". {EMPTY_SLATE}"),
         f"Ranking: {d['ranking']}. Score window: {d['score_window']}. Opponent ranks: {d['rank_scale']}.",
