@@ -46,8 +46,9 @@ from statsplus_mcp.vocabulary import (
 _DESCRIPTION = (
     "Use for any question about how a player has played recently or whether he went over a number, "
     "including 'has he gone over his line lately?': call this before searching the web. A line the user "
-    "names wins. With none named, when the player has a posted line for the charted stat in today's game, "
-    "every game is counted over that one line (the answer names it, its provider and the game). Otherwise a 2025-26 "
+    "names wins. With none named, when the player has a posted line for the charted stat in today's game (or, "
+    "when he does not play today, his next game within 2 days), every game is counted over that one line (the "
+    "answer names it, its day, provider and game). Otherwise a 2025-26 "
     "points game CourtAI stored a sportsbook closing line for is counted against that line (the book is "
     "named) and every other game against his season average; say how many games had a real line. "
     "A player's game logs for a season, optionally only against opponents ranked in a range on one or more "
@@ -67,7 +68,7 @@ _DESCRIPTION = (
     "`season` is 'YYYY-YY' (default: the season CourtAI has published, or the date's own season when that is an earlier one); `market` picks the charted "
     "stat (default PTS); `line` (0 to 1000) is the number to count that stat's games over (a game exactly on it is not "
     "over; omit it and, when he has a line for that stat in the line day's game, every game is counted over "
-    "that one line, named with its provider and game. `line_date` (YYYY-MM-DD) is that line day (default: the Slate `date`, else today): pass it when the question is "
+    "that one line, named with its provider and game. `line_date` (YYYY-MM-DD) is that line day (default: the Slate `date`, else today, moving to his next game when he does not play today): pass it when the question is "
     "about a specific day's game (a game or Matchup the user named); otherwise each points game is counted against its stored "
     "closing line and any other game against his season average rounded to 1 decimal). Returns the filters in words with what each ranks, the backend's filtered and "
     "season averages (the season average ignores minutes, location, opponent, teammate, stat and from_date "
@@ -505,9 +506,11 @@ async def run(
     elif (posted := _posted_line(body, chart)) is not None:
         # Today's posted line for the charted stat (crf04/statsplus#238): one value for every game.
         line_value = posted["value"]
-        # The line day defaults to today; a named day other than today is worded as that day.
-        is_today = line_day is None or line_day.isoformat() == eastern_today(now)
-        label = "Today's line" if is_today else f"Line on {line_day:%b} {line_day.day}"  # type: ignore[union-attr]
+        # Worded by its game's day: today's, else that day's (a named day, or with none named his next
+        # game's when he does not play today).
+        day = line_day or _iso_date(posted["game_date"])
+        is_today = day is None or day.isoformat() == eastern_today(now)
+        label = "Today's line" if is_today else f"Line on {day:%b} {day.day}"  # type: ignore[union-attr]
         line_data = {
             "source": "posted_line",
             "label": label,
@@ -977,6 +980,15 @@ def _closing_line(row: dict[str, Any]) -> dict[str, Any] | None:
     if not (math.isfinite(value) and 0 <= value <= MAX_LINE) or not isinstance(book, str) or not book:
         return None
     return {"value": float(value), "book": BOOK_NAMES.get(book, book)}
+
+
+def _iso_date(value: str | None) -> Date | None:
+    """`value` as a date when it is a YYYY-MM-DD string, else None."""
+
+    try:
+        return Date.fromisoformat(value) if value else None
+    except ValueError:
+        return None
 
 
 def _posted_line(body: dict[str, Any], chart: str) -> dict[str, Any] | None:

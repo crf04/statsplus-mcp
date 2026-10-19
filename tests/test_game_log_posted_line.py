@@ -32,11 +32,11 @@ async def test_the_posted_line_beats_the_closing_lines_for_points(call):
         "label": "Today's line",
         "value": 27.5,
         "provider": "PrizePicks",
-        "game_date": "2026-10-21",
+        "game_date": "2026-09-24",
         "matchup": "DET vs CHA",
         "note": (
             "No line was named, so every game is counted over his PTS line. Today's line 27.5 (PrizePicks, "
-            "DET vs CHA on 2026-10-21); closing lines are not used."
+            "DET vs CHA on 2026-09-24); closing lines are not used."
         ),
     }
     disp = data["display"]
@@ -49,7 +49,7 @@ async def test_the_answer_names_todays_line_its_provider_and_the_game(call):
     result = await call("query_game_logs", PLAYER, via=posted())
     text = text_of(result)
     assert "line source posted_line" in text
-    assert "Today's line 27.5 (PrizePicks, DET vs CHA on 2026-10-21)" in text
+    assert "Today's line 27.5 (PrizePicks, DET vs CHA on 2026-09-24)" in text
     assert "PTS over the line 27.5 (posted_line) in 8/11 games (72.7%)" in text
     assert ", closing line " not in text
     assert missing_from_text(result.structured_content, text) == []
@@ -172,6 +172,15 @@ async def test_a_named_day_is_worded_as_that_day_with_the_books_name(call):
     data = result.structured_content
     assert (data["line"]["label"], data["line"]["provider"]) == ("Line on Apr 10", "DraftKings")
     assert "Line on Apr 10 27.5 (DraftKings, DET @ CHA on 2026-04-10)" in text_of(result)
+
+
+async def test_with_no_day_named_his_next_games_line_is_worded_as_that_day(call):
+    via = game_logs_with_closing(
+        posted_line={**POSTED_LINE, "game_date": "2026-09-25", "matchup": "DET @ CHA"}
+    )
+    result = await call("query_game_logs", PLAYER, via=via)
+    assert result.structured_content["line"]["label"] == "Line on Sep 25"
+    assert "Line on Sep 25 27.5 (PrizePicks, DET @ CHA on 2026-09-25)" in text_of(result)
 
 
 async def test_line_date_of_today_is_worded_as_todays_line(call):
