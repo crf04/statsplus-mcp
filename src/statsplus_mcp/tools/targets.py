@@ -32,7 +32,7 @@ DESCRIPTION = (
     "Slate: which Targets' opponents play that date, and which opposing players fit every Qualifier, with "
     "their Diet shares, the league average share and the opponent's rank on each Qualifier's slice (1-30, "
     "30 = allows the most). `date` is the Slate date (YYYY-MM-DD); omit it for today. Cannot answer: picks, "
-    "predictions or probabilities; creating or editing Targets (read-only). Each Target also shows its "
+    "predictions or probabilities; editing or deleting Targets (save a Draft with save_target; the web app edits and deletes). Each Target also shows its "
     "Conditions and stat preferences; its player-minutes Condition narrows Backtests only, not these Fits. "
     "Each Target also carries its Backtest over the 2025-26 default season (the web app's Targets figures for "
     "every stat-preference column: mean difference from each player's own season average, /36 and % columns "

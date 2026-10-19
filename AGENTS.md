@@ -2,9 +2,11 @@
 
 This repository is the StatsPlus MCP server. It answers Claude's questions about a
 Slate, a player's Matchup, his game logs, the user's Targets and their Backtests, and Draft Target
-Backtests. It reads only the
+Backtests. It reads the
 StatsPlus backend `/api` and turns those payloads into short, relabelled tool
-results. The server trims, sorts and relabels; it never computes a statistic.
+results. The server trims, sorts and relabels; it never computes a statistic. Its
+only writes are two creates, `save_target` and `save_filter_set`, each one item
+and only when the user asks (crf04/statsplus#255); nothing edits or deletes.
 
 ## Start here
 
@@ -30,7 +32,7 @@ simpler; ask for one only when a number would otherwise be wrong.
 
 | Path | Role |
 | --- | --- |
-| `src/statsplus_mcp/server.py` | Builds the `MCPServer`: the nine tools (eight with a `ui://` card; `get_injury_scenarios` has none, and `get_rotation`'s card shows one game only) and the `statsplus://vocabulary` resource. Its `call()` dispatch owns limits -> cache -> run -> log for every tool call, and passes the OAuth kwargs (`auth_server_provider`/`auth`/`auth_errors`/`auth_error_text`) through to `MCPServer` and the remote server |
+| `src/statsplus_mcp/server.py` | Builds the `MCPServer`: the nine read tools (eight with a `ui://` card; `get_injury_scenarios` has none, and `get_rotation`'s card shows one game only) and the two create-only tools `save_target` and `save_filter_set` (annotated `SAVE`, no card; every other tool is `READ_ONLY`) and the `statsplus://vocabulary` resource. Its `call()` dispatch owns limits -> cache -> run -> log for every tool call, and passes the OAuth kwargs (`auth_server_provider`/`auth`/`auth_errors`/`auth_error_text`) through to `MCPServer` and the remote server |
 | `src/statsplus_mcp/api.py` | The `/api` client, the endpoint allowlist and the backend error shape |
 | `src/statsplus_mcp/envutil.py` | The env-var parsers (`flag`, `required`, `env_int`, `env_float`) shared by `api.Settings`, `remote.settings.RemoteSettings` and `ops`' settings |
 | `src/statsplus_mcp/auth_local.py` | The owner's Firebase refresh token exchanged for a cached ID token (stdio) |
@@ -40,7 +42,7 @@ simpler; ask for one only when a number would otherwise be wrong.
 | `src/statsplus_mcp/resolve.py` | Game names and player names mapped to backend identities, or `needs_choice` |
 | `src/statsplus_mcp/results.py` | The `CallToolResult` wrapper: text always (with the as-of footer), `structuredContent` and card-only `_meta` (`ToolOutput.meta`) only for MCP Apps clients |
 | `src/statsplus_mcp/provenance.py` | The backend `provenance` block read from an `/api` body, the as-of footer rendered from it (crf04/statsplus#107), and the cards' one-line `data_age` (crf04/statsplus#155); freshness labels are the backend's, never computed here |
-| `src/statsplus_mcp/tools/` | One module per tool (`rotation.py` is `get_rotation`, crf04/statsplus#223, with its one-game view, crf04/statsplus#233), plus `matchup_reading.py`, shared by Slate and Matchup, and `backtest_record.py`, the web app's Backtest arithmetic (statsplus-frontend `statValues.js`/`TargetRecord.js`) and card record shared by `get_targets` and `backtest_draft_target` |
+| `src/statsplus_mcp/tools/` | One module per tool (`rotation.py` is `get_rotation`, crf04/statsplus#223, with its one-game view, crf04/statsplus#233), plus `save.py` (the two create-only tools: `save_target` shares `backtest.build_draft` with `backtest_draft_target`, and `save_filter_set` shares `game_logs._plan` and `_fetch` with `query_game_logs` and writes the query string in the web app's canonical order), `matchup_reading.py`, shared by Slate and Matchup, and `backtest_record.py`, the web app's Backtest arithmetic (statsplus-frontend `statValues.js`/`TargetRecord.js`) and card record shared by `get_targets` and `backtest_draft_target` |
 | `src/statsplus_mcp/cards/` | The Slate, Matchup and Game-log `ui://` cards (crf04/statsplus-mcp#2), the injury report card (`injuries.html`, crf04/statsplus#230), the one-game rotation card (`rotation.html`, crf04/statsplus#233: wider than 520 px the two teams side by side, at 520 px or narrower stacked with players under 10 minutes folded) and the Targets (`targets.html`, T2) and Backtest (`backtest.html`, B1) cards (crf04/statsplus#154): `shared.css` and `bridge.js` are inlined into each card at serve time, and `record.css`/`record.js` (the web app's Target record) into the Targets and Backtest cards |
 | `src/statsplus_mcp/ops/` | Per-uid limits (`limits.py`), the shared Slate/Matchup cache (`cache.py`), the per-uid access memo that gates every cache hit on the backend's account gate (`access.py`; a waitlisted caller is never served another caller's warmed result) and the structured tool-call log (`call_log.py`), wired into `server.py`'s dispatch (crf04/statsplus-mcp#4) |
 | `src/statsplus_mcp/remote/` | The remote (Streamable HTTP) server (crf04/statsplus-mcp#3): `app.py` builds it over `server.build_server`; `provider.py` is the OAuth authorization server (DCR, `/authorize` -> `/login`, the token endpoint); `request_limits.py` is the per-IP token-bucket limiter and body-size cap on `/register`, `/authorize`, `/login/callback` and `/token` (client IP = the right-most `X-Forwarded-For` entry, the one Railway's proxy appends); `issuer_identification.py` adds RFC 9207 issuer identification (the discovery flag and `iss` on `/authorize` redirects) to the SDK's own routes; `legacy_hosts.py` makes discovery on an earlier URL (`STATSPLUS_LEGACY_ISSUER_URLS`) name that URL's resource; `login.py` serves the Firebase sign-in page; `firebase.py` verifies ID tokens against Google's JWKS; `grants.py`/`postgres_grants.py` and `clients.py`/`postgres_clients.py` are the grant and DCR-client stores (`GrantStore`/`ClientStore`, each with an in-memory test impl and the Postgres one Railway runs); `token_provider.py` is the per-grant `TokenProvider` for `/api`; `crypto.py` encrypts/hashes what those stores hold at rest; `oauth_models.py`/`tokens.py`/`settings.py` are the SDK model subclasses, random-token generation and env-var configuration |
@@ -62,10 +64,11 @@ simpler; ask for one only when a number would otherwise be wrong.
   method and path: GET `/games/slate`, `/games/matchup`, `/games/game_logs`,
   `/games/rotation` (crf04/statsplus#223), `/matchups/unscheduled`, `/players`, `/user/targets/resolve`,
   `/user/targets/backtests` and `/user/targets/<id>/backtest` (an integer id; the saved-Target Backtests,
-  crf04/statsplus#154), `/teams/<tricode>/season-minutes` (the defender roster, and the name-to-id table `get_on_off` resolves players against), `/injuries` (the stored official injury report), `/injury_scenarios` (the Injury Scenarios built from it; the server relabels and counts, and never computes a shift or a flag) and `/on_off` (PBPStats on/off splits; ids are NBA person ids that never reach a result) and the one POST,
-  `/user/targets/preview`, which backtests a Draft Target and writes nothing
-  (crf04/statsplus#103). `StatsPlusAPI` refuses any other method or path before
-  it sends a request.
+  crf04/statsplus#154), `/teams/<tricode>/season-minutes` (the defender roster, and the name-to-id table `get_on_off` resolves players against), `/injuries` (the stored official injury report), `/injury_scenarios` (the Injury Scenarios built from it; the server relabels and counts, and never computes a shift or a flag) and `/on_off` (PBPStats on/off splits; ids are NBA person ids that never reach a result) and three POSTs: `/user/targets/preview`, which backtests a Draft Target and writes nothing
+  (crf04/statsplus#103), and the two creates `/user/targets` (`save_target`) and `/user/saved-filter-sets`
+  (`save_filter_set`), the only writes (crf04/statsplus#255): one item per call, only when the user asks, never
+  an edit or a delete, and both in `GATED_ENDPOINTS`. `StatsPlusAPI` refuses any other method or path before
+  it sends a request; a test pins the POST set and refuses PUT, PATCH and DELETE on both routes.
 - **One rank direction.** Ranks run 1-30, where 30 = allows the most (1 = allows the
   fewest), the backend's Matchup and Targets scale and the web app's (crf04/statsplus#121,
   which reversed #91's 1 = allows the most). Matchup ranks pass through unchanged. A

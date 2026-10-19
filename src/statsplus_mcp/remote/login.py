@@ -121,7 +121,7 @@ _FOOT = """</main>
 _SIGN_IN = """<h1>{heading}</h1>
 <p class="lede">{lede}</p>
 <ul>
-<li>Read-only: it can see your CourtAI data but can't change anything in your account.</li>
+<li>It can read your CourtAI data, and save Targets and Saved Filter Sets when you ask. It never edits or deletes anything in your account.</li>
 <li>Use the Google account you sign in to CourtAI with.</li>
 <li>You can disconnect CourtAI at any time from {host_settings}.</li>
 </ul>

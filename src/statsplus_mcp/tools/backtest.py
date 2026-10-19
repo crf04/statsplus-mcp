@@ -8,6 +8,7 @@ picker reads.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from difflib import get_close_matches
 from typing import Annotated, Any, Literal, get_args
 
@@ -49,8 +50,8 @@ DESCRIPTION = (
     "and averages throughout and says nothing about today's players. To tune a Draft, call again with one "
     "thing changed. Per-game "
     "rows are drawn on the card only, never in the text; use query_game_logs for them. Cannot answer: picks, predictions or "
-    "probabilities; creating, editing or saving Targets; sweeping or ranking many Drafts (one Draft per "
-    "call)."
+    "probabilities; editing or deleting Targets; sweeping or ranking many Drafts (one Draft per "
+    "call). This only reads: to keep a Draft, call save_target, and only when the user asks."
 )
 
 Comparator = Literal["at_or_above", "at_or_below"]
@@ -121,7 +122,19 @@ def with_per_36(columns: list[str]) -> list[str]:
 _DEFENDER_WORDS = {"under": "under", "at_least": "at least"}
 
 
-async def run(
+@dataclass
+class DraftBody:
+    """The Draft Target as the backend takes it, and what the words around it need."""
+
+    body: dict[str, Any]
+    tricode: str
+    defender_name: str | None
+    roster: dict[str, Any]
+    columns: list[str] | None  # with each column's twin, as sent
+    graded_by: str | None
+
+
+async def build_draft(
     api: StatsPlusAPI,
     *,
     opponent: str,
@@ -133,7 +146,11 @@ async def run(
     columns: list[str] | None = None,
     graded_by: str | None = None,
     season: str | None = None,
-) -> ToolOutput:
+) -> DraftBody | ToolOutput:
+    """The one Draft-building path, shared by `backtest_draft_target` (preview) and `save_target`
+    (create): validates the inputs, resolves the opponent and the defender, and builds the body the
+    backend reads, or returns what to say instead."""
+
     for name, value in (("from_date", from_date), ("to_date", to_date)):
         if not valid_date(value):
             return _error(f"{name} must be YYYY-MM-DD, got {value!r}.", name)
@@ -173,6 +190,38 @@ async def run(
     pinned = season or roster.get("season")
     if pinned:
         draft["season"] = pinned
+    return DraftBody(draft, tricode, defender_name, roster, columns, graded_by)
+
+
+async def run(
+    api: StatsPlusAPI,
+    *,
+    opponent: str,
+    qualifiers: list[ShotZoneQualifier | PlayTypeQualifier | ShotTypeQualifier | AssistLocationQualifier],
+    defender: Defender | None = None,
+    from_date: str | None = None,
+    to_date: str | None = None,
+    player_minutes: int | None = None,
+    columns: list[str] | None = None,
+    graded_by: str | None = None,
+    season: str | None = None,
+) -> ToolOutput:
+    built = await build_draft(
+        api,
+        opponent=opponent,
+        qualifiers=qualifiers,
+        defender=defender,
+        from_date=from_date,
+        to_date=to_date,
+        player_minutes=player_minutes,
+        columns=columns,
+        graded_by=graded_by,
+        season=season,
+    )
+    if isinstance(built, ToolOutput):
+        return built
+    draft, defender_name, roster = built.body, built.defender_name, built.roster
+    columns, graded_by = built.columns, built.graded_by
     body = await api.target_preview(draft)
     if not season and roster.get("season") == body.get("season") and roster.get("season_reason"):
         body = {**body, "season_reason": roster["season_reason"]}

@@ -1,11 +1,13 @@
-"""The StatsPlus /api client: allowlisted, read-only, authenticated.
+"""The StatsPlus /api client: allowlisted, authenticated, and create-only for writes.
 
-Only the read endpoints the MCP needs can be called, each with its own method.
-Any other method or path raises `EndpointNotAllowed` before a request is built,
-so no tool can reach a write, admin or unrelated route even by mistake. The one
-POST, `/user/targets/preview`, backtests a Draft Target and writes nothing
-(crf04/statsplus#103). The two saved-Target Backtest reads (`/user/targets/backtests` and
-`/user/targets/<id>/backtest`) serve `get_targets` (crf04/statsplus#154). `/games/rotation` serves `get_rotation` (crf04/statsplus#223).
+Only the endpoints the MCP needs can be called, each with its own method. Any other method or path
+raises `EndpointNotAllowed` before a request is built, so no tool can reach an edit, a delete, or an
+admin or unrelated route even by mistake. Three POSTs are allowed: `/user/targets/preview` backtests a
+Draft Target and writes nothing (crf04/statsplus#103), and the two creates `/user/targets` and
+`/user/saved-filter-sets` save one Target or one Saved Filter Set when the user asks
+(crf04/statsplus#255); nothing edits or deletes either. The two saved-Target Backtest reads
+(`/user/targets/backtests` and `/user/targets/<id>/backtest`) serve `get_targets` (crf04/statsplus#154).
+`/games/rotation` serves `get_rotation` (crf04/statsplus#223).
 """
 
 from __future__ import annotations
@@ -39,6 +41,8 @@ ALLOWED_ENDPOINTS = frozenset(
         ("GET", "/injury_scenarios"),
         ("GET", "/user/profile"),
         ("POST", "/user/targets/preview"),
+        ("POST", "/user/targets"),
+        ("POST", "/user/saved-filter-sets"),
     }
 )
 # Endpoints verified (statsplus-backend `require_auth`, which includes the waitlist refusal) to refuse a
@@ -60,6 +64,8 @@ GATED_ENDPOINTS = frozenset(
         ("GET", "/injury_scenarios"),
         ("GET", "/user/profile"),
         ("POST", "/user/targets/preview"),
+        ("POST", "/user/targets"),
+        ("POST", "/user/saved-filter-sets"),
     }
 )
 # The cheapest read behind that gate, for `confirm_access`: the caller's own profile row.
@@ -313,6 +319,17 @@ class StatsPlusAPI:
 
     async def target_preview(self, draft: dict[str, Any]) -> dict[str, Any]:
         return await self.post("/user/targets/preview", draft)
+
+    async def create_target(self, draft: dict[str, Any]) -> dict[str, Any]:
+        """Save one Target (`POST /user/targets`): a write, reached only through `save_target`."""
+
+        return await self.post("/user/targets", draft)
+
+    async def create_saved_filter_set(self, name: str, query_string: str) -> dict[str, Any]:
+        """Save one Saved Filter Set (`POST /user/saved-filter-sets`): a write, reached only through
+        `save_filter_set`."""
+
+        return await self.post("/user/saved-filter-sets", {"name": name, "query_string": query_string})
 
 
 def _api_error(response: httpx.Response) -> APIError:

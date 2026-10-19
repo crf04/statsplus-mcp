@@ -643,7 +643,10 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         " every Qualifier is a **Fit**.",
         "- **Market**: a stat category such as PTS, REB, AST, 3PM, or a combo such as PRA.",
         "- **Draft Target**: an unsaved Target (opponent, Qualifiers, optional Conditions) whose Backtest"
-        " backtest_draft_target reads; nothing is saved.",
+        " backtest_draft_target reads; the Backtest saves nothing. save_target saves a Draft as a Target, only"
+        " when the user asks.",
+        "- **Saved Filter Set**: a named set of game-log filters that opens in the web app's Log Workspace."
+        " save_filter_set saves one, only when the user asks; it holds no market, line, line date or Slate date.",
         "- **Backtest**: a Target's season against its opponent: every player who faced the opponent that"
         " season and meets every Qualifier on his season Diet shares, his games against it and his mean"
         " difference from his own season average in each stat column.",
@@ -705,8 +708,9 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         "- Injuries on the Slate: only a scheduled game's Matchup carries the official NBA injury report.",
         "- Opponent ranks as of a past date: game-log opponent ranks use the whole season as of today.",
         "- Each game's opponent rank: the backend does not report it.",
-        "- Creating, editing or saving Targets, or sweeping and ranking many Draft Targets: a Backtest reads one"
-        " Draft per call and saves nothing.",
+        "- Editing or deleting Targets or Saved Filter Sets: the connector only creates them (save_target,"
+        " save_filter_set, one per call, only when the user asks); the web app edits and deletes.",
+        "- Sweeping and ranking many Draft Targets: a Backtest reads one Draft per call and saves nothing.",
     ]
     return "\n".join(lines) + "\n"
 

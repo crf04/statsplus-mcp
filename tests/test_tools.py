@@ -197,6 +197,8 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
         "get_on_off",
         "get_injury_scenarios",
         "get_rotation",
+        "save_target",
+        "save_filter_set",
     }
     for tool in tools:
         assert "Cannot answer" in tool.description
@@ -204,11 +206,13 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
             assert "bottom 10" in tool.description
             assert "only when the user asks about unfavourable matchups" in tool.description
         assert "picks" in tool.description and "probabilities" in tool.description
-        assert tool.annotations.read_only_hint is True
+        # Only the two creates write (crf04/statsplus#255); test_save.py pins their annotations.
+        assert tool.annotations.read_only_hint is (tool.name not in ("save_target", "save_filter_set"))
         # A Backtest covers a season and on/off splits a season, not a Slate date (crf04/statsplus#103: no
         # `date` argument). get_rotation takes one only to name a game (`game` + `date`, crf04/statsplus#233).
+        # A saved Target or Filter Set is timeless: neither takes a Slate date.
         assert ("date" in tool.input_schema["properties"]) is (
-            tool.name not in ("backtest_draft_target", "get_on_off")
+            tool.name not in ("backtest_draft_target", "get_on_off", "save_target", "save_filter_set")
         )
 
 
@@ -1838,7 +1842,13 @@ async def test_a_game_with_no_date_off_the_slate_retries_as_unscheduled(call):
 
 async def test_the_date_argument_says_not_to_guess_a_future_game(server_for, transport):
     for tool in await server_for(transport).list_tools():
-        if tool.name in ("backtest_draft_target", "get_on_off", "get_rotation"):
+        if tool.name in (
+            "backtest_draft_target",
+            "get_on_off",
+            "get_rotation",
+            "save_target",
+            "save_filter_set",
+        ):
             continue
         date = tool.input_schema["properties"]["date"]["description"]
         assert "ask the user which date" in date and "never guess" in date, tool.name

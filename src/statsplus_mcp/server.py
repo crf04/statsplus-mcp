@@ -1,4 +1,5 @@
-"""Builds the StatsPlus `MCPServer`: nine read tools and the vocabulary resource.
+"""Builds the StatsPlus `MCPServer`: nine read tools, the create-only `save_target` and
+`save_filter_set` (crf04/statsplus#255), and the vocabulary resource.
 
 SDK traps from crf04/statsplus#79:
 - `MCPServer(extensions=[apps])` reads the Apps extension at construction, so a
@@ -56,6 +57,7 @@ from statsplus_mcp.tools import (
     matchup,
     on_off,
     rotation,
+    save,
     slate,
     targets,
 )
@@ -173,6 +175,101 @@ MatchupDateArg = Annotated[
 READ_ONLY = ToolAnnotations(
     read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )
+
+# The two create-only tools (crf04/statsplus#255): they write one item to the user's account when asked,
+# and never edit or delete.
+SAVE = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True
+)
+
+# A Draft Target's inputs, shared by backtest_draft_target and save_target.
+DraftOpponent = Annotated[str, Field(description="The Draft's opponent, e.g. 'OKC' or 'Thunder'.")]
+DraftQualifiers = Annotated[
+    list[backtest.Qualifier],
+    Field(
+        min_length=1,
+        max_length=10,
+        description="1-10 Qualifiers; a player must meet every one on his season Diet shares.",
+    ),
+]
+DraftDefender = Annotated[
+    backtest.Defender | None,
+    Field(description="Condition: keep only the opponent's games by one of its players' minutes."),
+]
+DraftFromDate = Annotated[
+    str | None, Field(description="Condition: keep the opponent's games on or after YYYY-MM-DD.")
+]
+DraftToDate = Annotated[
+    str | None, Field(description="Condition: keep the opponent's games on or before YYYY-MM-DD.")
+]
+DraftPlayerMinutes = Annotated[
+    int | None,
+    Field(ge=0, le=48, description="Condition: keep only a player's games of more than N minutes."),
+]
+DraftColumns = Annotated[
+    list[StatColumn] | None,
+    Field(
+        min_length=1,
+        description="Stat columns to report; each comes with its raw or /36 twin (PTS -> PTS, PTS/36). "
+        "Omit for the Qualifiers' defaults.",
+    ),
+]
+DraftGradedBy = Annotated[
+    StatColumn | None,
+    Field(description="The column players are ordered by; one of `columns`. Default: the first."),
+]
+DraftSeason = Annotated[
+    backtest.Season | None,
+    Field(
+        description="'2025-26' or '2026-27'; no other season is available. Omit for the 2025-26 "
+        "default season. A past season says nothing about today's players.",
+    ),
+]
+
+# The game-log filters a Saved Filter Set can hold, shared by query_game_logs and save_filter_set.
+LogPlayer = Annotated[str, Field(description="Player name, e.g. 'Cade Cunningham'.")]
+LogVs = Annotated[
+    list[game_logs.VsFilter] | None,
+    Field(
+        description="Opponent filters; each keeps opponents ranked low..high (30 = allows the most) "
+        "on a readable `filter` label, or on a Defense Sheet `row` when a Matchup driver carries one."
+    ),
+]
+LogLastN = Annotated[int | None, Field(ge=1, le=82, description="Keep only his last N games.")]
+LogSeason = Annotated[str | None, Field(description="Season as 'YYYY-YY', e.g. '2025-26'.")]
+LogLocation = Annotated[game_logs.Location | None, Field(description="Keep only his 'home' or 'away' games.")]
+LogOpponent = Annotated[
+    str | None,
+    Field(description="Keep only games against this one NBA team, by tricode (e.g. 'OKC')."),
+]
+# `with` is a Python keyword, so the parameter is `with_` and the tool's property is `with`.
+LogWith = Annotated[
+    list[str] | None,
+    Field(
+        alias="with",
+        description="Teammate names; keep only games where every one of them also appeared in the "
+        "game for his team (game-level, not on-court).",
+    ),
+]
+LogWithout = Annotated[
+    list[str] | None,
+    Field(
+        description="Teammate names; drop games where any of them appeared in the game for his "
+        "team (game-level, not on-court)."
+    ),
+]
+LogStats = Annotated[
+    list[game_logs.StatFilter] | None,
+    Field(
+        description="Ranges on his own stat line; keep only games where every one holds, e.g. "
+        "[{stat: 'PTS', min: 30}] = 30+ points. Inclusive; FG_PCT is a 0-1 fraction; USG% is PBPStats usage on a 0-100 scale."
+    ),
+]
+LogFromDate = Annotated[str | None, Field(description="Keep only his games on or after YYYY-MM-DD.")]
+LogToDate = Annotated[
+    str | None,
+    Field(description="Keep only his games on or before YYYY-MM-DD; the season averages stop there too."),
+]
 
 CARDS_DIR = Path(__file__).parent / "cards"
 # The Targets and Backtest cards set their tricodes in Barlow Condensed, the web app's display face,
@@ -467,61 +564,23 @@ def build_server(
         )
 
     async def query_game_logs(
-        player: Annotated[str, Field(description="Player name, e.g. 'Cade Cunningham'.")],
+        player: LogPlayer,
         ctx: Context,
-        vs: Annotated[
-            list[game_logs.VsFilter] | None,
-            Field(
-                description="Opponent filters; each keeps opponents ranked low..high (30 = allows the most) "
-                "on a readable `filter` label, or on a Defense Sheet `row` when a Matchup driver carries one."
-            ),
-        ] = None,
-        last_n: Annotated[int | None, Field(ge=1, le=82, description="Keep only his last N games.")] = None,
-        season: Annotated[str | None, Field(description="Season as 'YYYY-YY', e.g. '2025-26'.")] = None,
+        vs: LogVs = None,
+        last_n: LogLastN = None,
+        season: LogSeason = None,
         date: DateArg = None,
         market: Annotated[
             game_logs.Market, Field(description="The stat the question is about (charted). Default PTS.")
         ] = "PTS",
         minutes: game_logs.MinutesRange | None = None,
-        location: Annotated[
-            game_logs.Location | None, Field(description="Keep only his 'home' or 'away' games.")
-        ] = None,
-        opponent: Annotated[
-            str | None,
-            Field(description="Keep only games against this one NBA team, by tricode (e.g. 'OKC')."),
-        ] = None,
-        # `with` is a Python keyword, so the parameter is `with_` and the tool's property is `with`.
-        with_: Annotated[
-            list[str] | None,
-            Field(
-                alias="with",
-                description="Teammate names; keep only games where every one of them also appeared in the "
-                "game for his team (game-level, not on-court).",
-            ),
-        ] = None,
-        without: Annotated[
-            list[str] | None,
-            Field(
-                description="Teammate names; drop games where any of them appeared in the game for his "
-                "team (game-level, not on-court)."
-            ),
-        ] = None,
-        stats: Annotated[
-            list[game_logs.StatFilter] | None,
-            Field(
-                description="Ranges on his own stat line; keep only games where every one holds, e.g. "
-                "[{stat: 'PTS', min: 30}] = 30+ points. Inclusive; FG_PCT is a 0-1 fraction; USG% is PBPStats usage on a 0-100 scale."
-            ),
-        ] = None,
-        from_date: Annotated[
-            str | None, Field(description="Keep only his games on or after YYYY-MM-DD.")
-        ] = None,
-        to_date: Annotated[
-            str | None,
-            Field(
-                description="Keep only his games on or before YYYY-MM-DD; the season averages stop there too."
-            ),
-        ] = None,
+        location: LogLocation = None,
+        opponent: LogOpponent = None,
+        with_: LogWith = None,
+        without: LogWithout = None,
+        stats: LogStats = None,
+        from_date: LogFromDate = None,
+        to_date: LogToDate = None,
         line: Annotated[
             float | None,
             Field(
@@ -612,50 +671,17 @@ def build_server(
 
     async def backtest_draft_target(
         ctx: Context,
-        opponent: Annotated[str, Field(description="The Draft's opponent, e.g. 'OKC' or 'Thunder'.")],
-        qualifiers: Annotated[
-            list[backtest.Qualifier],
-            Field(
-                min_length=1,
-                max_length=10,
-                description="1-10 Qualifiers; a player must meet every one on his season Diet shares.",
-            ),
-        ],
-        defender: Annotated[
-            backtest.Defender | None,
-            Field(description="Condition: keep only the opponent's games by one of its players' minutes."),
-        ] = None,
-        from_date: Annotated[
-            str | None, Field(description="Condition: keep the opponent's games on or after YYYY-MM-DD.")
-        ] = None,
-        to_date: Annotated[
-            str | None, Field(description="Condition: keep the opponent's games on or before YYYY-MM-DD.")
-        ] = None,
-        player_minutes: Annotated[
-            int | None,
-            Field(ge=0, le=48, description="Condition: keep only a player's games of more than N minutes."),
-        ] = None,
-        columns: Annotated[
-            list[StatColumn] | None,
-            Field(
-                min_length=1,
-                description="Stat columns to report; each comes with its raw or /36 twin (PTS -> PTS, PTS/36). "
-                "Omit for the Qualifiers' defaults.",
-            ),
-        ] = None,
-        graded_by: Annotated[
-            StatColumn | None,
-            Field(description="The column players are ordered by; one of `columns`. Default: the first."),
-        ] = None,
-        season: Annotated[
-            backtest.Season | None,
-            Field(
-                description="'2025-26' or '2026-27'; no other season is available. Omit for the 2025-26 "
-                "default season. A past season says nothing about today's players.",
-            ),
-        ] = None,
+        opponent: DraftOpponent,
+        qualifiers: DraftQualifiers,
+        defender: DraftDefender = None,
+        from_date: DraftFromDate = None,
+        to_date: DraftToDate = None,
+        player_minutes: DraftPlayerMinutes = None,
+        columns: DraftColumns = None,
+        graded_by: DraftGradedBy = None,
+        season: DraftSeason = None,
     ) -> CallToolResult:
-        # Per-user and uncached, like the Lab's previews; nothing is saved.
+        # Per-user and uncached, like the Lab's previews; nothing is saved (`save_target` saves).
         async def work() -> ToolOutput:
             return await backtest.run(
                 await api(),
@@ -687,6 +713,135 @@ def build_server(
             },
             work=work,
         )
+
+    async def save_target(
+        ctx: Context,
+        opponent: DraftOpponent,
+        qualifiers: DraftQualifiers,
+        defender: DraftDefender = None,
+        from_date: DraftFromDate = None,
+        to_date: DraftToDate = None,
+        player_minutes: DraftPlayerMinutes = None,
+        columns: DraftColumns = None,
+        graded_by: DraftGradedBy = None,
+        season: DraftSeason = None,
+        note: Annotated[
+            str | None,
+            Field(
+                max_length=save.MAX_NOTE,
+                description=f"A note kept with the Target, up to {save.MAX_NOTE} characters.",
+            ),
+        ] = None,
+    ) -> CallToolResult:
+        # A write, per-user and uncached: the one create of a Target, only when the user asks.
+        async def work() -> ToolOutput:
+            return await save.save_target(
+                await api(),
+                opponent=opponent,
+                qualifiers=qualifiers,
+                defender=defender,
+                from_date=from_date,
+                to_date=to_date,
+                player_minutes=player_minutes,
+                columns=columns,
+                graded_by=graded_by,
+                season=season,
+                note=note,
+            )
+
+        return await call(
+            ctx,
+            None,
+            tool="save_target",
+            arguments={
+                "opponent": opponent,
+                "qualifiers": [q.model_dump() for q in qualifiers],
+                "defender": defender.model_dump() if defender else None,
+                "from_date": from_date,
+                "to_date": to_date,
+                "player_minutes": player_minutes,
+                "columns": columns,
+                "graded_by": graded_by,
+                "season": season,
+                "note_chars": len(note) if note else None,  # free text stays out of the log
+            },
+            work=work,
+        )
+
+    async def save_filter_set(
+        ctx: Context,
+        name: Annotated[
+            str,
+            Field(
+                min_length=1,
+                max_length=save.MAX_NAME,
+                description=f"The Filter Set's name, 1-{save.MAX_NAME} characters; unique in the account.",
+            ),
+        ],
+        player: LogPlayer,
+        season: LogSeason = None,
+        last_n: LogLastN = None,
+        from_date: LogFromDate = None,
+        to_date: LogToDate = None,
+        vs: LogVs = None,
+        minutes: game_logs.MinutesRange | None = None,
+        location: LogLocation = None,
+        opponent: LogOpponent = None,
+        stats: LogStats = None,
+        with_: LogWith = None,
+        without: LogWithout = None,
+    ) -> CallToolResult:
+        # A write, per-user and uncached: the one create of a Saved Filter Set, only when the user asks.
+        async def work() -> ToolOutput:
+            return await save.save_filter_set(
+                await api(),
+                name=name,
+                player=player,
+                vs=vs,
+                last_n=last_n,
+                season=season,
+                minutes=minutes,
+                location=location,
+                opponent=opponent,
+                with_=with_,
+                without=without,
+                stats=stats,
+                from_date=from_date,
+                to_date=to_date,
+                sheet_filters=sheet_filters,
+                today=today,
+            )
+
+        return await call(
+            ctx,
+            None,
+            tool="save_filter_set",
+            arguments={
+                "name": name,
+                "player": player,
+                "season": season,
+                "last_n": last_n,
+                "from_date": from_date,
+                "to_date": to_date,
+                "vs": vs,
+                "minutes": minutes,
+                "location": location,
+                "opponent": opponent,
+                "stats": stats,
+                "with": with_,
+                "without": without,
+            },
+            work=work,
+        )
+
+    # The SDK calls a tool with each argument under its alias (see query_game_logs).
+    save_filter_set_impl = save_filter_set
+
+    @functools.wraps(save_filter_set_impl)
+    async def save_filter_set(*args: Any, **kwargs: Any) -> CallToolResult:
+        if "with" in kwargs:
+            kwargs["with_"] = kwargs.pop("with")
+        return await save_filter_set_impl(*args, **kwargs)
 
     async def get_rotation(
         ctx: Context,
@@ -884,6 +1039,13 @@ def build_server(
         description=injury_scenarios.DESCRIPTION,
         annotations=READ_ONLY,
     )(get_injury_scenarios)
+
+    # The two creates have no card either; the only tools that are not read-only (crf04/statsplus#255).
+    for fn, name, title, description in (
+        (save_target, "save_target", "Save a Target", save.TARGET_DESCRIPTION),
+        (save_filter_set, "save_filter_set", "Save a Filter Set", save.FILTER_SET_DESCRIPTION),
+    ):
+        server.tool(name=name, title=title, description=description, annotations=SAVE)(fn)
 
     @server.resource(
         "statsplus://vocabulary",

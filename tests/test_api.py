@@ -8,6 +8,8 @@ import pytest
 
 from fixture_api import FixtureTransport, StaticTokens, make_api
 from statsplus_mcp.api import (
+    ALLOWED_ENDPOINTS,
+    GATED_ENDPOINTS,
     APIError,
     ConfigurationError,
     EndpointNotAllowed,
@@ -64,6 +66,8 @@ async def test_allowlist_refuses_other_paths_before_any_request(path):
         ("GET", "/teams/OKC/season-minutes"),
         ("GET", "/user/profile"),
         ("POST", "/user/targets/preview"),
+        ("POST", "/user/targets"),
+        ("POST", "/user/saved-filter-sets"),
     ],
 )
 async def test_each_allowlisted_endpoint_reaches_the_backend_with_its_method(method, path):
@@ -79,9 +83,11 @@ async def test_each_allowlisted_endpoint_reaches_the_backend_with_its_method(met
 @pytest.mark.parametrize(
     "path",
     [
-        "/user/targets",
+        "/user/targets/",
         "/user/targets/7",
         "/user/targets/7/backtest",
+        "/user/saved-filter-sets/",
+        "/user/saved-filter-sets/7",
         "/user/targets/preview/",
         "/user/targets/resolve",
         "/games/slate",
@@ -124,6 +130,57 @@ async def test_allowlist_checks_the_method_with_the_path(method, path):
     with pytest.raises(EndpointNotAllowed):
         await api._request(method, path)
     assert transport.requests == []
+
+
+def test_the_allowlisted_posts_are_exactly_the_preview_and_the_two_creates():
+    posts = {path for method, path in ALLOWED_ENDPOINTS if method == "POST"}
+    gated_posts = {path for method, path in GATED_ENDPOINTS if method == "POST"}
+
+    assert posts == {"/user/targets/preview", "/user/targets", "/user/saved-filter-sets"}
+    assert gated_posts == posts
+    # Nothing else writes: no PUT, PATCH or DELETE on any route.
+    assert {method for method, _ in ALLOWED_ENDPOINTS} == {"GET", "POST"}
+
+
+@pytest.mark.parametrize("method", ["PUT", "PATCH", "DELETE"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/user/targets",
+        "/user/targets/7",
+        "/user/saved-filter-sets",
+        "/user/saved-filter-sets/7",
+    ],
+)
+async def test_the_two_creates_cannot_be_edited_or_deleted(method, path):
+    transport = FixtureTransport()
+    api = make_api(transport)
+    with pytest.raises(EndpointNotAllowed):
+        await api._request(method, path, body={"name": "x"})
+    assert transport.requests == []
+
+
+async def test_the_creates_send_their_json_bodies_with_the_bearer_token():
+    transport = FixtureTransport()
+    api = make_api(transport)
+    with contextlib.suppress(APIError):  # the fixture backend has no create routes; reaching it is under test
+        await api.create_target({"opponent": "OKC", "qualifiers": []})
+    with contextlib.suppress(APIError):
+        await api.create_saved_filter_set("Brunson vs rim D", "player_name=Jalen+Brunson")
+    assert [(r.method, str(r.url), r.headers["Authorization"], r.content) for r in transport.requests] == [
+        (
+            "POST",
+            "https://statsplus.test/api/user/targets",
+            "Bearer test-id-token",
+            b'{"opponent":"OKC","qualifiers":[]}',
+        ),
+        (
+            "POST",
+            "https://statsplus.test/api/user/saved-filter-sets",
+            "Bearer test-id-token",
+            b'{"name":"Brunson vs rim D","query_string":"player_name=Jalen+Brunson"}',
+        ),
+    ]
 
 
 async def test_the_preview_post_sends_its_json_body_with_the_bearer_token():
