@@ -11,6 +11,7 @@ carries the viewer's Firebase `uid`.
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -47,15 +48,30 @@ CHATGPT_CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
 # Grok Bot's custom-connector callback (its agents run on Cursor's backend).
 GROK_BOT_CALLBACK = "https://www.cursor.com/agents/mcp/oauth/callback"
 HTTPS_CALLBACKS = frozenset({CLAUDE_AI_CALLBACK, CHATGPT_CALLBACK, GROK_BOT_CALLBACK})
+# The name `/login` shows for the app asking for access; a loopback redirect has none.
+CALLBACK_APP_NAMES = {
+    CLAUDE_AI_CALLBACK: "Claude",
+    CHATGPT_CALLBACK: "ChatGPT",
+    GROK_BOT_CALLBACK: "Grok Bot",
+}
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
 SCOPE = "statsplus.read"
 ACCESS_TOKEN_TTL = timedelta(hours=1)
 AUTH_CODE_TTL = timedelta(minutes=10)
 PENDING_FLOW_TTL = timedelta(minutes=10)
 
+logger = logging.getLogger(__name__)
+
+# `LoginFlowError` text reaches the sign-in page as is, so it never names a token or an
+# exception; the cause is logged instead.
+_START_AGAIN = "Go back to the app you were connecting and start again."
+_NOT_VERIFIED = "We couldn't confirm your Google sign-in. Please try again."
+_GOOGLE_UNAVAILABLE = "Google sign-in is temporarily unavailable. Please try again in a minute."
+
 
 class LoginFlowError(RuntimeError):
-    """A `/login` or `/login/callback` request could not be completed."""
+    """A `/login` or `/login/callback` request could not be completed. The message is shown
+    to the person signing in."""
 
 
 @dataclass(frozen=True)
@@ -71,6 +87,10 @@ class PendingAuthorization:
     scopes: list[str]
     resource: str | None
     expires_at: datetime
+
+    @property
+    def app_name(self) -> str | None:
+        return CALLBACK_APP_NAMES.get(str(self.redirect_uri))
 
 
 def redirect_allowed(uri: AnyUrl) -> bool:
@@ -179,10 +199,10 @@ class StatsPlusAuthProvider(
     def pending_authorization(self, flow_id: str) -> PendingAuthorization:
         pending = self._pending.get(flow_id)
         if pending is None:
-            raise LoginFlowError("This sign-in link was already used or has expired. Start over in Claude.")
+            raise LoginFlowError(f"This sign-in link was already used or has expired. {_START_AGAIN}")
         if pending.expires_at < self._clock():
             del self._pending[flow_id]
-            raise LoginFlowError("This sign-in link has expired. Start over in Claude.")
+            raise LoginFlowError(f"This sign-in link has expired. {_START_AGAIN}")
         return pending
 
     async def complete_login(self, flow_id: str, *, id_token: str, firebase_refresh_token: str) -> str:
@@ -194,7 +214,8 @@ class StatsPlusAuthProvider(
         try:
             claims = await verify_id_token(id_token, project_id=self.firebase_project_id, jwks=self.jwks)
         except FirebaseVerificationError as error:
-            raise LoginFlowError(f"Google sign-in could not be verified: {error}") from error
+            logger.warning("login: %s", error)
+            raise LoginFlowError(_NOT_VERIFIED) from error
         uid = claims["uid"]
 
         # The posted `firebase_refresh_token` is never itself authenticated (it did not come
@@ -206,15 +227,14 @@ class StatsPlusAuthProvider(
                 firebase_refresh_token, api_key=self.firebase_api_key, client=self._firebase_http_client
             )
         except ExchangeRefused as error:
-            raise LoginFlowError(
-                "Google sign-in could not be verified: the refresh token was refused."
-            ) from error
+            logger.warning("login: the Firebase refresh token was refused")
+            raise LoginFlowError(_NOT_VERIFIED) from error
         except ExchangeUnavailable as error:
-            raise LoginFlowError(f"Google sign-in could not be verified: {error}") from error
+            logger.warning("login: Firebase token exchange unavailable: %s", error)
+            raise LoginFlowError(_GOOGLE_UNAVAILABLE) from error
         if exchanged.user_id != uid:
-            raise LoginFlowError(
-                "Google sign-in could not be verified: the refresh token does not belong to the signed-in account."
-            )
+            logger.warning("login: the posted refresh token belongs to a different account than the ID token")
+            raise LoginFlowError(_NOT_VERIFIED)
 
         initial_refresh_token = new_token("mrt")
         now = self._clock()

@@ -30,7 +30,7 @@ from mcp.server.apps import Apps, ResourceCsp, client_supports_apps
 from mcp.server.auth.provider import OAuthAuthorizationServerProvider
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
-from mcp_types import CallToolResult, ToolAnnotations
+from mcp_types import CallToolResult, Icon, ToolAnnotations
 from pydantic import Field
 
 from statsplus_mcp.api import (
@@ -176,6 +176,11 @@ CARDS_DIR = Path(__file__).parent / "cards"
 # The Targets and Backtest cards set their tricodes in Barlow Condensed, the web app's display face,
 # from Google Fonts: a card resource must declare those origins for the host's CSP to allow them, and
 # without them the card falls back to 'Arial Narrow' (crf04/statsplus#154).
+# The web app's own brand mark (statsplus-frontend public/), shown by clients that list a connector's icon.
+ICONS = [
+    Icon(src="https://courtai.app/logo512.png", mime_type="image/png", sizes=["512x512"]),
+    Icon(src="https://courtai.app/logo.svg", mime_type="image/svg+xml", sizes=["any"]),
+]
 FONT_CSP = ResourceCsp(resource_domains=["https://fonts.googleapis.com", "https://fonts.gstatic.com"])
 FONT_CARDS = ("targets", "backtest")
 
@@ -851,6 +856,9 @@ def build_server(
     # extension's tools at construction (crf04/statsplus#79).
     server = MCPServer(
         "CourtAI",
+        title="CourtAI",
+        website_url="https://courtai.app",
+        icons=ICONS,
         instructions=instructions(sheet_filters, hide_data_age),
         extensions=[apps],
         auth_server_provider=auth_server_provider,
