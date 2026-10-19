@@ -62,6 +62,7 @@ async def test_allowlist_refuses_other_paths_before_any_request(path):
         ("GET", "/user/targets/backtests"),
         ("GET", "/user/targets/7/backtest"),
         ("GET", "/teams/OKC/season-minutes"),
+        ("GET", "/user/profile"),
         ("POST", "/user/targets/preview"),
     ],
 )

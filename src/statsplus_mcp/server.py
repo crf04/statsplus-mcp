@@ -42,6 +42,7 @@ from statsplus_mcp.api import (
     StatsPlusAPI,
 )
 from statsplus_mcp.auth_local import AuthError, FirebaseTokenProvider
+from statsplus_mcp.ops.access import reset_authorized, was_authorized
 from statsplus_mcp.ops.cache import CacheKey, SharedCache, eastern_today, normalize_key_text
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
 from statsplus_mcp.ops.limits import RateLimiter, caller_uid, limit_reached_output
@@ -292,6 +293,7 @@ def build_server(
         uid = caller_uid()
         started = time.perf_counter()
         reset_backend_calls()
+        reset_authorized()
 
         def log(*, response_size: int, cache_hit: bool, outcome: str) -> None:
             log_call(
@@ -319,6 +321,11 @@ def build_server(
                 outcome = "limit"
                 output = limit_reached_output(decision)
             elif cache_key is not None and (hit := cache.get(cache_key)) is not None:
+                # The cache is shared, the backend's answer is not: serve a hit only to an account
+                # the backend lets in (a waitlisted caller gets what the cold path gives them).
+                if not cache.access.allowed(uid):
+                    await (await api()).confirm_access()
+                    cache.access.grant(uid)
                 cache_hit = True
                 output = hit
             else:
@@ -336,6 +343,8 @@ def build_server(
             error_text = str(error)
         except APIError as error:
             outcome = "error"
+            if error.code == "waitlisted":
+                cache.access.revoke(uid)
             error_text = f"CourtAI returned an error ({error.status} {error.code}): {error.message}"
             if error.code == "season_unavailable":
                 error_text = backtest.season_unavailable_text(error)
@@ -347,6 +356,8 @@ def build_server(
         else:
             if output.error:
                 outcome = "error"
+            if was_authorized():
+                cache.access.grant(uid)
 
         if output is None:
             result = error_result(error_text or "CourtAI error.")

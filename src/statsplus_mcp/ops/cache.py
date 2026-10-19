@@ -7,6 +7,9 @@ the cache for everyone, which removes most of `get_slate`'s per-game fan-out
 correction or a revocation reaches it within that hour (crf04/statsplus#107; keying on the
 Generation would cost a backend round trip per hit). Today's date can still change during the
 day, so it is held only briefly (env TTL).
+The backend gates those results on the caller's account (signed in, not waitlisted), which a hit
+would otherwise skip: `access` is the per-uid memo `server.py` consults before serving one
+(`ops/access.py`). The cache and its memo live and are injected together.
 `get_targets` and `query_game_logs` are per-user and are never put in this cache;
 `server.py` only ever calls `get`/`set` for the two shared tools.
 
@@ -29,6 +32,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from statsplus_mcp.envutil import env_float, env_int
+from statsplus_mcp.ops.access import AccessMemo
 from statsplus_mcp.results import ToolOutput
 
 # The Slate date convention (README.md, AGENTS.md): YYYY-MM-DD in US Eastern.
@@ -89,6 +93,7 @@ class SharedCache:
         # set over the cap evicts from the front (the least recently touched entry).
         self._entries: OrderedDict[CacheKey, _Entry] = OrderedDict()
         self._lock = threading.Lock()
+        self.access = AccessMemo(clock=clock)
 
     def resolve_date(self, date: str | None) -> str:
         """A cache key must name a concrete date: `None` ("today") is resolved eagerly, against

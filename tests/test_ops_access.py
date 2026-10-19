@@ -1,0 +1,228 @@
+"""The shared Slate/Matchup cache is served only to an account the backend lets in: a waitlisted
+caller must not read what another caller's call warmed (the backend refuses them with 403
+`waitlisted` on a cold cache)."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+
+import httpx
+import pytest
+from mcp import Client
+from mcp.server.auth.middleware.auth_context import auth_context_var
+from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+from mcp.server.auth.provider import AccessToken
+
+from fixture_api import NOW, TODAY, FixtureTransport
+from statsplus_mcp.api import Settings, StatsPlusAPI
+from statsplus_mcp.ops.access import DEFAULT_ACCESS_TTL_SECONDS
+from statsplus_mcp.ops.cache import SharedCache
+from statsplus_mcp.ops.limits import caller_uid
+from statsplus_mcp.server import build_server
+
+pytestmark = pytest.mark.anyio
+
+DATE = "2026-04-10"
+WAIT_TEXT = (
+    "Your CourtAI account is on the beta waitlist: The beta is full right now. "
+    "You're on the waitlist and we'll let you in soon."
+)
+DATA_PATHS = ("/api/games/slate", "/api/games/matchup", "/api/matchups/unscheduled")
+PROBE_PATH = "/api/user/profile"
+WAITLISTED = {"user-b"}
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+class FakeAccessToken(AccessToken):
+    uid: str
+
+
+class UidTokens:
+    """Each caller's own bearer token, named after the uid the request context carries."""
+
+    async def token(self) -> str:
+        return f"token-{caller_uid()}"
+
+    def invalidate(self, token: str) -> None:
+        pass
+
+
+def gate(request: httpx.Request) -> httpx.Response | None:
+    """The backend's `require_auth`: every gated route refuses a waitlisted account's token."""
+
+    if request.headers["Authorization"].removeprefix("Bearer token-") in WAITLISTED:
+        return httpx.Response(
+            403,
+            json={
+                "error": {
+                    "code": "waitlisted",
+                    "message": "The beta is full right now. You're on the waitlist and we'll let you in soon.",
+                }
+            },
+        )
+    return None  # fall through to the fixture
+
+
+@contextmanager
+def signed_in_as(uid: str):
+    reset = auth_context_var.set(
+        AuthenticatedUser(FakeAccessToken(token="t", client_id="c", scopes=[], uid=uid))
+    )
+    try:
+        yield
+    finally:
+        auth_context_var.reset(reset)
+
+
+class Backend:
+    def __init__(self, clock=NOW.timestamp):
+        self.transport = FixtureTransport(
+            {
+                # The real backend serves /games/slate publicly (no require_auth), so it is not gated here.
+                "/games/matchup": gate,
+                "/matchups/unscheduled": gate,
+                "/user/profile": gate,
+                "/teams/OKC/season-minutes": gate,
+            }
+        )
+        self.cache = SharedCache(clock=clock)
+        api = StatsPlusAPI(Settings(base_url="https://statsplus.test"), UidTokens(), transport=self.transport)
+        self.server = build_server(lambda: api, today=lambda: TODAY, clock=clock, cache=self.cache)
+
+    async def call(self, uid: str, tool: str = "get_slate", arguments: dict | None = None):
+        with signed_in_as(uid):
+            async with Client(self.server) as client:
+                return await client.call_tool(tool, arguments or {"date": DATE})
+
+    def paths(self) -> list[str]:
+        return [request.url.path for request in self.transport.requests]
+
+    def data_requests(self) -> int:
+        return sum(path in DATA_PATHS for path in self.paths())
+
+
+async def test_a_waitlisted_caller_is_not_served_what_another_caller_warmed():
+    backend = Backend()
+    warm = await backend.call("user-a")
+    assert not warm.is_error and "Slate" in warm.content[0].text
+    data_requests = backend.data_requests()
+
+    refused = await backend.call("user-b")
+
+    assert refused.is_error
+    assert refused.content[0].text == WAIT_TEXT  # the cold path's own answer
+    assert backend.data_requests() == data_requests  # nothing was served or fetched for B
+
+
+async def test_a_waitlisted_caller_gets_the_same_answer_cold_and_warm():
+    cold = await Backend().call("user-b")
+    backend = Backend()
+    await backend.call("user-a")
+    warm = await backend.call("user-b")
+    assert (warm.is_error, warm.content[0].text) == (cold.is_error, cold.content[0].text) == (True, WAIT_TEXT)
+
+
+async def test_the_matchup_cache_is_gated_too():
+    backend = Backend()
+    arguments = {"game": "DET @ CHA", "date": DATE}
+    warm = await backend.call("user-a", "get_matchup", arguments)
+    assert not warm.is_error
+
+    refused = await backend.call("user-b", "get_matchup", arguments)
+
+    assert (refused.is_error, refused.content[0].text) == (True, WAIT_TEXT)
+
+
+async def test_an_allowed_caller_after_a_warm_up_is_a_hit_with_no_data_requests():
+    backend = Backend()
+    await backend.call("user-a")
+    data_requests = backend.data_requests()
+
+    hit = await backend.call("user-c")
+
+    assert not hit.is_error and "Slate" in hit.content[0].text
+    assert backend.data_requests() == data_requests
+    assert backend.paths().count(PROBE_PATH) == 1  # the one cheap check, with C's own token
+    assert backend.transport.requests[-1].headers["Authorization"] == "Bearer token-user-c"
+
+
+async def test_a_caller_with_a_fresh_backend_answer_is_not_asked_again():
+    backend = Backend()
+    await backend.call("user-a")
+    await backend.call("user-a")
+    await backend.call("user-a")
+    assert PROBE_PATH not in backend.paths()  # A's own successful slate call vouched for A
+
+
+async def test_the_memo_expires_and_the_account_is_checked_again():
+    now = [NOW.timestamp()]
+    backend = Backend(clock=lambda: now[0])
+    await backend.call("user-a")
+    await backend.call("user-c")  # probed once, then memoised
+    await backend.call("user-c")
+    assert backend.paths().count(PROBE_PATH) == 1
+
+    now[0] += DEFAULT_ACCESS_TTL_SECONDS + 1  # past the memo, well inside the past-date cache hour
+    await backend.call("user-c")
+    assert backend.paths().count(PROBE_PATH) == 2
+
+
+async def test_an_account_waitlisted_after_being_memoised_is_refused_at_the_next_check():
+    now = [NOW.timestamp()]
+    backend = Backend(clock=lambda: now[0])
+    await backend.call("user-a")
+    await backend.call("user-c")
+    WAITLISTED.add("user-c")
+    try:
+        now[0] += DEFAULT_ACCESS_TTL_SECONDS + 1
+        refused = await backend.call("user-c")
+    finally:
+        WAITLISTED.discard("user-c")
+    assert (refused.is_error, refused.content[0].text) == (True, WAIT_TEXT)
+
+
+async def test_an_unconfirmed_account_is_not_served_when_the_check_fails():
+    backend = Backend()
+    await backend.call("user-a")
+    backend.transport.overrides["/user/profile"] = lambda request: httpx.Response(
+        503, json={"error": {"code": "service_unavailable", "message": "down"}}
+    )
+
+    refused = await backend.call("user-c")
+
+    assert refused.is_error and "Slate" not in refused.content[0].text
+
+
+async def test_a_waitlisted_caller_cannot_vouch_for_themselves_with_the_public_slate():
+    """get_matchup for a game that does not exist fetches only the public Slate, which a waitlisted
+    account may read; that 200 must not memoise access to what another caller warmed."""
+
+    backend = Backend()
+    await backend.call("user-a")
+    await backend.call("user-a", "get_matchup", {"game": "DET @ CHA", "date": DATE})
+
+    await backend.call("user-b", "get_matchup", {"game": "XXX @ YYY", "date": DATE})
+    refused = await backend.call("user-b")
+
+    assert (refused.is_error, refused.content[0].text) == (True, WAIT_TEXT)
+
+
+@pytest.mark.parametrize(
+    "status, code",
+    [(403, "forbidden"), (401, "unauthorized"), (503, "season_unavailable"), (500, "internal_error")],
+)
+async def test_any_other_refusal_of_the_check_leaves_the_account_unconfirmed(status, code):
+    backend = Backend()
+    await backend.call("user-a")
+    backend.transport.overrides["/user/profile"] = lambda request: httpx.Response(
+        status, json={"error": {"code": code, "message": "no"}}
+    )
+
+    refused = await backend.call("user-c")
+
+    assert refused.is_error and "Slate" not in refused.content[0].text
+    assert backend.paths().count(PROBE_PATH) >= 1
