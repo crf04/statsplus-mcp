@@ -7,7 +7,8 @@ import json
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport
+from fixture_api import FixtureTransport, load
+from parity import missing_from_text
 from statsplus_mcp.tools.save import canonical_query_string
 
 pytestmark = pytest.mark.anyio
@@ -101,6 +102,10 @@ def saving(path: str, status: int, body: dict) -> FixtureTransport:
 
 def refusal(status: int, code: str, message: str) -> dict:
     return {"error": {"code": code, "message": message}}
+
+
+def saved_response():
+    return lambda request: httpx.Response(201, json=saved_set())
 
 
 def saved_set(name: str = "Cade vs bigs") -> dict:
@@ -349,18 +354,131 @@ async def test_an_ambiguous_player_asks_which_one_and_saves_nothing(call, transp
     assert creates(via, "/api/user/saved-filter-sets") == []
 
 
-async def test_a_name_that_is_only_close_to_a_player_is_not_saved(call, transport):
-    via = saving("/user/saved-filter-sets", 201, saved_set())
+async def test_a_name_the_backend_only_matched_closely_is_saved_as_typed_and_says_so(call, transport):
+    via = saving("/user/saved-filter-sets", 201, saved_set("Typo"))
 
     result = await call("save_filter_set", {"name": "Typo", "player": "Cade Cunninham"}, via=via)
 
     assert not result.is_error
-    assert result.structured_content["saved"] is False
-    assert text_of(result) == (
-        "A Saved Filter Set needs exact CourtAI names, and these are not names in the CourtAI player list: "
-        "'Cade Cunninham'; nothing was saved."
+    # The backend resolved the typed name for the read, and resolves it the same way when it is replayed.
+    assert creates(via, "/api/user/saved-filter-sets") == [
+        {"name": "Typo", "query_string": "player_name=Cade+Cunninham"}
+    ]
+    assert text_of(result).splitlines()[2:] == [
+        "Limit: CourtAI matched this name itself; these logs may be for the closest catalog name. "
+        '"Cade Cunninham" is not a name in the CourtAI player list.',
+        "Limit: A Saved Filter Set holds filters only: not the charted market, a line, a line date or a Slate "
+        "date. Open the link in the Log Workspace; there is no link for one set.",
+        "Did you mean: Cade Cunningham?",
+    ]
+    assert result.structured_content["suggestions"] == ["Cade Cunningham"]
+
+
+async def test_a_player_missing_from_the_current_player_list_still_saves(call, transport):
+    # /players lists only the current season's Diet players; the backend still resolves the name.
+    only_duren = lambda request: httpx.Response(200, json=["Jalen Duren"])  # noqa: E731
+    via = FixtureTransport({"/players": only_duren, "/user/saved-filter-sets": saved_response()})
+
+    read = await call("query_game_logs", {"player": "Cade Cunningham", "season": "2025-26"}, via=via)
+    result = await call(
+        "save_filter_set", {"name": "Old", "player": "Cade Cunningham", "season": "2025-26"}, via=via
+    )
+
+    assert len(read.structured_content["games"]) == 11
+    assert not result.is_error
+    assert result.structured_content["saved"] is True
+    assert creates(via, "/api/user/saved-filter-sets") == [
+        {"name": "Old", "query_string": "player_name=Cade+Cunningham&season_filter=2025-26"}
+    ]
+
+
+async def test_a_response_that_names_no_player_is_not_saved(call, transport):
+    nobody = {k: v for k, v in load("game-logs-cade-cunningham.json").items() if k != "player_id"}
+    via = FixtureTransport(
+        {
+            "/games/game_logs": lambda request: httpx.Response(200, json=nobody),
+            "/user/saved-filter-sets": saved_response(),
+        }
+    )
+
+    result = await call("save_filter_set", {"name": "Nobody", "player": "Cade Cunningham"}, via=via)
+
+    assert (
+        text_of(result)
+        == 'CourtAI returned no player for "Cade Cunningham" in the current season, so nothing was saved.'
     )
     assert creates(via, "/api/user/saved-filter-sets") == []
+
+
+async def test_repeated_ranges_on_one_stat_are_saved_as_their_intersection(call, transport):
+    stats = [{"stat": "PTS", "min": 20}, {"stat": "PTS", "max": 35}, {"stat": "3PM", "min": 2}]
+    arguments = {"name": "Mid scorer", "player": "Cade Cunningham", "stats": stats}
+    via = saving("/user/saved-filter-sets", 201, saved_set("Mid scorer"))
+
+    result = await call("save_filter_set", arguments, via=via)
+    read = FixtureTransport()
+    await call("query_game_logs", {"player": "Cade Cunningham", "stats": stats}, via=read)
+
+    assert creates(via, "/api/user/saved-filter-sets") == [
+        {
+            "name": "Mid scorer",
+            "query_string": "player_name=Cade+Cunningham"
+            "&self_filters%5BFG3M%5D=2%2C999&self_filters%5BPTS%5D=20%2C35",
+        }
+    ]
+    assert "PTS 20 to 35 (inclusive); 3PM 2 or more" in text_of(result)
+    # The read sends both PTS ranges, which the backend applies together: the same 20 to 35.
+    assert sorted(v for k, v in read.game_log_params()[0] if k == "self_filters[PTS]") == ["0,35", "20,999"]
+
+
+async def test_ranges_on_one_stat_that_cannot_overlap_are_not_saved(call, transport):
+    stats = [{"stat": "PTS", "min": 30}, {"stat": "PTS", "max": 20}]
+    via = saving("/user/saved-filter-sets", 201, saved_set())
+
+    result = await call(
+        "save_filter_set", {"name": "None", "player": "Cade Cunningham", "stats": stats}, via=via
+    )
+
+    assert (
+        text_of(result)
+        == "No game can satisfy PTS 30 or more and PTS 20 or fewer together, so nothing was saved."
+    )
+    assert via.requests == []
+
+
+async def test_the_saves_state_in_text_every_value_they_return(call, transport):
+    target = await call("save_target", TARGET_ARGUMENTS, via=saving("/user/targets", 201, SAVED_TARGET))
+    filter_set = await call(
+        "save_filter_set", SET_ARGUMENTS, via=saving("/user/saved-filter-sets", 201, saved_set())
+    )
+    typo = await call(
+        "save_filter_set",
+        {"name": "Typo", "player": "Cade Cunninham"},
+        via=saving("/user/saved-filter-sets", 201, saved_set("Typo")),
+    )
+    refused = await call(
+        "save_target",
+        {"opponent": "OKC", "qualifiers": [CORNER_3]},
+        via=saving(
+            "/user/targets",
+            409,
+            refusal(409, "operation_conflict", "An account may hold at most 50 targets."),
+        ),
+    )
+
+    for result in (target, filter_set, typo, refused):
+        assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_the_call_log_records_the_note_length_never_the_note(call, transport, capsys):
+    await call("save_target", TARGET_ARGUMENTS, via=saving("/user/targets", 201, SAVED_TARGET))
+
+    logged = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    assert len(logged) == 1
+    assert logged[0]["tool"] == "save_target"
+    assert logged[0]["arguments"]["note_chars"] == 17
+    assert "note" not in logged[0]["arguments"]
+    assert "Watch the corner" not in json.dumps(logged[0])
 
 
 async def test_an_empty_or_overlong_name_is_refused_before_any_request(call, transport):

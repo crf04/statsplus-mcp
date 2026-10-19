@@ -46,8 +46,8 @@ FILTER_SET_DESCRIPTION = (
     "`opponent`, `stats`, `with` and `without` as query_game_logs. A Filter Set cannot hold the charted "
     "market, a line, a line date or a Slate date: if the user asked for one, say what it cannot keep and "
     "save only when they agree. It never applies the Slate-day cutoff, so the set is timeless. A player or "
-    "teammate name that is ambiguous returns `needs_choice`, and one that is not exactly a CourtAI name "
-    "saves nothing. Returns the name, the filters in words and a link, https://courtai.app/?<filters>: "
+    "teammate name that is ambiguous returns `needs_choice`; one that is only a close match is saved as "
+    "typed and said so. Repeated ranges on one stat are saved as their intersection. Returns the name, the filters in words and a link, https://courtai.app/?<filters>: "
     "open it in the Log Workspace (there is no link for one set). Say so when a Filter Set by that name "
     "exists or the account holds the maximum 100: nothing is saved then. Cannot answer: picks, "
     "predictions or probabilities; editing or deleting Filter Sets (the web app does that); saving more "
@@ -57,39 +57,33 @@ FILTER_SET_DESCRIPTION = (
 # The backend's 409 `operation_conflict` messages (statsplus-backend), each in the MCP's words.
 _TARGET_CONFLICTS = {
     "A target for that opponent already has those qualifiers.": (
-        "duplicate_target",
-        "You already have a Target for {opponent} with these Qualifiers; nothing new was saved.",
+        "You already have a Target for {opponent} with these Qualifiers; nothing new was saved."
     ),
     "An account may hold at most 50 targets.": (
-        "target_cap",
-        "Your account holds the maximum 50 Targets; delete one in the web app to save another.",
+        "Your account holds the maximum 50 Targets; delete one in the web app to save another."
     ),
 }
 _FILTER_SET_CONFLICTS = {
     "A saved filter set with that name already exists.": (
-        "name_taken",
-        'A Saved Filter Set named "{name}" already exists; pick another name.',
+        'A Saved Filter Set named "{name}" already exists; pick another name.'
     ),
-    "An account may hold at most 100 saved filter sets.": (
-        "filter_set_cap",
-        "Your account holds the maximum 100 Saved Filter Sets.",
-    ),
+    "An account may hold at most 100 saved filter sets.": "Your account holds the maximum 100 Saved Filter Sets.",
 }
 
 
-def _not_saved(reason: str, sentence: str) -> ToolOutput:
-    return ToolOutput({"saved": False, "reason": reason, "limits": [sentence]}, [sentence])
+def _not_saved(sentence: str) -> ToolOutput:
+    return ToolOutput({"saved": False, "limits": [sentence]}, [sentence])
 
 
-def _refused(error: APIError, conflicts: dict[str, tuple[str, str]], **words: str) -> ToolOutput:
+def _refused(error: APIError, conflicts: dict[str, str], **words: str) -> ToolOutput:
     """The backend's refusal of a create, as data; None of these is a tool error. Anything else (the
     account gate, a 5xx) is not this function's to answer and propagates."""
 
     if error.status == 409 and error.code == "operation_conflict":
-        reason, sentence = conflicts.get(error.message.strip(), ("conflict", error.message))
-        return _not_saved(reason, sentence.format(**words))
+        sentence = conflicts.get(error.message.strip(), error.message)
+        return _not_saved(sentence.format(**words))
     if error.status == 400 and error.code == "invalid_input":
-        return _not_saved("invalid_input", error.message)
+        return _not_saved(error.message)
     raise error
 
 
@@ -144,7 +138,6 @@ async def save_target(
     data: dict[str, Any] = {
         "saved": True,
         "target": {
-            "id": target_id,
             "title": target.get("title"),
             "opponent": target.get("opponent") or built.tricode,
             "qualifiers": qualifiers_words,
@@ -219,6 +212,33 @@ def canonical_query_string(params: list[tuple[str, str]]) -> str:
     return "&".join(f"{_encode(key)}={_encode(value)}" for key, value in pairs)
 
 
+def _merge_stat_ranges(
+    stats: list[game_logs.StatFilter] | None,
+) -> tuple[list[tuple[str, str]], list[dict[str, Any]]] | str:
+    """One `self_filters[...]` range per backend column. The backend applies repeated ranges for a column
+    together, but the web app reads one range per column, so a repeat is saved as the intersection (the
+    games both describe); an empty intersection is a sentence to return instead of saving."""
+
+    groups: dict[str, list[game_logs.StatFilter]] = {}
+    for item in stats or []:
+        groups.setdefault(game_logs.STAT_COLUMNS[item.stat], []).append(item)
+    params: list[tuple[str, str]] = []
+    entries: list[dict[str, Any]] = []
+    for items in groups.values():
+        item = items[0]
+        if len(items) > 1:
+            low = max(game_logs.OPEN_MIN if i.min is None else i.min for i in items)
+            high = min(game_logs.OPEN_MAX if i.max is None else i.max for i in items)
+            if low > high:
+                asked = " and ".join(game_logs._stat_entry(i)[1]["words"] for i in items)
+                return f"No game can satisfy {asked} together, so nothing was saved."
+            item = game_logs.StatFilter(stat=item.stat, min=low, max=high)
+        param, entry = game_logs._stat_entry(item)
+        params.append(param)
+        entries.append(entry)
+    return params, entries
+
+
 async def save_filter_set(
     api: StatsPlusAPI,
     *,
@@ -265,8 +285,13 @@ async def save_filter_set(
     )
     if isinstance(plan, ToolOutput):
         return plan
+    merged = _merge_stat_ranges(stats)
+    if isinstance(merged, str):
+        return _not_saved(merged)
+    stat_params, stat_filters = merged
+    params = [p for p in plan.params if not p[0].startswith(SELF_FILTER_PREFIX)] + stat_params
     teammates = [*plan.with_names, *plan.without_names]
-    found = await game_logs._fetch(api, player, plan.params, plan.season_value, teammates)
+    found = await game_logs._fetch(api, player, params, plan.season_value, teammates)
     if isinstance(found, ToolOutput):
         return found
     # The backend can answer an unknown teammate inside a successful empty answer (see query_game_logs).
@@ -274,24 +299,20 @@ async def save_filter_set(
     unlisted = [n for n in teammates if normalize(n) not in listed]
     if missing := await game_logs._missing_teammates(api, unlisted, plan.season_value):
         return game_logs._teammate_not_found(missing, found.players or [])
-    # A saved set names its player exactly: one the backend only fuzzy-matched would reopen as someone
-    # else, so it is not saved.
-    if found.name is None or unlisted:
-        unconfirmed = [n for n in [found.query] if found.name is None] + unlisted
-        sentence = (
-            "A Saved Filter Set needs exact CourtAI names, and these are not names in the CourtAI player "
-            f"list: {', '.join(repr(n) for n in unconfirmed)}; nothing was saved."
+    # The backend resolves `player_name` itself and deterministically (an exact name in its whole athlete
+    # catalog, else the closest at 0.8), so the name the read just resolved resolves the same way when the
+    # web app replays it; /players, the current season's Diet players, is not the authority and never
+    # gates a save. A response that names no player (`player_id`) identifies nobody to save.
+    if found.body.get("player_id") is None:
+        season_words = plan.season_value or "the current season"
+        return _not_saved(
+            f'CourtAI returned no player for "{found.query}" in {season_words}, so nothing was saved.'
         )
-        data: dict[str, Any] = {"saved": False, "reason": "name_not_confirmed", "limits": [sentence]}
-        if found.suggestions:
-            data["suggestions"] = found.suggestions
-        return ToolOutput(data, [sentence])
-
-    # Teammates are saved under the exact CourtAI names the check just matched.
+    # A name /players lists exactly is saved in its listed form.
     exact = {normalize(n): n for n in found.players or []}
-    params = [("player_name", found.name)] + [
+    params = [("player_name", found.name or found.query)] + [
         (key, exact.get(normalize(value), value) if key in ("players_on[]", "players_off[]") else value)
-        for key, value in plan.params
+        for key, value in params
     ]
     query_string = canonical_query_string(params)
     try:
@@ -299,17 +320,18 @@ async def save_filter_set(
     except APIError as error:
         return _refused(error, _FILTER_SET_CONFLICTS, name=name)
     stored = saved.get("saved_filter_set") or {}
-    words = _filter_words(found.name, plan, minutes, location, last_n, exact)
-    url = f"{WEB_APP}/?{stored.get('query_string') or query_string}"
+    words = _filter_words(found.name or found.query, plan, stat_filters, minutes, location, last_n, exact)
+    url = f"{WEB_APP}/?{query_string}"
     data = {
         "saved": True,
-        "saved_filter_set": {"id": stored.get("id"), "name": stored.get("name") or name},
+        "saved_filter_set": {"name": stored.get("name") or name},
         "filters": words,
         "query_string": query_string,
         "url": url,
         "limits": [
+            *found.limits,
             "A Saved Filter Set holds filters only: not the charted market, a line, a line date or a Slate "
-            "date. Open the link in the Log Workspace; there is no link for one set."
+            "date. Open the link in the Log Workspace; there is no link for one set.",
         ],
     }
     lines = [
@@ -317,12 +339,16 @@ async def save_filter_set(
         f"Open in the Log Workspace: {url}",
         *limit_lines(data["limits"]),
     ]
+    if found.suggestions:
+        data["suggestions"] = found.suggestions
+        lines.append(f"Did you mean: {', '.join(found.suggestions)}?")
     return ToolOutput(data, lines)
 
 
 def _filter_words(
     player: str,
     plan: game_logs._Plan,
+    stat_filters: list[dict[str, Any]],
     minutes: list[int] | None,
     location: str | None,
     last_n: int | None,
@@ -342,7 +368,7 @@ def _filter_words(
         words.append(game_logs.opponent_words(plan.tricode))
     for field, names in (("with", plan.with_names), ("without", plan.without_names)):
         words += [f"{field} {exact.get(normalize(n), n)}" for n in names]
-    words += [s["words"] for s in plan.stat_filters]
+    words += [s["words"] for s in stat_filters]
     if plan.start:
         words.append(game_logs.from_date_words(plan.start))
     if plan.end:
