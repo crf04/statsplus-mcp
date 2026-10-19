@@ -229,10 +229,11 @@ async def test_a_user_named_line_stays_dashed_on_the_card(call):
     assert '<div class="chart" id="chart">' in html and '<i class="dash"></i>Your line' in html
 
 
-async def test_a_dabble_line_is_named_dabble(call):
+@pytest.mark.parametrize("key,name", [("dabble", "Dabble"), ("polymarket", "Polymarket")])
+async def test_a_dfs_or_market_provider_is_named(call, key, name):
     via = game_logs_with_closing(
-        posted_line={**POSTED_LINE, "lines": {"PTS": {"value": 29.5, "provider": "dabble"}}}
+        posted_line={**POSTED_LINE, "lines": {"PTS": {"value": 29.5, "provider": key}}}
     )
     result = await call("query_game_logs", PLAYER, via=via)
-    assert result.structured_content["line"]["provider"] == "Dabble"
-    assert "Today's line 29.5 (Dabble, DET vs CHA on 2026-09-24)" in text_of(result)
+    assert result.structured_content["line"]["provider"] == name
+    assert f"Today's line 29.5 ({name}, DET vs CHA on 2026-09-24)" in text_of(result)
