@@ -104,9 +104,16 @@ class FixtureTransport(httpx.AsyncBaseTransport):
         self.overrides = overrides or {}
         self.provenance = provenance
         self.matchups: dict[str, Any] = {}
+        # The usage events every tool call posts in the background (tests/test_usage_events.py). Kept apart
+        # from `requests`, which stays the work a tool did, so its assertions do not race the posts.
+        self.usage_requests: list[httpx.Request] = []
         self.resolved: list[str | None] = []  # whom each /games/game_logs request resolved to
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/usage/mcp-tool-calls":
+            assert request.headers["X-CourtAI-Client"] == "mcp"
+            self.usage_requests.append(request)
+            return httpx.Response(204)
         response = await self._handle(request)
         route = PROVENANCE_ROUTES.get(request.url.path.removeprefix("/api"))
         if self.provenance is None or route is None or response.status_code != 200:

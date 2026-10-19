@@ -16,6 +16,7 @@ SDK traps from crf04/statsplus#79:
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import inspect
 import json
@@ -371,6 +372,21 @@ def build_server(
         result = api_factory()
         return await result if inspect.isawaitable(result) else result
 
+    usage_tasks: set[asyncio.Task[None]] = set()  # strong references: a bare task can be collected mid-flight
+
+    async def post_usage(tool: str, outcome: str, latency_ms: float) -> None:
+        try:
+            await (await api()).post_usage_event(tool, outcome, latency_ms)
+        except Exception:
+            return
+
+    def report_usage(tool: str, outcome: str, latency_ms: float) -> None:
+        """Fire and forget (crf04/statsplus#261): the result never waits on, or changes with, the post."""
+
+        task = asyncio.create_task(post_usage(tool, outcome, latency_ms))
+        usage_tasks.add(task)
+        task.add_done_callback(usage_tasks.discard)
+
     async def call(
         ctx: Context,
         date: str | None,
@@ -392,16 +408,19 @@ def build_server(
         reset_backend_calls()
         reset_authorized()
 
-        def log(*, response_size: int, cache_hit: bool, outcome: str) -> None:
+        def log(*, response_size: int, cache_hit: bool, outcome: str, asks_choice: bool = False) -> None:
+            latency_ms = (time.perf_counter() - started) * 1000
             log_call(
                 tool=tool,
                 uid=uid,
                 arguments=arguments,
-                latency_ms=(time.perf_counter() - started) * 1000,
+                latency_ms=latency_ms,
                 response_size=response_size,
                 cache_hit=cache_hit,
                 outcome=outcome,
             )
+            # The usage event shares this one exit point, so every path reports exactly once.
+            report_usage(tool, "needs_choice" if asks_choice and outcome == "ok" else outcome, latency_ms)
 
         if not valid_date(date):
             error_text = f"date must be YYYY-MM-DD, got {date!r}."
@@ -465,7 +484,13 @@ def build_server(
                 output, structured=client_supports_apps(ctx), now=now, data_age=not hide_data_age
             )
             response_size = len(output.text) + (len(json.dumps(output.data)) if output.data else 0)
-        log(response_size=response_size, cache_hit=cache_hit, outcome=outcome)
+        log(
+            response_size=response_size,
+            cache_hit=cache_hit,
+            outcome=outcome,
+            # A needs_choice result is `ok` data carrying the candidate list (resolve.needs_choice_lines).
+            asks_choice=output is not None and "needs_choice" in output.data,
+        )
         return result
 
     async def get_slate(ctx: Context, date: SlateDateArg = None) -> CallToolResult:

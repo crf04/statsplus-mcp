@@ -7,11 +7,14 @@ Draft Target and writes nothing (crf04/statsplus#103), and the two creates `/use
 `/user/saved-filter-sets` save one Target or one Saved Filter Set when the user asks
 (crf04/statsplus#255); nothing edits or deletes either. The two saved-Target Backtest reads
 (`/user/targets/backtests` and `/user/targets/<id>/backtest`) serve `get_targets` (crf04/statsplus#154).
-`/games/rotation` serves `get_rotation` (crf04/statsplus#223).
+`/games/rotation` serves `get_rotation` (crf04/statsplus#223). A fourth POST, `/usage/mcp-tool-calls`, reports
+one usage event per tool call (crf04/statsplus#261); it is best-effort and goes through `post_usage_event`
+only. Every request carries `X-CourtAI-Client: mcp`, so the backend counts it as MCP, not web, traffic.
 """
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 from collections.abc import Sequence
@@ -43,6 +46,7 @@ ALLOWED_ENDPOINTS = frozenset(
         ("POST", "/user/targets/preview"),
         ("POST", "/user/targets"),
         ("POST", "/user/saved-filter-sets"),
+        ("POST", "/usage/mcp-tool-calls"),
     }
 )
 # Endpoints verified (statsplus-backend `require_auth`, which includes the waitlist refusal) to refuse a
@@ -70,6 +74,9 @@ GATED_ENDPOINTS = frozenset(
 )
 # The cheapest read behind that gate, for `confirm_access`: the caller's own profile row.
 ACCESS_PROBE = "/user/profile"
+CLIENT_HEADER = {"X-CourtAI-Client": "mcp"}
+USAGE_PATH = "/usage/mcp-tool-calls"
+USAGE_TIMEOUT_SECONDS = 3.0
 _TEMPLATES = (
     (re.compile(r"/teams/[A-Z]{3}/season-minutes"), "/teams/<tricode>/season-minutes"),
     (re.compile(r"/user/targets/[1-9][0-9]*/backtest"), "/user/targets/<id>/backtest"),
@@ -226,13 +233,28 @@ class StatsPlusAPI:
         token = await self.tokens.token()
         try:
             response = await self._http().request(
-                method, path, params=list(params), json=body, headers={"Authorization": f"Bearer {token}"}
+                method,
+                path,
+                params=list(params),
+                json=body,
+                headers={"Authorization": f"Bearer {token}", **CLIENT_HEADER},
             )
         except httpx.HTTPError as error:
             raise APIError(
                 0, "network_error", f"CourtAI could not be reached ({type(error).__name__})."
             ) from error
         return token, response
+
+    async def post_usage_event(self, tool: str, outcome: str, latency_ms: float) -> None:
+        """Report one tool call (crf04/statsplus#261). Best-effort: bounded by `USAGE_TIMEOUT_SECONDS`,
+        sent once (a 401 is not retried), uncounted in the call log's `backend_calls`, and every failure,
+        a refusal included, is swallowed."""
+
+        body = {"tool": tool, "outcome": outcome, "latency_ms": max(0, round(latency_ms))}
+        try:
+            await asyncio.wait_for(self._send("POST", USAGE_PATH, (), body), USAGE_TIMEOUT_SECONDS)
+        except Exception:
+            return
 
     async def confirm_access(self) -> None:
         """Raise the backend's `APIError` unless it lets this caller's account in: one read of the
