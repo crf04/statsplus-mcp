@@ -692,6 +692,61 @@ async def test_login_refuses_when_the_exchange_reports_no_user_id_at_all(keypair
     assert len(grant_store._grants) == 0
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("firebase_response", "expected"),
+    [
+        (
+            httpx.Response(400, json={"error": {"message": "INVALID_REFRESH_TOKEN"}}),
+            "We couldn't confirm your Google sign-in. Please try again.",
+        ),
+        (
+            httpx.Response(503, text="down"),
+            "Google sign-in is temporarily unavailable. Please try again in a minute.",
+        ),
+        (
+            httpx.Response(
+                200,
+                json={"id_token": "x", "refresh_token": "r", "expires_in": "3600", "user_id": "someone-else"},
+            ),
+            "We couldn't confirm your Google sign-in. Please try again.",
+        ),
+    ],
+)
+async def test_a_failed_login_tells_the_person_signing_in_without_jargon(
+    keypair,  # noqa: F811
+    firebase_response: httpx.Response,
+    expected: str,
+) -> None:
+    """`LoginFlowError` text is shown on the sign-in page as is, so it never carries the
+    exchange's own message (status codes, error codes, "refresh token")."""
+
+    provider = _build_provider(keypair, firebase_handler=lambda request: firebase_response)
+    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    _verifier, challenge = _pkce_pair()
+    login_url = await provider.authorize(
+        client,
+        AuthorizationParams(
+            state=None,
+            scopes=[SCOPE],
+            code_challenge=challenge,
+            redirect_uri=AnyUrl(CLAUDE_AI_CALLBACK),
+            redirect_uri_provided_explicitly=True,
+            resource=RESOURCE_URL,
+        ),
+    )
+    flow_id = login_url.split("flow=")[1]
+
+    with pytest.raises(LoginFlowError) as raised:
+        await provider.complete_login(
+            flow_id,
+            id_token=_id_token(provider, uid="uid-1"),
+            firebase_refresh_token="firebase-refresh-token",
+        )
+
+    assert str(raised.value) == expected
+
+
 class _Clock:
     def __init__(self, now: datetime) -> None:
         self.now = now

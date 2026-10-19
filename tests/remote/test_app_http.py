@@ -210,6 +210,8 @@ async def test_the_login_page_names_the_app_asking_for_access(
     assert f"<h1>{heading}</h1>" in page.text
     assert f'<p class="lede">{asking} to read your CourtAI' in page.text
     assert '<meta name="viewport" content="width=device-width, initial-scale=1">' in page.text
+    assert '<link rel="icon" href="data:image/svg+xml,' in page.text
+    assert '<div class="brand"><svg class="mark"' in page.text
 
 
 @pytest.mark.anyio
@@ -230,6 +232,7 @@ async def test_an_unusable_sign_in_link_gets_a_branded_page_naming_no_app(client
     ("body", "expected"),
     [
         ({}, "Sign-in didn't complete. Please try again."),
+        ("not json", "Sign-in didn't complete. Please try again."),
         (
             {"id_token": "not-a-jwt", "refresh_token": "r"},
             "We couldn't confirm your Google sign-in. Please try again.",
@@ -241,7 +244,10 @@ async def test_a_refused_callback_gives_a_reason_without_jargon(
 ) -> None:
     page = await _login_page(client, "https://claude.ai/api/mcp/auth_callback")
     flow_id = parse_qs(urlsplit(str(page.url)).query)["flow"][0]
-    response = await client.post("/login/callback", json={**body, "flow": flow_id})
+    if isinstance(body, str):
+        response = await client.post("/login/callback", content=body)
+    else:
+        response = await client.post("/login/callback", json={**body, "flow": flow_id})
     assert response.status_code == 400
     assert response.text == expected
 
@@ -1014,6 +1020,7 @@ async def test_auth_proxy_answers_502_when_firebase_is_unreachable():
         response = await c.get("/__/auth/handler")
 
     assert response.status_code == 502
+    assert response.text == "Google sign-in is temporarily unavailable. Please try again in a minute."
 
 
 @pytest.mark.anyio

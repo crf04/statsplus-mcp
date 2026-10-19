@@ -13,8 +13,8 @@ README.md's remote-server section.
 
 The page wears the web app's brand (statsplus-frontend `src/theme.css` and
 `public/logo.svg`), names the app asking for access, and shows only plain-language
-errors: the callback's own text, which `provider.py` keeps free of jargon, or a fixed
-retry line for a Firebase failure, whose detail goes to the console.
+errors: a 400 callback's own text, which `provider.py` keeps free of jargon, or a fixed
+retry line otherwise; a Firebase failure logs only its error code to the console.
 """
 
 from __future__ import annotations
@@ -150,9 +150,10 @@ _SIGN_IN = """<h1>{heading}</h1>
     statusEl.className = isError ? "error" : "";
   }}
 
-  // Firebase errors read like "FirebaseError: auth/...": keep them out of the page.
+  // Firebase errors read like "FirebaseError: auth/...": keep them out of the page. Log the
+  // code only: an account-conflict error carries Google tokens in `customData._tokenResponse`.
   function failed(error) {{
-    console.error("CourtAI sign-in failed", error);
+    console.error("CourtAI sign-in failed:", (error && error.code) || "unknown");
     showStatus("Google sign-in didn't finish. Please try again.", true);
     button.disabled = false;
   }}
@@ -166,7 +167,12 @@ _SIGN_IN = """<h1>{heading}</h1>
       body: JSON.stringify({{ flow: {flow_id!r}, id_token: idToken, refresh_token: user.refreshToken }}),
     }});
     if (!response.ok) {{
-      showStatus(await response.text(), true);
+      // A 400 carries `/login/callback`'s plain-language reason; anything else (a 500 from a
+      // JWKS outage, a proxy page) is not ours to show.
+      showStatus(
+        response.status === 400 ? await response.text() : "Sign-in didn't complete. Please try again.",
+        true,
+      );
       button.disabled = false;
       return;
     }}

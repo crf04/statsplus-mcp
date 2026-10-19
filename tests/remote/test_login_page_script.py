@@ -63,9 +63,20 @@ def test_a_refused_callback_shows_the_server_reason_and_re_enables_the_button():
     assert state["buttonDisabled"] is False
 
 
+def test_an_unexpected_callback_failure_shows_a_retry_line_not_the_response():
+    state = _run(redirect_result="user", callback_status=500)
+    assert state["replaced"] == []
+    assert state["status"] == "Sign-in didn't complete. Please try again."
+    assert state["buttonDisabled"] is False
+
+
 def test_a_failed_redirect_result_shows_a_retry_line_and_never_the_raw_error():
     state = _run(redirect_result="reject")
     assert state["status"] == "Google sign-in didn't finish. Please try again."
     assert state["statusClass"] == "error"
     assert state["buttonDisabled"] is False
     assert state["fetchCalls"] == []
+    # Only the code is logged: the error object carries Google tokens.
+    assert state["consoleErrors"] == [
+        ["CourtAI sign-in failed:", "auth/account-exists-with-different-credential"]
+    ]
