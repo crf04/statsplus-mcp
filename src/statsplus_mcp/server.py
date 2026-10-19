@@ -162,7 +162,7 @@ SlateDateArg = Annotated[
 MatchupDateArg = Annotated[
     str | None,
     Field(
-        description="Slate date, YYYY-MM-DD (US Eastern), for a `game`; omit for today's Slate. Omit both `date` "
+        description="Slate date, YYYY-MM-DD (US Eastern), for a `game`; omit for today's Slate, or the next game day's when today has no games (the answer says so). Omit both `date` "
         "and `game`, and pass `opponent`, for an Unscheduled Matchup (no scheduled game needed): use that "
         "whenever the user names an opponent but no game or date. If a Slate has no games, offer the "
         "Unscheduled Matchup or ask the user which date they mean; never guess a future game's date."

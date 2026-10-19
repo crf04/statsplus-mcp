@@ -1954,12 +1954,12 @@ def _slate_params(transport) -> list[dict[str, str]]:
         (
             "2026-10-20",
             "next_game_day",
-            "Today has no games; this is the next game day, 2026-10-20.",
+            "Today has no games; this is the next game day, 2026-10-20 (fallback: next_game_day).",
         ),
         (
             "2026-04-12",
             "previous_game_day",
-            "Today has no games and none is scheduled ahead; this is the last game day, 2026-04-12.",
+            "Today has no games and none is scheduled ahead; this is the last game day, 2026-04-12 (fallback: previous_game_day).",
         ),
     ],
 )
@@ -1975,6 +1975,7 @@ async def test_slate_without_a_date_asks_for_the_next_game_day_and_says_which_da
         line for line in text_of(result).splitlines() if line.startswith(("Today has no games", slate_date))
     ]
     assert lines[0].startswith(sentence)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
     assert lines[1].startswith(f"{slate_date} Slate: ")
 
 
@@ -1990,3 +1991,13 @@ async def test_slate_without_a_date_is_silent_when_today_has_games(call, transpo
 async def test_slate_with_a_date_sends_no_fallback(call, transport):
     await call("get_slate", {"date": DATE})
     assert _slate_params(transport) == [{"date": DATE}]
+
+
+@pytest.mark.parametrize("fallback", ["next_game_day", "previous_game_day"])
+async def test_matchup_without_a_date_states_the_fallback_it_resolved_through(call, transport, fallback):
+    transport.overrides["/games/slate"] = _slate_reply("2026-10-20", fallback)
+    result = await call("get_matchup", {"game": "DET @ CHA"})
+    assert _slate_params(transport) == [{"fallback": "next_game_day"}]
+    assert f"(fallback: {fallback})" in text_of(result)
+    assert "2026-10-20" in text_of(result)
+    assert missing_from_text(result.structured_content, text_of(result)) == []

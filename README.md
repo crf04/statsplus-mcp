@@ -24,7 +24,8 @@ developers.
 ## Tools
 
 Every tool except `backtest_draft_target` and `get_on_off` takes an optional Slate `date`
-(`YYYY-MM-DD`, US Eastern) and defaults to today, except that `get_matchup` with
+(`YYYY-MM-DD`, US Eastern) and defaults to today, except that `get_slate` and `get_matchup` with a `game` follow the next
+game day when today has no games (the last one if none is scheduled) and say so, and `get_matchup` with
 `opponent` and neither `game` nor `date` answers an Unscheduled Matchup, which
 needs no Slate. A Backtest and on/off splits cover a season, so neither takes a `date`. `get_rotation` takes one only with `game`, to name the Slate the game is on (a player's or team's rotation covers recent games, no date).
 

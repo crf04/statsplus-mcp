@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from fixture_api import FixtureTransport, load
+from parity import missing_from_text
 from statsplus_mcp.ops.cache import EASTERN, CacheSettings, SharedCache
 from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
 
@@ -458,6 +459,8 @@ async def test_a_no_date_read_and_an_explicit_today_read_never_share_a_cache_ent
     )
     assert "this is the next game day, 2026-10-20" in text_of(no_date)
     assert "next game day" not in text_of(explicit)
+    for result in (no_date, explicit):
+        assert missing_from_text(result.structured_content, text_of(result)) == []
     sent = [dict(r.url.params) for r in transport.requests if r.url.path == "/api/games/slate"]
     assert sorted(sent, key=str) == sorted([{"fallback": "next_game_day"}, {"date": TODAY_ET}], key=str)
 
