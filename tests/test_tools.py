@@ -1761,7 +1761,7 @@ async def test_recent_form_and_line_questions_route_to_game_logs_before_the_web(
     )
     assert (
         "A line the user names wins. With none named, when the player has a posted line for the charted "
-        "stat in today's game (or, when he does not play today, his next game within 2 days), every game is "
+        "stat in today's game (or, when he does not play today, his next game within 7 days), every game is "
         "counted over that one line (the answer names it, its day, provider and game). Otherwise a 2025-26 points game CourtAI stored a sportsbook closing line for is counted "
         "against that line (the book is named) and every other game against his season average; say how "
         "many games had a real line."
