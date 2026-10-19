@@ -165,6 +165,93 @@ async def _sign_in_at(
     return client_info, code[0], verifier
 
 
+async def _login_page(client: httpx.AsyncClient, redirect_uri: str) -> httpx.Response:
+    client_info = await _register_client(client, redirect_uri)
+    _verifier, challenge = _pkce_pair()
+    authorize = await client.get(
+        "/authorize",
+        params={
+            "client_id": client_info["client_id"],
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "resource": f"{ISSUER}/mcp",
+        },
+        follow_redirects=False,
+    )
+    assert authorize.status_code == 302, authorize.text
+    return await client.get(authorize.headers["location"])
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("redirect_uri", "heading", "asking"),
+    [
+        ("https://claude.ai/api/mcp/auth_callback", "Connect CourtAI to Claude", "Claude is asking"),
+        (
+            "https://chatgpt.com/connector_platform_oauth_redirect",
+            "Connect CourtAI to ChatGPT",
+            "ChatGPT is asking",
+        ),
+        (
+            "https://www.cursor.com/agents/mcp/oauth/callback",
+            "Connect CourtAI to Grok Bot",
+            "Grok Bot is asking",
+        ),
+        ("http://localhost:8765/callback", "Connect CourtAI", "An app on this computer is asking"),
+    ],
+)
+async def test_the_login_page_names_the_app_asking_for_access(
+    client: httpx.AsyncClient, redirect_uri: str, heading: str, asking: str
+) -> None:
+    page = await _login_page(client, redirect_uri)
+    assert page.status_code == 200
+    assert f"<h1>{heading}</h1>" in page.text
+    assert f'<p class="lede">{asking} to read your CourtAI' in page.text
+    assert '<meta name="viewport" content="width=device-width, initial-scale=1">' in page.text
+    assert '<link rel="icon" href="data:image/svg+xml,' in page.text
+    assert '<div class="brand"><svg class="mark"' in page.text
+
+
+@pytest.mark.anyio
+async def test_an_unusable_sign_in_link_gets_a_branded_page_naming_no_app(client: httpx.AsyncClient) -> None:
+    page = await client.get("/login", params={"flow": "flow_no-such-flow"})
+    assert page.status_code == 400
+    assert page.headers["content-type"].startswith("text/html")
+    assert "<h1>This sign-in link can't be used</h1>" in page.text
+    assert (
+        '<p class="lede">This sign-in link was already used or has expired. '
+        "Go back to the app you were connecting and start again.</p>"
+    ) in page.text
+    assert "Claude" not in page.text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({}, "Sign-in didn't complete. Please try again."),
+        ("not json", "Sign-in didn't complete. Please try again."),
+        (
+            {"id_token": "not-a-jwt", "refresh_token": "r"},
+            "We couldn't confirm your Google sign-in. Please try again.",
+        ),
+    ],
+)
+async def test_a_refused_callback_gives_a_reason_without_jargon(
+    client: httpx.AsyncClient, body: dict, expected: str
+) -> None:
+    page = await _login_page(client, "https://claude.ai/api/mcp/auth_callback")
+    flow_id = parse_qs(urlsplit(str(page.url)).query)["flow"][0]
+    if isinstance(body, str):
+        response = await client.post("/login/callback", content=body)
+    else:
+        response = await client.post("/login/callback", json={**body, "flow": flow_id})
+    assert response.status_code == 400
+    assert response.text == expected
+
+
 def _split_redirect(url: str) -> tuple[str, dict[str, list[str]]]:
     """The redirect's destination (scheme, authority and path, without the query) and its
     query parameters."""
@@ -933,6 +1020,7 @@ async def test_auth_proxy_answers_502_when_firebase_is_unreachable():
         response = await c.get("/__/auth/handler")
 
     assert response.status_code == 502
+    assert response.text == "Google sign-in is temporarily unavailable. Please try again in a minute."
 
 
 @pytest.mark.anyio

@@ -35,7 +35,7 @@ from statsplus_mcp.remote.firebase import GoogleJWKS
 from statsplus_mcp.remote.grants import GrantStore
 from statsplus_mcp.remote.issuer_identification import IssuerIdentification
 from statsplus_mcp.remote.legacy_hosts import LegacyHosts
-from statsplus_mcp.remote.login import login_page_html
+from statsplus_mcp.remote.login import login_error_html, login_page_html
 from statsplus_mcp.remote.provider import SCOPE, LoginFlowError, StatsPlusAuthProvider
 from statsplus_mcp.remote.request_limits import RequestLimits
 from statsplus_mcp.remote.settings import RemoteSettings
@@ -43,6 +43,9 @@ from statsplus_mcp.remote.token_provider import GrantTokenProvider, RemoteAuthEr
 from statsplus_mcp.server import build_server
 
 logger = logging.getLogger(__name__)
+
+# The sign-in page shows `/login/callback`'s refusal text as is.
+_CALLBACK_INCOMPLETE = "Sign-in didn't complete. Please try again."
 
 # What the `/__/auth/*` proxy forwards upstream, and what it strips from the answer: httpx
 # has already decoded the body, so content-encoding/length no longer describe it, and
@@ -200,9 +203,9 @@ def build_remote_server(
     async def login(request: Request) -> Response:
         flow_id = request.query_params.get("flow", "")
         try:
-            auth_provider.pending_authorization(flow_id)
+            pending = auth_provider.pending_authorization(flow_id)
         except LoginFlowError as error:
-            return PlainTextResponse(str(error), status_code=400)
+            return HTMLResponse(login_error_html(str(error)), status_code=400)
         return HTMLResponse(
             login_page_html(
                 api_key=settings.firebase_api_key,
@@ -210,6 +213,7 @@ def build_remote_server(
                 project_id=settings.firebase_project_id,
                 flow_id=flow_id,
                 callback_url=f"{settings.issuer_url.rstrip('/')}/login/callback",
+                app_name=pending.app_name,
             )
         )
 
@@ -240,7 +244,9 @@ def build_remote_server(
             )
         except httpx.HTTPError:
             logger.warning("firebase auth proxy: upstream request failed")
-            return PlainTextResponse("sign-in service unavailable", status_code=502)
+            return PlainTextResponse(
+                "Google sign-in is temporarily unavailable. Please try again in a minute.", status_code=502
+            )
         return Response(
             upstream.content,
             status_code=upstream.status_code,
@@ -256,12 +262,12 @@ def build_remote_server(
         try:
             body = await request.json()
         except ValueError:
-            return PlainTextResponse("invalid JSON body", status_code=400)
+            return PlainTextResponse(_CALLBACK_INCOMPLETE, status_code=400)
         flow_id = body.get("flow", "")
         id_token = body.get("id_token", "")
         firebase_refresh_token = body.get("refresh_token", "")
         if not (flow_id and id_token and firebase_refresh_token):
-            return PlainTextResponse("flow, id_token and refresh_token are required", status_code=400)
+            return PlainTextResponse(_CALLBACK_INCOMPLETE, status_code=400)
         try:
             redirect_url = await auth_provider.complete_login(
                 flow_id, id_token=id_token, firebase_refresh_token=firebase_refresh_token

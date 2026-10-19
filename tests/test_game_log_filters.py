@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import httpx
 import pytest
 
@@ -41,14 +43,13 @@ VS = {"filter": "Play type: PnR ball handler", "ranks": [1, 8]}
             True,
             [
                 ("player_name", "Cade Cunningham"),
-                ("season_filter", "2025-26"),
                 ("game_filter", "10"),
                 ("date_to", "2026-04-09"),
                 ("teams_against[]", "PRBallHandler"),
                 ("rank_filter[]", "23,30"),
                 ("line_date", "2026-04-10"),
             ],
-            b"player_name=Cade+Cunningham&season_filter=2025-26&game_filter=10&date_to=2026-04-09"
+            b"player_name=Cade+Cunningham&game_filter=10&date_to=2026-04-09"
             b"&teams_against%5B%5D=PRBallHandler&rank_filter%5B%5D=23%2C30&line_date=2026-04-10",
         ),
     ],
@@ -596,3 +597,85 @@ async def test_zero_games_keep_text_and_structure_in_parity(call, arguments):
     assert (disp["over_line"], disp["over_line_last5"], disp["over_line_last10"]) == ("0/0",) * 3
     text = "\n".join(c.text for c in result.content)
     assert missing_from_text(result.structured_content, text) == []
+
+
+# crf04/statsplus-mcp#67: a date in a season the backend has not published must not ask for it.
+def _season_games(season: str) -> dict:
+    """The backend's game logs for one season: games that differ in date, opponent and points."""
+
+    base = load("game-logs-cade-cunningham.json")
+    row = base["game_logs"][0]
+    games = {
+        "2025-26": [("2026-04-10", "DET @ MIA", 28), ("2026-04-12", "DET @ UTA", 33)],
+        "2026-27": [("2026-10-22", "DET vs. ORL", 19), ("2026-10-24", "DET @ NYK", 41)],
+    }[season]
+    rows = [{**row, "GAME_DATE": d, "MATCHUP": m, "PTS": pts} for d, m, pts in games]
+    return {**base, "game_logs": rows}
+
+
+def _publishing(season: str, *, freshness: str = "fresh") -> FixtureTransport:
+    """A backend that serves `season`'s games and names it, with that `freshness`, in its provenance."""
+
+    read = {"stream_key": "player_game_logs", "season": season, "freshness": freshness}
+    body = {**_season_games(season), "provenance": {"generation": [read], "sources": {}}}
+    return FixtureTransport({"/games/game_logs": lambda r: httpx.Response(200, json=body)})
+
+
+OCTOBER_18 = date(2026, 10, 18)
+
+
+async def _asked(call, published: str, **arguments):
+    transport = _publishing(published)
+    result = await call(
+        "query_game_logs", {**PLAYER, "date": "2026-10-25", **arguments}, via=transport, today=OCTOBER_18
+    )
+    return sent(transport), result
+
+
+async def test_a_date_in_an_unpublished_season_asks_for_none_and_labels_the_one_served(call):
+    params, result = await _asked(call, "2025-26")
+    assert params == [("player_name", "Cade Cunningham"), ("line_date", "2026-10-25")]
+    assert result.structured_content["applied"]["season"] == "2025-26"
+    assert "game logs, 2025-26," in text_of(result)
+    assert [(g["date"], g["opp"], g["PTS"]) for g in result.structured_content["games"]] == [
+        ("2026-04-10", "MIA", 28),
+        ("2026-04-12", "UTA", 33),
+    ]
+
+
+async def test_a_date_in_a_published_season_is_labelled_with_it(call):
+    params, result = await _asked(call, "2026-27")
+    assert params == [("player_name", "Cade Cunningham"), ("line_date", "2026-10-25")]
+    assert result.structured_content["applied"]["season"] == "2026-27"
+    assert [(g["date"], g["opp"], g["PTS"]) for g in result.structured_content["games"]] == [
+        ("2026-10-22", "ORL", 19),
+        ("2026-10-24", "NYK", 41),
+    ]
+
+
+async def test_an_explicit_season_still_passes_through_before_the_cutover(call):
+    params, _ = await _asked(call, "2025-26", season="2024-25")
+    assert params == [
+        ("player_name", "Cade Cunningham"),
+        ("season_filter", "2024-25"),
+        ("line_date", "2026-10-25"),
+    ]
+
+
+async def test_a_date_in_an_earlier_season_asks_for_its_own(call):
+    transport = _publishing("2026-27")
+    await call("query_game_logs", {**PLAYER, "date": "2026-04-10"}, via=transport, today=OCTOBER_18)
+    assert sent(transport) == [
+        ("player_name", "Cade Cunningham"),
+        ("season_filter", "2025-26"),
+        ("line_date", "2026-04-10"),
+    ]
+
+
+async def test_an_unavailable_read_does_not_name_the_season(call):
+    """A pinned 2026-27 read refused as window_not_ready still names the 2025-26 pointer; it served nothing."""
+
+    transport = _publishing("2025-26", freshness="unavailable")
+    result = await call("query_game_logs", {**PLAYER, "date": "2026-10-25"}, via=transport, today=OCTOBER_18)
+    assert result.structured_content["applied"]["season"] == "current season"
+    assert "game logs, current season," in text_of(result)

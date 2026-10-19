@@ -30,10 +30,17 @@ from mcp.server.apps import Apps, ResourceCsp, client_supports_apps
 from mcp.server.auth.provider import OAuthAuthorizationServerProvider
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
-from mcp_types import CallToolResult, ToolAnnotations
+from mcp_types import CallToolResult, Icon, ToolAnnotations
 from pydantic import Field
 
-from statsplus_mcp.api import APIError, ConfigurationError, EndpointNotAllowed, Settings, StatsPlusAPI
+from statsplus_mcp.api import (
+    NEXT_GAME_DAY,
+    APIError,
+    ConfigurationError,
+    EndpointNotAllowed,
+    Settings,
+    StatsPlusAPI,
+)
 from statsplus_mcp.auth_local import AuthError, FirebaseTokenProvider
 from statsplus_mcp.ops.cache import CacheKey, SharedCache, eastern_today, normalize_key_text
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
@@ -61,7 +68,8 @@ _INSTRUCTIONS = (
     "query_game_logs before searching the web. "
     "For who starts, how many minutes a player plays, when he plays or whose minutes changed lately, call "
     "get_rotation. For who starts or whose minutes go up when a player is out, call get_injury_scenarios when "
-    "he is on today's injury report, otherwise get_rotation with `without`. For one game's rotation (who played when, did they rest the starters, the rotation in last "
+    "he is on today's injury report, otherwise get_rotation with `without`. For who does better, or whose stats go up, when a player is out, "
+    "call get_rotation with `team` and `without` (get_injury_scenarios for players on today's injury report). For one game's rotation (who played when, did they rest the starters, the rotation in last "
     "night's game), call get_rotation with `game` and `date`. "
     "For how teammates produce while a player is on or off the floor (sits, on the bench), call get_on_off; "
     "for games a player missed, query_game_logs `without`; for who benefits if a player on the day's injury "
@@ -144,10 +152,18 @@ DateArg = Annotated[
         "future game's date."
     ),
 ]
+SlateDateArg = Annotated[
+    str | None,
+    Field(
+        description="Slate date, YYYY-MM-DD (US Eastern). Omit for today; when today has no games the "
+        "answer is the next game day's Slate (or the last one) and says so. If the user names a date and "
+        "that Slate has no games, ask the user which date they mean; never guess a future game's date."
+    ),
+]
 MatchupDateArg = Annotated[
     str | None,
     Field(
-        description="Slate date, YYYY-MM-DD (US Eastern), for a `game`; omit for today's Slate. Omit both `date` "
+        description="Slate date, YYYY-MM-DD (US Eastern), for a `game`; omit for today's Slate, or the next game day's when today has no games (the answer says so). Omit both `date` "
         "and `game`, and pass `opponent`, for an Unscheduled Matchup (no scheduled game needed): use that "
         "whenever the user names an opponent but no game or date. If a Slate has no games, offer the "
         "Unscheduled Matchup or ask the user which date they mean; never guess a future game's date."
@@ -161,6 +177,11 @@ CARDS_DIR = Path(__file__).parent / "cards"
 # The Targets and Backtest cards set their tricodes in Barlow Condensed, the web app's display face,
 # from Google Fonts: a card resource must declare those origins for the host's CSP to allow them, and
 # without them the card falls back to 'Arial Narrow' (crf04/statsplus#154).
+# The web app's own brand mark (statsplus-frontend public/), shown by clients that list a connector's icon.
+ICONS = [
+    Icon(src="https://courtai.app/logo512.png", mime_type="image/png", sizes=["512x512"]),
+    Icon(src="https://courtai.app/logo.svg", mime_type="image/svg+xml", sizes=["any"]),
+]
 FONT_CSP = ResourceCsp(resource_domains=["https://fonts.googleapis.com", "https://fonts.gstatic.com"])
 FONT_CARDS = ("targets", "backtest")
 
@@ -339,7 +360,7 @@ def build_server(
         log(response_size=response_size, cache_hit=cache_hit, outcome=outcome)
         return result
 
-    async def get_slate(ctx: Context, date: DateArg = None) -> CallToolResult:
+    async def get_slate(ctx: Context, date: SlateDateArg = None) -> CallToolResult:
         async def work() -> ToolOutput:
             return await slate.run(await api(), date, sheet_filters=sheet_filters)
 
@@ -348,7 +369,11 @@ def build_server(
             date,
             tool="get_slate",
             arguments={"date": date},
-            cache_key=("get_slate", cache.resolve_date(date)),
+            # A no-date read follows the backend's next-game-day fallback, which moves with the ET
+            # day: key it on today's ET date plus the mode, apart from an explicit date's key.
+            cache_key=("get_slate", cache.resolve_date(date))
+            if date
+            else ("get_slate", cache.resolve_date(date), NEXT_GAME_DAY),
             work=work,
         )
 
@@ -418,6 +443,9 @@ def build_server(
             cache_key=(
                 "get_matchup",
                 cache.resolve_date(date),
+                # A no-date read of a Slate game follows the next game day (an Unscheduled Matchup
+                # reads no Slate), so it is keyed apart from an explicit date, as get_slate is.
+                NEXT_GAME_DAY if date is None and not (game is None and opponent) else None,
                 normalize_key_text(game),
                 normalize_key_text(player),
                 normalize_key_text(opponent),
@@ -829,6 +857,9 @@ def build_server(
     # extension's tools at construction (crf04/statsplus#79).
     server = MCPServer(
         "CourtAI",
+        title="CourtAI",
+        website_url="https://courtai.app",
+        icons=ICONS,
         instructions=instructions(sheet_filters, hide_data_age),
         extensions=[apps],
         auth_server_provider=auth_server_provider,
