@@ -1149,7 +1149,9 @@ async def test_game_logs_shape_and_oldest_first(call):
             "ranks": [1, 8],
         }
     ]
-    assert applied["season"] == "2025-26"
+    # A date in the calendar season is left to the backend, which names the season it served in its
+    # provenance; this fixture sends none.
+    assert applied["season"] == "current season"
     assert applied["rankings_as_of"] == "2026-09-24"
     assert "CHA" in applied["teams_matched"]
 

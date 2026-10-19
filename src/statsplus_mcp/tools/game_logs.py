@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.ops.cache import eastern_today
+from statsplus_mcp.provenance import raw_block
 from statsplus_mcp.resolve import (
     TEAM_NAMES,
     Candidate,
@@ -63,7 +64,7 @@ _DESCRIPTION = (
     "range: a list of {{stat, min, max}} (inclusive; give min, max or both; e.g. {{stat: 'PTS', min: 30}} = 30+ "
     "points); FG_PCT is a 0-1 fraction; USG% is "
     "PBPStats usage on a 0-100 scale (e.g. 25 to 40). `last_n` keeps his last N games; "
-    "`season` is 'YYYY-YY' (default: the date's season, else the current one); `market` picks the charted "
+    "`season` is 'YYYY-YY' (default: the season CourtAI has published, or the date's own season when that is an earlier one); `market` picks the charted "
     "stat (default PTS); `line` (0 to 1000) is the number to count that stat's games over (a game exactly on it is not "
     "over; omit it and, when he has a line for that stat in the line day's game, every game is counted over "
     "that one line, named with its provider and game. `line_date` (YYYY-MM-DD) is that line day (default: the Slate `date`, else today): pass it when the question is "
@@ -333,7 +334,7 @@ async def run(
     if shared:
         return _error("A teammate cannot be in both `with` and `without`.", "without")
 
-    season_value = season or (season_for_date(date) if date else None)
+    season_value = season or _dated_season(date, today())
     params: list[tuple[str, str]] = []
     if season_value:
         params.append(("season_filter", season_value))
@@ -539,7 +540,7 @@ async def run(
             "summary": "; ".join(summary_parts),
             "filters": filters,
             "teams_matched": teams_matched,
-            "season": season_value or "current season",
+            "season": season_value or _served_season(body) or "current season",
             "through": through,
             "through_words": _through_words(through, date, cutoff, end),
             "last_n": last_n,
@@ -567,6 +568,35 @@ async def run(
     else:
         reading = READING if closing is None else READING_CLOSING
     return read_from(body, ToolOutput(data, _lines(data), reading=reading, card=True))
+
+
+def _dated_season(date: str | None, today: Date) -> str | None:
+    """The season to ask for a Slate `date`, or None to let the backend answer in its published one.
+
+    A date in a season no earlier than today's calendar season is left to the backend: before its
+    October cutover it still publishes the previous season, so asking for the calendar season would
+    return nothing (crf04/statsplus-mcp#67). An earlier season is a retained one and is asked for by name.
+    """
+
+    if not date or season_for_date(date) >= season_for_date(today.isoformat()):
+        return None
+    return season_for_date(date)
+
+
+def _served_season(body: dict[str, Any]) -> str | None:
+    """The season the backend read the player's game logs from, as its provenance names it.
+
+    An unavailable read served nothing (a pinned season it refused), so it names no season.
+    """
+
+    for read in (raw_block(body) or {}).get("generation") or []:
+        if (
+            read.get("stream_key") == "player_game_logs"
+            and read.get("freshness") != "unavailable"
+            and read.get("season")
+        ):
+            return str(read["season"])
+    return None
 
 
 def _through_words(through: str | None, date: str | None, cutoff: Date | None, end: Date | None) -> str:
