@@ -50,7 +50,11 @@ async def test_the_card_shows_each_new_filter_and_the_teammate_explanation(call,
 
 async def test_the_scope_chip_is_the_season_and_its_last_day(call):
     structured = (
-        await call("query_game_logs", {"player": "Cade Cunningham", "date": "2026-04-10"}, send_date_to=True)
+        await call(
+            "query_game_logs",
+            {"player": "Cade Cunningham", "date": "2026-04-10", "season": "2025-26"},
+            send_date_to=True,
+        )
     ).structured_content
     html = render_card("game-logs", structured)
     assert '<span class="chip">2025-26 · thru 4/9/26</span>' in html

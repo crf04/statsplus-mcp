@@ -47,6 +47,10 @@ DESCRIPTION = (
     "players whose minutes changed most. A game where some named players missed and others played is left out. "
     "`without` cannot be combined with `game`, and `last_n` is ignored with it. A split from fewer than 3 games "
     "without is marked insufficient and is not a finding. "
+    "A team's `without` also lists every player who played in a game without, with his points, rebounds, "
+    "assists, threes, PRA and shot attempts per game played, without vs with, and the games behind each: use it "
+    "for who does better, or whose stats go up, when a player is out (for players on today's injury report "
+    "use get_injury_scenarios); a player's `without` states his own stats beside his rotation split. "
     "Cannot answer: picks, predictions or probabilities; lineups or plus-minus (for on/off-floor splits use get_on_off)."
 )
 READING = (
@@ -58,7 +62,9 @@ READING = (
 WITHOUT_READING = (
     "Reading: for a player, give his starts, minutes and closing games without vs with side by side, each with "
     "its games, and the minutes change as stated; for a team, say who started in the games without and the "
-    "biggest minute changes in the order given. An insufficient split is said to be insufficient in the same "
+    "biggest minute changes in the order given; when stats are stated, name the players whose production for the "
+    "stat the user asked about moved most, each with his without and with figures and games played, and say "
+    "missing logs when stated. An insufficient split is said to be insufficient in the same "
     "sentence as its numbers and never presented as a finding. Use only the figures stated; do not compute "
     "differences, averages or percentages. End by offering one next step. Under 120 words, no extra sections."
 )
@@ -71,6 +77,7 @@ GAME_READING = (
 TEAM_PLAYERS = 10  # the largest minute changes the team view lists (the backend sorts them)
 PERIOD_CHART = ("Q1", "Q2", "Q3", "Q4", "OT")
 SPLIT_FIELDS = ("games", "played", "starts", "minutes", "closed")
+STAT_KEYS = ("PTS", "REB", "AST", "3PM", "PRA", "FGA")
 MIN_WITHOUT_GAMES = 3  # the backend's sample floor for a rotation split, stated beside every insufficient one
 
 
@@ -280,7 +287,26 @@ def _insufficient(insufficient: bool, games_without: int) -> str:
 
 
 def _split(split: dict[str, Any]) -> dict[str, Any]:
-    return {key: split[key] for key in SPLIT_FIELDS}
+    shown = {key: split[key] for key in SPLIT_FIELDS}
+    if "stats" in split:  # absent on a backend that predates crf04/statsplus#252: today's output
+        stats = split["stats"]
+        # `missing_logs` is stated only when non-zero, so structured content carries it only then.
+        shown["stats"] = stats and {k: v for k, v in stats.items() if k != "missing_logs" or v}
+    return shown
+
+
+def _stats_text(label: str, split: dict[str, Any]) -> str:
+    """One side's box-score averages per game played, or that he played none; `None` on an older backend."""
+
+    if "stats" not in split:
+        return ""
+    stats = split["stats"]
+    if stats is None:
+        return f"{label} no games played"
+    figures = ", ".join(f"{key} {stats[key]}" for key in STAT_KEYS)
+    missing = stats.get("missing_logs") or 0
+    note = f"; {_games(missing)} played without a game log, left out" if missing else ""
+    return f"{label} {figures}, {stats['minutes']} min, per game (played {stats['played']}){note}"
 
 
 DEFINITION = (
@@ -290,6 +316,15 @@ DEFINITION = (
     "box-score starter; closed = on court at the end of the fourth quarter. The whole season is split, not "
     "the last games."
 )
+
+
+def _stats_lines(without: dict[str, Any], with_: dict[str, Any], names: str, note: str) -> list[str]:
+    if "stats" not in without and "stats" not in with_:
+        return []
+    return [
+        f"Stats per game played, without vs with {names}: "
+        f"{_stats_text('without', without)}; {_stats_text('with', with_)}{note}."
+    ]
 
 
 def _without_player_output(body: dict[str, Any]) -> ToolOutput:
@@ -316,6 +351,7 @@ def _without_player_output(body: dict[str, Any]) -> ToolOutput:
         DEFINITION,
         f"Without {names}: {_split_text(split['without'])}{note}.",
         f"With {names}: {_split_text(split['with'])}.",
+        *_stats_lines(split["without"], split["with"], names, note),
         f"Minutes change, without vs with: {_change_text(split['minutes_change'])}, over "
         f"{_games(n_without)} without and {_games(n_with)} with{note}.",
         f"Games without {names}, newest first:" if games else f"No stored games without {names}.",
@@ -355,6 +391,14 @@ def _without_team_output(body: dict[str, Any]) -> ToolOutput:
                 **({"insufficient": mine["insufficient"]} if mine and "insufficient" in mine else {}),
             }
         )
+    # With stats (crf04/statsplus#252) every player who played a game without is listed, not the ten largest
+    # changes; the backend's order stands.
+    with_stats = any("stats" in p["without"] for p in split["players"])
+    listed = (
+        [p for p in split["players"] if p["without"]["played"] > 0]
+        if with_stats
+        else split["players"][:TEAM_PLAYERS]
+    )
     players = [
         {
             "name": p["name"],
@@ -363,7 +407,7 @@ def _without_team_output(body: dict[str, Any]) -> ToolOutput:
             "minutes_change": p["minutes_change"],
             **({"insufficient": p["insufficient"]} if "insufficient" in p else {}),
         }
-        for p in split["players"][:TEAM_PLAYERS]
+        for p in listed
     ]
     shown = {
         "absent": absent,
@@ -389,8 +433,11 @@ def _without_team_output(body: dict[str, Any]) -> ToolOutput:
     else:
         lines.append(f"No listed player started in the {_games(n_without)} without {names}{note}.")
     lines.append(
-        f"Minutes per game without vs with, each over his own games for {body['team']}, largest change first "
-        f"(the order CourtAI gives){note}:"
+        f"Every player who played in a game without {names}: minutes per game, then stats per game played, "
+        f"without vs with, largest minute change first (the order CourtAI gives){note}:"
+        if with_stats
+        else f"Minutes per game without vs with, each over his own games for {body['team']}, largest "
+        f"change first (the order CourtAI gives){note}:"
     )
     for p in players:
         change = (
@@ -398,11 +445,16 @@ def _without_team_output(body: dict[str, Any]) -> ToolOutput:
             if p["minutes_change"] is None
             else f"{p['minutes_change']:+.1f} min"
         )
+        stats_text = (
+            f"; stats per game played: {_stats_text('without', p['without'])}; {_stats_text('with', p['with'])}"
+            if with_stats
+            else ""
+        )
         lines.append(
             f"- {p['name']}: {_side_text('without', p['without'])}; {_side_text('with', p['with'])}; "
-            f"change {change}{_insufficient(p.get('insufficient', False), p['without']['games'])}"
+            f"change {change}{stats_text}{_insufficient(p.get('insufficient', False), p['without']['games'])}"
         )
-    if len(split["players"]) > len(players):
+    if not with_stats and len(split["players"]) > len(players):
         lines.append(
             f"Showing the {len(players)} largest minute changes of {len(split['players'])} players who "
             f"appeared for {body['team']}."

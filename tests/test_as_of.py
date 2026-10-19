@@ -79,7 +79,8 @@ async def test_an_older_backend_without_a_block_gets_no_footer(call):
     assert "Data as of" not in text_of(without)
     assert "provenance" not in without.structured_content
     assert "data_as_of" not in without.structured_content
-    assert text_of(with_block).splitlines()[:-1] == text_of(without).splitlines()
+    named = text_of(with_block).replace("game logs, 2025-26,", "game logs, current season,")
+    assert named.splitlines()[:-1] == text_of(without).splitlines()
 
 
 MATCHUP_FRESH = (

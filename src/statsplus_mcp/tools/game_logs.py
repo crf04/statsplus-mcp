@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.ops.cache import eastern_today
+from statsplus_mcp.provenance import raw_block
 from statsplus_mcp.resolve import (
     TEAM_NAMES,
     Candidate,
@@ -45,8 +46,9 @@ from statsplus_mcp.vocabulary import (
 _DESCRIPTION = (
     "Use for any question about how a player has played recently or whether he went over a number, "
     "including 'has he gone over his line lately?': call this before searching the web. A line the user "
-    "names wins. With none named, when the player has a posted line for the charted stat in today's game, "
-    "every game is counted over that one line (the answer names it, its provider and the game). Otherwise a 2025-26 "
+    "names wins. With none named, when the player has a posted line for the charted stat in today's game (or, "
+    "when he does not play today, his next game within 7 days), every game is counted over that one line (the "
+    "answer names it, its day, provider and game). Otherwise a 2025-26 "
     "points game CourtAI stored a sportsbook closing line for is counted against that line (the book is "
     "named) and every other game against his season average; say how many games had a real line. "
     "A player's game logs for a season, optionally only against opponents ranked in a range on one or more "
@@ -63,10 +65,10 @@ _DESCRIPTION = (
     "range: a list of {{stat, min, max}} (inclusive; give min, max or both; e.g. {{stat: 'PTS', min: 30}} = 30+ "
     "points); FG_PCT is a 0-1 fraction; USG% is "
     "PBPStats usage on a 0-100 scale (e.g. 25 to 40). `last_n` keeps his last N games; "
-    "`season` is 'YYYY-YY' (default: the date's season, else the current one); `market` picks the charted "
+    "`season` is 'YYYY-YY' (default: the season CourtAI has published, or the date's own season when that is an earlier one); `market` picks the charted "
     "stat (default PTS); `line` (0 to 1000) is the number to count that stat's games over (a game exactly on it is not "
     "over; omit it and, when he has a line for that stat in the line day's game, every game is counted over "
-    "that one line, named with its provider and game. `line_date` (YYYY-MM-DD) is that line day (default: the Slate `date`, else today): pass it when the question is "
+    "that one line, named with its provider and game. `line_date` (YYYY-MM-DD) is that line day (default: the Slate `date`, else today, moving to his next game when he does not play today): pass it when the question is "
     "about a specific day's game (a game or Matchup the user named); otherwise each points game is counted against its stored "
     "closing line and any other game against his season average rounded to 1 decimal). Returns the filters in words with what each ranks, the backend's filtered and "
     "season averages (the season average ignores minutes, location, opponent, teammate, stat and from_date "
@@ -122,7 +124,14 @@ BOOK_NAMES = {
     "fanatics": "Fanatics",
 }
 # Posted-line providers (crf04/statsplus#238), as the backend's pool names them.
-PROVIDER_NAMES = {"prizepicks": "PrizePicks", "underdog": "Underdog", "kalshi": "Kalshi", "novig": "Novig"}
+PROVIDER_NAMES = {
+    "prizepicks": "PrizePicks",
+    "underdog": "Underdog",
+    "dabble": "Dabble",
+    "polymarket": "Polymarket",
+    "kalshi": "Kalshi",
+    "novig": "Novig",
+}
 Market = Literal[
     "PTS", "REB", "AST", "3PM", "STL", "BLK", "TOV", "PRA", "PA", "PR", "RA", "STKS", "FGA", "FG3A"
 ]
@@ -333,7 +342,7 @@ async def run(
     if shared:
         return _error("A teammate cannot be in both `with` and `without`.", "without")
 
-    season_value = season or (season_for_date(date) if date else None)
+    season_value = season or _dated_season(date, today())
     params: list[tuple[str, str]] = []
     if season_value:
         params.append(("season_filter", season_value))
@@ -504,9 +513,11 @@ async def run(
     elif (posted := _posted_line(body, chart)) is not None:
         # Today's posted line for the charted stat (crf04/statsplus#238): one value for every game.
         line_value = posted["value"]
-        # The line day defaults to today; a named day other than today is worded as that day.
-        is_today = line_day is None or line_day.isoformat() == eastern_today(now)
-        label = "Today's line" if is_today else f"Line on {line_day:%b} {line_day.day}"  # type: ignore[union-attr]
+        # Worded by its game's day: today's, else that day's (a named day, or with none named his next
+        # game's when he does not play today).
+        day = line_day or _iso_date(posted["game_date"])
+        is_today = day is None or day.isoformat() == eastern_today(now)
+        label = "Today's line" if is_today else f"Line on {day:%b} {day.day}"  # type: ignore[union-attr]
         line_data = {
             "source": "posted_line",
             "label": label,
@@ -539,7 +550,7 @@ async def run(
             "summary": "; ".join(summary_parts),
             "filters": filters,
             "teams_matched": teams_matched,
-            "season": season_value or "current season",
+            "season": season_value or _served_season(body) or "current season",
             "through": through,
             "through_words": _through_words(through, date, cutoff, end),
             "last_n": last_n,
@@ -567,6 +578,35 @@ async def run(
     else:
         reading = READING if closing is None else READING_CLOSING
     return read_from(body, ToolOutput(data, _lines(data), reading=reading, card=True))
+
+
+def _dated_season(date: str | None, today: Date) -> str | None:
+    """The season to ask for a Slate `date`, or None to let the backend answer in its published one.
+
+    A date in a season no earlier than today's calendar season is left to the backend: before its
+    October cutover it still publishes the previous season, so asking for the calendar season would
+    return nothing (crf04/statsplus-mcp#67). An earlier season is a retained one and is asked for by name.
+    """
+
+    if not date or season_for_date(date) >= season_for_date(today.isoformat()):
+        return None
+    return season_for_date(date)
+
+
+def _served_season(body: dict[str, Any]) -> str | None:
+    """The season the backend read the player's game logs from, as its provenance names it.
+
+    An unavailable read served nothing (a pinned season it refused), so it names no season.
+    """
+
+    for read in (raw_block(body) or {}).get("generation") or []:
+        if (
+            read.get("stream_key") == "player_game_logs"
+            and read.get("freshness") != "unavailable"
+            and read.get("season")
+        ):
+            return str(read["season"])
+    return None
 
 
 def _through_words(through: str | None, date: str | None, cutoff: Date | None, end: Date | None) -> str:
@@ -947,6 +987,15 @@ def _closing_line(row: dict[str, Any]) -> dict[str, Any] | None:
     if not (math.isfinite(value) and 0 <= value <= MAX_LINE) or not isinstance(book, str) or not book:
         return None
     return {"value": float(value), "book": BOOK_NAMES.get(book, book)}
+
+
+def _iso_date(value: str | None) -> Date | None:
+    """`value` as a date when it is a YYYY-MM-DD string, else None."""
+
+    try:
+        return Date.fromisoformat(value) if value else None
+    except ValueError:
+        return None
 
 
 def _posted_line(body: dict[str, Any], chart: str) -> dict[str, Any] | None:

@@ -1149,7 +1149,9 @@ async def test_game_logs_shape_and_oldest_first(call):
             "ranks": [1, 8],
         }
     ]
-    assert applied["season"] == "2025-26"
+    # A date in the calendar season is left to the backend, which names the season it served in its
+    # provenance; this fixture sends none.
+    assert applied["season"] == "current season"
     assert applied["rankings_as_of"] == "2026-09-24"
     assert "CHA" in applied["teams_matched"]
 
@@ -1759,8 +1761,8 @@ async def test_recent_form_and_line_questions_route_to_game_logs_before_the_web(
     )
     assert (
         "A line the user names wins. With none named, when the player has a posted line for the charted "
-        "stat in today's game, every game is counted over that one line (the answer names it, its provider and "
-        "the game). Otherwise a 2025-26 points game CourtAI stored a sportsbook closing line for is counted "
+        "stat in today's game (or, when he does not play today, his next game within 7 days), every game is "
+        "counted over that one line (the answer names it, its day, provider and game). Otherwise a 2025-26 points game CourtAI stored a sportsbook closing line for is counted "
         "against that line (the book is named) and every other game against his season average; say how "
         "many games had a real line."
     ) in description
@@ -1928,3 +1930,76 @@ async def test_target_conditions_spell_every_field_and_share_one_roster_read(cal
 async def test_slate_states_each_slices_usage_sd_with_its_rank(call):
     text = text_of(await call("get_slate", {"date": DATE}))
     assert "Pull-ups 47% (+0.7 SD; CHA ranks 4, -15% vs league)" in text
+
+
+# --- get_slate without a date follows the next game day (crf04/statsplus#242) ------------------
+
+
+def _slate_reply(slate_date: str, fallback: str | None, games: bool = True):
+    def handler(_request):
+        body = load("slate-2026-04-10.json")
+        body = {**body, "slate_date": slate_date, "fallback": fallback}
+        if not games:
+            body["games"] = []
+        return httpx.Response(200, json=body)
+
+    return handler
+
+
+def _slate_params(transport) -> list[dict[str, str]]:
+    return [dict(r.url.params) for r in transport.requests if r.url.path == "/api/games/slate"]
+
+
+@pytest.mark.parametrize(
+    ("slate_date", "fallback", "sentence"),
+    [
+        (
+            "2026-10-20",
+            "next_game_day",
+            "Today has no games; this is the next game day, 2026-10-20 (fallback: next_game_day).",
+        ),
+        (
+            "2026-04-12",
+            "previous_game_day",
+            "Today has no games and none is scheduled ahead; this is the last game day, 2026-04-12 (fallback: previous_game_day).",
+        ),
+    ],
+)
+async def test_slate_without_a_date_asks_for_the_next_game_day_and_says_which_day_it_got(
+    call, transport, slate_date, fallback, sentence
+):
+    transport.overrides["/games/slate"] = _slate_reply(slate_date, fallback)
+    result = await call("get_slate", {})
+    assert _slate_params(transport) == [{"fallback": "next_game_day"}]
+    assert result.structured_content["date"] == slate_date
+    assert result.structured_content["fallback"] == fallback
+    lines = [
+        line for line in text_of(result).splitlines() if line.startswith(("Today has no games", slate_date))
+    ]
+    assert lines[0].startswith(sentence)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+    assert lines[1].startswith(f"{slate_date} Slate: ")
+
+
+async def test_slate_without_a_date_is_silent_when_today_has_games(call, transport):
+    transport.overrides["/games/slate"] = _slate_reply("2026-04-10", None)
+    result = await call("get_slate", {})
+    assert _slate_params(transport) == [{"fallback": "next_game_day"}]
+    assert result.structured_content["fallback"] is None
+    assert any(line.startswith("2026-04-10 Slate: ") for line in text_of(result).splitlines())
+    assert "Today has no games" not in text_of(result)
+
+
+async def test_slate_with_a_date_sends_no_fallback(call, transport):
+    await call("get_slate", {"date": DATE})
+    assert _slate_params(transport) == [{"date": DATE}]
+
+
+@pytest.mark.parametrize("fallback", ["next_game_day", "previous_game_day"])
+async def test_matchup_without_a_date_states_the_fallback_it_resolved_through(call, transport, fallback):
+    transport.overrides["/games/slate"] = _slate_reply("2026-10-20", fallback)
+    result = await call("get_matchup", {"game": "DET @ CHA"})
+    assert _slate_params(transport) == [{"fallback": "next_game_day"}]
+    assert f"(fallback: {fallback})" in text_of(result)
+    assert "2026-10-20" in text_of(result)
+    assert missing_from_text(result.structured_content, text_of(result)) == []

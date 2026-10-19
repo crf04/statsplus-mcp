@@ -271,7 +271,7 @@ class FixtureTransport(httpx.AsyncBaseTransport):
 # The backend's `posted_line` (crf04/statsplus#238): PTS 27.5 from PrizePicks, REB 5.5 from DraftKings.
 POSTED_LINE = {
     "game_id": "0022600012",
-    "game_date": "2026-10-21",
+    "game_date": "2026-09-24",
     "matchup": "DET vs CHA",
     "lines": {
         "PTS": {"value": 27.5, "provider": "prizepicks"},

@@ -36,10 +36,11 @@ def server_for():
         limiter=None,
         cache=None,
         clock=NOW.timestamp,
+        today=TODAY,
     ):
         return build_server(
             lambda: make_api(transport, send_date_to=send_date_to, sheet_filters=sheet_filters),
-            today=lambda: TODAY,
+            today=lambda: today,
             clock=clock,
             sheet_filters=sheet_filters,
             hide_data_age=hide_data_age,
@@ -70,6 +71,7 @@ def call(server_for, transport):
         limiter=None,
         cache=None,
         clock=NOW.timestamp,
+        today=TODAY,
     ):
         server = server_for(
             via or transport,
@@ -79,6 +81,7 @@ def call(server_for, transport):
             limiter=limiter,
             cache=cache,
             clock=clock,
+            today=today,
         )
         async with Client(server, extensions=[APPS] if apps else None) as client:
             return await client.call_tool(name, arguments)
