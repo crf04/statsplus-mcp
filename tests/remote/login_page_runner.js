@@ -2,7 +2,7 @@
 // stdin: {script, scenario}; stdout: the observable state as JSON.
 const { script, scenario } = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const state = { signInCalls: 0, fetchCalls: [], replaced: [] };
-const status = { textContent: "" };
+const status = { textContent: "", className: "" };
 const button = {
   disabled: true,
   handler: null,
@@ -31,6 +31,7 @@ const stubs = {
   signInWithRedirect: async () => { state.signInCalls += 1; },
 };
 const body = script.replace(/import\s*\{[^}]*\}\s*from\s*"https:[^"]*";/g, "");
+console.error = () => {};
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -43,5 +44,5 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
     button.handler();
     await settle();
   }
-  console.log(JSON.stringify({ ...state, buttonDisabled: button.disabled, status: status.textContent }));
+  console.log(JSON.stringify({ ...state, buttonDisabled: button.disabled, status: status.textContent, statusClass: status.className }));
 })();
