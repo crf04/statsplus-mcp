@@ -392,22 +392,63 @@ async def test_a_player_missing_from_the_current_player_list_still_saves(call, t
     ]
 
 
-async def test_a_response_that_names_no_player_is_not_saved(call, transport):
-    nobody = {k: v for k, v in load("game-logs-cade-cunningham.json").items() if k != "player_id"}
+async def test_a_valid_player_with_no_games_that_season_saves_what_the_read_answers(call, transport):
+    # The backend answers a valid player with no games with a null player_id and no rows.
+    empty = {**load("game-logs-cade-cunningham.json"), "player_id": None, "game_logs": [], "averages": []}
     via = FixtureTransport(
         {
-            "/games/game_logs": lambda request: httpx.Response(200, json=nobody),
+            "/games/game_logs": lambda request: httpx.Response(200, json=empty),
             "/user/saved-filter-sets": saved_response(),
         }
     )
+    arguments = {"player": "Cade Cunningham", "season": "2024-25"}
 
-    result = await call("save_filter_set", {"name": "Nobody", "player": "Cade Cunningham"}, via=via)
+    read = await call("query_game_logs", arguments, via=via)
+    result = await call("save_filter_set", {"name": "Rookie year", **arguments}, via=via)
 
-    assert (
-        text_of(result)
-        == 'CourtAI returned no player for "Cade Cunningham" in the current season, so nothing was saved.'
+    assert "No games match." in text_of(read)
+    assert result.structured_content["saved"] is True
+    assert creates(via, "/api/user/saved-filter-sets") == [
+        {"name": "Rookie year", "query_string": "player_name=Cade+Cunningham&season_filter=2024-25"}
+    ]
+
+
+async def test_a_close_teammate_name_carries_the_reads_disclosure_and_suggestion(call, transport):
+    arguments = {"player": "Cade Cunningham", "with": ["Jalen Durn"], "without": ["Lonzo Bal"]}
+    via = saving("/user/saved-filter-sets", 201, saved_set("Close"))
+
+    read = await call("query_game_logs", arguments)
+    result = await call("save_filter_set", {"name": "Close", **arguments}, via=via)
+
+    read_lines = {line for line in text_of(read).splitlines() if line.startswith("Teammate filter")}
+    saved_lines = [line for line in text_of(result).splitlines() if line.startswith("Teammate filter")]
+    assert len(saved_lines) == 2 and set(saved_lines) == read_lines
+    assert saved_lines[0] == (
+        'Teammate filter: with the closest match to "Jalen Durn". CourtAI matched this name itself; these logs '
+        'may be for the closest catalog name, not necessarily "Jalen Durn"; do not present it as that player. '
+        "Close names in the CourtAI player list: Jalen Duren, Jaylen Brown, Jalen Brunson."
     )
-    assert creates(via, "/api/user/saved-filter-sets") == []
+    assert 'with the closest match to "Jalen Durn"; without the closest match' in text_of(result)
+    assert result.structured_content["teammates"][0]["suggestions"] == [
+        "Jalen Duren",
+        "Jaylen Brown",
+        "Jalen Brunson",
+    ]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_ranges_across_the_3pm_and_fg3m_spellings_are_one_stat_and_intersect(call, transport):
+    stats = [{"stat": "3PM", "min": 2}, {"stat": "FG3M", "max": 5}]
+    via = saving("/user/saved-filter-sets", 201, saved_set("Threes"))
+
+    result = await call(
+        "save_filter_set", {"name": "Threes", "player": "Cade Cunningham", "stats": stats}, via=via
+    )
+
+    assert creates(via, "/api/user/saved-filter-sets") == [
+        {"name": "Threes", "query_string": "player_name=Cade+Cunningham&self_filters%5BFG3M%5D=2%2C5"}
+    ]
+    assert "3PM 2 to 5 (inclusive)" in text_of(result)
 
 
 async def test_repeated_ranges_on_one_stat_are_saved_as_their_intersection(call, transport):

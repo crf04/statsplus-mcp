@@ -301,13 +301,9 @@ async def save_filter_set(
         return game_logs._teammate_not_found(missing, found.players or [])
     # The backend resolves `player_name` itself and deterministically (an exact name in its whole athlete
     # catalog, else the closest at 0.8), so the name the read just resolved resolves the same way when the
-    # web app replays it; /players, the current season's Diet players, is not the authority and never
-    # gates a save. A response that names no player (`player_id`) identifies nobody to save.
-    if found.body.get("player_id") is None:
-        season_words = plan.season_value or "the current season"
-        return _not_saved(
-            f'CourtAI returned no player for "{found.query}" in {season_words}, so nothing was saved.'
-        )
+    # web app replays it; /players, the current season's Diet players, is not the authority and never gates
+    # a save. A name the backend could not resolve never gets here (`_fetch` answered it), and a valid
+    # player with no games that season is a valid, empty Filter Set.
     # A name /players lists exactly is saved in its listed form.
     exact = {normalize(n): n for n in found.players or []}
     params = [("player_name", found.name or found.query)] + [
@@ -320,12 +316,20 @@ async def save_filter_set(
     except APIError as error:
         return _refused(error, _FILTER_SET_CONFLICTS, name=name)
     stored = saved.get("saved_filter_set") or {}
-    words = _filter_words(found.name or found.query, plan, stat_filters, minutes, location, last_n, exact)
+    teammate_filters = [
+        game_logs._teammate(n, field, found.players)
+        for field, names in (("with", plan.with_names), ("without", plan.without_names))
+        for n in names
+    ]
+    words = _filter_words(
+        found.name or found.query, plan, stat_filters, teammate_filters, minutes, location, last_n
+    )
     url = f"{WEB_APP}/?{query_string}"
     data = {
         "saved": True,
         "saved_filter_set": {"name": stored.get("name") or name},
         "filters": words,
+        "teammates": teammate_filters,
         "query_string": query_string,
         "url": url,
         "limits": [
@@ -339,6 +343,7 @@ async def save_filter_set(
         f"Open in the Log Workspace: {url}",
         *limit_lines(data["limits"]),
     ]
+    lines += [game_logs.teammate_line(t) for t in teammate_filters if not t["name_confirmed"]]
     if found.suggestions:
         data["suggestions"] = found.suggestions
         lines.append(f"Did you mean: {', '.join(found.suggestions)}?")
@@ -349,10 +354,10 @@ def _filter_words(
     player: str,
     plan: game_logs._Plan,
     stat_filters: list[dict[str, Any]],
+    teammates: list[dict[str, Any]],
     minutes: list[int] | None,
     location: str | None,
     last_n: int | None,
-    exact: dict[str, str],
 ) -> list[str]:
     """The saved filters in the words `query_game_logs` states them in."""
 
@@ -366,8 +371,7 @@ def _filter_words(
         words.append(game_logs.location_words(location))
     if plan.tricode is not None:
         words.append(game_logs.opponent_words(plan.tricode))
-    for field, names in (("with", plan.with_names), ("without", plan.without_names)):
-        words += [f"{field} {exact.get(normalize(n), n)}" for n in names]
+    words += [t["words"] for t in teammates]
     words += [s["words"] for s in stat_filters]
     if plan.start:
         words.append(game_logs.from_date_words(plan.start))

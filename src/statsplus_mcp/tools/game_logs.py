@@ -854,6 +854,23 @@ def _teammate_names(names: list[str] | None, field: str) -> list[str] | ToolOutp
     return list(dict.fromkeys(cleaned))
 
 
+def teammate_line(t: dict[str, Any]) -> str:
+    """One teammate filter in words, with the disclosure when his name is not exactly a /players name
+    (shared by `query_game_logs` and `save_filter_set`)."""
+
+    line = f"Teammate filter: {t['words']}."
+    if not t["name_confirmed"]:
+        line += (
+            f' {NAME_MATCHED_BY_STATSPLUS}, not necessarily "{t["closest_match_to"]}"; do not present'
+            " it as that player."
+            if t["checked"]
+            else f' The CourtAI player list could not be read to check "{t["closest_match_to"]}".'
+        )
+        if t.get("suggestions"):
+            line += f" Close names in the CourtAI player list: {', '.join(t['suggestions'])}."
+    return line
+
+
 def _teammate(asked: str, field: str, players: list[str] | None) -> dict[str, Any]:
     """One teammate filter entry: confirmed only when `asked` is exactly a /players name."""
 
@@ -1242,18 +1259,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
     if "from_date" in a:
         lines.append(f"Date filter: {a['from_date']['words']}.")
     for key in ("with", "without"):
-        for t in a.get(key, []):
-            line = f"Teammate filter: {t['words']}."
-            if not t["name_confirmed"]:
-                line += (
-                    f' {NAME_MATCHED_BY_STATSPLUS}, not necessarily "{t["closest_match_to"]}"; do not present'
-                    " it as that player."
-                    if t["checked"]
-                    else f' The CourtAI player list could not be read to check "{t["closest_match_to"]}".'
-                )
-                if t.get("suggestions"):
-                    line += f" Close names in the CourtAI player list: {', '.join(t['suggestions'])}."
-            lines.append(line)
+        lines += [teammate_line(t) for t in a.get(key, [])]
     if "teammate_basis" in a:
         lines.append(a["teammate_basis"])
     if a["last_n"]:
