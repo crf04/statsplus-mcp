@@ -306,7 +306,7 @@ def _stats_text(label: str, split: dict[str, Any]) -> str:
     figures = ", ".join(f"{key} {stats[key]}" for key in STAT_KEYS)
     missing = stats.get("missing_logs") or 0
     note = f"; {_games(missing)} played without a game log, left out" if missing else ""
-    return f"{label} {figures}, {stats['minutes']} min, per game over {stats['played']} played{note}"
+    return f"{label} {figures}, {stats['minutes']} min, per game (played {stats['played']}){note}"
 
 
 DEFINITION = (

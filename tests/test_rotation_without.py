@@ -395,14 +395,14 @@ async def test_a_team_with_stats_lists_every_player_who_played_without_him_and_t
         "- Ausar Thompson: without 34.2 min over 6 games (played 6, starts 6, closed 5); with 27.1 min over "
         "70 games (played 64, starts 54, closed 40); change +7.1 min; "
         "stats per game played: without PTS 12.1, REB 8.0, AST 2.5, 3PM 0.3, PRA 22.6, FGA 9.0, 34.2 min, "
-        "per game over 6 played; with PTS 10.4, REB 6.9, AST 2.1, 3PM 0.5, PRA 19.4, FGA 8.1, 30.1 min, "
-        "per game over 64 played",
+        "per game (played 6); with PTS 10.4, REB 6.9, AST 2.1, 3PM 0.5, PRA 19.4, FGA 8.1, 30.1 min, "
+        "per game (played 64)",
     ]
     jenkins = next(i for i, line in enumerate(lines) if line.startswith("- Daniss Jenkins: without"))
     assert lines[jenkins].endswith(
         "stats per game played: without PTS 17.3, REB 3.7, AST 7.9, 3PM 1.7, PRA 28.9, FGA 13.7, 20.0 min, "
-        "per game over 2 played; with PTS 6.7, REB 1.9, AST 2.2, 3PM 0.9, PRA 10.8, FGA 5.5, 12.0 min, "
-        "per game over 30 played"
+        "per game (played 2); with PTS 6.7, REB 1.9, AST 2.2, 3PM 0.9, PRA 10.8, FGA 5.5, 12.0 min, "
+        "per game (played 30)"
     )
     names = [p["name"] for p in result.structured_content["without"]["players"]]
     assert len(names) == 10 and "Isaiah Stewart" not in names
@@ -443,14 +443,14 @@ async def test_every_player_who_played_without_him_is_listed_past_the_ten_player
 
 async def test_a_side_with_stats_null_and_missing_logs_are_said_in_the_line(call):
     def edit(body):
-        with_stats(body, "Ron Holland II", stats(5, 28.0, 14.0, 5.0, 3.0, 1.0, 22.0, 11.0, missing=1), None)
+        with_stats(body, "Ron Holland II", stats(4, 28.0, 14.0, 5.0, 3.0, 1.0, 22.0, 11.0, missing=1), None)
 
     result = await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"}, via=served_stats(edit))
     lines = text_of(result).splitlines()
     holland = next(i for i, line in enumerate(lines) if line.startswith("- Ron Holland II: without"))
     assert lines[holland].endswith(
         "stats per game played: without PTS 14.0, REB 5.0, AST 3.0, 3PM 1.0, PRA 22.0, FGA 11.0, 28.0 min, "
-        "per game over 5 played; 1 game played without a game log, left out; with no games played"
+        "per game (played 4); 1 game played without a game log, left out; with no games played"
     )
 
 
@@ -469,14 +469,14 @@ async def test_an_insufficient_player_with_stats_says_so_on_the_player_line(call
 
 async def test_a_player_states_his_stats_beside_his_rotation_split(call):
     body = load("rotation-without-player-ausar-thompson.json")
-    body["without"]["without"]["stats"] = stats(6, 34.2, 12.1, 8.0, 2.5, 0.3, 22.6, 9.0, missing=2)
+    body["without"]["without"]["stats"] = stats(4, 34.2, 12.1, 8.0, 2.5, 0.3, 22.6, 9.0, missing=2)
     body["without"]["with"]["stats"] = None
     via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
     result = await call("get_rotation", {"player": "Ausar Thompson", "without": "Cade Cunningham"}, via=via)
     lines = text_of(result).splitlines()
     assert (
         "Stats per game played, without vs with Cade Cunningham: without PTS 12.1, REB 8.0, AST 2.5, 3PM 0.3, "
-        "PRA 22.6, FGA 9.0, 34.2 min, per game over 6 played; 2 games played without a game log, left out; "
+        "PRA 22.6, FGA 9.0, 34.2 min, per game (played 4); 2 games played without a game log, left out; "
         "with no games played."
     ) in lines
     assert result.structured_content["without"]["without"]["stats"]["PTS"] == 12.1
@@ -492,3 +492,43 @@ async def test_an_older_backend_without_stats_keeps_todays_text(call):
     assert "stats" not in result.structured_content["without"]["players"][0]["without"]
     player = await call("get_rotation", {"player": "Ausar Thompson", "without": "Cade Cunningham"})
     assert "Stats per game" not in text_of(player)
+
+
+async def test_a_player_states_numeric_stats_on_both_sides_and_marks_an_insufficient_split(call):
+    body = load("rotation-without-player-ausar-thompson.json")
+    body["without"]["without"]["stats"] = stats(5, 34.2, 12.1, 8.0, 2.5, 0.3, 22.6, 9.0, missing=1)
+    body["without"]["with"]["stats"] = stats(60, 27.9, 10.4, 6.9, 2.1, 0.5, 19.4, 8.1)
+    via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
+    result = await call("get_rotation", {"player": "Ausar Thompson", "without": "Cade Cunningham"}, via=via)
+    assert (
+        "Stats per game played, without vs with Cade Cunningham: without PTS 12.1, REB 8.0, AST 2.5, 3PM 0.3, "
+        "PRA 22.6, FGA 9.0, 34.2 min, per game (played 5); 1 game played without a game log, left out; "
+        "with PTS 10.4, REB 6.9, AST 2.1, 3PM 0.5, PRA 19.4, FGA 8.1, 27.9 min, per game (played 60)."
+    ) in text_of(result).splitlines()
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+    body["without"]["insufficient"] = True
+    result = await call("get_rotation", {"player": "Ausar Thompson", "without": "Cade Cunningham"}, via=via)
+    assert (
+        "per game (played 60) (insufficient sample: 6 games without, under the 3 needed; not a finding)."
+    ) in text_of(result)
+
+
+async def test_the_served_description_and_reading_route_and_guide_the_stats_question(
+    server_for, transport, call
+):
+    tool = {t.name: t for t in await server_for(transport).list_tools()}["get_rotation"]
+    assert (
+        "use it for who does better, or whose stats go up, when a player is out (for players on today's "
+        "injury report use get_injury_scenarios)"
+    ) in tool.description
+
+    body = load("rotation-without-team-det.json")
+    with_stats(body["without"], "Ausar Thompson", stats(6, 34.2, 12.1, 8.0, 2.5, 0.3, 22.6, 9.0), None)
+    via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
+    result = await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"}, via=via)
+    reading = text_of(result).splitlines()[0]
+    assert (
+        "when stats are stated, name the players whose production for the stat the user asked about moved "
+        "most, each with his without and with figures and games played, and say missing logs when stated"
+    ) in reading
