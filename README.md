@@ -2,7 +2,8 @@
 
 A Python MCP server that answers CourtAI questions in Claude or ChatGPT from
 your own CourtAI account. It covers a Slate, a player's Matchup, his game logs
-against defenses like that one, and your Targets. It reads the CourtAI backend `/api`
+against defenses like that one, rotations and minutes, the injury report and its Injury Scenarios,
+on/off splits, and your Targets. It reads the CourtAI backend `/api`
 and returns short, relabelled results, and it never computes statistics of its own. It can also
 save a Target or a Saved Filter Set when you ask (`save_target`, `save_filter_set`); it never edits or
 deletes anything in your account.
@@ -86,8 +87,8 @@ or fifteen. Its footer covers all of them, the same way: every Publication at it
 least fresh read, every source taking its least fresh read. A `get_matchup` answer read from the Slate alone (no such game, or an
 empty Slate) carries the Slate's block.
 
-`get_slate`, `get_matchup` (with a player), `query_game_logs`, `get_targets` and `backtest_draft_target`
-each render an
+`get_slate`, `get_matchup` (with a player), `query_game_logs`, `get_targets`, `backtest_draft_target`,
+`get_injuries` (`injuries.html`) and `get_on_off` (`on-off.html`) each render an
 [MCP Apps](https://modelcontextprotocol.io/specification/draft/extensions/apps)
 card in a client that supports it (Claude Desktop); `get_matchup` without a player, `get_rotation` for a player or a team, and `get_injury_scenarios` stay text-only; `get_rotation` with a `game` renders the rotation card. Every
 fact a card shows is also stated in the tool's text, so a non-Apps client reads the same answer. The one
@@ -126,8 +127,8 @@ python3 -m venv .venv
 | `STATSPLUS_API_BASE_URL` | Yes | The StatsPlus backend, for example `https://<backend-host>`. `/api` is appended when it is missing. |
 | `STATSPLUS_FIREBASE_API_KEY` | Yes | The StatsPlus Firebase web API key (the web app's public `apiKey`). |
 | `STATSPLUS_FIREBASE_REFRESH_TOKEN` | Yes | Your own Firebase refresh token. The server exchanges it at `securetoken.googleapis.com` for an ID token, caches that for about 55 minutes, and sends it as `Authorization: Bearer`. Treat it like a password. |
-| `STATSPLUS_GAME_LOGS_DATE_TO` | No | Set to `1` once crf04/statsplus-backend#307 is deployed. `query_game_logs` then sends `date_to` = the day before the Slate date, so the game being asked about is never in its own evidence. While it is off, the result says "no cutoff" and lists the gap under `limits`. |
-| `STATSPLUS_SHEET_FILTERS` | No | Set to `1` once crf04/statsplus-backend#308 is deployed. Matchup and Slate drivers then carry their exact Defense Sheet row reference (`sheet:<base>:<row key>`), and `query_game_logs` accepts it as `vs: [{row, ranks}]`, ranking on exactly the Matchup's metric (except Rebound types rows, which have no game-log equivalent: they are never `row`s on a driver, and a `sheet:rebound_types:*` row passed in ranks the nearest metric, `OPP_REB`, and says so). While it is off (the default), drivers name a readable filter marked `exact` or `nearest filter`, with the reason when it ranks a different metric. |
+| `STATSPLUS_GAME_LOGS_DATE_TO` | No | Backend support has shipped (crf04/statsplus-backend#307) and production sets `1`; the code default is off. At `1`, `query_game_logs` sends `date_to` = the day before the Slate date, so the game being asked about is never in its own evidence. While it is off, the result says "no cutoff" and lists the gap under `limits`. |
+| `STATSPLUS_SHEET_FILTERS` | No | Backend support has shipped (crf04/statsplus-backend#308) and production sets `1`; the code default is off. At `1`, Matchup and Slate drivers carry their exact Defense Sheet row reference (`sheet:<base>:<row key>`), and `query_game_logs` accepts it as `vs: [{row, ranks}]`, ranking on exactly the Matchup's metric (except Rebound types rows, which have no game-log equivalent: they are never `row`s on a driver, and a `sheet:rebound_types:*` row passed in ranks the nearest metric, `OPP_REB`, and says so). While it is off, drivers name a readable filter marked `exact` or `nearest filter`, with the reason when it ranks a different metric. |
 | `STATSPLUS_HIDE_DATA_AGE` | No | Set to `1` to hide data age, e.g. while filming a demo (crf04/statsplus#143). Tool text and cards then carry no `Data as of` / `Stale:` / `Unavailable:` footer, and the server instructions drop the staleness rule. `Limit:` lines are unchanged. Off by default. |
 | `STATSPLUS_LIMIT_PER_MINUTE` | No | Default `20`. The per-uid (Firebase uid remote, `owner` stdio) tool-call cap per rolling minute. A capped call returns `limit_reached` as data, not a transport error. In-process only: correct for a single Railway replica. |
 | `STATSPLUS_LIMIT_PER_DAY` | No | Default `300`. The per-uid daily tool-call cap, independent of the per-minute one. |
@@ -166,6 +167,9 @@ All of it is in-process state, correct for one Railway replica:
   the tool and its arguments, latency, backend calls made, response size, whether
   the cache was hit, and the outcome (`ok`, `error` or `limit`). No third party, no
   durable storage.
+- **Usage events.** Each tool call also posts one usage event (tool, outcome, latency) to the
+  backend's `/usage/mcp-tool-calls` with the header `X-CourtAI-Client: mcp` (crf04/statsplus#261). The
+  post is best-effort (3 s bound, never retried, failures swallowed) and the backend stores it.
 
 ### Claude Desktop
 
@@ -190,8 +194,8 @@ Add the server under `mcpServers`, using absolute paths:
         "STATSPLUS_API_BASE_URL": "https://<backend-host>",
         "STATSPLUS_FIREBASE_API_KEY": "<firebase-web-api-key>",
         "STATSPLUS_FIREBASE_REFRESH_TOKEN": "<your-refresh-token>",
-        "STATSPLUS_GAME_LOGS_DATE_TO": "0",
-        "STATSPLUS_SHEET_FILTERS": "0"
+        "STATSPLUS_GAME_LOGS_DATE_TO": "1",
+        "STATSPLUS_SHEET_FILTERS": "1"
       }
     }
   }
@@ -223,12 +227,6 @@ any port. Discovery advertises RFC 9207 issuer identification and every
 authorization response carries `iss`, which ChatGPT requires before it uses that
 stable callback.
 
-Unmet live checks (owner console steps, crf04/statsplus#237): add
-`https://mcp.courtai.app/__/auth/handler` as an authorized redirect URI on the
-Google OAuth web client (Google Cloud Console, APIs & Services, Credentials), and
-confirm `mcp.courtai.app` is a Firebase Auth authorized domain. Until then the
-redirect sign-in fails with `redirect_uri_mismatch`.
-
 Discovery, PKCE and the token endpoint are the SDK's; this server supplies the
 Firebase bridge, the grant store (one row per signed-in viewer,
 `migrations/0001_grants.sql`, holding their Firebase uid, their **encrypted**
@@ -241,8 +239,9 @@ and crf04/statsplus-mcp#3 for the contract.
 
 ### Remote environment
 
-In addition to `STATSPLUS_API_BASE_URL`, `STATSPLUS_GAME_LOGS_DATE_TO` and
-`STATSPLUS_SHEET_FILTERS` above:
+Every variable in the [Environment](#environment) table above applies to the remote server too,
+except `STATSPLUS_FIREBASE_REFRESH_TOKEN` (each viewer's token is stored in their grant instead).
+Beyond those:
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
@@ -267,9 +266,13 @@ GitHub-sourced deploy, and its `startCommand` runs `statsplus-mcp-remote`, which
 reads `PORT` from the environment. Railpack starts it from the `Procfile` and
 installs only from `uv.lock`.
 
-The production service runs in the backend's Railway project and is connected to
-`main` on GitHub. Connecting does not deploy; trigger a deploy of a commit from
-Railway. A `railway up` upload ignores `railway.json`'s deploy block, so it skips
+Two services run in the backend's Railway project, both connected to GitHub:
+
+- Staging, `mcp-staging` (`https://mcp-staging.courtai.app/mcp`), deploys `main` on every merge.
+- Production (connector URL `https://mcp.courtai.app/mcp`) deploys from the `production` branch (since
+  2026-10-19). Release by fast-forwarding `production` to a commit staging has run; never force it.
+
+After a deploy, confirm the Railway deployment for that commit succeeded. A `railway up` upload ignores `railway.json`'s deploy block, so it skips
 the migration and start command unless they are also set on the service instance.
 `railway logs`, with or without a deployment id, has failed to find those upload
 deployments; read their logs through Railway's GraphQL API (`buildLogs`,
