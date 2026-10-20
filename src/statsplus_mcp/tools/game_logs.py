@@ -156,6 +156,15 @@ READING_POSTED = (
     "and the game; then the filtered vs season average; fewer than 8 games is thin. The game list is "
     "reference. End by offering one next step. Under 150 words, no extra sections."
 )
+# A `without` split counted over the posted line (crf04/statsplus#269): the line was set for a game the
+# teammate is expected to play, so the split leads and the count is reference, not a record against it.
+READING_POSTED_WITHOUT = (
+    "Reading: no line was named and these are only the games without a teammate, so lead with the "
+    "filtered vs season average; then give the games over the posted line in `line` (overall, last 5 and "
+    "last 10) as reference, saying the line was set for its game while these games are only those without "
+    "the named teammates; never call the count his record against the line. Fewer than 8 games is thin. "
+    "The game list is reference. End by offering one next step. Under 150 words, no extra sections."
+)
 MAX_LINE = 1000  # no market comes near it; a larger value only breaks the card's chart scale
 DEFAULT_MARKETS = ("PTS", "REB", "AST")
 SEASON_PATTERN = re.compile(r"^\d{4}-\d{2}$")
@@ -633,6 +642,14 @@ async def run(
             + ("" if _has_prices(prices) else f", and {NO_PRICES} for it")
             + "; closing lines are not used.",
         }
+        if teammates_without:
+            names = " and ".join(t["name"] or t["closest_match_to"] for t in teammates_without)
+            game = " on ".join(x for x in (posted["matchup"], posted["game_date"]) if x) or "its game"
+            line_data["split_note"] = (
+                f"The line was set for {game}; the games counted are only those without {names}, so this "
+                "count is reference for a different role, not his record against this line."
+            )
+            line_data["note"] += " " + line_data["split_note"]
     else:
         line_value = _season_line(season_averages.get(MARKET_COLUMNS[chart]) if season_averages else None)
         through_words = f" through {through} (inclusive)" if through else ""
@@ -682,7 +699,7 @@ async def run(
     if line is not None:
         reading = READING_LINE
     elif line_data["source"] == "posted_line":
-        reading = READING_POSTED
+        reading = READING_POSTED_WITHOUT if "split_note" in line_data else READING_POSTED
     else:
         reading = READING if closing is None else READING_CLOSING
     return read_from(body, ToolOutput(data, _lines(data), reading=reading, card=True))
