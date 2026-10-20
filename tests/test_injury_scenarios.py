@@ -97,7 +97,8 @@ async def test_flagged_spots_lead_grouped_by_game_then_each_player_is_summarised
         "split, never alone. A split under 3 games without him or under 150 off-floor minutes is "
         "insufficient and never flagged.",
         "Limit: Some rows: the on/off split is a stale cached copy.",
-        "Limit: Some rows: the on/off split is not cached yet; the scheduled warm fills it, so ask again later.",
+        "Limit: Some rows: the on/off split is not fetched for a whole Slate or game; call again with "
+        "`player=` for Cade Cunningham to fetch it.",
     ]
     assert lines[6:8] == [
         f"{MILLER}: no branches; the report's name matched no player in the Athlete Catalog, so there are no rows.",
@@ -134,7 +135,7 @@ async def test_every_unflagged_scored_row_keeps_its_evidence_and_limits(call):
     assert rows[3] == (
         "Ausar Thompson PTS, not flagged: avg 11.4 in 4 games without him (2025-26) vs 11 in 28 games with him "
         "(2025-26); per 36 n/a in 0 off-floor minutes vs 13.8 in 900 on-floor minutes (2025-26); no posted line "
-        "for this market today; the on/off split is not cached yet."
+        "for this market today; the on/off split is not fetched for a whole Slate or game."
     )
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
@@ -253,8 +254,8 @@ async def test_an_on_off_split_that_is_not_warmed_is_counted_not_flagged_and_exp
     result = await call("get_injury_scenarios", {"date": DATE})
 
     assert (
-        "Limit: Some rows: the on/off split is not cached yet; the scheduled warm fills it, so ask again later."
-        in lines_of(result)
+        "Limit: Some rows: the on/off split is not fetched for a whole Slate or game; call again with "
+        "`player=` for Cade Cunningham to fetch it." in lines_of(result)
     )
     assert "Ausar Thompson PTS, if" not in text_of(result)
 
@@ -606,3 +607,12 @@ async def test_a_single_player_too_large_keeps_the_spots_that_fit_and_counts_the
     assert f"{left} flagged spots left out for size; call again with player= for them" in text_of(result)
     assert len(text_of(result)) + len(json.dumps(data)) < 30_000
     assert missing_from_text(data, text_of(result)) == []
+
+
+async def test_description_says_a_named_player_fetches_his_on_off(server_for, transport):
+    tool = next(t for t in await server_for(transport).list_tools() if t.name == "get_injury_scenarios")
+
+    assert "A whole-Slate or game answer uses on/off splits already fetched; one `player` fetches his." in (
+        tool.description
+    )
+    assert "scheduled warm" not in tool.description
