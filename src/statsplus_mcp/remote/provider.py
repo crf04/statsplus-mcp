@@ -388,19 +388,26 @@ class StatsPlusAuthProvider(
     async def exchange_authorization_code(
         self, client: OAuthClientInformationFull, authorization_code: StatsPlusAuthorizationCode
     ) -> OAuthToken:
-        code = await self.issued_token_store.take_code(authorization_code.code, now=time.time())
-        if code is None:
-            raise TokenError(error="invalid_grant", error_description="authorization code already used")
+        # The access token is stored before the code is consumed, so a failed write leaves the
+        # code exchangeable on retry; a code that was already taken discards the token again.
         try:
             access_token = await self._mint_access_token(
                 client_id=client.client_id,
-                uid=code.subject or "",
-                scopes=code.scopes,
-                resource=code.resource,
-                grant_id=code.grant_id,
+                uid=authorization_code.subject or "",
+                scopes=authorization_code.scopes,
+                resource=authorization_code.resource,
+                grant_id=authorization_code.grant_id,
             )
         except LookupError as error:
             raise TokenError(error="invalid_grant", error_description="grant no longer exists") from error
+        try:
+            code = await self.issued_token_store.take_code(authorization_code.code, now=time.time())
+        except Exception:
+            await self._discard_access_token(access_token)
+            raise
+        if code is None:
+            await self._discard_access_token(access_token)
+            raise TokenError(error="invalid_grant", error_description="authorization code already used")
         return OAuthToken(
             access_token=access_token.token,
             token_type="Bearer",
@@ -480,26 +487,9 @@ class StatsPlusAuthProvider(
             encrypted_refresh_token = encrypt_refresh_token(exchanged.refresh_token, self.encryption_key)
             await self.grant_store.update_encrypted_refresh_token(grant.id, encrypted_refresh_token)
 
-        new_refresh_token = new_token("mrt")
-        try:
-            grant = await self.grant_store.rotate_refresh_token(
-                grant.id,
-                old_hash=presented_hash,
-                new_hash=hash_refresh_token(new_refresh_token),
-                now=self._clock(),
-            )
-        except LookupError as error:
-            # Also the compare-and-swap's loser: a concurrent refresh already rotated this hash
-            # out from under this one, so the presented (now-stale) MCP refresh token is refused
-            # exactly as a reused or unknown one would be, rather than minting a second live
-            # refresh token for the same grant.
-            raise TokenError(error="invalid_grant", error_description="grant no longer exists") from error
-
-        if self._on_refresh_exchanged is not None:
-            self._on_refresh_exchanged(
-                grant.id, encrypted_refresh_token, exchanged.id_token, exchanged.expires_in
-            )
-
+        # The access token is stored before the refresh token rotates (crf04/statsplus#272): if
+        # that write fails, the presented refresh token still resolves for a retry. Rotating first
+        # left the client with neither its old refresh token nor a new one.
         try:
             access_token = await self._mint_access_token(
                 client_id=client.client_id,
@@ -510,6 +500,30 @@ class StatsPlusAuthProvider(
             )
         except LookupError as error:
             raise TokenError(error="invalid_grant", error_description="grant no longer exists") from error
+
+        new_refresh_token = new_token("mrt")
+        try:
+            grant = await self.grant_store.rotate_refresh_token(
+                grant.id,
+                old_hash=presented_hash,
+                new_hash=hash_refresh_token(new_refresh_token),
+                now=self._clock(),
+            )
+        except Exception as error:
+            await self._discard_access_token(access_token)
+            if isinstance(error, LookupError):
+                # Also the compare-and-swap's loser: a concurrent refresh already rotated this
+                # hash out from under this one, so the presented (now-stale) MCP refresh token is
+                # refused exactly as a reused or unknown one would be, rather than minting a
+                # second live refresh token for the same grant.
+                raise TokenError(error="invalid_grant", error_description="grant no longer exists") from error
+            raise
+
+        if self._on_refresh_exchanged is not None:
+            self._on_refresh_exchanged(
+                grant.id, encrypted_refresh_token, exchanged.id_token, exchanged.expires_in
+            )
+
         return OAuthToken(
             access_token=access_token.token,
             token_type="Bearer",
@@ -555,6 +569,15 @@ class StatsPlusAuthProvider(
             if pending.expires_at < now:
                 del self._pending[flow_id]
         await self.issued_token_store.purge_expired(now=time.time())
+
+    async def _discard_access_token(self, access_token: StatsPlusAccessToken) -> None:
+        """Deletes a token minted for a `/token` request that then failed. It never reached the
+        client, so if this delete fails too the row only waits out its hour."""
+
+        try:
+            await self.issued_token_store.delete_access_token(access_token.token)
+        except Exception:
+            logger.warning("token: could not discard an access token minted for a failed request")
 
     async def _mint_access_token(
         self, *, client_id: str, uid: str, scopes: list[str], resource: str | None, grant_id: str
