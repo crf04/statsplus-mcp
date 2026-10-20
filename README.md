@@ -233,7 +233,10 @@ Firebase bridge, the grant store (one row per signed-in viewer,
 Firebase refresh token, and a **hashed**, rotating MCP refresh token) and the
 Dynamic Client Registration store (one row per registered client,
 `migrations/0002_clients.sql`, so a deploy or restart does not forget a
-`client_id` and break every viewer's next refresh). See
+`client_id` and break every viewer's next refresh), and the access tokens and
+authorization codes it has issued (`migrations/0003_issued_tokens.sql`,
+**hashed**, deleted with their grant, so a deploy or restart does not sign a
+connected client out; crf04/statsplus#272). See
 [AGENTS.md](AGENTS.md#layout) and `src/statsplus_mcp/remote/` for the design
 and crf04/statsplus-mcp#3 for the contract.
 

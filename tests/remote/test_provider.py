@@ -15,11 +15,15 @@ from mcp.shared.auth import OAuthClientInformationFull
 from pydantic import AnyUrl
 
 from remote.test_firebase import PROJECT_ID, _jwk, _token, keypair  # noqa: F401  (fixture + helpers)
+from statsplus_mcp.remote import provider as provider_module
 from statsplus_mcp.remote.clients import InMemoryClientStore
 from statsplus_mcp.remote.crypto import decrypt_refresh_token
 from statsplus_mcp.remote.firebase import StaticJWKS
 from statsplus_mcp.remote.grants import GrantStore, InMemoryGrantStore
+from statsplus_mcp.remote.issued_tokens import InMemoryIssuedTokenStore
 from statsplus_mcp.remote.provider import (
+    ACCESS_TOKEN_TTL,
+    AUTH_CODE_TTL,
     CLAUDE_AI_CALLBACK,
     PENDING_FLOW_TTL,
     SCOPE,
@@ -67,14 +71,16 @@ def _build_provider(
 ) -> StatsPlusAuthProvider:
     private_key, public_key = keypair
     jwks = StaticJWKS({"key-1": _jwk("key-1", public_key)})
+    grant_store = grant_store if grant_store is not None else InMemoryGrantStore()
     kwargs = dict(
         resource_url=RESOURCE_URL,
         issuer="https://mcp.statsplus.test/",
         login_base_url="https://mcp.statsplus.test",
         firebase_project_id=PROJECT_ID,
         firebase_api_key="web-api-key",
-        grant_store=grant_store if grant_store is not None else InMemoryGrantStore(),
+        grant_store=grant_store,
         client_store=InMemoryClientStore(),
+        issued_token_store=InMemoryIssuedTokenStore(grant_store),
         jwks=jwks,
         encryption_key=Fernet.generate_key(),
         firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(firebase_handler)),
@@ -96,6 +102,23 @@ def _restart(provider: StatsPlusAuthProvider) -> StatsPlusAuthProvider:
     p._private_key = provider._private_key
     p._kwargs = provider._kwargs
     return p
+
+
+class _WallClock:
+    def __init__(self) -> None:
+        self.now = time.time()
+
+    def time(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def wall_clock(monkeypatch) -> _WallClock:
+    """The `time.time()` access tokens and codes expire against, settable."""
+
+    clock = _WallClock()
+    monkeypatch.setattr(provider_module, "time", clock)
+    return clock
 
 
 @pytest.fixture
@@ -309,6 +332,9 @@ class _RacingGrantStore:
 
     def __init__(self, inner: InMemoryGrantStore) -> None:
         self._inner = inner
+        self._raced = True  # armed by `arm()`
+
+    def arm(self) -> None:
         self._raced = False
 
     async def create(self, **kwargs):  # type: ignore[no-untyped-def]
@@ -353,6 +379,7 @@ async def test_a_refresh_that_loses_the_rotation_race_is_invalid_grant(keypair) 
     grant_store = _RacingGrantStore(InMemoryGrantStore())
     provider = _build_provider(keypair, grant_store=grant_store)
     client, _tokens, loaded_refresh = await _signed_in(provider)
+    grant_store.arm()
 
     with pytest.raises(TokenError) as excinfo:
         await provider.exchange_refresh_token(client, loaded_refresh, [SCOPE])
@@ -501,12 +528,27 @@ async def test_access_tokens_and_codes_survive_a_restart(provider: StatsPlusAuth
 
 
 @pytest.mark.anyio
+async def test_revoking_one_access_token_leaves_the_grants_others_working_after_a_restart(
+    provider: StatsPlusAuthProvider,
+) -> None:
+    client, tokens, loaded_refresh = await _signed_in(provider)
+    refreshed = await provider.exchange_refresh_token(client, loaded_refresh, [SCOPE])
+    revoked = await provider.load_access_token(tokens.access_token)
+
+    await provider.revoke_token(revoked)
+    restarted = _restart(provider)
+
+    assert await restarted.load_access_token(tokens.access_token) is None
+    assert await restarted.load_access_token(refreshed.access_token) is not None
+
+
+@pytest.mark.anyio
 async def test_refresh_refused_by_firebase_deletes_the_grant_and_revokes_access_tokens(keypair) -> None:  # noqa: F811
     """Review round 1, R2 + R3: a `/token` refresh consults Firebase, and a refusal (the
     account was disabled, deleted or signed out everywhere) does not just roll the MCP
     refresh token and mint a fresh access token anyway. It deletes the grant, fires the
-    `on_grant_revoked` hook, and revokes every access token already minted for that grant -
-    otherwise an access token minted before the refresh would keep working."""
+    `on_grant_revoked` hook, and the grant's deletion revokes every access token already minted
+    for it - otherwise an access token minted before the refresh would keep working."""
 
     calls = 0
 
@@ -521,9 +563,6 @@ async def test_refresh_refused_by_firebase_deletes_the_grant_and_revokes_access_
 
     async def on_revoked(grant_id: str) -> None:
         revoked.append(grant_id)
-        # This is `remote/app.py`'s own `on_grant_revoked` hook's job in production; exercised
-        # directly here since `revoke_access_tokens_for_grant` is the provider's own method.
-        await provider.revoke_access_tokens_for_grant(grant_id)
 
     provider = _build_provider(keypair, firebase_handler=handler, on_grant_revoked=on_revoked)
     client, tokens, loaded_refresh = await _signed_in(provider)
@@ -912,20 +951,18 @@ async def test_login_flow_expiry_is_enforced(keypair) -> None:  # noqa: F811
 
 
 @pytest.mark.anyio
-async def test_load_access_token_refuses_an_expired_token(provider: StatsPlusAuthProvider) -> None:
+async def test_load_access_token_refuses_an_expired_token(
+    provider: StatsPlusAuthProvider, wall_clock
+) -> None:
     """A mutation that dropped `load_access_token`'s expiry check still passed every other
     test (access tokens are only ever read back seconds after being minted): an access token
     already past its TTL must not resolve, even though it is still present in the store."""
 
-    access_token = provider._mint_access_token(
-        client_id="client-1", uid="uid-1", scopes=[SCOPE], resource=None, grant_id="grant-1"
-    )
-    # Simulate the access token's 1-hour TTL having already passed, without waiting for it.
-    provider._access_tokens[access_token.token].expires_at = int(time.time()) - 1
+    _client, tokens, _loaded_refresh = await _signed_in(provider)
 
-    assert await provider.load_access_token(access_token.token) is None
-    # And it is swept out of the store, not just refused each time.
-    assert access_token.token not in provider._access_tokens
+    wall_clock.now += ACCESS_TOKEN_TTL.total_seconds() + 1
+
+    assert await provider.load_access_token(tokens.access_token) is None
 
 
 # --- Review round 2, RR6: one eviction path, purged from the refresh path too ------------------
@@ -1002,74 +1039,36 @@ async def test_token_endpoint_refresh_response_reports_the_one_hour_access_token
 
 
 @pytest.mark.anyio
-async def test_purge_expired_drops_stale_authorization_codes(provider: StatsPlusAuthProvider) -> None:
+async def test_purge_expired_drops_stale_authorization_codes(
+    provider: StatsPlusAuthProvider, wall_clock
+) -> None:
     """`_purge_expired`'s authorization-code sweep: a mutation that dropped it still passed
     every other test, since every code created elsewhere is exchanged well within its 10-minute
-    TTL. Force one to sit unused past it instead (codes expire against real wall-clock time,
-    `time.time()`, unlike pending logins and access tokens, which use the injected clock)."""
+    TTL. Leave one unused past it; the sweep (run from `authorize`) deletes it, so the store no
+    longer has it even for a reader whose clock says it is still live."""
 
-    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
-    _verifier, challenge = _pkce_pair()
-    login_url = await provider.authorize(
-        client,
-        AuthorizationParams(
-            state=None,
-            scopes=[SCOPE],
-            code_challenge=challenge,
-            redirect_uri=AnyUrl(CLAUDE_AI_CALLBACK),
-            redirect_uri_provided_explicitly=True,
-            resource=RESOURCE_URL,
-        ),
-    )
-    flow_id = login_url.split("flow=")[1]
-    redirect = await provider.complete_login(
-        flow_id, id_token=_id_token(provider), firebase_refresh_token="firebase-refresh-token"
-    )
-    code = dict(pair.split("=") for pair in redirect.split("?", 1)[1].split("&"))["code"]
-    assert code in provider._codes
-    provider._codes[code].expires_at = time.time() - 1
+    client, code = await _issued_code(provider)
+    issued_at = wall_clock.now
 
-    await provider.authorize(
-        client,
-        AuthorizationParams(
-            state=None,
-            scopes=[SCOPE],
-            code_challenge=challenge,
-            redirect_uri=AnyUrl(CLAUDE_AI_CALLBACK),
-            redirect_uri_provided_explicitly=True,
-            resource=RESOURCE_URL,
-        ),
-    )
+    wall_clock.now += AUTH_CODE_TTL.total_seconds() + 1
+    await provider.authorize(client, _authorize_params())
 
-    assert code not in provider._codes
+    assert await provider.issued_token_store.get_code(code, now=issued_at) is None
 
 
 @pytest.mark.anyio
-async def test_purge_expired_sweeps_stale_access_tokens(provider: StatsPlusAuthProvider) -> None:
+async def test_purge_expired_sweeps_stale_access_tokens(provider: StatsPlusAuthProvider, wall_clock) -> None:
     """`_purge_expired`'s access-token sweep, distinct from `test_load_access_token_refuses_an_
     expired_token`: that one proves a *read* refuses an expired token; this proves the
     opportunistic sweep (run from `authorize`) removes it even without ever being read again."""
 
-    access_token = provider._mint_access_token(
-        client_id="client-1", uid="uid-1", scopes=[SCOPE], resource=None, grant_id="grant-1"
-    )
-    provider._access_tokens[access_token.token].expires_at = int(time.time()) - 1
+    client, tokens, _loaded_refresh = await _signed_in(provider)
+    issued_at = wall_clock.now
 
-    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
-    _verifier, challenge = _pkce_pair()
-    await provider.authorize(
-        client,
-        AuthorizationParams(
-            state=None,
-            scopes=[SCOPE],
-            code_challenge=challenge,
-            redirect_uri=AnyUrl(CLAUDE_AI_CALLBACK),
-            redirect_uri_provided_explicitly=True,
-            resource=RESOURCE_URL,
-        ),
-    )
+    wall_clock.now += ACCESS_TOKEN_TTL.total_seconds() + 1
+    await provider.authorize(client, _authorize_params())
 
-    assert access_token.token not in provider._access_tokens
+    assert await provider.issued_token_store.get_access_token(tokens.access_token, now=issued_at) is None
 
 
 def _authorize_params(state: str | None = "s") -> AuthorizationParams:
@@ -1214,7 +1213,8 @@ async def test_a_login_survives_20_more_authorizations_while_its_firebase_exchan
 
     redirect = await login
     assert redirect.startswith(CLAUDE_AI_CALLBACK) and "state=mine" in redirect
-    assert len(provider._codes) == 1
+    code = dict(pair.split("=") for pair in redirect.split("?", 1)[1].split("&"))["code"]
+    assert await provider.load_authorization_code(client, code) is not None
     # Single use: the flow cannot be completed again.
     with pytest.raises(LoginFlowError):
         provider.pending_authorization(flow_id)

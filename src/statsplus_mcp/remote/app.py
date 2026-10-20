@@ -33,6 +33,7 @@ from statsplus_mcp.ops.limits import RateLimiter
 from statsplus_mcp.remote.clients import ClientStore
 from statsplus_mcp.remote.firebase import GoogleJWKS
 from statsplus_mcp.remote.grants import GrantStore
+from statsplus_mcp.remote.issued_tokens import IssuedTokenStore
 from statsplus_mcp.remote.issuer_identification import IssuerIdentification
 from statsplus_mcp.remote.legacy_hosts import LegacyHosts
 from statsplus_mcp.remote.login import login_error_html, login_page_html
@@ -73,6 +74,7 @@ def build_remote_server(
     settings: RemoteSettings,
     grant_store: GrantStore,
     client_store: ClientStore,
+    issued_token_store: IssuedTokenStore,
     jwks=None,
     today: Callable[[], Date] = Date.today,
     firebase_http_client=None,
@@ -99,13 +101,11 @@ def build_remote_server(
         """Runs once a grant's Firebase credential is confirmed revoked (from either the
         `/token` refresh path or a tool call's own refresh): drops and closes this grant's
         cached `StatsPlusAPI` (its httpx client otherwise lived, unused, for the process
-        lifetime) and revokes any access token still minted for it, so a request already
-        holding one gets a real 401 rather than continuing to work."""
+        lifetime). Deleting the grant already revoked its access tokens."""
 
         cached = api_cache.pop(grant_id, None)
         if cached is not None:
             await cached.aclose()
-        await auth_provider.revoke_access_tokens_for_grant(grant_id)
 
     def _warm_grant_cache(
         grant_id: str, encrypted_refresh_token: bytes, id_token: str, expires_in: int
@@ -134,6 +134,7 @@ def build_remote_server(
         firebase_api_key=settings.firebase_api_key,
         grant_store=grant_store,
         client_store=client_store,
+        issued_token_store=issued_token_store,
         jwks=jwks,
         encryption_key=settings.encryption_key,
         firebase_http_client=firebase_http_client,
@@ -309,18 +310,24 @@ def main() -> None:  # pragma: no cover - process entry point; exercised by depl
     settings = RemoteSettings.from_env()
 
     async def run() -> None:
+        import asyncpg
+
         from statsplus_mcp.remote.postgres_clients import PostgresClientStore
         from statsplus_mcp.remote.postgres_grants import PostgresGrantStore
+        from statsplus_mcp.remote.postgres_issued_tokens import PostgresIssuedTokenStore
 
-        grant_store = await PostgresGrantStore.connect(settings.database_url)
-        client_store = await PostgresClientStore.connect(settings.database_url)
-        server = build_remote_server(settings=settings, grant_store=grant_store, client_store=client_store)
+        pool = await asyncpg.create_pool(settings.database_url)
+        server = build_remote_server(
+            settings=settings,
+            grant_store=PostgresGrantStore(pool),
+            client_store=PostgresClientStore(pool),
+            issued_token_store=PostgresIssuedTokenStore(pool),
+        )
         port = int(os.environ.get("PORT", "8000"))
         try:
             await server.run_streamable_http_async(host="0.0.0.0", port=port)
         finally:
-            await grant_store.close()
-            await client_store.close()
+            await pool.close()
 
     asyncio.run(run())
 

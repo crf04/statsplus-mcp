@@ -25,6 +25,7 @@ from statsplus_mcp.remote.app import build_remote_server
 from statsplus_mcp.remote.clients import InMemoryClientStore
 from statsplus_mcp.remote.firebase import StaticJWKS
 from statsplus_mcp.remote.grants import InMemoryGrantStore
+from statsplus_mcp.remote.issued_tokens import InMemoryIssuedTokenStore
 from statsplus_mcp.remote.oauth_models import StatsPlusRefreshToken
 from statsplus_mcp.remote.provider import SCOPE
 from statsplus_mcp.remote.settings import RemoteSettings
@@ -76,8 +77,9 @@ def app_and_key(keypair, api_calls):  # noqa: F811 (the fixture imported above)
     )
     server = build_remote_server(
         settings=settings,
-        grant_store=InMemoryGrantStore(),
+        grant_store=(grants := InMemoryGrantStore()),
         client_store=InMemoryClientStore(),
+        issued_token_store=InMemoryIssuedTokenStore(grants),
         jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
         firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(_firebase_handler)),
         api_transport=httpx.MockTransport(api_handler),
@@ -108,8 +110,9 @@ def app_and_key_with_limiter(keypair, api_calls):  # noqa: F811 (the fixture imp
     limiter = RateLimiter(LimiterSettings(per_minute=1, per_day=100), clock=lambda: 1_700_000_000.0)
     server = build_remote_server(
         settings=settings,
-        grant_store=InMemoryGrantStore(),
+        grant_store=(grants := InMemoryGrantStore()),
         client_store=InMemoryClientStore(),
+        issued_token_store=InMemoryIssuedTokenStore(grants),
         jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
         firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(_firebase_handler)),
         api_transport=httpx.MockTransport(api_handler),
@@ -282,8 +285,9 @@ async def test_a_refresh_that_rotates_the_firebase_token_updates_a_cached_grant_
     )
     server = build_remote_server(
         settings=settings,
-        grant_store=InMemoryGrantStore(),
+        grant_store=(grants := InMemoryGrantStore()),
         client_store=InMemoryClientStore(),
+        issued_token_store=InMemoryIssuedTokenStore(grants),
         jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
         firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(firebase_handler)),
         api_transport=httpx.MockTransport(api_handler),
@@ -405,8 +409,9 @@ async def test_a_tool_call_right_after_a_refresh_does_not_repeat_the_firebase_ex
     )
     server = build_remote_server(
         settings=settings,
-        grant_store=InMemoryGrantStore(),
+        grant_store=(grants := InMemoryGrantStore()),
         client_store=InMemoryClientStore(),
+        issued_token_store=InMemoryIssuedTokenStore(grants),
         jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
         firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(firebase_handler)),
         api_transport=httpx.MockTransport(api_handler),
@@ -525,8 +530,9 @@ async def test_a_tool_call_that_hits_grant_revoked_makes_the_access_token_401_af
     )
     server = build_remote_server(
         settings=settings,
-        grant_store=InMemoryGrantStore(),
+        grant_store=(grants := InMemoryGrantStore()),
         client_store=InMemoryClientStore(),
+        issued_token_store=InMemoryIssuedTokenStore(grants),
         jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
         firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(firebase_handler)),
         api_transport=httpx.MockTransport(api_handler),
@@ -581,8 +587,9 @@ async def test_grant_revocation_evicts_the_cached_api_client_not_just_deletes_th
     )
     server = build_remote_server(
         settings=settings,
-        grant_store=InMemoryGrantStore(),
+        grant_store=(grants := InMemoryGrantStore()),
         client_store=InMemoryClientStore(),
+        issued_token_store=InMemoryIssuedTokenStore(grants),
         jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
         firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(_firebase_handler)),
         api_transport=httpx.MockTransport(api_handler),
@@ -601,6 +608,15 @@ async def test_grant_revocation_evicts_the_cached_api_client_not_just_deletes_th
         loaded = await provider.load_access_token(access_token)
         assert loaded is not None
         grant_id = (loaded.claims or {})["grant_id"]
+        # A second access token for the grant, standing in for a request already in flight
+        # when the revocation lands.
+        in_flight = await provider._mint_access_token(
+            client_id="client-1",
+            uid="uid-evict",
+            scopes=[SCOPE],
+            resource=settings.resource_url,
+            grant_id=grant_id,
+        )
 
         # Stands in for the SDK's own /revoke endpoint revoking this grant's refresh token -
         # Firebase itself is never consulted, so a still-working cached client is the only thing
@@ -610,19 +626,21 @@ async def test_grant_revocation_evicts_the_cached_api_client_not_just_deletes_th
         )
         assert await provider.grant_store.get(grant_id) is None
 
-        # A fresh access token minted directly for the now-deleted grant, standing in for a
-        # request already in flight when the revocation landed.
-        forged = provider._mint_access_token(
-            client_id="client-1",
-            uid="uid-evict",
-            scopes=[SCOPE],
-            resource=settings.resource_url,
-            grant_id=grant_id,
-        )
         before = len(calls)
-        await _call_get_slate(app, forged.token, date="2026-04-11")
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url=ISSUER) as raw_client:
+            response = await raw_client.post(
+                "/mcp",
+                json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                headers={
+                    "Accept": "application/json, text/event-stream",
+                    "MCP-Protocol-Version": "2025-06-18",
+                    "Authorization": f"Bearer {in_flight.token}",
+                },
+            )
 
-    # Never reached the backend: no stale cached client served it.
+    # Deleting the grant revoked the in-flight token, and no stale cached client served it.
+    assert response.status_code == 401
     assert len(calls) == before
 
 
