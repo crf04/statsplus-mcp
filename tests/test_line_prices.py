@@ -376,6 +376,41 @@ async def test_a_named_line_is_still_counted_and_the_posted_prices_are_listed(ca
     assert missing_from_text(data, text) == []
 
 
+@pytest.mark.parametrize(
+    ("posted", "after"),
+    [
+        (POSTED_LINE, []),
+        (
+            {**POSTED_LINE, "provider_lines": {}, "line_prices": {}, "book_lines": {}},
+            [],
+        ),
+        (
+            {
+                **POSTED_LINE,
+                "provider_lines": {"prizepicks": {"PTS": 27.5}},
+                "line_prices": {},
+                "book_lines": {},
+            },
+            [
+                "PTS posted prices for DET vs CHA on 2026-09-24, American odds as posted (providers):",
+                "  PrizePicks 27.5: no per-pick price.",
+            ],
+        ),
+    ],
+    ids=["older-backend", "empty-fields", "prizepicks-only"],
+)
+async def test_a_named_line_still_says_when_the_backend_sent_no_prices(call, posted, after):
+    result = await call("query_game_logs", {**PLAYER, "line": 30.5}, via=logs_via(posted))
+    data, text = result.structured_content, text_of(result)
+    sentence = "The PTS posted line for DET vs CHA on 2026-09-24: the backend sent no provider prices or sportsbook lines for it."
+    lines = text.splitlines()
+    at = lines.index(sentence)
+    assert lines[at + 1 : at + 1 + len(after)] == after
+    assert data["line"]["source"] == "user"
+    assert data["line"]["prices"]["books"] == []
+    assert missing_from_text(data, text) == []
+
+
 async def test_a_named_line_with_no_posted_line_lists_no_prices(call):
     result = await call("query_game_logs", {**PLAYER, "line": 30.5})
     assert "prices" not in result.structured_content["line"]

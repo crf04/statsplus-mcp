@@ -650,7 +650,7 @@ async def run(
             for game, closing_line in zip(games, closing, strict=True):
                 game["closing_line"] = closing_line
             line_data = _closing_line_data(closing, line_value, through_words)
-    if prices and (prices["providers"] or prices["books"] or line_data["source"] == "posted_line"):
+    if prices:
         line_data["prices"] = prices
     data = {
         "player": player_data,
@@ -1181,20 +1181,32 @@ def _price_lines(d: dict[str, Any]) -> list[str]:
 
     line = d["line"]
     prices = line.get("prices")
-    if not prices or not (prices["providers"] or prices["books"]):
+    if not prices:
         return []
+    game = " on ".join(x for x in (prices["matchup"], prices["game_date"]) if x)
+    # The posted line's own sentence states an absence; with another counting line, this line does.
+    absent = (
+        []
+        if line["source"] == "posted_line" or _has_prices(prices)
+        else [f"The {d['chart_stat']} posted line{f' for {game}' if game else ''}: {NO_PRICES} for it."]
+    )
+    if not (prices["providers"] or prices["books"]):
+        return absent
     books = (
         {"as_of": prices["books_as_of"], "closing": prices["books_closing"], "books": prices["books"]}
         if prices["books"]
         else None
     )
-    game = " on ".join(x for x in (prices["matchup"], prices["game_date"]) if x)
     subject = (
         f"{d['chart_stat']} posted prices for {game}, American odds as posted"
         if game
         else (f"{d['chart_stat']} posted prices, American odds as posted")
     )
-    return [price_header(subject, prices["providers"], books), *price_lines(prices["providers"], books)]
+    return [
+        *absent,
+        price_header(subject, prices["providers"], books),
+        *price_lines(prices["providers"], books),
+    ]
 
 
 def _closing_lines(
