@@ -1,4 +1,4 @@
-"""Builds the StatsPlus `MCPServer`: nine read tools, the create-only `save_target` and
+"""Builds the StatsPlus `MCPServer`: ten read tools, the create-only `save_target` and
 `save_filter_set` (crf04/statsplus#255), and the vocabulary resource.
 
 SDK traps from crf04/statsplus#79:
@@ -8,8 +8,8 @@ SDK traps from crf04/statsplus#79:
   crf04/statsplus-mcp#2; get_targets and backtest_draft_target,
   crf04/statsplus#154; get_on_off, crf04/statsplus#229), before the `MCPServer(...)`
   call. `get_rotation` (crf04/statsplus#223) has a card for one game only (crf04/statsplus#233): its
-  player and team views stay text-only. `get_injury_scenarios` has no card and is added to the built
-  server instead.
+  player and team views stay text-only. `get_injury_scenarios` and `get_season_stats`
+  (crf04/statsplus#277) have no card and are added to the built server instead.
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
 """
@@ -59,6 +59,7 @@ from statsplus_mcp.tools import (
     on_off,
     rotation,
     save,
+    season_stats,
     slate,
     targets,
 )
@@ -77,7 +78,9 @@ _INSTRUCTIONS = (
     "night's game), call get_rotation with `game` and `date`. "
     "For how teammates produce while a player is on or off the floor (sits, on the bench), call get_on_off; "
     "for games a player missed, query_game_logs `without`; for who benefits if a player on the day's injury "
-    "report sits, get_injury_scenarios. "
+    'report sits, get_injury_scenarios. For how a player did over a whole past season ("how did X do in 2023-24", '
+    "2024-25, the last two seasons), call get_season_stats once per season; the current season's averages stay "
+    "with query_game_logs. "
     "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
     "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
     "mean. Limits come back as data: say them in the same sentence as the number. "
@@ -372,6 +375,7 @@ def build_server(
     limiter = limiter or RateLimiter()
     cache = cache or SharedCache(clock=clock)
     api_factory = api_factory or _owner_api_factory()
+    season_rows = season_stats.SeasonRowsCache(clock)
 
     async def api() -> StatsPlusAPI:
         result = api_factory()
@@ -944,6 +948,34 @@ def build_server(
             work=work,
         )
 
+    async def get_season_stats(
+        ctx: Context,
+        player: Annotated[
+            str,
+            Field(
+                description="Player name, e.g. 'Nikola Jokic'; a player no longer in the league resolves too. "
+                "Use 'Name (TEAM)' to pick between namesakes."
+            ),
+        ],
+        season: Annotated[
+            str, Field(description="A past season as 'YYYY-YY', e.g. '2023-24'. Call once per season.")
+        ],
+    ) -> CallToolResult:
+        # A season's rows are held per process (`season_rows`); the answer is built per call.
+        async def work() -> ToolOutput:
+            resolved_api = await api()
+            uid = caller_uid()
+            # A held season skips the backend's account gate, so confirm the caller's account first, as a
+            # shared-cache hit does in `call`.
+            if season_rows.get(season.strip()) is not None and not cache.access.allowed(uid):
+                await resolved_api.confirm_access()
+                cache.access.grant(uid)
+            return await season_stats.run(resolved_api, player, season, season_rows)
+
+        return await call(
+            ctx, None, tool="get_season_stats", arguments={"player": player, "season": season}, work=work
+        )
+
     async def get_injuries(
         ctx: Context,
         date: DateArg = None,
@@ -1072,6 +1104,13 @@ def build_server(
         description=injury_scenarios.DESCRIPTION,
         annotations=READ_ONLY,
     )(get_injury_scenarios)
+
+    server.tool(
+        name="get_season_stats",
+        title="Season stats",
+        description=season_stats.DESCRIPTION,
+        annotations=READ_ONLY,
+    )(get_season_stats)
 
     # The two creates have no card either; the only tools that are not read-only (crf04/statsplus#255).
     for fn, name, title, description in (

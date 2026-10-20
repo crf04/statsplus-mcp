@@ -74,7 +74,7 @@ def _int_found(key: str | None, value: int, text: str) -> bool:
     elif key in INT_CONTEXT:
         patterns = INT_CONTEXT[key]
     elif key:
-        patterns = (rf"\b{re.escape(key)}:? {{v}}(?![\d.])",)
+        patterns = (rf"\b{re.escape(key)}:? {{v}}(?!\d|\.\d)",)
     else:
         patterns = (r"(?<![\d.]){v}(?![\d.])",)
     return any(re.search(pattern.format(v=value), text) for pattern in patterns)

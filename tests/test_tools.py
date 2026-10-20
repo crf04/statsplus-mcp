@@ -32,6 +32,7 @@ CALLS = {
     "get_targets": {"date": DATE},
     "get_injuries": {"date": DATE},
     "get_on_off": {"team": "Nuggets", "off": ["Nikola Jokic"]},
+    "get_season_stats": {"player": "Nikola Jokic", "season": "2023-24"},
     "get_injury_scenarios": {"date": DATE},
     "backtest_draft_target": {
         "opponent": "OKC",
@@ -197,6 +198,7 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
         "get_on_off",
         "get_injury_scenarios",
         "get_rotation",
+        "get_season_stats",
         "save_target",
         "save_filter_set",
     }
@@ -212,7 +214,14 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
         # `date` argument). get_rotation takes one only to name a game (`game` + `date`, crf04/statsplus#233).
         # A saved Target or Filter Set is timeless: neither takes a Slate date.
         assert ("date" in tool.input_schema["properties"]) is (
-            tool.name not in ("backtest_draft_target", "get_on_off", "save_target", "save_filter_set")
+            tool.name
+            not in (
+                "backtest_draft_target",
+                "get_on_off",
+                "get_season_stats",
+                "save_target",
+                "save_filter_set",
+            )
         )
 
 
@@ -1846,6 +1855,7 @@ async def test_the_date_argument_says_not_to_guess_a_future_game(server_for, tra
             "backtest_draft_target",
             "get_on_off",
             "get_rotation",
+            "get_season_stats",
             "save_target",
             "save_filter_set",
         ):

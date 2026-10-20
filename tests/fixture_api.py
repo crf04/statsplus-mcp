@@ -184,6 +184,8 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             return _rotation(request)
         if path == "/players":
             return httpx.Response(200, json=load("players.json"))
+        if path == "/players/season_stats":
+            return _season_stats(request)
         if path == "/user/targets/resolve":
             return httpx.Response(200, json=load("targets-resolve-2026-04-10.json"))
         if path == "/user/targets/backtests":
@@ -235,6 +237,11 @@ class FixtureTransport(httpx.AsyncBaseTransport):
         """The query of every /on_off request, in order."""
 
         return [list(r.url.params.multi_items()) for r in self.requests if r.url.path == "/api/on_off"]
+
+    def season_stats_params(self) -> list[dict[str, str]]:
+        """The query of every /players/season_stats request, in order."""
+
+        return [dict(r.url.params) for r in self.requests if r.url.path == "/api/players/season_stats"]
 
     def injuries_params(self) -> list[dict[str, str]]:
         """The query of every /injuries request, in order."""
@@ -694,6 +701,19 @@ def make_api(
         StaticTokens(),
         transport=transport or FixtureTransport(),
     )
+
+
+SEASON_STATS_LOADED = ["2023-24", "2024-25"]
+
+
+def _season_stats(request: httpx.Request) -> httpx.Response:
+    """The backend's `GET /api/players/season_stats` (crf04/statsplus-backend#509): the same fixture rows
+    for each loaded season, and for any other `YYYY-YY` its `404 season_not_loaded` with the loaded ones."""
+
+    season = request.url.params.get("season", "")
+    if season not in SEASON_STATS_LOADED:
+        return httpx.Response(404, json={"error": "season_not_loaded", "loaded_seasons": SEASON_STATS_LOADED})
+    return httpx.Response(200, json={**load("season-stats-2023-24.json"), "season": season})
 
 
 def strip_opening(text: str) -> str:
