@@ -68,6 +68,7 @@ async def test_allowlist_refuses_other_paths_before_any_request(path):
         ("POST", "/user/targets/preview"),
         ("POST", "/user/targets"),
         ("POST", "/user/saved-filter-sets"),
+        ("POST", "/usage/mcp-tool-calls"),
     ],
 )
 async def test_each_allowlisted_endpoint_reaches_the_backend_with_its_method(method, path):
@@ -77,7 +78,8 @@ async def test_each_allowlisted_endpoint_reaches_the_backend_with_its_method(met
     with contextlib.suppress(APIError):
         params = [("game_id", "0022501151")] if path == "/games/matchup" else []
         await api._request(method, path, params=params, body={} if method == "POST" else None)
-    assert [(r.method, r.url.path) for r in transport.requests] == [(method, f"/api{path}")]
+    sent = [*transport.requests, *transport.usage_requests]  # usage events are recorded apart
+    assert [(r.method, r.url.path) for r in sent] == [(method, f"/api{path}")]
 
 
 @pytest.mark.parametrize(
@@ -132,12 +134,17 @@ async def test_allowlist_checks_the_method_with_the_path(method, path):
     assert transport.requests == []
 
 
-def test_the_allowlisted_posts_are_exactly_the_preview_and_the_two_creates():
+def test_the_allowlisted_posts_are_the_preview_the_two_creates_and_the_usage_event():
     posts = {path for method, path in ALLOWED_ENDPOINTS if method == "POST"}
     gated_posts = {path for method, path in GATED_ENDPOINTS if method == "POST"}
 
-    assert posts == {"/user/targets/preview", "/user/targets", "/user/saved-filter-sets"}
-    assert gated_posts == posts
+    assert posts == {
+        "/user/targets/preview",
+        "/user/targets",
+        "/user/saved-filter-sets",
+        "/usage/mcp-tool-calls",
+    }
+    assert gated_posts == posts - {"/usage/mcp-tool-calls"}
     # Nothing else writes: no PUT, PATCH or DELETE on any route.
     assert {method for method, _ in ALLOWED_ENDPOINTS} == {"GET", "POST"}
 

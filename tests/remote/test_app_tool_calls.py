@@ -232,6 +232,8 @@ async def test_a_refresh_that_rotates_the_firebase_token_updates_a_cached_grant_
 
     def api_handler(request: httpx.Request) -> httpx.Response:
         nonlocal api_call_count
+        if request.url.path == "/api/usage/mcp-tool-calls":  # the background usage event, not a read
+            return httpx.Response(204)
         api_call_count += 1
         calls.append(request)
         if api_call_count == 4:  # the second tool call's very first backend request
