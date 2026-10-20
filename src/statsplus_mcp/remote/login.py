@@ -113,7 +113,8 @@ _HEAD = """<!doctype html>
 """
 
 _FOOT = """</main>
-<footer>CourtAI's official connector &middot; <a href="https://courtai.app">courtai.app</a></footer>
+<footer>CourtAI's official connector &middot; <a href="https://courtai.app">courtai.app</a>
+&middot; <a href="https://courtai.app/privacy">Privacy</a> &middot; <a href="https://courtai.app/terms">Terms</a></footer>
 </body>
 </html>
 """
