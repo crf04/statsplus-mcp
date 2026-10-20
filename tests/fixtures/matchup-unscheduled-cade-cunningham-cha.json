@@ -2159,7 +2159,10 @@
             ]
           }
         }
-      }
+      },
+      "lines": {},
+      "line_prices": {},
+      "book_lines": {}
     }
   ],
   "freshness": {

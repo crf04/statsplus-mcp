@@ -278,6 +278,51 @@ POSTED_LINE = {
         "REB": {"value": 5.5, "provider": "draftkings"},
     },
 }
+# The same `posted_line` from a backend that sends every provider's line and price and the sportsbooks'
+# lines (crf04/statsplus#265): PTS at PrizePicks (no per-pick price), Underdog and Dabble (the even -122),
+# and two books with best flags; REB at PrizePicks only (no sportsbook REB line).
+POSTED_LINE_PRICED = {
+    **POSTED_LINE,
+    "lines": {
+        "PTS": {"value": 27.5, "provider": "prizepicks"},
+        "REB": {"value": 5.5, "provider": "prizepicks"},
+    },
+    "provider_lines": {
+        "prizepicks": {"PTS": 27.5, "REB": 5.5},
+        "underdog": {"PTS": 27.5},
+        "dabble": {"PTS": 27.5},
+    },
+    "line_prices": {
+        "underdog": {"PTS": {"over": -112, "under": -112}},
+        "dabble": {"PTS": {"over": -122, "under": -122}},
+    },
+    "book_lines": {
+        "PTS": {
+            "as_of": "2026-09-24T21:04:11Z",
+            "closing": False,
+            "books": [
+                {
+                    "book": "draftkings",
+                    "line": 27.5,
+                    "over": -115,
+                    "under": 105,
+                    "updated_at": "2026-09-24T21:02:40Z",
+                    "best_over": False,
+                    "best_under": True,
+                },
+                {
+                    "book": "fanduel",
+                    "line": 27.5,
+                    "over": -110,
+                    "under": -110,
+                    "updated_at": "2026-09-24T21:03:02Z",
+                    "best_over": True,
+                    "best_under": False,
+                },
+            ],
+        }
+    },
+}
 MIXED_CLOSING_LINES = {
     "2026-04-12": (30.5, "draftkings"),
     "2026-03-27": (28.0, "draftkings"),

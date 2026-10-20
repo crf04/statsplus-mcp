@@ -2333,8 +2333,22 @@
         "TOV"
       ],
       "focal_game_line": null,
-      "posted_markets": [],
-      "provenance": {},
+      "posted_markets": [
+        "PTS",
+        "REB"
+      ],
+      "provenance": {
+        "prizepicks": [
+          "PTS",
+          "REB"
+        ],
+        "underdog": [
+          "PTS"
+        ],
+        "dabble": [
+          "PTS"
+        ]
+      },
       "season_scoring": 25.8,
       "last_10_minutes": [
         35.0,
@@ -2809,7 +2823,59 @@
           }
         }
       },
-      "injury_badge_ref": "nba_official:2026-04-10:DET@CHA:cadecunningham"
+      "injury_badge_ref": "nba_official:2026-04-10:DET@CHA:cadecunningham",
+      "lines": {
+        "prizepicks": {
+          "PTS": 27.5,
+          "REB": 5.5
+        },
+        "underdog": {
+          "PTS": 27.5
+        },
+        "dabble": {
+          "PTS": 27.5
+        }
+      },
+      "line_prices": {
+        "underdog": {
+          "PTS": {
+            "over": -112,
+            "under": -112
+          }
+        },
+        "dabble": {
+          "PTS": {
+            "over": -122,
+            "under": -122
+          }
+        }
+      },
+      "book_lines": {
+        "PTS": {
+          "as_of": "2026-04-10T21:04:11Z",
+          "closing": false,
+          "books": [
+            {
+              "book": "draftkings",
+              "line": 27.5,
+              "over": -115,
+              "under": -105,
+              "updated_at": "2026-04-10T21:02:40Z",
+              "best_over": false,
+              "best_under": true
+            },
+            {
+              "book": "fanduel",
+              "line": 27.5,
+              "over": -110,
+              "under": -110,
+              "updated_at": "2026-04-10T21:03:02Z",
+              "best_over": true,
+              "best_under": false
+            }
+          ]
+        }
+      }
     },
     {
       "canonical_id": 1641842,
@@ -3033,7 +3099,10 @@
           }
         }
       },
-      "injury_badge_ref": null
+      "injury_badge_ref": null,
+      "lines": {},
+      "line_prices": {},
+      "book_lines": {}
     },
     {
       "canonical_id": 1630163,
@@ -3434,7 +3503,10 @@
           }
         }
       },
-      "injury_badge_ref": null
+      "injury_badge_ref": null,
+      "lines": {},
+      "line_prices": {},
+      "book_lines": {}
     },
     {
       "canonical_id": 1628970,
@@ -3748,7 +3820,10 @@
           }
         }
       },
-      "injury_badge_ref": null
+      "injury_badge_ref": null,
+      "lines": {},
+      "line_prices": {},
+      "book_lines": {}
     }
   ],
   "injuries": {
