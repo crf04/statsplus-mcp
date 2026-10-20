@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 
 import httpx
 import httpx2
@@ -23,6 +24,7 @@ from remote.test_firebase import PROJECT_ID, _jwk, _token, keypair  # noqa: F401
 from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
 from statsplus_mcp.remote.app import build_remote_server
 from statsplus_mcp.remote.clients import InMemoryClientStore
+from statsplus_mcp.remote.crypto import hash_refresh_token
 from statsplus_mcp.remote.firebase import StaticJWKS
 from statsplus_mcp.remote.grants import InMemoryGrantStore
 from statsplus_mcp.remote.issued_tokens import InMemoryIssuedTokenStore
@@ -209,8 +211,13 @@ async def test_two_viewers_tool_calls_carry_their_own_id_token(app_and_key, api_
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    "refresh_outcome", ["succeeds", "access_token_write_fails", "loses_the_rotation_race"]
+)
 async def test_a_refresh_that_rotates_the_firebase_token_updates_a_cached_grant_token_provider(
     keypair,  # noqa: F811
+    monkeypatch,
+    refresh_outcome: str,
 ) -> None:
     """Review round 2, RR3 (round 3 rework): a tool call before a `/token` refresh caches this
     grant's own `GrantTokenProvider`, built from the grant's *then-current* encrypted Firebase
@@ -228,7 +235,12 @@ async def test_a_refresh_that_rotates_the_firebase_token_updates_a_cached_grant_
     request (so the warmed-but-unrotated ID-token cache is invalidated before it could mask a
     stale refresh token by never being consulted again). If `_warm_grant_cache` never synced the
     cached provider's own copy of the encrypted refresh token, call 4 would present the
-    already-superseded pre-rotation token instead."""
+    already-superseded pre-rotation token instead.
+
+    The grant store keeps the rotated token even when the refresh then fails, at the access-token
+    write or at the refresh-token compare-and-swap, so the cached copy must follow it in those
+    cases too (crf04/statsplus#272): Firebase refuses the superseded token here, and that refusal
+    would delete the still-valid grant."""
 
     calls: list[httpx.Request] = []
     api_call_count = 0
@@ -264,6 +276,8 @@ async def test_a_refresh_that_rotates_the_firebase_token_updates_a_cached_grant_
                     "user_id": "uid-rr3",
                 },
             )
+        if firebase_call_count > 3 and presented != "firebase-refresh-rotated":
+            return httpx.Response(400, json={"error": {"message": "INVALID_REFRESH_TOKEN"}})
         return httpx.Response(
             200,
             json={
@@ -287,7 +301,7 @@ async def test_a_refresh_that_rotates_the_firebase_token_updates_a_cached_grant_
         settings=settings,
         grant_store=(grants := InMemoryGrantStore()),
         client_store=InMemoryClientStore(),
-        issued_token_store=InMemoryIssuedTokenStore(grants),
+        issued_token_store=(issued_tokens := InMemoryIssuedTokenStore(grants)),
         jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
         firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(firebase_handler)),
         api_transport=httpx.MockTransport(api_handler),
@@ -341,21 +355,47 @@ async def test_a_refresh_that_rotates_the_firebase_token_updates_a_cached_grant_
             # unrotated refresh token.
             await _call_get_slate(app, token_response["access_token"], date="2026-04-10")
 
-            # /token refresh: Firebase rotates the refresh token this time.
-            refreshed = (
-                await client.post(
-                    "/token",
-                    data={
-                        "grant_type": "refresh_token",
-                        "refresh_token": token_response["refresh_token"],
-                        "client_id": client_info["client_id"],
-                    },
-                )
-            ).json()
+            if refresh_outcome == "access_token_write_fails":
 
-            # Second tool call, with the fresh access token: the backend's one 401 forces a real
-            # re-exchange (not just the warmed cache), which must present the *rotated* token.
-            await _call_get_slate(app, refreshed["access_token"], date="2026-04-11")
+                async def failing_put(access_token) -> None:
+                    raise ConnectionError("access-token write failed")
+
+                monkeypatch.setattr(issued_tokens, "put_access_token", failing_put)
+            elif refresh_outcome == "loses_the_rotation_race":
+                rotate = grants.rotate_refresh_token
+
+                async def rotated_first_by_a_concurrent_refresh(grant_id, *, old_hash, new_hash, now):
+                    await rotate(
+                        grant_id, old_hash=old_hash, new_hash=hash_refresh_token("mrt-winner"), now=now
+                    )
+                    return await rotate(grant_id, old_hash=old_hash, new_hash=new_hash, now=now)
+
+                monkeypatch.setattr(grants, "rotate_refresh_token", rotated_first_by_a_concurrent_refresh)
+
+            # /token refresh: Firebase rotates the refresh token this time.
+            refresh_request = client.post(
+                "/token",
+                data={
+                    "grant_type": "refresh_token",
+                    "refresh_token": token_response["refresh_token"],
+                    "client_id": client_info["client_id"],
+                },
+            )
+            if refresh_outcome == "access_token_write_fails":
+                with pytest.raises(ConnectionError):
+                    await refresh_request
+                access_token = token_response["access_token"]
+            elif refresh_outcome == "loses_the_rotation_race":
+                assert (await refresh_request).json()["error"] == "invalid_grant"
+                access_token = token_response["access_token"]
+            else:
+                access_token = (await refresh_request).json()["access_token"]
+            monkeypatch.undo()
+
+            # Second tool call: the backend's one 401 forces a real re-exchange (not just the
+            # warmed cache), which must present the *rotated* token.
+            await _call_get_slate(app, access_token, date="2026-04-11")
+            assert await issued_tokens.get_access_token(access_token, now=time.time()) is not None
 
     auth_headers = [c.headers["authorization"] for c in calls if c.url.path == "/api/games/slate"]
     assert auth_headers[-1] == "Bearer id-token-for-firebase-refresh-rotated"

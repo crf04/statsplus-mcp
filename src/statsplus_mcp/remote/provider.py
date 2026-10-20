@@ -150,10 +150,10 @@ class StatsPlusAuthProvider(
         the SDK revoked the grant's refresh token directly - so the caller (`remote/app.py`)
         can drop anything else it is holding for that grant (a cached `StatsPlusAPI`).
         `on_refresh_exchanged(grant_id, encrypted_refresh_token, id_token, expires_in)` runs
-        after a successful `/token` refresh, so the caller can warm that grant's own ID-token
-        cache (`GrantTokenProvider.warm`) and skip repeating the exchange on the tool call
-        that follows, and update that same cached provider's own copy of the encrypted
-        refresh token if Firebase rotated it (`GrantTokenProvider.update_encrypted_refresh_token`)
+        after a `/token` refresh's successful Firebase exchange, so the caller can warm that
+        grant's own ID-token cache (`GrantTokenProvider.warm`) and skip repeating the exchange
+        on the tool call that follows, and update that same cached provider's own copy of the
+        encrypted refresh token if Firebase rotated it (`GrantTokenProvider.update_encrypted_refresh_token`)
         - otherwise a cached provider would keep exchanging a stale, Google-rotated token.
         """
 
@@ -486,6 +486,13 @@ class StatsPlusAuthProvider(
         if exchanged.refresh_token != firebase_refresh_token:
             encrypted_refresh_token = encrypt_refresh_token(exchanged.refresh_token, self.encryption_key)
             await self.grant_store.update_encrypted_refresh_token(grant.id, encrypted_refresh_token)
+        # Synced as soon as the store holds the rotated token, not after the MCP exchange below
+        # succeeds: if that then fails, a cached provider would keep the superseded token, and
+        # Firebase refusing it would delete this still-valid grant (crf04/statsplus#272).
+        if self._on_refresh_exchanged is not None:
+            self._on_refresh_exchanged(
+                grant.id, encrypted_refresh_token, exchanged.id_token, exchanged.expires_in
+            )
 
         # The access token is stored before the refresh token rotates (crf04/statsplus#272): if
         # that write fails, the presented refresh token still resolves for a retry. Rotating first
@@ -518,11 +525,6 @@ class StatsPlusAuthProvider(
                 # second live refresh token for the same grant.
                 raise TokenError(error="invalid_grant", error_description="grant no longer exists") from error
             raise
-
-        if self._on_refresh_exchanged is not None:
-            self._on_refresh_exchanged(
-                grant.id, encrypted_refresh_token, exchanged.id_token, exchanged.expires_in
-            )
 
         return OAuthToken(
             access_token=access_token.token,
