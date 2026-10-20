@@ -3,9 +3,34 @@ from __future__ import annotations
 import pytest
 from mcp import Client
 from mcp.client import advertise
+from mcp.server.mcpserver.tools.base import Tool
 
 from fixture_api import NOW, TODAY, FixtureTransport, make_api
 from statsplus_mcp.server import build_server
+
+# Every test builds its own server, and the SDK derives each tool's argument model and JSON schema
+# from the function's signature on every build: the same result each time, and most of the suite's
+# CPU. Memoize per signature and registration kwargs; each server still gets its own closure as `fn`.
+_tool_definitions: dict[tuple[object, ...], Tool] = {}
+_from_function = Tool.from_function.__func__
+
+
+def _memoized_from_function(cls, fn, **kwargs):
+    key = (
+        fn.__code__,
+        fn.__doc__,
+        repr(fn.__annotations__),
+        repr(fn.__defaults__),
+        repr(fn.__kwdefaults__),
+        *((name, repr(value)) for name, value in sorted(kwargs.items())),
+    )
+    tool = _tool_definitions.get(key)
+    if tool is None:
+        tool = _tool_definitions[key] = _from_function(cls, fn, **kwargs)
+    return tool.model_copy(update={"fn": fn})
+
+
+Tool.from_function = classmethod(_memoized_from_function)
 
 APPS = advertise("io.modelcontextprotocol/ui", {"mimeTypes": ["text/html;profile=mcp-app"]})
 
