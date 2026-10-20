@@ -246,3 +246,68 @@ async def test_a_dfs_or_market_provider_is_named(call, key, name):
     result = await call("query_game_logs", PLAYER, via=via)
     assert result.structured_content["line"]["provider"] == name
     assert f"Today's line 29.5 ({name}, DET vs CHA on 2026-09-24)" in text_of(result)
+
+
+# A `without` split counted over the next game's posted line (crf04/statsplus#269): the line was set for
+# a game the teammate is expected to play, so the split leads and the count is reference.
+WITHOUT = {**PLAYER, "without": ["Jalen Duren"]}
+SPLIT_NOTE = (
+    "The line was set for DET vs CHA on 2026-09-24; the games counted are only those without Jalen Duren, "
+    "so this count is reference for a different role, not his record against this line."
+)
+
+
+def reading_of(result) -> str:
+    return next(t.text for t in result.content if t.text.startswith("Reading:"))
+
+
+async def test_a_without_split_leads_with_its_averages_and_calls_the_posted_line_count_reference(call):
+    result = await call("query_game_logs", WITHOUT, via=posted())
+    data = result.structured_content
+    assert data["line"]["split_note"] == SPLIT_NOTE
+    assert data["line"]["note"].endswith("closing lines are not used. " + SPLIT_NOTE)
+    assert reading_of(result).startswith(
+        "Reading: no line was named and these are only the games without a teammate, so lead with the "
+        "filtered vs season average; then give the games over the posted line in `line` (overall, last 5 "
+        "and last 10) as reference, saying the line was set for its game while these games are only those "
+        "without the named teammates; never call the count his record against the line."
+    )
+    text = text_of(result)
+    assert SPLIT_NOTE in text
+    # Wording only: the count is unchanged.
+    assert (data["display"]["line"], data["display"]["over_line"]) == (27.5, "8/11")
+    assert missing_from_text(data, text) == []
+
+
+async def test_a_named_line_still_leads_a_without_split(call):
+    result = await call("query_game_logs", {**WITHOUT, "line": 8.5}, via=posted())
+    assert "split_note" not in result.structured_content["line"]
+    assert reading_of(result).startswith("Reading: the user named a line, so lead with the games over it")
+
+
+async def test_a_with_only_filter_keeps_the_posted_line_reading(call):
+    result = await call("query_game_logs", {**PLAYER, "with": ["Jalen Duren"]}, via=posted())
+    assert "split_note" not in result.structured_content["line"]
+    assert reading_of(result).startswith(
+        "Reading: no line was named, so lead with the games over the posted line"
+    )
+
+
+@needs_node
+async def test_the_card_says_why_a_without_splits_count_is_reference(call):
+    structured = (await call("query_game_logs", WITHOUT, via=posted())).structured_content
+    html = render_card("game-logs", structured)
+    assert (
+        '<div class="others-note split-note">The line was set for DET vs CHA on 2026-09-24; the games counted '
+        "are only those without Jalen Duren, so this count is reference for a different role, not his record "
+        "against this line.</div>"
+    ) in html
+    plain = render_card("game-logs", (await call("query_game_logs", PLAYER, via=posted())).structured_content)
+    assert "split-note" not in plain
+
+
+async def test_an_unconfirmed_without_name_stays_the_closest_match_in_the_caveat(call):
+    result = await call("query_game_logs", {**PLAYER, "without": ["Jalen Duran"]}, via=posted())
+    note = result.structured_content["line"]["split_note"]
+    assert 'only those without the closest match to "Jalen Duran",' in note
+    assert missing_from_text(result.structured_content, text_of(result)) == []

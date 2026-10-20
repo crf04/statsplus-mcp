@@ -202,6 +202,7 @@
       ${chips}
       <div class="legend">${legendLine(d, line)}<span><i class="sw" style="background:rgba(var(--up-rgb),.8)"></i>over</span><span><i class="sw" style="background:rgba(var(--down-rgb),.72)"></i>under</span></div>
       <div class="chart${d.line.source === "posted_line" ? " solid" : ""}" id="chart"></div>
+      ${d.line.split_note ? `<div class="others-note split-note">${esc(d.line.split_note)}</div>` : ""}
       ${others ? `<div class="others">${others}</div>` : ""}
       <div class="others-note">Filtered vs season, per 36 minutes (MIN per game). Teams: ${a.teams_matched.length ? a.teams_matched.map(esc).join(", ") : "none reported"}.</div>
       ${window.sp.asOf(d)}`;
