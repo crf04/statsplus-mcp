@@ -221,6 +221,11 @@ for (const j of jobs) {
     await chips.last().click();
     const over = await frame.locator(".metric .v").nth(2).innerText();
     if (over !== "5/11") errors.push(`${where("chosen")}: Over line ${over}, expected 5/11`);
+    const shown = await frame.evaluate(() => {
+      const row = document.querySelector(".sources").getBoundingClientRect(), on = document.querySelector(".src.on").getBoundingClientRect();
+      return on.left >= row.left - 0.5 && on.right <= row.right + 0.5;
+    });
+    if (!shown) errors.push(`${where("chosen")}: the chosen chip is scrolled out of its row`);
     if (await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) errors.push(`${where("chosen")}: horizontal overflow`);
     await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-chosen.png`, import.meta.url).pathname });
     await frame.locator(".src", { hasText: j.structured.line.provider }).first().click();

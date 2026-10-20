@@ -64,6 +64,11 @@
   .src b { font-family: var(--mono); font-weight: 600; color: var(--fg); }
   .src .px { font-size: 11px; font-variant-numeric: tabular-nums; }
   .src.on { border-color: var(--amber); color: var(--fg); background: var(--tint); box-shadow: inset 0 0 0 1px var(--amber); }
+  /* At phone width the chips stay one row that scrolls sideways, not a column of eight. */
+  @media (max-width: 460px) {
+    .sources { flex-wrap: nowrap; overflow-x: auto; }
+    .src { flex-shrink: 0; }
+  }
   /* An identity warning (a namesake, or a closest match) stays beside the title: the stats may not be the requested player's. */
   .identity { margin: 4px 0 0; color: var(--fg); font-size: var(--font-text-xs-size, 12px); }
   .identity::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-right: 6px; vertical-align: 1px; }
@@ -150,6 +155,14 @@
     ...prices.books.map((b) => ({ kind: "book", key: b.book, line: b.line, over: b.over, under: b.under })),
   ] : [];
 
+  // Python's round(q, 1): the exact binary value of q, a tie to the even tenth. toFixed(1) breaks a tie
+  // upward (1/16 is 6.25: Python 6.2, toFixed 6.3); toFixed(60) is q's exact decimal expansion below 1000.
+  function round1(q) {
+    const [whole, frac] = q.toFixed(60).split(".");
+    if (/^\d50*$/.test(frac) && Number(frac[0]) % 2 === 0) return Number(`${whole}.${frac[0]}`);
+    return Number(q.toFixed(1));
+  }
+
   // The server's count over one line: strictly greater, a missing stat counts as 0, oldest game first.
   function overCounts(games, stat, line) {
     const hits = (sample) => sample.filter((g) => (g[stat] ?? 0) > line).length;
@@ -159,7 +172,7 @@
       over_line: over(games),
       over_line_last5: over(recent.slice(0, 5)),
       over_line_last10: over(recent.slice(0, 10)),
-      over_line_pct: games.length ? Math.round((hits(games) / games.length) * 1000) / 10 : null,
+      over_line_pct: games.length ? round1((hits(games) / games.length) * 100) : null,
     };
   }
 
@@ -196,7 +209,11 @@
     last = d;
     root.onclick = (e) => {
       const chip = e.target.closest && e.target.closest("[data-source]");
-      if (chip) window.chooseLineSource(Number(chip.dataset.source));
+      if (!chip) return;
+      // Redrawing rebuilds the chip row; keep it scrolled where it was so the chosen chip stays in view at phone width.
+      const x = chip.parentNode.scrollLeft;
+      window.chooseLineSource(Number(chip.dataset.source));
+      root.querySelector(".sources").scrollLeft = x;
     };
     root.className = "card";
     const a = d.applied, stat = d.chart_stat;

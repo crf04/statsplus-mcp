@@ -20,6 +20,7 @@ from fixture_api import (
     load,
 )
 from parity import missing_from_text
+from statsplus_mcp.tools.game_logs import _display
 
 pytestmark = pytest.mark.anyio
 
@@ -344,6 +345,20 @@ def split(posted_line=POSTED_LINE_SPLIT):
     return game_logs_with_closing(posted_line=posted_line)
 
 
+def split_with_points(date: str, points: int | None) -> FixtureTransport:
+    """The split sources over the fixture's games, with the game on `date` scoring `points`."""
+
+    body = load("game-logs-cade-cunningham.json")
+    rows = [{**r, "PTS": points} if r["GAME_DATE"] == date else r for r in body["game_logs"]]
+    return FixtureTransport(
+        {
+            "/games/game_logs": lambda r: httpx.Response(
+                200, json={**body, "game_logs": rows, "posted_line": POSTED_LINE_SPLIT}
+            )
+        }
+    )
+
+
 def chips(html: str) -> tuple[list[tuple[str, str, str]], list[str]]:
     """Each source chip's (name, line, prices), and the names of the chosen ones."""
 
@@ -352,9 +367,11 @@ def chips(html: str) -> tuple[list[tuple[str, str, str]], list[str]]:
 
 
 def choose(structured, index: int, element: str = "root") -> str:
-    click = f'{{ target: {{ closest: () => ({{ dataset: {{ source: "{index}" }} }}) }} }}'
+    chip = f'{{ dataset: {{ source: "{index}" }}, parentNode: {{ scrollLeft: 0 }} }}'
+    click = f"{{ target: {{ closest: () => ({chip}) }} }}"
+    root = 'document.getElementById("root")'
     expression = (
-        f'(window.renderCard(input), document.getElementById("root").onclick({click}), '
+        f"(window.renderCard(input), {root}.querySelector = () => ({{}}), {root}.onclick({click}), "
         f'document.getElementById("{element}").innerHTML)'
     )
     return run_js(card_scripts("game-logs"), expression, structured)
@@ -415,20 +432,18 @@ async def test_choosing_a_source_redraws_its_line_and_recounts_the_games(call):
     assert re.findall(r'<rect class="(over|under)"', svg) == [
         *("over", "under", "over", "under", "under", "under", "over", "under", "over", "under", "over")
     ]
+    # With the oldest game at 20, the last ten (no 2025-11-21) hold four games over 30.5, the first ten three.
+    early = (
+        await call("query_game_logs", PLAYER, via=split_with_points("2025-11-21", 20))
+    ).structured_content
+    assert '<div class="v">4/11</div><div class="from">36.4% · L<b>3/5</b> · L<b>4/10</b>' in choose(early, 7)
 
 
 @needs_node
 async def test_a_chosen_source_counts_a_missing_stat_as_under(call):
-    body = load("game-logs-cade-cunningham.json")
-    rows = [{**r, "PTS": None} if r["GAME_DATE"] == "2026-04-12" else r for r in body["game_logs"]]
-    via = FixtureTransport(
-        {
-            "/games/game_logs": lambda r: httpx.Response(
-                200, json={**body, "game_logs": rows, "posted_line": POSTED_LINE_SPLIT}
-            )
-        }
-    )
-    structured = (await call("query_game_logs", PLAYER, via=via)).structured_content
+    structured = (
+        await call("query_game_logs", PLAYER, via=split_with_points("2026-04-12", None))
+    ).structured_content
     html = choose(structured, 7)
     assert '<div class="v">4/11</div><div class="from">36.4% · L<b>2/5</b> · L<b>3/10</b>' in html
 
@@ -456,3 +471,26 @@ async def test_a_game_equal_to_a_chosen_whole_line_is_not_over_it(call):
     assert '<div class="v">3/11</div><div class="from">27.3% · L<b>2/5</b> · L<b>3/10</b>' in choose(
         structured, 7
     )
+
+
+@needs_node
+def test_the_card_rounds_a_chosen_percentage_as_the_server_does():
+    # Python rounds a tie to the even tenth: 1 of 16 is 6.25, so 6.2, where toFixed and Math.round give 6.3.
+    samples = [(hits, n) for n in range(1, 83) for hits in range(n + 1)]
+    games = {f"{hits}/{n}": [{"PTS": 32}] * hits + [{"PTS": 20}] * (n - hits) for hits, n in samples}
+    card = run_js(
+        card_scripts("game-logs"),
+        "Object.fromEntries(Object.entries(input).map(([k, g]) => [k, overCounts(g, 'PTS', 31).over_line_pct]))",
+        games,
+    )
+    server = {
+        key: _display("PTS", None, None, rows, ["PTS"], 31)["over_line_pct"] for key, rows in games.items()
+    }
+    assert (card["1/16"], card["3/16"], card["1/8"], card["5/16"], card["7/16"]) == (
+        6.2,
+        18.8,
+        12.5,
+        31.2,
+        43.8,
+    )
+    assert {key: pct for key, pct in card.items() if pct != server[key]} == {}
