@@ -282,8 +282,9 @@ async def test_game_logs_give_every_provider_and_book_price_for_the_posted_lines
     assert data["line"]["prices"] == PTS_PRICES
     assert data["line"]["note"] == (
         "No line was named, so every game is counted over his PTS line. Today's line 27.5 (PrizePicks, "
-        "DET vs CHA on 2026-09-24); closing lines are not used."
+        "DET vs CHA on 2026-09-24), posted by 5 of 6 sources; closing lines are not used."
     )
+    assert (data["line"]["posted_by"], data["line"]["source_count"]) == (5, 6)
     assert block(text, "PTS posted prices", 7) == PTS_PRICE_TEXT
     assert missing_from_text(data, text) == []
 

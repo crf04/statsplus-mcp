@@ -35,6 +35,7 @@ from fixture_api import (  # noqa: E402
     MIXED_CLOSING_LINES,
     NOW,
     POSTED_LINE,
+    POSTED_LINE_SPLIT,
     TODAY,
     FixtureTransport,
     full_slate,
@@ -169,6 +170,13 @@ async def build() -> None:
     _write(
         "game-logs-posted-line.json",
         await game_logs.run(posted_api, today=lambda: TODAY, vs=None, date=None, **common),
+    )
+
+    # Sources that disagree (crf04/statsplus#274): one chip per provider and book, Dabble's 29.5 chosen.
+    split_api = make_api(game_logs_with_closing(posted_line=POSTED_LINE_SPLIT))
+    _write(
+        "game-logs-line-sources.json",
+        await game_logs.run(split_api, today=lambda: TODAY, vs=None, date=None, **common),
     )
 
     empty_body = {**body, "game_logs": [], "averages": []}

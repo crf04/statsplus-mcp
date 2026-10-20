@@ -167,6 +167,13 @@ without a player stays text-only, by design, and so do `get_rotation`'s player a
   games over the line) rather than recomputing that arithmetic in JS: the
   values must match the tool text exactly (crf04/statsplus#91's "no computed
   statistics" amendment), and a second computation path could drift from it.
+  The one exception is the posted line's source picker (crf04/statsplus#274):
+  when `line.source` is `posted_line`, a chip per provider and book in
+  `line.prices` starts on the source the server names, and choosing another
+  recounts games over its line in the card with the server's rule (strictly
+  greater, a missing stat counts as 0), as the web app does in the browser.
+  The text and structured data stay on the default line and state how many
+  sources post it (`line.posted_by` of `line.source_count`).
 - `harness/` renders the served cards through the official host-side
   `AppBridge` (`@modelcontextprotocol/ext-apps`), which schema-checks every
   message:

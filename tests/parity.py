@@ -55,6 +55,8 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "missing_games": (r"(?<![\d.]){v} games? without him (?:have|has) no stored rotation\b",),
     "over": (r"\bOver \+?{v}(?!\d|\.\d)",),
     "under": (r"\bUnder \+?{v}(?!\d|\.\d)",),
+    "posted_by": (r"\bposted by {v} of \d+ sources?\b",),
+    "source_count": (r"\bposted by \d+ of {v} sources?\b",),
     "season_average_games": (r"\bgames had a closing line and {v} had none\b",),
 }
 

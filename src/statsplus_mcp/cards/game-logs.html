@@ -58,6 +58,12 @@
     .other .vs { font-size: 11px; }
     .other .vs .arrow { display: none; }
   }
+  /* The posted line's sources (crf04/statsplus#274): one chip per provider and book, the chosen one drawn and counted. */
+  .sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .src { font: inherit; font-size: 11.5px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line-strong); background: none; color: var(--muted); cursor: pointer; white-space: nowrap; }
+  .src b { font-family: var(--mono); font-weight: 600; color: var(--fg); }
+  .src .px { font-size: 11px; font-variant-numeric: tabular-nums; }
+  .src.on { border-color: var(--amber); color: var(--fg); background: var(--tint); box-shadow: inset 0 0 0 1px var(--amber); }
   /* An identity warning (a namesake, or a closest match) stays beside the title: the stats may not be the requested player's. */
   .identity { margin: 4px 0 0; color: var(--fg); font-size: var(--font-text-xs-size, 12px); }
   .identity::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-right: 6px; vertical-align: 1px; }
@@ -113,12 +119,12 @@
   const lineSourceLabel = (source) => LINE_SOURCE_LABEL[source] || source.replace(/_/g, " ");
 
   // The legend's line entries. Games counted against closing lines get a tick per book list and, for any that fell back, the season average they used.
-  function legendLine(d, line) {
+  function legendLine(d, line, provider) {
     const { esc } = window.sp;
     const label = esc(lineSourceLabel(d.line.source));
     if (d.line.source === "posted_line") {
       const game = [d.line.matchup, d.line.game_date].find(Boolean);
-      const parts = [`${esc(d.line.label || "Today's line")} <b>${fmt(line)}</b>`, d.line.provider, game].filter(Boolean).map((x, i) => (i === 0 ? x : esc(x)));
+      const parts = [`${esc(d.line.label || "Today's line")} <b>${fmt(line)}</b>`, provider, game].filter(Boolean).map((x, i) => (i === 0 ? x : esc(x)));
       return `<span><i class="dash solid"></i>${parts.join(" · ")}</span>`;
     }
     if (d.line.source !== "closing") {
@@ -138,12 +144,60 @@
   const chartLine = (d) => d.line.source === "closing" ? d.line.season_average_value
     : d.display ? d.display.line : (d.season_averages ? d.season_averages[d.chart_stat] : null);
 
-  let last = null;
+  // Every provider and book posting the charted stat for the posted line's game, providers first.
+  const lineSources = (prices) => prices ? [
+    ...prices.providers.map((p) => ({ kind: "provider", key: p.provider, line: p.line, over: p.over, under: p.under })),
+    ...prices.books.map((b) => ({ kind: "book", key: b.book, line: b.line, over: b.over, under: b.under })),
+  ] : [];
+
+  // The server's count over one line: strictly greater, a missing stat counts as 0, oldest game first.
+  function overCounts(games, stat, line) {
+    const hits = (sample) => sample.filter((g) => (g[stat] ?? 0) > line).length;
+    const over = (sample) => `${hits(sample)}/${sample.length}`;
+    const recent = games.slice().reverse();
+    return {
+      over_line: over(games),
+      over_line_last5: over(recent.slice(0, 5)),
+      over_line_last10: over(recent.slice(0, 10)),
+      over_line_pct: games.length ? Math.round((hits(games) / games.length) * 1000) / 10 : null,
+    };
+  }
+
+  // What the card draws for the posted line: its sources, the chosen one (by default the source the
+  // server names at its line), that line and the counts over it. With no choice the server's own counts stand.
+  function lineView(d, chosen) {
+    const sources = d.line.source === "posted_line" ? lineSources(d.line.prices) : [];
+    const fallback = { sources, selected: -1, line: chartLine(d), provider: d.line.provider, display: d.display };
+    if (!sources.length) return fallback;
+    const named = sources.findIndex((s) => s.key === d.line.provider && s.line === d.line.value);
+    if (chosen == null || !sources[chosen]) return { ...fallback, selected: named };
+    const s = sources[chosen];
+    return { sources, selected: chosen, line: s.line, provider: s.key, display: { ...d.display, line: s.line, ...overCounts(d.games || [], d.chart_stat, s.line) } };
+  }
+
+  function sourceChips(view) {
+    const { esc } = window.sp;
+    if (!view.sources.length) return "";
+    const price = (s) => s.over == null && s.under == null ? ""
+      : ` <span class="px">${[s.over != null ? `O ${s.over > 0 ? "+" : ""}${s.over}` : "", s.under != null ? `U ${s.under > 0 ? "+" : ""}${s.under}` : ""].filter(Boolean).join(" / ")}</span>`;
+    const chips = view.sources.map((s, i) =>
+      `<button type="button" class="src${i === view.selected ? " on" : ""}" data-source="${i}" aria-pressed="${i === view.selected}">${esc(s.key)} <b>${s.line}</b>${price(s)}</button>`
+    ).join("");
+    return `<div class="sources" role="group" aria-label="Posted lines, American odds as posted">${chips}</div>`;
+  }
+
+  let last = null, chosen = null;
+  window.chooseLineSource = (i) => { chosen = i; window.renderCard(last); };
   window.renderCard = function (d) {
     const { esc, day } = window.sp;
     const root = document.getElementById("root");
     if (!d || !d.applied) { root.className = "empty"; root.innerHTML = `No game-log data.${window.sp.asOf(d)}`; return; }
+    if (d !== last) chosen = null;
     last = d;
+    root.onclick = (e) => {
+      const chip = e.target.closest && e.target.closest("[data-source]");
+      if (chip) window.chooseLineSource(Number(chip.dataset.source));
+    };
     root.className = "card";
     const a = d.applied, stat = d.chart_stat;
     const avg = d.averages, season = d.season_averages, disp = d.display;
@@ -175,15 +229,16 @@
         ${window.sp.asOf(d)}`;
       return;
     }
+    const view = lineView(d, chosen);
     const raw = avg ? avg[stat] : null;
     const sraw = season ? season[stat] : null;
     const p36 = disp ? disp.per36[stat] : null;
     const sp36 = disp ? disp.season_per36[stat] : null;
-    const line = chartLine(d);
-    const over = disp ? disp.over_line : null;
-    const overL5 = disp ? disp.over_line_last5 : null;
-    const overL10 = disp ? disp.over_line_last10 : null;
-    const overPct = disp ? disp.over_line_pct : null;
+    const line = view.line, counts = view.display;
+    const over = counts ? counts.over_line : null;
+    const overL5 = counts ? counts.over_line_last5 : null;
+    const overL10 = counts ? counts.over_line_last10 : null;
+    const overPct = counts ? counts.over_line_pct : null;
     const others = disp
       ? [...d.markets.filter((k) => k !== stat), "MIN"].map((k) => {
           const isMin = k === "MIN";
@@ -200,7 +255,8 @@
         <div class="metric"><div class="k">${d.line.source === "season_average" ? "Over avg" : "Over line"}</div><div class="v">${over || "n/a"}</div><div class="from">${overPct != null ? fmt(overPct) + "%" : "n/a"} · ${overL5 ? `L<b>${overL5}</b>` : "L5 n/a"}${overL10 === overL5 && overL5 ? "" : ` · ${overL10 ? `L<b>${overL10}</b>` : "L10 n/a"}`}</div></div>
       </div>
       ${chips}
-      <div class="legend">${legendLine(d, line)}<span><i class="sw" style="background:rgba(var(--up-rgb),.8)"></i>over</span><span><i class="sw" style="background:rgba(var(--down-rgb),.72)"></i>under</span></div>
+      ${sourceChips(view)}
+      <div class="legend">${legendLine(d, line, view.provider)}<span><i class="sw" style="background:rgba(var(--up-rgb),.8)"></i>over</span><span><i class="sw" style="background:rgba(var(--down-rgb),.72)"></i>under</span></div>
       <div class="chart${d.line.source === "posted_line" ? " solid" : ""}" id="chart"></div>
       ${d.line.split_note ? `<div class="others-note split-note">${esc(d.line.split_note)}</div>` : ""}
       ${others ? `<div class="others">${others}</div>` : ""}
@@ -214,7 +270,7 @@
     const el = document.getElementById("chart");
     if (last && el && last.games && last.games.length && el.clientWidth !== lastW) {
       lastW = el.clientWidth;
-      chart(last.games, last.chart_stat, chartLine(last), el);
+      chart(last.games, last.chart_stat, lineView(last, chosen).line, el);
     }
   }).observe(document.body);
 </script>
