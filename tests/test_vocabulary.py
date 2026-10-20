@@ -19,7 +19,7 @@ BACKEND_TEAM_FILTERS = {
 @pytest.mark.parametrize(
     ("ranks", "encoded"),
     [
-        ((1, 8), "23,30"),
+        ((1, 8), '23,30'),
         ((1, 1), "30,30"),
         ((1, 30), "1,30"),
         ((23, 30), "1,8"),  # never "-8": that picks different teams when fewer than 30 are ranked
