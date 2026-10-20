@@ -88,10 +88,12 @@ def _error(message: str) -> ToolOutput:
     return ToolOutput({"error": message}, [message], error=True)
 
 
-def _number(value: float | int | None) -> str:
-    if value is None:
-        return "n/a"
-    return str(int(value)) if value == int(value) else str(value)
+def _whole(value: float | None) -> int | None:
+    return None if value is None else round(value)
+
+
+def _number(value: int | None) -> str:
+    return "n/a" if value is None else str(value)
 
 
 def _per_game(value: float | None) -> str:
@@ -151,7 +153,7 @@ def _not_found(player: str, season: str, names: list[str]) -> ToolOutput:
 
 def _answer(row: dict[str, Any], season: str, season_type: str) -> ToolOutput:
     per_game = {label: (row.get("per_game") or {}).get(key) for label, key in PER_GAME}
-    totals = {label: (row.get("totals") or {}).get(key) for label, key in TOTALS}
+    totals = {label: _whole((row.get("totals") or {}).get(key)) for label, key in TOTALS}
     shooting = {label: _percent((row.get("pct") or {}).get(key)) for label, key in SHOOTING}
     name, team = row["player_name"], row.get("team")
     kind = season_type.lower()

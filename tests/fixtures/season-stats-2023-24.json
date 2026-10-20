@@ -4,14 +4,14 @@
   "players": [
     {
       "player_id": 203999,
-      "player_name": "Nikola Jokic",
+      "player_name": "Nikola Jokić",
       "team": "DEN",
       "age": 29,
       "gp": 79,
       "w": 55,
       "l": 24,
       "totals": {
-        "min": 2737.0,
+        "min": 2736.5333333333333,
         "pts": 2085,
         "reb": 976,
         "oreb": 223,
@@ -27,7 +27,7 @@
         "fg3a": 231,
         "ftm": 358,
         "fta": 438,
-        "plus_minus": 693
+        "plus_minus": 682
       },
       "per_game": {
         "min": 34.6,

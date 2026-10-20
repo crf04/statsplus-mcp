@@ -20,7 +20,7 @@ pytestmark = pytest.mark.anyio
 JOKIC = {"player": "Nikola Jokic", "season": "2023-24"}
 JOKIC_TEXT = "\n".join(
     [
-        "Nikola Jokic, 2023-24 Regular Season: team DEN, age 29; GP 79, W 55, L 24.",
+        "Nikola Jokić, 2023-24 Regular Season: team DEN, age 29; GP 79, W 55, L 24.",
         "Per game: PTS 26.4, REB 12.4, AST 9.0, STL 1.4, BLK 0.9, TOV 3.0, MIN 34.6, 3PM 1.1.",
         "Shooting: FG 58.3%, 3P 35.9%, FT 81.7%.",
         "Totals: PTS 2085, REB 976, AST 708, STL 108, BLK 68, TOV 237, MIN 2737, 3PM 83, 3PA 231, FGM 822, "
@@ -106,7 +106,7 @@ async def test_an_unknown_player_is_said_with_close_names(call):
     assert not result.is_error
     assert strip_opening(text_of(result)) == (
         "Limit: Couldn't resolve Nikola Jokik to a player with 2023-24 regular-season stats.\n"
-        "Players with close names in 2023-24: Nikola Jokic."
+        "Players with close names in 2023-24: Nikola Jokić."
     )
 
 
