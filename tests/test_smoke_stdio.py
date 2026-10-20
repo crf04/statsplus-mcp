@@ -71,6 +71,7 @@ async def test_stdio_lists_tools_and_resource_and_calls_a_tool(apps):
             "get_on_off",
             "get_injury_scenarios",
             "get_rotation",
+            "get_season_stats",
             "save_target",
             "save_filter_set",
         }
@@ -153,7 +154,7 @@ async def test_the_real_entry_point_starts_without_credentials_and_says_what_is_
     base = params()
     real = StdioServerParameters(command=sys.executable, args=["-m", "statsplus_mcp"], env=base.env)
     async with Client(real) as client:
-        assert len((await client.list_tools()).tools) == 11
+        assert len((await client.list_tools()).tools) == 12
         result = await client.call_tool("get_slate", {"date": "2026-04-10"})
         assert result.is_error
         assert "STATSPLUS_FIREBASE_REFRESH_TOKEN" in result.content[0].text

@@ -87,6 +87,7 @@ class Backend:
                 "/matchups/unscheduled": gate,
                 "/user/profile": gate,
                 "/teams/OKC/season-minutes": gate,
+                "/players/season_stats": gate,
             }
         )
         self.cache = SharedCache(clock=clock)
@@ -226,3 +227,25 @@ async def test_any_other_refusal_of_the_check_leaves_the_account_unconfirmed(sta
 
     assert refused.is_error and "Slate" not in refused.content[0].text
     assert backend.paths().count(PROBE_PATH) >= 1
+
+
+async def test_a_waitlisted_caller_is_not_served_the_season_rows_another_caller_warmed():
+    backend = Backend()
+    season = {"player": "Nikola Jokic", "season": "2023-24"}
+    warm = await backend.call("user-a", "get_season_stats", season)
+    assert not warm.is_error
+    refused = await backend.call("user-b", "get_season_stats", season)
+    assert refused.is_error
+    assert refused.content[0].text == WAIT_TEXT
+    assert backend.paths().count("/api/players/season_stats") == 1
+    assert backend.paths().count(PROBE_PATH) == 1
+
+
+async def test_an_admitted_caller_is_served_the_held_season_rows_after_one_account_check():
+    backend = Backend()
+    season = {"player": "Nikola Jokic", "season": "2023-24"}
+    await backend.call("user-a", "get_season_stats", season)
+    held = await backend.call("user-c", "get_season_stats", season)
+    assert not held.is_error
+    assert backend.paths().count("/api/players/season_stats") == 1
+    assert backend.paths().count(PROBE_PATH) == 1

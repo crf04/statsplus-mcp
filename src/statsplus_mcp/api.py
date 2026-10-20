@@ -7,7 +7,8 @@ Draft Target and writes nothing (crf04/statsplus#103), and the two creates `/use
 `/user/saved-filter-sets` save one Target or one Saved Filter Set when the user asks
 (crf04/statsplus#255); nothing edits or deletes either. The two saved-Target Backtest reads
 (`/user/targets/backtests` and `/user/targets/<id>/backtest`) serve `get_targets` (crf04/statsplus#154).
-`/games/rotation` serves `get_rotation` (crf04/statsplus#223). A fourth POST, `/usage/mcp-tool-calls`, reports
+`/games/rotation` serves `get_rotation` (crf04/statsplus#223) and `/players/season_stats` serves
+`get_season_stats` (crf04/statsplus#277). A fourth POST, `/usage/mcp-tool-calls`, reports
 one usage event per tool call (crf04/statsplus#261); it is best-effort and goes through `post_usage_event`
 only. Every request carries `X-CourtAI-Client: mcp`, so the backend counts it as MCP, not web, traffic.
 """
@@ -38,6 +39,7 @@ ALLOWED_ENDPOINTS = frozenset(
         ("GET", "/games/rotation"),
         ("GET", "/matchups/unscheduled"),
         ("GET", "/players"),
+        ("GET", "/players/season_stats"),
         ("GET", "/user/targets/resolve"),
         ("GET", "/user/targets/backtests"),
         ("GET", "/user/targets/<id>/backtest"),
@@ -62,6 +64,7 @@ GATED_ENDPOINTS = frozenset(
         ("GET", "/games/game_logs"),
         ("GET", "/games/rotation"),
         ("GET", "/matchups/unscheduled"),
+        ("GET", "/players/season_stats"),
         ("GET", "/user/targets/resolve"),
         ("GET", "/user/targets/backtests"),
         ("GET", "/user/targets/<id>/backtest"),
@@ -308,6 +311,11 @@ class StatsPlusAPI:
     async def players(self) -> list[str]:
         return await self.get("/players")
 
+    async def season_stats(self, season: str) -> dict[str, Any]:
+        """Every player's stored regular-season totals for one past season (crf04/statsplus#277)."""
+
+        return await self.get("/players/season_stats", [("season", season)])
+
     async def targets_resolve(self, date: str | None) -> dict[str, Any]:
         return await self.get("/user/targets/resolve", [("date", date)] if date else [])
 
@@ -369,9 +377,10 @@ class StatsPlusAPI:
 
 def _api_error(response: httpx.Response) -> APIError:
     try:
-        error = response.json().get("error")
+        body = response.json()
+        error = body.get("error")
     except (ValueError, AttributeError):
-        error = None
+        body = error = None
     if isinstance(error, dict):
         details = error.get("details")
         return APIError(
@@ -379,6 +388,17 @@ def _api_error(response: httpx.Response) -> APIError:
             str(error.get("code", "error")),
             str(error.get("message", "")),
             details if isinstance(details, dict) else None,
+            _retry_after(response),
+        )
+    if isinstance(error, str) and error:
+        # A route that answers `{"error": "<code>", ...}` (season_not_loaded, crf04/statsplus#277): the
+        # string is the code and the other keys are its details.
+        details = {key: value for key, value in body.items() if key not in ("error", "message")}
+        return APIError(
+            response.status_code,
+            error,
+            str(body.get("message", "")),
+            details or None,
             _retry_after(response),
         )
     return APIError(response.status_code, "http_error", "CourtAI returned an unexpected error.")
