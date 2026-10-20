@@ -87,7 +87,12 @@ _INSTRUCTIONS = (
     "number. get_injury_scenarios shows each Questionable, Doubtful or Out player's teammate spots for the "
     "plays and sits branches: lead with the flagged spots grouped by game, give both shifts with their "
     "samples and season spans and 'beat X of N' against today's line, and state every limit in the same "
-    "sentence as its number; facts about past games only, never that a player will go over. {age}{answer}The "
+    "sentence as its number; facts about past games only, never that a player will go over. "
+    "get_matchup (with a player) and query_game_logs (for a posted line) list every provider's line with its "
+    "Over and Under price and every sportsbook's line and prices; quote a price as posted, in American odds "
+    "with its provider or book (a provider with no per-pick price, such as PrizePicks, has only its line), "
+    "and never turn it into an implied probability, a 'value' or an 'edge', or relate it to a Matchup Score. "
+    "{age}{answer}The "
     "statsplus://vocabulary resource has the glossary and filter table."
 )
 DATA_AGE = (

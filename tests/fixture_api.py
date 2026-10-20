@@ -278,6 +278,67 @@ POSTED_LINE = {
         "REB": {"value": 5.5, "provider": "draftkings"},
     },
 }
+# The same `posted_line` from a backend that sends every provider's line and price and the sportsbooks'
+# lines (crf04/statsplus#265): PTS at PrizePicks (no per-pick price), Underdog and Dabble (the even -122),
+# and three books (two at 27.5 with best flags, one alone at 28.5); REB at PrizePicks only; 3PM at 2.5 priced
+# by Underdog; PRA at 38.5 where Underdog prices only the Over. Underdog's PTS pair is asymmetric on purpose.
+POSTED_LINE_PRICED = {
+    **POSTED_LINE,
+    "lines": {
+        "PTS": {"value": 27.5, "provider": "prizepicks"},
+        "REB": {"value": 5.5, "provider": "prizepicks"},
+        "3PM": {"value": 2.5, "provider": "prizepicks"},
+        "PRA": {"value": 38.5, "provider": "prizepicks"},
+    },
+    "provider_lines": {
+        "prizepicks": {"PTS": 27.5, "REB": 5.5, "3PM": 2.5, "PRA": 38.5},
+        "underdog": {"PTS": 27.5, "3PM": 2.5, "PRA": 38.5},
+        "dabble": {"PTS": 27.5},
+    },
+    "line_prices": {
+        "underdog": {
+            "PTS": {"over": -118, "under": -104},
+            "3PM": {"over": -108, "under": -112},
+            "PRA": {"over": -125, "under": None},
+        },
+        "dabble": {"PTS": {"over": -122, "under": -122}},
+    },
+    "book_lines": {
+        "PTS": {
+            "as_of": "2026-09-24T21:04:11Z",
+            "closing": False,
+            "books": [
+                {
+                    "book": "draftkings",
+                    "line": 27.5,
+                    "over": -115,
+                    "under": 105,
+                    "updated_at": "2026-09-24T21:02:40Z",
+                    "best_over": False,
+                    "best_under": True,
+                },
+                {
+                    "book": "fanduel",
+                    "line": 27.5,
+                    "over": -110,
+                    "under": -110,
+                    "updated_at": "2026-09-24T21:03:02Z",
+                    "best_over": True,
+                    "best_under": False,
+                },
+                {
+                    "book": "betmgm",
+                    "line": 28.5,
+                    "over": -125,
+                    "under": 100,
+                    "updated_at": "2026-09-24T21:04:11Z",
+                    "best_over": False,
+                    "best_under": False,
+                },
+            ],
+        }
+    },
+}
 MIXED_CLOSING_LINES = {
     "2026-04-12": (30.5, "draftkings"),
     "2026-03-27": (28.0, "draftkings"),

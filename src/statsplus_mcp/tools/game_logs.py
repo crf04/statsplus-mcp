@@ -28,6 +28,15 @@ from statsplus_mcp.resolve import (
     split_team_suffix,
 )
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
+from statsplus_mcp.tools.line_prices import (
+    BOOK_NAMES,
+    NO_PRICES,
+    PROVIDER_NAMES,
+    book_entries,
+    price_header,
+    price_lines,
+    provider_entries,
+)
 from statsplus_mcp.vocabulary import (
     FILTER_BY_LABEL,
     RANK_SCALE,
@@ -73,8 +82,13 @@ _DESCRIPTION = (
     "closing line and any other game against his season average rounded to 1 decimal). Returns the filters in words with what each ranks, the backend's filtered and "
     "season averages (the season average ignores minutes, location, opponent, teammate, stat and from_date "
     "filters), and "
-    "games oldest first. Cannot answer: picks, predictions or probabilities; sportsbook lines other than the "
-    "posted line the logs score against; opponent "
+    "games oldest first. When the answer has a posted line, it also lists every provider's line with its Over and "
+    "Under price (a provider with no per-pick price, such as PrizePicks, says so) and every sportsbook's line "
+    "and prices with the best Over and best Under marked and the books' as_of, for that line's game. Quote a "
+    "price as posted (American odds, with its provider or book); never as a probability, value or edge, and "
+    "never against a Matchup Score. A named `line` is still the line counted; the posted prices are listed "
+    "beside it. "
+    "Cannot answer: picks, predictions or probabilities; sportsbook lines for any other game or market; opponent "
     "ranks as of a past date (ranks are whole-season as of today); each game's opponent rank."
 )
 CHAIN_SHEET = (
@@ -112,25 +126,6 @@ MARKET_COLUMNS = {
     "STKS": "STKS",
     "FGA": "FGA",
     "FG3A": "FG3A",
-}
-# The Odds API bookmaker keys on a row's `closing_line.book` (crf04/statsplus#216), as shown to the user.
-# A key not listed is shown as received.
-BOOK_NAMES = {
-    "draftkings": "DraftKings",
-    "fanduel": "FanDuel",
-    "betmgm": "BetMGM",
-    "williamhill_us": "Caesars",
-    "betrivers": "BetRivers",
-    "fanatics": "Fanatics",
-}
-# Posted-line providers (crf04/statsplus#238), as the backend's pool names them.
-PROVIDER_NAMES = {
-    "prizepicks": "PrizePicks",
-    "underdog": "Underdog",
-    "dabble": "Dabble",
-    "polymarket": "Polymarket",
-    "kalshi": "Kalshi",
-    "novig": "Novig",
 }
 Market = Literal[
     "PTS", "REB", "AST", "3PM", "STL", "BLK", "TOV", "PRA", "PA", "PR", "RA", "STKS", "FGA", "FG3A"
@@ -611,6 +606,7 @@ async def run(
     if identity_warning:
         player_data["identity_warning"] = identity_warning
     closing = None
+    prices = _posted_prices(body, chart)
     if line is not None:
         line_value = float(line)
         line_data = {
@@ -633,7 +629,9 @@ async def run(
             "note": f"No line was named, so every game is counted over his {chart} line. {label} "
             f"{_line_text(line_value)} ({posted['provider']}, "
             + " on ".join(x for x in (posted["matchup"], posted["game_date"]) if x)
-            + "); closing lines are not used.",
+            + ")"
+            + ("" if _has_prices(prices) else f", and {NO_PRICES} for it")
+            + "; closing lines are not used.",
         }
     else:
         line_value = _season_line(season_averages.get(MARKET_COLUMNS[chart]) if season_averages else None)
@@ -652,6 +650,8 @@ async def run(
             for game, closing_line in zip(games, closing, strict=True):
                 game["closing_line"] = closing_line
             line_data = _closing_line_data(closing, line_value, through_words)
+    if prices:
+        line_data["prices"] = prices
     data = {
         "player": player_data,
         "applied": {
@@ -1147,6 +1147,68 @@ def _posted_line(body: dict[str, Any], chart: str) -> dict[str, Any] | None:
     }
 
 
+def _posted_prices(body: dict[str, Any], chart: str) -> dict[str, Any] | None:
+    """Every provider's line and price and every sportsbook's for `chart` in the posted line's game
+    (crf04/statsplus#265), with that game's teams and date; None when the body has no `posted_line`. The
+    line used for counting does not matter: a named line leaves these as posted."""
+
+    found = body.get("posted_line")
+    if not isinstance(found, dict):
+        return None
+    game_date, matchup = found.get("game_date"), found.get("matchup")
+    books = book_entries(found.get("book_lines"), chart)
+    return {
+        "matchup": matchup if isinstance(matchup, str) and matchup else None,
+        "game_date": game_date if isinstance(game_date, str) else None,
+        "providers": provider_entries(found.get("provider_lines"), found.get("line_prices"), chart),
+        "books": books["books"] if books else [],
+        "books_as_of": books["as_of"] if books else None,
+        "books_closing": books["closing"] if books else None,
+    }
+
+
+def _has_prices(prices: dict[str, Any]) -> bool:
+    """Whether any provider states a per-pick price or any sportsbook has a line: a provider's line alone
+    is not a price."""
+
+    return bool(
+        prices["books"] or any(p["over"] is not None or p["under"] is not None for p in prices["providers"])
+    )
+
+
+def _price_lines(d: dict[str, Any]) -> list[str]:
+    """The posted line's game's provider and sportsbook prices, after the sentence that states the line."""
+
+    line = d["line"]
+    prices = line.get("prices")
+    if not prices:
+        return []
+    game = " on ".join(x for x in (prices["matchup"], prices["game_date"]) if x)
+    # The posted line's own sentence states an absence; with another counting line, this line does.
+    absent = (
+        []
+        if line["source"] == "posted_line" or _has_prices(prices)
+        else [f"The {d['chart_stat']} posted line{f' for {game}' if game else ''}: {NO_PRICES} for it."]
+    )
+    if not (prices["providers"] or prices["books"]):
+        return absent
+    books = (
+        {"as_of": prices["books_as_of"], "closing": prices["books_closing"], "books": prices["books"]}
+        if prices["books"]
+        else None
+    )
+    subject = (
+        f"{d['chart_stat']} posted prices for {game}, American odds as posted"
+        if game
+        else (f"{d['chart_stat']} posted prices, American odds as posted")
+    )
+    return [
+        *absent,
+        price_header(subject, prices["providers"], books),
+        *price_lines(prices["providers"], books),
+    ]
+
+
 def _closing_lines(
     rows: list[dict[str, Any]], chart: str, fallback: float | None
 ) -> list[dict[str, Any] | None] | None:
@@ -1317,6 +1379,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         )
     elif not (disp and games):
         lines.append(f"Chart stat {d['chart_stat']}; line source {d['line']['source']}: {d['line']['note']}")
+    lines += _price_lines(d)
     if games:
         lines.append("Games, oldest first:")
     for g in games:
