@@ -36,8 +36,17 @@ async def test_the_posted_line_beats_the_closing_lines_for_points(call):
         "matchup": "DET vs CHA",
         "note": (
             "No line was named, so every game is counted over his PTS line. Today's line 27.5 (PrizePicks, "
-            "DET vs CHA on 2026-09-24); closing lines are not used."
+            "DET vs CHA on 2026-09-24), and the backend sent no provider prices or sportsbook lines for it; "
+            "closing lines are not used."
         ),
+        "prices": {
+            "matchup": "DET vs CHA",
+            "game_date": "2026-09-24",
+            "providers": [],
+            "books": [],
+            "books_as_of": None,
+            "books_closing": None,
+        },
     }
     disp = data["display"]
     assert (disp["line"], disp["over_line"], disp["over_line_pct"]) == (27.5, "8/11", 72.7)

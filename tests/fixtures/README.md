@@ -33,9 +33,9 @@ set on purpose so that tests can pin behavior:
 | `matchup-0022501152.json` | `GET /api/games/matchup?game_id=0022501152` (BOS @ WAS, historical mode) |
 | `matchup-rebound-types-0022501151.json` | `GET /api/games/matchup?game_id=0022501151` with the `rebound_types` base (crf04/statsplus-backend#446, not deployed) in `assist_locations`' shape: six CHA and DET Defense Sheet rows summing to each team's traditional `OPP_REB`, Cade Cunningham's rebound diet, and no `rebound_types` score component (context-only; tests derive the switched and no-diet states; not served by default: tests set `FixtureTransport.matchups`) |
 | `matchup-0022501151-origin-main-bb56ecc.json` | Not an `/api` response: the `get_matchup` text and structured output (player and team views) that origin/main at bb56ecc produced for `matchup-0022501151.json`, frozen so a base-less response is checked against the legacy wording |
-| `matchup-injuries-0022501151.json` | `GET /api/games/matchup?game_id=0022501151` as a scheduled `current`-mode game with an `injuries` block (not served by default: tests set `FixtureTransport.matchups`, see below) |
+| `matchup-injuries-0022501151.json` | `GET /api/games/matchup?game_id=0022501151` as a scheduled `current`-mode game with an `injuries` block (not served by default: tests set `FixtureTransport.matchups`, see below) Cade Cunningham also carries the documented `lines`, `line_prices` and `book_lines` (crf04/statsplus#265; backend `docs/API_DOCUMENTATION.md`): PrizePicks PTS, REB, PRA, 3PM and FGA (FGA is not scored) with no per-pick price, Underdog PTS at -118/-104 and PRA at -125/null, Novig REB at +105/-135, Dabble's even PTS at -122/-122, and books: DraftKings and FanDuel PTS at 27.5 with `best_under`/`best_over`, BetMGM alone at 28.5, REB books with flags, and a one-sided FanDuel 3PM; the other players carry `{}` for each |
 | `game-logs-cade-cunningham.json` | `GET /api/games/game_logs` (the same body for any player the transport resolves, as the backend does: an exact case-insensitive `players.json` name, else the closest at difflib cutoff 0.8) |
-| `matchup-unscheduled-cade-cunningham-cha.json` | `GET /api/matchups/unscheduled?player_name=Cade Cunningham&opponent=CHA` |
+| `matchup-unscheduled-cade-cunningham-cha.json` | `GET /api/matchups/unscheduled?player_name=Cade Cunningham&opponent=CHA` (players carry `lines`, `line_prices` and `book_lines` as `{}`, as the route documents) |
 | `matchup-unscheduled-det-cha.json` | `GET /api/matchups/unscheduled?team=DET&opponent=CHA` |
 | `rotation-player-ausar-thompson.json` | `GET /api/games/rotation?player_name=Ausar Thompson` (five recent games, one in overtime) |
 | `rotation-player-ron-holland-ii.json` | `GET /api/games/rotation?player_name=Ron Holland II` (his newest game is a DNP: `minutes: 0.0`, `stints: []`, `started: false`) |
@@ -217,6 +217,8 @@ The two Draft Target fixtures (crf04/statsplus-mcp#10) follow the backend's
   `details: {season, published_season, stream}`, built in the tests.
 - The test transport answers the preview only for `POST`, and any other team's
   roster with `404 resource_not_found`.
+
+The game-log `posted_line` additions (crf04/statsplus#265) are built in `fixture_api.POSTED_LINE_PRICED` from that issue's boundary contract, not from a response (backend#493 was being built in parallel): `provider_lines`, `line_prices` and `book_lines` beside the unchanged `lines`. `POSTED_LINE` is the same body from a backend before them, so both shapes stay covered. The plain historical `matchup-0022501151.json` carries none of the three fields on purpose: the frozen origin/main text above is checked against it.
 
 The injuries Matchup fixture (crf04/statsplus#219) is `matchup-0022501151.json` in `current` mode (player pool
 source, `experience.sections.injuries` available with `context: current`) plus the `injuries` block from
