@@ -361,6 +361,35 @@ MIXED_CLOSING_LINES = {
 }
 
 
+# A `posted_line` whose sources disagree (crf04/statsplus#274): five providers and two books post PTS 29.5,
+# BetRivers alone 30.5, so the backend's majority line is 29.5 and its first source is Dabble.
+POSTED_LINE_SPLIT = {
+    "game_id": "0022600012",
+    "game_date": "2026-09-24",
+    "matchup": "DET vs CHA",
+    "lines": {"PTS": {"value": 29.5, "provider": "dabble"}},
+    "provider_lines": {key: {"PTS": 29.5} for key in ("dabble", "underdog", "kalshi", "polymarket", "novig")},
+    "line_prices": {
+        "dabble": {"PTS": {"over": -122, "under": -122}},
+        "underdog": {"PTS": {"over": -118, "under": -104}},
+        "kalshi": {"PTS": {"over": -127, "under": 108}},
+        "polymarket": {"PTS": {"over": -120, "under": 102}},
+        "novig": {"PTS": {"over": -115, "under": -105}},
+    },
+    "book_lines": {
+        "PTS": {
+            "as_of": "2026-09-24T21:04:11Z",
+            "closing": False,
+            "books": [
+                {"book": "draftkings", "line": 29.5, "over": -115, "under": -105},
+                {"book": "fanduel", "line": 29.5, "over": -112, "under": -108},
+                {"book": "betrivers", "line": 30.5, "over": 102, "under": -128},
+            ],
+        }
+    },
+}
+
+
 def game_logs_with_closing(
     closing: dict[str, tuple[float, str] | None] | None = None,
     *,

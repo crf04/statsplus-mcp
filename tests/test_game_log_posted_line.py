@@ -5,12 +5,22 @@ then the season average. `line_date` names another day than today and is forward
 
 from __future__ import annotations
 
+import re
+
 import httpx
 import pytest
 
 from card_js import card_scripts, needs_node, render_card, run_js
-from fixture_api import MIXED_CLOSING_LINES, POSTED_LINE, FixtureTransport, game_logs_with_closing, load
+from fixture_api import (
+    MIXED_CLOSING_LINES,
+    POSTED_LINE,
+    POSTED_LINE_SPLIT,
+    FixtureTransport,
+    game_logs_with_closing,
+    load,
+)
 from parity import missing_from_text
+from statsplus_mcp.tools.game_logs import _display
 
 pytestmark = pytest.mark.anyio
 
@@ -311,3 +321,176 @@ async def test_an_unconfirmed_without_name_stays_the_closest_match_in_the_caveat
     note = result.structured_content["line"]["split_note"]
     assert 'only those without the closest match to "Jalen Duran",' in note
     assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+# --- crf04/statsplus#274: every provider and book posting the line, one chosen on the card ---------------
+
+SPLIT_CHIPS = [
+    ("Underdog", "29.5", "O -118 / U -104"),
+    ("Dabble", "29.5", "O -122 / U -122"),
+    ("Polymarket", "29.5", "O -120 / U +102"),
+    ("Kalshi", "29.5", "O -127 / U +108"),
+    ("Novig", "29.5", "O -115 / U -105"),
+    ("DraftKings", "29.5", "O -115 / U -105"),
+    ("FanDuel", "29.5", "O -112 / U -108"),
+    ("BetRivers", "30.5", "O +102 / U -128"),
+]
+SOURCE_CHIP = (
+    r'<button type="button" class="src( on)?" data-source="\d+" aria-pressed="(?:true|false)">([^<]+) '
+    r'<b>([\d.]+)</b> <span class="px">([^<]+)</span></button>'
+)
+
+
+def split(posted_line=POSTED_LINE_SPLIT):
+    return game_logs_with_closing(posted_line=posted_line)
+
+
+def split_with_points(date: str, points: int | None) -> FixtureTransport:
+    """The split sources over the fixture's games, with the game on `date` scoring `points`."""
+
+    body = load("game-logs-cade-cunningham.json")
+    rows = [{**r, "PTS": points} if r["GAME_DATE"] == date else r for r in body["game_logs"]]
+    return FixtureTransport(
+        {
+            "/games/game_logs": lambda r: httpx.Response(
+                200, json={**body, "game_logs": rows, "posted_line": POSTED_LINE_SPLIT}
+            )
+        }
+    )
+
+
+def chips(html: str) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """Each source chip's (name, line, prices), and the names of the chosen ones."""
+
+    found = re.findall(SOURCE_CHIP, html)
+    return [(name, line, prices) for _, name, line, prices in found], [name for on, name, _, _ in found if on]
+
+
+def choose(structured, index: int, element: str = "root") -> str:
+    chip = f'{{ dataset: {{ source: "{index}" }}, parentNode: {{ scrollLeft: 0 }} }}'
+    click = f"{{ target: {{ closest: () => ({chip}) }} }}"
+    root = 'document.getElementById("root")'
+    expression = (
+        f"(window.renderCard(input), {root}.querySelector = () => ({{}}), {root}.onclick({click}), "
+        f'document.getElementById("{element}").innerHTML)'
+    )
+    return run_js(card_scripts("game-logs"), expression, structured)
+
+
+async def test_the_answer_says_how_many_sources_post_the_default_line(call):
+    result = await call("query_game_logs", PLAYER, via=split())
+    data, text = result.structured_content, text_of(result)
+    assert (data["line"]["value"], data["line"]["provider"]) == (29.5, "Dabble")
+    assert (data["line"]["posted_by"], data["line"]["source_count"]) == (7, 8)
+    assert "Today's line 29.5 (Dabble, DET vs CHA on 2026-09-24), posted by 7 of 8 sources;" in text
+    assert (data["display"]["over_line"], data["display"]["over_line_pct"]) == ("6/11", 54.5)
+    assert (data["display"]["over_line_last5"], data["display"]["over_line_last10"]) == ("3/5", "5/10")
+    assert missing_from_text(data, text) == []
+
+
+async def test_a_single_source_is_one_source(call):
+    only = {
+        **POSTED_LINE,
+        "provider_lines": {"prizepicks": {"PTS": 27.5}},
+        "line_prices": {},
+        "book_lines": {},
+    }
+    result = await call("query_game_logs", PLAYER, via=game_logs_with_closing(posted_line=only))
+    assert "Today's line 27.5 (PrizePicks, DET vs CHA on 2026-09-24), posted by 1 of 1 source," in text_of(
+        result
+    )
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+@needs_node
+async def test_the_card_lists_every_source_and_starts_on_the_one_the_server_names(call):
+    structured = (await call("query_game_logs", PLAYER, via=split())).structured_content
+    html = render_card("game-logs", structured)
+    assert chips(html) == (SPLIT_CHIPS, ["Dabble"])
+    assert (
+        '<div class="k">Over line</div><div class="v">6/11</div><div class="from">54.5% · L<b>3/5</b> · L<b>5/10</b>'
+        in html
+    )
+    assert "Today&#39;s line <b>29.5</b> · Dabble · DET vs CHA</span>" in html
+
+
+@needs_node
+async def test_choosing_a_source_redraws_its_line_and_recounts_the_games(call):
+    structured = (await call("query_game_logs", PLAYER, via=split())).structured_content
+    html = choose(structured, 7)
+    assert chips(html)[1] == ["BetRivers"]
+    # Over 30.5, oldest first 31 29 32 30 22 27 36 24 31 28 33: five games, three of the last five, four of ten.
+    assert (
+        '<div class="k">Over line</div><div class="v">5/11</div><div class="from">45.5% · L<b>3/5</b> · L<b>4/10</b>'
+        in html
+    )
+    assert "Today&#39;s line <b>30.5</b> · BetRivers · DET vs CHA</span>" in html
+    # The highest score, 36, gives ymax 40, so 30.5 sits at y = 128 - 120 * 30.5 / 40.
+    svg = choose(structured, 7, "chart")
+    found = re.findall(r'<line class="line" x1="[\d.]+" x2="[\d.]+" y1="([\d.]+)"', svg)
+    assert [float(y) for y in found] == [pytest.approx(36.5)]
+    assert re.findall(r'<rect class="(over|under)"', svg) == [
+        *("over", "under", "over", "under", "under", "under", "over", "under", "over", "under", "over")
+    ]
+    # With the oldest game at 20, the last ten (no 2025-11-21) hold four games over 30.5, the first ten three.
+    early = (
+        await call("query_game_logs", PLAYER, via=split_with_points("2025-11-21", 20))
+    ).structured_content
+    assert '<div class="v">4/11</div><div class="from">36.4% · L<b>3/5</b> · L<b>4/10</b>' in choose(early, 7)
+
+
+@needs_node
+async def test_a_chosen_source_counts_a_missing_stat_as_under(call):
+    structured = (
+        await call("query_game_logs", PLAYER, via=split_with_points("2026-04-12", None))
+    ).structured_content
+    html = choose(structured, 7)
+    assert '<div class="v">4/11</div><div class="from">36.4% · L<b>2/5</b> · L<b>3/10</b>' in html
+
+
+@needs_node
+async def test_the_picker_is_absent_without_sources_or_with_a_named_line(call):
+    plain = render_card("game-logs", (await call("query_game_logs", PLAYER, via=posted())).structured_content)
+    assert 'class="sources"' not in plain
+    named = (await call("query_game_logs", {**PLAYER, "line": 28.5}, via=split())).structured_content
+    html = render_card("game-logs", named)
+    assert 'class="sources"' not in html and '<i class="dash"></i>Your line <b>28.5</b>' in html
+
+
+@needs_node
+async def test_a_game_equal_to_a_chosen_whole_line_is_not_over_it(call):
+    books = POSTED_LINE_SPLIT["book_lines"]["PTS"]["books"]
+    whole = {
+        **POSTED_LINE_SPLIT,
+        "book_lines": {
+            "PTS": {**POSTED_LINE_SPLIT["book_lines"]["PTS"], "books": [*books[:2], {**books[2], "line": 31}]}
+        },
+    }
+    structured = (await call("query_game_logs", PLAYER, via=split(posted_line=whole))).structured_content
+    # The two 31-point games are not over 31: only 32, 36 and 33 are.
+    assert '<div class="v">3/11</div><div class="from">27.3% · L<b>2/5</b> · L<b>3/10</b>' in choose(
+        structured, 7
+    )
+
+
+@needs_node
+def test_the_card_rounds_a_chosen_percentage_as_the_server_does():
+    # Python rounds a tie to the even tenth: 1 of 16 is 6.25, so 6.2, where toFixed and Math.round give 6.3.
+    samples = [(hits, n) for n in range(1, 83) for hits in range(n + 1)]
+    games = {f"{hits}/{n}": [{"PTS": 32}] * hits + [{"PTS": 20}] * (n - hits) for hits, n in samples}
+    card = run_js(
+        card_scripts("game-logs"),
+        "Object.fromEntries(Object.entries(input).map(([k, g]) => [k, overCounts(g, 'PTS', 31).over_line_pct]))",
+        games,
+    )
+    server = {
+        key: _display("PTS", None, None, rows, ["PTS"], 31)["over_line_pct"] for key, rows in games.items()
+    }
+    assert (card["1/16"], card["3/16"], card["1/8"], card["5/16"], card["7/16"]) == (
+        6.2,
+        18.8,
+        12.5,
+        31.2,
+        43.8,
+    )
+    assert {key: pct for key, pct in card.items() if pct != server[key]} == {}

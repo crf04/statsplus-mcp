@@ -631,14 +631,22 @@ async def run(
         day = line_day or _iso_date(posted["game_date"])
         is_today = day is None or day.isoformat() == eastern_today(now)
         label = "Today's line" if is_today else f"Line on {day:%b} {day.day}"  # type: ignore[union-attr]
+        posting = _posting(prices, line_value)
         line_data = {
             "source": "posted_line",
             "label": label,
             **posted,
+            **posting,
             "note": f"No line was named, so every game is counted over his {chart} line. {label} "
             f"{_line_text(line_value)} ({posted['provider']}, "
             + " on ".join(x for x in (posted["matchup"], posted["game_date"]) if x)
             + ")"
+            + (
+                f", posted by {posting['posted_by']} of {posting['source_count']} "
+                + ("source" if posting["source_count"] == 1 else "sources")
+                if posting
+                else ""
+            )
             + ("" if _has_prices(prices) else f", and {NO_PRICES} for it")
             + "; closing lines are not used.",
         }
@@ -1144,7 +1152,7 @@ def _iso_date(value: str | None) -> Date | None:
 def _posted_line(body: dict[str, Any], chart: str) -> dict[str, Any] | None:
     """Today's posted line for `chart` (crf04/statsplus#238) from the body's `posted_line`, as `{value,
     provider, game_date, matchup}` with the provider's display name; None when the key is null, absent or
-    has no usable line for that stat. The backend has already chosen the provider (PrizePicks first)."""
+    has no usable line for that stat. The backend has already chosen the line and its provider."""
 
     found = body.get("posted_line")
     lines = found.get("lines") if isinstance(found, dict) else None
@@ -1183,6 +1191,16 @@ def _posted_prices(body: dict[str, Any], chart: str) -> dict[str, Any] | None:
         "books_as_of": books["as_of"] if books else None,
         "books_closing": books["closing"] if books else None,
     }
+
+
+def _posting(prices: dict[str, Any] | None, value: float) -> dict[str, int]:
+    """How many of the posted line's game's providers and sportsbooks post `value`, of how many post a line
+    for the stat, as `{posted_by, source_count}`; empty when none posts one."""
+
+    sources = [*prices["providers"], *prices["books"]] if prices else []
+    if not sources:
+        return {}
+    return {"posted_by": sum(s["line"] == value for s in sources), "source_count": len(sources)}
 
 
 def _has_prices(prices: dict[str, Any]) -> bool:

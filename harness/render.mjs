@@ -25,6 +25,7 @@ const edges = [
   { ...loadFixture("game-logs", "game-logs-user-line"), name: "game-logs-user-line" },
   { ...loadFixture("game-logs", "game-logs-closing"), name: "game-logs-closing" },
   { ...loadFixture("game-logs", "game-logs-posted-line"), name: "game-logs-posted-line" },
+  { ...loadFixture("game-logs", "game-logs-line-sources"), name: "game-logs-line-sources" },
   ...["slate", "matchup", "game-logs"].flatMap((card) =>
     ["fresh", "stale", "unavailable"].map((s) => ({ ...loadFixture(card, `${card}-as-of-${s}`), name: `${card}-as-of-${s}` }))
   ),
@@ -208,6 +209,26 @@ for (const j of jobs) {
     if (j.structured.games && j.structured.games.length && !legend.includes(label)) {
       errors.push(`${j.file}: legend missing line-source label "${label}" (got "${legend}")`);
     }
+  }
+  // crf04/statsplus#274: a chip per posted-line source; choosing the last one redraws and recounts.
+  if (j.card === "game-logs" && j.structured && j.structured.line && j.structured.line.posted_by != null) {
+    const where = (step) => `${j.file} [${step}]`;
+    const chips = frame.locator(".src");
+    const n = await chips.count();
+    if (n !== j.structured.line.source_count) errors.push(`${where("sources")}: ${n} chips, expected ${j.structured.line.source_count}`);
+    const on = await frame.locator(".src.on").innerText();
+    if (!on.startsWith(j.structured.line.provider)) errors.push(`${where("sources")}: chip "${on}" starts chosen, expected ${j.structured.line.provider}`);
+    await chips.last().click();
+    const over = await frame.locator(".metric .v").nth(2).innerText();
+    if (over !== "5/11") errors.push(`${where("chosen")}: Over line ${over}, expected 5/11`);
+    const shown = await frame.evaluate(() => {
+      const row = document.querySelector(".sources").getBoundingClientRect(), on = document.querySelector(".src.on").getBoundingClientRect();
+      return on.left >= row.left - 0.5 && on.right <= row.right + 0.5;
+    });
+    if (!shown) errors.push(`${where("chosen")}: the chosen chip is scrolled out of its row`);
+    if (await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) errors.push(`${where("chosen")}: horizontal overflow`);
+    await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-chosen.png`, import.meta.url).pathname });
+    await frame.locator(".src", { hasText: j.structured.line.provider }).first().click();
   }
   // crf04/statsplus#155: the card ends with one data-age line, a closed <details> whose summary is the
   // server's `data_age` (oldest date, fresh/stale) and whose body is the tool text's footer lines
