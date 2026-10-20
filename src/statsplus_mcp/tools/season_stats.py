@@ -1,10 +1,11 @@
 """get_season_stats: a player's regular-season totals and per-game averages for a past season
 (crf04/statsplus#277, crf04/statsplus-mcp#133).
 
-The backend stores one table row per player and season (NBA `LeagueDashPlayerStats`, Traditional totals),
+The backend stores one table row per player and season (NBA `LeagueDashPlayerStats`, Base totals and Advanced),
 apart from the game logs, so a retired player has one too. The name resolves against that season's rows,
 not against `/players`. The server relabels only: per-game values are the backend's totals / games
-played, and the percentages are its fractions shown as percentages. A traded player has one combined row
+played, and the percentages (shooting and the four advanced ones: TS, REB%, AST%, USG) are its fractions
+shown as percentages. A traded player has one combined row
 whose team is the last one NBA reports; the rows cannot say who was traded, so the limit is always stated.
 """
 
@@ -24,19 +25,19 @@ DESCRIPTION = (
     "Use for how a player did over a whole past regular season, e.g. 'how did Jokić do in 2023-24', 'what did "
     "Brunson average in 2024-25'; for the last two seasons, call it once per season. Season totals and per-game "
     "averages for 2023-24 and 2024-25 from NBA.com's season stats, apart from game logs: per game PTS, REB, AST, "
-    "STL, BLK, TOV, MIN and 3PM, shooting percentages (FG, 3P, FT), games played, wins and losses, and the team "
-    "(the last team NBA lists; a traded player's figures combine every team), plus the season's totals. Players "
-    "no longer in the league are included. `season` is 'YYYY-YY'. A season that is not loaded comes back naming "
-    "the loaded ones. The current season's averages and any game-by-game question come from query_game_logs, "
-    "not from here. "
-    "Cannot answer: picks, predictions or probabilities; playoffs; career totals; advanced stats; Matchups "
-    "(use get_matchup) or minutes and rotations (use get_rotation)."
+    "STL, BLK, TOV, MIN and 3PM, shooting percentages (FG, 3P, FT), TS%, rebound %, assist % and usage, games "
+    "played, wins and losses, and the team (the last team NBA lists; a traded player's figures combine every "
+    "team), plus the season's totals. Players no longer in the league are included. `season` is 'YYYY-YY'. A "
+    "season that is not loaded comes back naming the loaded ones. The current season's averages and any "
+    "game-by-game question come from query_game_logs, not from here. "
+    "Cannot answer: picks, predictions or probabilities; playoffs; career totals; any other advanced stat; "
+    "Matchups (use get_matchup) or minutes and rotations (use get_rotation)."
 )
 READING = (
     "Reading: say the season, then lead with his per-game points, rebounds and assists, then his shooting "
-    "percentages, games played with his record, and team; say that the team is the last one NBA lists if the "
-    "player may have been traded. Report what happened that season, never what will happen. End by offering "
-    "one next step. Under 100 words, no extra sections."
+    "percentages, then TS%, rebound %, assist % and usage, games played with his record, and team; say that "
+    "the team is the last one NBA lists if the player may have been traded. Report what happened that season, "
+    "never what will happen. End by offering one next step. Under 100 words, no extra sections."
 )
 SEASON = re.compile(r"\d{4}-\d{2}")
 CACHE_TTL_SECONDS = 3600.0
@@ -60,6 +61,7 @@ TOTALS = (
     ("FTA", "fta"),
 )
 SHOOTING = (("FG", "fg"), ("3P", "fg3"), ("FT", "ft"))
+ADVANCED = (("TS", "ts_pct"), ("REB%", "reb_pct"), ("AST%", "ast_pct"), ("USG", "usg_pct"))
 
 
 class SeasonRowsCache:
@@ -155,6 +157,11 @@ def _answer(row: dict[str, Any], season: str, season_type: str) -> ToolOutput:
     per_game = {label: (row.get("per_game") or {}).get(key) for label, key in PER_GAME}
     totals = {label: _whole((row.get("totals") or {}).get(key)) for label, key in TOTALS}
     shooting = {label: _percent((row.get("pct") or {}).get(key)) for label, key in SHOOTING}
+    advanced = (
+        {label: _percent(row["advanced"].get(key)) for label, key in ADVANCED}
+        if row.get("advanced")
+        else None
+    )
     name, team = row["player_name"], row.get("team")
     kind = season_type.lower()
     limits = [
@@ -162,6 +169,8 @@ def _answer(row: dict[str, Any], season: str, season_type: str) -> ToolOutput:
         f"{team or 'The team'} is the last team NBA lists for him in {season}; if he was traded, the figures "
         "combine every team he played for that season.",
     ]
+    if advanced is None:
+        limits.append(f"NBA lists no advanced stats for {name} in {season}.")
     data = {
         "player": name,
         "season": season,
@@ -173,6 +182,7 @@ def _answer(row: dict[str, Any], season: str, season_type: str) -> ToolOutput:
         "L": row.get("l"),
         "per_game": per_game,
         "shooting_pct": shooting,
+        "advanced": advanced,
         "totals": totals,
         "limits": limits,
     }
@@ -181,6 +191,11 @@ def _answer(row: dict[str, Any], season: str, season_type: str) -> ToolOutput:
         f"GP {_number(row.get('gp'))}, W {_number(row.get('w'))}, L {_number(row.get('l'))}.",
         "Per game: " + ", ".join(f"{label} {_per_game(v)}" for label, v in per_game.items()) + ".",
         "Shooting: " + ", ".join(f"{label} {_pct_text(v)}" for label, v in shooting.items()) + ".",
+        *(
+            ["Advanced: " + ", ".join(f"{label} {_pct_text(v)}" for label, v in advanced.items()) + "."]
+            if advanced
+            else []
+        ),
         "Totals: " + ", ".join(f"{label} {_number(v)}" for label, v in totals.items()) + ".",
     ]
     return ToolOutput(data, lines + limit_lines(limits), reading=READING)

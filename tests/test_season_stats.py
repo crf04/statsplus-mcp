@@ -23,6 +23,7 @@ JOKIC_TEXT = "\n".join(
         "Nikola Jokić, 2023-24 Regular Season: team DEN, age 29; GP 79, W 55, L 24.",
         "Per game: PTS 26.4, REB 12.4, AST 9.0, STL 1.4, BLK 0.9, TOV 3.0, MIN 34.6, 3PM 1.1.",
         "Shooting: FG 58.3%, 3P 35.9%, FT 81.7%.",
+        "Advanced: TS 65.0%, REB% 18.2%, AST% 39.1%, USG 28.8%.",
         "Totals: PTS 2085, REB 976, AST 708, STL 108, BLK 68, TOV 237, MIN 2737, 3PM 83, 3PA 231, FGM 822, "
         "FGA 1411, FTM 358, FTA 438.",
         "Limit: 2023-24 regular season only: season-level stats, with no game logs for the season.",
@@ -49,9 +50,31 @@ async def test_structured_content_carries_the_totals_and_states_every_value_in_t
     assert data["totals"]["PTS"] == 2085
     assert data["per_game"]["PTS"] == 26.4
     assert data["shooting_pct"] == {"FG": 58.3, "3P": 35.9, "FT": 81.7}
+    assert data["advanced"] == {"TS": 65.0, "REB%": 18.2, "AST%": 39.1, "USG": 28.8}
     assert (data["GP"], data["W"], data["L"], data["team"]) == (79, 55, 24, "DEN")
     assert missing_from_text(data, text_of(result)) == []
     assert "203999" not in text_of(result) + json.dumps(data)  # ids stay server-side
+
+
+async def test_a_player_without_an_advanced_row_gets_no_advanced_line_and_a_limit(call):
+    ingles = {"player": "Joe Ingles", "season": "2024-25"}
+    result = await call("get_season_stats", ingles)
+    assert not result.is_error
+    assert strip_opening(text_of(result)) == "\n".join(
+        [
+            "Joe Ingles, 2024-25 Regular Season: team ORL, age 36; GP 66, W 40, L 26.",
+            "Per game: PTS 3.5, REB 2.3, AST 3.5, STL 0.4, BLK 0.1, TOV 0.9, MIN 15.3, 3PM 0.7.",
+            "Shooting: FG 45.1%, 3P 42.5%, FT 80.6%.",
+            "Totals: PTS 233, REB 151, AST 229, STL 26, BLK 7, TOV 61, MIN 1011, 3PM 48, 3PA 113, FGM 78, "
+            "FGA 173, FTM 29, FTA 36.",
+            "Limit: 2024-25 regular season only: season-level stats, with no game logs for the season.",
+            "Limit: ORL is the last team NBA lists for him in 2024-25; if he was traded, the figures combine "
+            "every team he played for that season.",
+            "Limit: NBA lists no advanced stats for Joe Ingles in 2024-25.",
+        ]
+    )
+    assert result.structured_content["advanced"] is None
+    assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
 async def test_the_answer_opens_with_the_reading_line(call):
@@ -228,6 +251,7 @@ async def test_the_server_routes_a_past_season_question_here_and_this_one_to_gam
     )
     description = tools["get_season_stats"]
     assert "2023-24 and 2024-25" in description
+    assert "TS%, rebound %, assist % and usage" in description
     assert (
         "The current season's averages and any game-by-game question come from query_game_logs" in description
     )
