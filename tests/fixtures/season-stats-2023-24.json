@@ -393,7 +393,7 @@
         "ts_pct": 0.584,
         "efg_pct": 0.694,
         "usg_pct": 0.119,
-        "ast_pct": 0.045,
+        "ast_pct": null,
         "ast_to": 0.52,
         "ast_ratio": 4.1,
         "oreb_pct": 0.187,

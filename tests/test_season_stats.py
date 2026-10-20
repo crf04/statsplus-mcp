@@ -2,7 +2,7 @@
 
 The fixture season has six players: Jokic (DEN, GP 79, PTS 2085), Brunson, two Williamses (Jalen on OKC, Grant on
 CHA), Joe Ingles, who is not in `/players` (a player outside the current pool), and Mitchell Robinson, who never
-attempted a three.
+attempted a three and has no AST% in his advanced row.
 """
 
 from __future__ import annotations
@@ -122,6 +122,8 @@ async def test_a_player_with_no_attempts_has_no_percentage(call):
     result = await call("get_season_stats", {"player": "Mitchell Robinson", "season": "2023-24"})
     assert "Shooting: FG 69.5%, 3P n/a, FT 38.3%." in text_of(result)
     assert result.structured_content["shooting_pct"] == {"FG": 69.5, "3P": None, "FT": 38.3}
+    assert "Advanced: TS 58.4%, REB% 19.6%, AST% n/a, USG 11.9%." in text_of(result)
+    assert result.structured_content["advanced"] == {"TS": 58.4, "REB%": 19.6, "AST%": None, "USG": 11.9}
 
 
 async def test_an_unknown_player_is_said_with_close_names(call):
