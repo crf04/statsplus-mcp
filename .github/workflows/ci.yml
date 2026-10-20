@@ -32,10 +32,12 @@ jobs:
           cache-dependency-glob: pyproject.toml
 
       # uv resolves pyproject.toml afresh on every run, as pip did, from its wheel cache.
+      # Unlike pip, uv does not compile bytecode unless asked; without it every
+      # pytest worker and smoke-test subprocess compiles the SDK on import.
       - name: Install
         run: |
           uv venv --python 3.11 .venv
-          uv pip install -e ".[dev]"
+          uv pip install --compile-bytecode -e ".[dev]"
 
       # The completion gate: ruff, ruff format --check, and the offline test
       # suite (no network, no credentials; /api and Firebase are faked).
