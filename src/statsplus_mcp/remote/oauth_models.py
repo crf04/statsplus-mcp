@@ -18,9 +18,9 @@ class StatsPlusAccessToken(AccessToken):
 
 class StatsPlusAuthorizationCode(AuthorizationCode):
     grant_id: str
-    # The grant's initial MCP refresh token, in the clear, held only until this
-    # single-use code is exchanged (the grant itself stores just its hash).
-    initial_refresh_token: str
+    # The grant's initial MCP refresh token, held only until this single-use code is exchanged
+    # (the grant itself stores just its hash), Fernet-encrypted like the Firebase refresh token.
+    encrypted_initial_refresh_token: bytes
 
 
 class StatsPlusRefreshToken(RefreshToken):

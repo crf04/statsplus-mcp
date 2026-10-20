@@ -26,8 +26,10 @@ from remote.test_firebase import PROJECT_ID, _jwk, _token, keypair  # noqa: F401
 from statsplus_mcp.remote.app import build_remote_server
 from statsplus_mcp.remote.clients import InMemoryClientStore
 from statsplus_mcp.remote.firebase import StaticJWKS
-from statsplus_mcp.remote.grants import InMemoryGrantStore
+from statsplus_mcp.remote.grants import InMemoryGrantStore, utcnow
+from statsplus_mcp.remote.issued_tokens import InMemoryIssuedTokenStore
 from statsplus_mcp.remote.settings import RemoteSettings
+from statsplus_mcp.remote.tokens import new_token
 
 ISSUER = "https://mcp.statsplus.test"
 # The issuer exactly as discovery serves it; RFC 9207 `iss` must equal it byte for byte.
@@ -68,8 +70,9 @@ def app_and_key(keypair):  # noqa: F811 (the fixture imported above)
     )
     server = build_remote_server(
         settings=settings,
-        grant_store=InMemoryGrantStore(),
+        grant_store=(grants := InMemoryGrantStore()),
         client_store=InMemoryClientStore(),
+        issued_token_store=InMemoryIssuedTokenStore(grants),
         jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
         firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(_firebase_handler)),
     )
@@ -585,6 +588,19 @@ async def test_audience_mismatch_is_refused_at_authorize(client: httpx.AsyncClie
     assert params["iss"] == ["https://mcp.statsplus.test/"]
 
 
+async def _grant_id(provider) -> str:
+    grant = await provider.grant_store.create(
+        uid="uid-1",
+        client_id="someone",
+        scopes=("statsplus.read",),
+        resource=None,
+        encrypted_refresh_token=b"unused",
+        refresh_token_hash=new_token("hash"),
+        now=utcnow(),
+    )
+    return grant.id
+
+
 @pytest.mark.anyio
 async def test_a_token_issued_for_a_different_resource_is_refused_on_a_tool_call(
     client: httpx.AsyncClient, app_and_key
@@ -597,12 +613,12 @@ async def test_a_token_issued_for_a_different_resource_is_refused_on_a_tool_call
     _app, _private_key, server = app_and_key
     # The running app's own provider, to mint a token for a resource other than this server's.
     provider = server._auth_server_provider
-    foreign_token = provider._mint_access_token(
+    foreign_token = await provider._mint_access_token(
         client_id="someone",
         uid="uid-1",
         scopes=["statsplus.read"],
         resource="https://foreign.example/mcp",
-        grant_id="g1",
+        grant_id=await _grant_id(provider),
     )
 
     response = await client.post(
@@ -631,8 +647,12 @@ async def test_a_token_without_the_required_scope_is_refused_on_a_tool_call(
 
     _app, _private_key, server = app_and_key
     provider = server._auth_server_provider
-    scopeless_token = provider._mint_access_token(
-        client_id="someone", uid="uid-1", scopes=[], resource=f"{ISSUER}/mcp", grant_id="g1"
+    scopeless_token = await provider._mint_access_token(
+        client_id="someone",
+        uid="uid-1",
+        scopes=[],
+        resource=f"{ISSUER}/mcp",
+        grant_id=await _grant_id(provider),
     )
 
     response = await client.post(
@@ -701,7 +721,9 @@ async def test_refresh_token_expiry_is_enforced_at_the_token_endpoint(
 LEGACY_ISSUER = "https://statsplus-mcp-legacy.test"
 
 
-def _server(key_pair, issuer: str, grant_store, client_store, legacy: tuple[str, ...] = ()):
+def _server(
+    key_pair, issuer: str, grant_store, client_store, issued_token_store, legacy: tuple[str, ...] = ()
+):
     _private_key, public_key = key_pair
     settings = RemoteSettings(
         api_base_url="https://statsplus.test",
@@ -716,6 +738,7 @@ def _server(key_pair, issuer: str, grant_store, client_store, legacy: tuple[str,
         settings=settings,
         grant_store=grant_store,
         client_store=client_store,
+        issued_token_store=issued_token_store,
         jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
         firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(_firebase_handler)),
     )
@@ -759,9 +782,10 @@ async def test_a_grant_made_under_the_legacy_url_keeps_working_after_the_move(ke
 
     private_key, _public_key = keypair
     grants, clients = InMemoryGrantStore(), InMemoryClientStore()
+    issued = InMemoryIssuedTokenStore(grants)
     redirect_uri = "https://claude.ai/api/mcp/auth_callback"
 
-    old_app = _server(keypair, LEGACY_ISSUER, grants, clients)
+    old_app = _server(keypair, LEGACY_ISSUER, grants, clients, issued)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=old_app), base_url=LEGACY_ISSUER) as old:
         client_info, code, verifier = await _sign_in_at(
             old, private_key, LEGACY_ISSUER, redirect_uri=redirect_uri, resource=f"{LEGACY_ISSUER}/mcp"
@@ -779,7 +803,7 @@ async def test_a_grant_made_under_the_legacy_url_keeps_working_after_the_move(ke
             )
         ).json()
 
-    new_app = _server(keypair, ISSUER, grants, clients, legacy=(LEGACY_ISSUER,))
+    new_app = _server(keypair, ISSUER, grants, clients, issued, legacy=(LEGACY_ISSUER,))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=new_app), base_url=LEGACY_ISSUER) as new:
         refreshed = await new.post(
             "/token",
@@ -803,7 +827,14 @@ async def test_a_new_sign_in_from_the_legacy_url_reaches_a_tool_call(keypair) ->
     old URL configured as legacy, sign-in succeeds and the token works on a tool call."""
 
     private_key, _public_key = keypair
-    app = _server(keypair, ISSUER, InMemoryGrantStore(), InMemoryClientStore(), legacy=(LEGACY_ISSUER,))
+    app = _server(
+        keypair,
+        ISSUER,
+        (grants := InMemoryGrantStore()),
+        InMemoryClientStore(),
+        InMemoryIssuedTokenStore(grants),
+        legacy=(LEGACY_ISSUER,),
+    )
     redirect_uri = "https://claude.ai/api/mcp/auth_callback"
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=LEGACY_ISSUER) as client:
         client_info, code, verifier = await _sign_in_at(
@@ -828,7 +859,13 @@ async def test_a_new_sign_in_from_the_legacy_url_reaches_a_tool_call(keypair) ->
 
 @pytest.mark.anyio
 async def test_the_legacy_url_is_refused_when_it_is_not_configured(keypair) -> None:  # noqa: F811
-    app = _server(keypair, ISSUER, InMemoryGrantStore(), InMemoryClientStore())
+    app = _server(
+        keypair,
+        ISSUER,
+        (grants := InMemoryGrantStore()),
+        InMemoryClientStore(),
+        InMemoryIssuedTokenStore(grants),
+    )
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ISSUER) as client:
         client_info = await _register_client(client, "https://claude.ai/api/mcp/auth_callback")
         _verifier, challenge = _pkce_pair()
@@ -878,7 +915,14 @@ async def test_the_sdk_client_signs_in_from_the_legacy_url_and_initializes(keypa
     from mcp.shared.auth import AuthorizationCodeResult, OAuthClientMetadata
 
     private_key, _public_key = keypair
-    app = _server(keypair, ISSUER, InMemoryGrantStore(), InMemoryClientStore(), legacy=(LEGACY_ISSUER,))
+    app = _server(
+        keypair,
+        ISSUER,
+        (grants := InMemoryGrantStore()),
+        InMemoryClientStore(),
+        InMemoryIssuedTokenStore(grants),
+        legacy=(LEGACY_ISSUER,),
+    )
     callback = "http://localhost:8765/callback"
     result: dict[str, AuthorizationCodeResult] = {}
     authorize_urls: list[str] = []
@@ -940,7 +984,14 @@ async def test_the_sdk_client_signs_in_from_the_legacy_url_and_initializes(keypa
 
 @pytest.mark.anyio
 async def test_discovery_on_the_legacy_host_names_the_legacy_resource(keypair) -> None:  # noqa: F811
-    app = _server(keypair, ISSUER, InMemoryGrantStore(), InMemoryClientStore(), legacy=(LEGACY_ISSUER,))
+    app = _server(
+        keypair,
+        ISSUER,
+        (grants := InMemoryGrantStore()),
+        InMemoryClientStore(),
+        InMemoryIssuedTokenStore(grants),
+        legacy=(LEGACY_ISSUER,),
+    )
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url=LEGACY_ISSUER
@@ -975,8 +1026,9 @@ def _proxy_app(handler):
     )
     server = build_remote_server(
         settings=settings,
-        grant_store=InMemoryGrantStore(),
+        grant_store=(grants := InMemoryGrantStore()),
         client_store=InMemoryClientStore(),
+        issued_token_store=InMemoryIssuedTokenStore(grants),
         jwks=StaticJWKS({}),
         auth_proxy_http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
     )

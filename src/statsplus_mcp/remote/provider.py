@@ -36,6 +36,7 @@ from statsplus_mcp.remote.clients import ClientStore
 from statsplus_mcp.remote.crypto import decrypt_refresh_token, encrypt_refresh_token, hash_refresh_token
 from statsplus_mcp.remote.firebase import FirebaseVerificationError, JWKSSource, verify_id_token
 from statsplus_mcp.remote.grants import GrantStore, utcnow
+from statsplus_mcp.remote.issued_tokens import IssuedTokenStore
 from statsplus_mcp.remote.oauth_models import (
     StatsPlusAccessToken,
     StatsPlusAuthorizationCode,
@@ -134,6 +135,7 @@ class StatsPlusAuthProvider(
         firebase_api_key: str,
         grant_store: GrantStore,
         client_store: ClientStore,
+        issued_token_store: IssuedTokenStore,
         jwks: JWKSSource,
         encryption_key: bytes,
         clock: Callable[[], datetime] = utcnow,
@@ -148,10 +150,10 @@ class StatsPlusAuthProvider(
         the SDK revoked the grant's refresh token directly - so the caller (`remote/app.py`)
         can drop anything else it is holding for that grant (a cached `StatsPlusAPI`).
         `on_refresh_exchanged(grant_id, encrypted_refresh_token, id_token, expires_in)` runs
-        after a successful `/token` refresh, so the caller can warm that grant's own ID-token
-        cache (`GrantTokenProvider.warm`) and skip repeating the exchange on the tool call
-        that follows, and update that same cached provider's own copy of the encrypted
-        refresh token if Firebase rotated it (`GrantTokenProvider.update_encrypted_refresh_token`)
+        after a `/token` refresh's successful Firebase exchange, so the caller can warm that
+        grant's own ID-token cache (`GrantTokenProvider.warm`) and skip repeating the exchange
+        on the tool call that follows, and update that same cached provider's own copy of the
+        encrypted refresh token if Firebase rotated it (`GrantTokenProvider.update_encrypted_refresh_token`)
         - otherwise a cached provider would keep exchanging a stale, Google-rotated token.
         """
 
@@ -163,6 +165,7 @@ class StatsPlusAuthProvider(
         self.firebase_api_key = firebase_api_key
         self.grant_store = grant_store
         self.client_store = client_store
+        self.issued_token_store = issued_token_store
         self.jwks = jwks
         self.encryption_key = encryption_key
         self._clock = clock
@@ -175,8 +178,6 @@ class StatsPlusAuthProvider(
         # eviction cannot take them and a second callback cannot reuse them) but still count
         # toward both caps.
         self._claimed: dict[str, PendingAuthorization] = {}
-        self._codes: dict[str, StatsPlusAuthorizationCode] = {}
-        self._access_tokens: dict[str, StatsPlusAccessToken] = {}
 
     # -- DCR -----------------------------------------------------------
 
@@ -239,7 +240,7 @@ class StatsPlusAuthProvider(
         scopes = list(dict.fromkeys(params.scopes or [SCOPE]))
         if scopes != [SCOPE]:
             raise AuthorizeError(error="invalid_scope", error_description=f"only {SCOPE} is supported")
-        self._purge_expired()
+        await self._purge_expired()
         self._make_room_for_pending(client.client_id)
         flow_id = new_token("flow")
         self._pending[flow_id] = PendingAuthorization(
@@ -355,18 +356,22 @@ class StatsPlusAuthProvider(
         )
 
         code = new_token("code")
-        self._codes[code] = StatsPlusAuthorizationCode(
-            code=code,
-            scopes=pending.scopes,
-            expires_at=time.time() + AUTH_CODE_TTL.total_seconds(),
-            client_id=pending.client_id,
-            code_challenge=pending.code_challenge,
-            redirect_uri=pending.redirect_uri,
-            redirect_uri_provided_explicitly=pending.redirect_uri_provided_explicitly,
-            resource=pending.resource,
-            subject=uid,
-            grant_id=grant.id,
-            initial_refresh_token=initial_refresh_token,
+        await self.issued_token_store.put_code(
+            StatsPlusAuthorizationCode(
+                code=code,
+                scopes=pending.scopes,
+                expires_at=int(time.time() + AUTH_CODE_TTL.total_seconds()),
+                client_id=pending.client_id,
+                code_challenge=pending.code_challenge,
+                redirect_uri=pending.redirect_uri,
+                redirect_uri_provided_explicitly=pending.redirect_uri_provided_explicitly,
+                resource=pending.resource,
+                subject=uid,
+                grant_id=grant.id,
+                encrypted_initial_refresh_token=encrypt_refresh_token(
+                    initial_refresh_token, self.encryption_key
+                ),
+            )
         )
 
         return construct_redirect_uri(
@@ -378,25 +383,37 @@ class StatsPlusAuthProvider(
     async def load_authorization_code(
         self, client: OAuthClientInformationFull, authorization_code: str
     ) -> StatsPlusAuthorizationCode | None:
-        return self._codes.get(authorization_code)
+        return await self.issued_token_store.get_code(authorization_code, now=time.time())
 
     async def exchange_authorization_code(
         self, client: OAuthClientInformationFull, authorization_code: StatsPlusAuthorizationCode
     ) -> OAuthToken:
-        del self._codes[authorization_code.code]  # single use
-        access_token = self._mint_access_token(
-            client_id=client.client_id,
-            uid=authorization_code.subject or "",
-            scopes=authorization_code.scopes,
-            resource=authorization_code.resource,
-            grant_id=authorization_code.grant_id,
-        )
+        # The access token is stored before the code is consumed, so a failed write leaves the
+        # code exchangeable on retry; a code that was already taken discards the token again.
+        try:
+            access_token = await self._mint_access_token(
+                client_id=client.client_id,
+                uid=authorization_code.subject or "",
+                scopes=authorization_code.scopes,
+                resource=authorization_code.resource,
+                grant_id=authorization_code.grant_id,
+            )
+        except LookupError as error:
+            raise TokenError(error="invalid_grant", error_description="grant no longer exists") from error
+        try:
+            code = await self.issued_token_store.take_code(authorization_code.code, now=time.time())
+        except Exception:
+            await self._discard_access_token(access_token)
+            raise
+        if code is None:
+            await self._discard_access_token(access_token)
+            raise TokenError(error="invalid_grant", error_description="authorization code already used")
         return OAuthToken(
             access_token=access_token.token,
             token_type="Bearer",
             expires_in=int(ACCESS_TOKEN_TTL.total_seconds()),
             scope=" ".join(access_token.scopes),
-            refresh_token=authorization_code.initial_refresh_token,
+            refresh_token=decrypt_refresh_token(code.encrypted_initial_refresh_token, self.encryption_key),
         )
 
     # -- /token: refresh_token -------------------------------------------
@@ -425,7 +442,7 @@ class StatsPlusAuthProvider(
         refresh_token: StatsPlusRefreshToken,
         scopes: list[str],
     ) -> OAuthToken:
-        self._purge_expired()
+        await self._purge_expired()
         grant = await self.grant_store.get(refresh_token.grant_id)
         if grant is None:
             raise TokenError(error="invalid_grant", error_description="grant no longer exists")
@@ -469,6 +486,27 @@ class StatsPlusAuthProvider(
         if exchanged.refresh_token != firebase_refresh_token:
             encrypted_refresh_token = encrypt_refresh_token(exchanged.refresh_token, self.encryption_key)
             await self.grant_store.update_encrypted_refresh_token(grant.id, encrypted_refresh_token)
+        # Synced as soon as the store holds the rotated token, not after the MCP exchange below
+        # succeeds: if that then fails, a cached provider would keep the superseded token, and
+        # Firebase refusing it would delete this still-valid grant (crf04/statsplus#272).
+        if self._on_refresh_exchanged is not None:
+            self._on_refresh_exchanged(
+                grant.id, encrypted_refresh_token, exchanged.id_token, exchanged.expires_in
+            )
+
+        # The access token is stored before the refresh token rotates (crf04/statsplus#272): if
+        # that write fails, the presented refresh token still resolves for a retry. Rotating first
+        # left the client with neither its old refresh token nor a new one.
+        try:
+            access_token = await self._mint_access_token(
+                client_id=client.client_id,
+                uid=grant.uid,
+                scopes=scopes,
+                resource=grant.resource,
+                grant_id=grant.id,
+            )
+        except LookupError as error:
+            raise TokenError(error="invalid_grant", error_description="grant no longer exists") from error
 
         new_refresh_token = new_token("mrt")
         try:
@@ -478,25 +516,16 @@ class StatsPlusAuthProvider(
                 new_hash=hash_refresh_token(new_refresh_token),
                 now=self._clock(),
             )
-        except LookupError as error:
-            # Also the compare-and-swap's loser: a concurrent refresh already rotated this hash
-            # out from under this one, so the presented (now-stale) MCP refresh token is refused
-            # exactly as a reused or unknown one would be, rather than minting a second live
-            # refresh token for the same grant.
-            raise TokenError(error="invalid_grant", error_description="grant no longer exists") from error
+        except Exception as error:
+            await self._discard_access_token(access_token)
+            if isinstance(error, LookupError):
+                # Also the compare-and-swap's loser: a concurrent refresh already rotated this
+                # hash out from under this one, so the presented (now-stale) MCP refresh token is
+                # refused exactly as a reused or unknown one would be, rather than minting a
+                # second live refresh token for the same grant.
+                raise TokenError(error="invalid_grant", error_description="grant no longer exists") from error
+            raise
 
-        if self._on_refresh_exchanged is not None:
-            self._on_refresh_exchanged(
-                grant.id, encrypted_refresh_token, exchanged.id_token, exchanged.expires_in
-            )
-
-        access_token = self._mint_access_token(
-            client_id=client.client_id,
-            uid=grant.uid,
-            scopes=scopes,
-            resource=grant.resource,
-            grant_id=grant.id,
-        )
         return OAuthToken(
             access_token=access_token.token,
             token_type="Bearer",
@@ -508,44 +537,29 @@ class StatsPlusAuthProvider(
     # -- resource-server side: verifying an access token -----------------
 
     async def load_access_token(self, token: str) -> StatsPlusAccessToken | None:
-        access_token = self._access_tokens.get(token)
-        if access_token is None:
-            return None
-        if access_token.expires_at and access_token.expires_at < int(time.time()):
-            del self._access_tokens[token]
-            return None
-        return access_token
+        return await self.issued_token_store.get_access_token(token, now=time.time())
 
     async def revoke_token(self, token: StatsPlusAccessToken | StatsPlusRefreshToken) -> None:
         if isinstance(token, StatsPlusAccessToken):
-            self._access_tokens.pop(token.token, None)
+            await self.issued_token_store.delete_access_token(token.token)
         else:
             await self._delete_grant(token.grant_id)
-
-    async def revoke_access_tokens_for_grant(self, grant_id: str) -> None:
-        """Revokes every still-live access token minted for `grant_id`, so a request already
-        holding one gets a real 401 instead of continuing to work after the grant is gone
-        (the client then refreshes, gets `invalid_grant`, and re-prompts sign-in)."""
-
-        for token, access_token in list(self._access_tokens.items()):
-            if (access_token.claims or {}).get("grant_id") == grant_id:
-                del self._access_tokens[token]
 
     # -- helpers -----------------------------------------------------
 
     async def _delete_grant(self, grant_id: str) -> None:
         """The one path every grant deletion goes through (review round 2, RR6): deletes the
-        grant and, if the caller supplied one, runs `on_grant_revoked` so `remote/app.py` drops
-        the grant's cached `StatsPlusAPI` and revokes its still-live access tokens. Before this,
-        `revoke_token`'s own refresh-token-revocation path deleted the grant directly, so a
-        refresh token revoked through the SDK's own revocation endpoint left that grant's access
-        tokens and cached API client behind."""
+        grant, and with it its access tokens and codes, and, if the caller supplied one, runs
+        `on_grant_revoked` so `remote/app.py` drops the grant's cached `StatsPlusAPI`. Before
+        this, `revoke_token`'s own refresh-token-revocation path deleted the grant directly, so a
+        refresh token revoked through the SDK's own revocation endpoint left that grant's cached
+        API client behind."""
 
         await self.grant_store.delete(grant_id)
         if self._on_grant_revoked is not None:
             await self._on_grant_revoked(grant_id)
 
-    def _purge_expired(self) -> None:
+    async def _purge_expired(self) -> None:
         """Drops pending logins, authorization codes and access tokens whose TTL has already
         passed, called on `authorize` and on `exchange_refresh_token` (both steady,
         moderate-traffic entry points) so an abandoned flow's entries do not sit forever:
@@ -556,16 +570,18 @@ class StatsPlusAuthProvider(
         for flow_id, pending in list(self._pending.items()):
             if pending.expires_at < now:
                 del self._pending[flow_id]
+        await self.issued_token_store.purge_expired(now=time.time())
 
-        now_ts = time.time()
-        for code, authorization_code in list(self._codes.items()):
-            if authorization_code.expires_at < now_ts:
-                del self._codes[code]
-        for token, access_token in list(self._access_tokens.items()):
-            if access_token.expires_at and access_token.expires_at < int(now_ts):
-                del self._access_tokens[token]
+    async def _discard_access_token(self, access_token: StatsPlusAccessToken) -> None:
+        """Deletes a token minted for a `/token` request that then failed. It never reached the
+        client, so if this delete fails too the row only waits out its hour."""
 
-    def _mint_access_token(
+        try:
+            await self.issued_token_store.delete_access_token(access_token.token)
+        except Exception:
+            logger.warning("token: could not discard an access token minted for a failed request")
+
+    async def _mint_access_token(
         self, *, client_id: str, uid: str, scopes: list[str], resource: str | None, grant_id: str
     ) -> StatsPlusAccessToken:
         access_token = StatsPlusAccessToken(
@@ -582,5 +598,5 @@ class StatsPlusAuthProvider(
             uid=uid,
             claims={"grant_id": grant_id},
         )
-        self._access_tokens[access_token.token] = access_token
+        await self.issued_token_store.put_access_token(access_token)
         return access_token
