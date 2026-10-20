@@ -67,10 +67,7 @@ def _build_provider(
 ) -> StatsPlusAuthProvider:
     private_key, public_key = keypair
     jwks = StaticJWKS({"key-1": _jwk("key-1", public_key)})
-    kwargs = {}
-    if clock is not None:
-        kwargs["clock"] = clock
-    p = StatsPlusAuthProvider(
+    kwargs = dict(
         resource_url=RESOURCE_URL,
         issuer="https://mcp.statsplus.test/",
         login_base_url="https://mcp.statsplus.test",
@@ -83,9 +80,21 @@ def _build_provider(
         firebase_http_client=httpx.AsyncClient(transport=httpx.MockTransport(firebase_handler)),
         on_grant_revoked=on_grant_revoked,
         on_refresh_exchanged=on_refresh_exchanged,
-        **kwargs,
     )
+    if clock is not None:
+        kwargs["clock"] = clock
+    p = StatsPlusAuthProvider(**kwargs)
     p._private_key = private_key  # test-only convenience, see _id_token below
+    p._kwargs = kwargs
+    return p
+
+
+def _restart(provider: StatsPlusAuthProvider) -> StatsPlusAuthProvider:
+    """A new process over the same stores, key and configuration, as a deploy builds it."""
+
+    p = StatsPlusAuthProvider(**provider._kwargs)
+    p._private_key = provider._private_key
+    p._kwargs = provider._kwargs
     return p
 
 
@@ -446,6 +455,49 @@ async def _signed_in(provider: StatsPlusAuthProvider, *, uid: str = "uid-1"):
     loaded_refresh = await provider.load_refresh_token(client, tokens.refresh_token)
     assert loaded_refresh is not None
     return client, tokens, loaded_refresh
+
+
+async def _issued_code(provider: StatsPlusAuthProvider) -> tuple[OAuthClientInformationFull, str]:
+    client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
+    flow_id = (await provider.authorize(client, _authorize_params())).split("flow=")[1]
+    redirect = await provider.complete_login(
+        flow_id, id_token=_id_token(provider), firebase_refresh_token="firebase-refresh-token"
+    )
+    return client, dict(pair.split("=") for pair in redirect.split("?", 1)[1].split("&"))["code"]
+
+
+@pytest.mark.anyio
+async def test_access_tokens_and_codes_survive_a_restart(provider: StatsPlusAuthProvider) -> None:
+    """crf04/statsplus#272: a deploy used to 401 every connected client, because access tokens
+    and authorization codes lived only in the old process."""
+
+    client, tokens, loaded_refresh = await _signed_in(provider)
+    before = await provider.load_access_token(tokens.access_token)
+    code_client, code = await _issued_code(provider)
+
+    restarted = _restart(provider)
+
+    after = await restarted.load_access_token(tokens.access_token)
+    assert after == before
+    assert (after.client_id, after.scopes, after.resource, after.subject, after.uid) == (
+        client.client_id,
+        [SCOPE],
+        RESOURCE_URL,
+        "uid-1",
+        "uid-1",
+    )
+    assert after.claims == {"grant_id": loaded_refresh.grant_id}
+
+    loaded_code = await restarted.load_authorization_code(code_client, code)
+    assert loaded_code is not None
+    exchanged = await restarted.exchange_authorization_code(code_client, loaded_code)
+    assert await restarted.load_access_token(exchanged.access_token) is not None
+    assert await restarted.load_refresh_token(code_client, exchanged.refresh_token) is not None
+
+    assert await restarted.load_authorization_code(code_client, code) is None
+    with pytest.raises(TokenError) as second:
+        await restarted.exchange_authorization_code(code_client, loaded_code)
+    assert second.value.error == "invalid_grant"
 
 
 @pytest.mark.anyio
