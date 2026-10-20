@@ -643,7 +643,8 @@ async def run(
             + "; closing lines are not used.",
         }
         if teammates_without:
-            names = " and ".join(t["name"] or t["closest_match_to"] for t in teammates_without)
+            # Each entry's own words keep "the closest match to" for a name /players does not confirm.
+            names = " and ".join(t["words"].removeprefix("without ") for t in teammates_without)
             game = " on ".join(x for x in (posted["matchup"], posted["game_date"]) if x) or "its game"
             line_data["split_note"] = (
                 f"The line was set for {game}; the games counted are only those without {names}, so this "

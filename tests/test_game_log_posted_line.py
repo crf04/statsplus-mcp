@@ -297,6 +297,17 @@ async def test_a_with_only_filter_keeps_the_posted_line_reading(call):
 async def test_the_card_says_why_a_without_splits_count_is_reference(call):
     structured = (await call("query_game_logs", WITHOUT, via=posted())).structured_content
     html = render_card("game-logs", structured)
-    assert '<div class="others-note split-note">The line was set for DET vs CHA on 2026-09-24;' in html
+    assert (
+        '<div class="others-note split-note">The line was set for DET vs CHA on 2026-09-24; the games counted '
+        "are only those without Jalen Duren, so this count is reference for a different role, not his record "
+        "against this line.</div>"
+    ) in html
     plain = render_card("game-logs", (await call("query_game_logs", PLAYER, via=posted())).structured_content)
     assert "split-note" not in plain
+
+
+async def test_an_unconfirmed_without_name_stays_the_closest_match_in_the_caveat(call):
+    result = await call("query_game_logs", {**PLAYER, "without": ["Jalen Duran"]}, via=posted())
+    note = result.structured_content["line"]["split_note"]
+    assert 'only those without the closest match to "Jalen Duran",' in note
+    assert missing_from_text(result.structured_content, text_of(result)) == []
