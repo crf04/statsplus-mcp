@@ -38,6 +38,7 @@ DESCRIPTION = (
     "game in the games the injured player missed vs played, with the games behind each; a scenario names who "
     "started in his place (when he is a regular starter) and lists teammates under 15 minutes a game whose "
     "minutes jump when he sits. Rotation figures are context only and never change a flag. "
+    "A whole-Slate or game answer uses on/off splits already fetched; one `player` fetches his. "
     "Cannot answer: picks, predictions or probabilities; whether the player will play or a teammate will go "
     "over a line; combinations of several absent players (use get_rotation `without` for the rotation, and "
     "compose get_on_off and query_game_logs `without` for the stats); opponent-side effects."
@@ -77,7 +78,7 @@ ROW_LIMIT_WORDS = {
     "no_baseline": "no baseline with him to compare against",
     "on_off_stale": "the on/off split is a stale cached copy",
     "on_off_unavailable": "the on/off split is unavailable",
-    "on_off_not_warmed": "the on/off split is not cached yet",
+    "on_off_not_warmed": "the on/off split is not fetched for a whole Slate or game",
     "on_off_unsliceable": "a player changed teams in a season of the window, so its on/off totals cannot match",
     "on_off_seasons_differ": "the on-floor and off-floor splits cover different seasons",
 }
@@ -351,11 +352,26 @@ async def run(api: StatsPlusAPI, date: str, game: str | None, player: str | None
         for code in row.get("limits") or []
         if code in BLOCKING or code == "on_off_stale"
     }
+    # A whole-Slate or game answer reads cached splits only; asking for one injured
+    # player fetches his (crf04/statsplus#267).
+    not_fetched = sorted(
+        {
+            entry["injured"]["player"]
+            for entry in body.get("scenarios") or []
+            for branch in entry.get("branches") or []
+            for row in branch["rows"]
+            if "on_off_not_warmed" in (row.get("limits") or [])
+        }
+    )
     for code in ROW_LIMIT_WORDS:
         if code in present:
             limits.append(
                 f"Some rows: {_words(ROW_LIMIT_WORDS, code)}"
-                + ("; the scheduled warm fills it, so ask again later" if code == "on_off_not_warmed" else "")
+                + (
+                    f"; call again with `player=` for {', '.join(not_fetched)} to fetch it"
+                    if code == "on_off_not_warmed"
+                    else ""
+                )
                 + "."
             )
     if not groups:
