@@ -15,15 +15,27 @@ _tool_definitions: dict[tuple[object, ...], Tool] = {}
 _from_function = Tool.from_function.__func__
 
 
+def _signature_key(fn) -> tuple:
+    """The function and, through `functools.wraps`, each function it wraps: the SDK reads the
+    signature and defaults from the innermost one."""
+
+    parts = []
+    while fn is not None:
+        parts.append(
+            (
+                fn.__code__,
+                fn.__doc__,
+                repr(fn.__annotations__),
+                repr(fn.__defaults__),
+                repr(fn.__kwdefaults__),
+            )
+        )
+        fn = getattr(fn, "__wrapped__", None)
+    return tuple(parts)
+
+
 def _memoized_from_function(cls, fn, **kwargs):
-    key = (
-        fn.__code__,
-        fn.__doc__,
-        repr(fn.__annotations__),
-        repr(fn.__defaults__),
-        repr(fn.__kwdefaults__),
-        *((name, repr(value)) for name, value in sorted(kwargs.items())),
-    )
+    key = (_signature_key(fn), *((name, repr(value)) for name, value in sorted(kwargs.items())))
     tool = _tool_definitions.get(key)
     if tool is None:
         tool = _tool_definitions[key] = _from_function(cls, fn, **kwargs)
