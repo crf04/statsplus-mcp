@@ -607,3 +607,12 @@ async def test_a_single_player_too_large_keeps_the_spots_that_fit_and_counts_the
     assert f"{left} flagged spots left out for size; call again with player= for them" in text_of(result)
     assert len(text_of(result)) + len(json.dumps(data)) < 30_000
     assert missing_from_text(data, text_of(result)) == []
+
+
+async def test_description_says_a_named_player_fetches_his_on_off(server_for, transport):
+    tool = next(t for t in await server_for(transport).list_tools() if t.name == "get_injury_scenarios")
+
+    assert "A whole-Slate or game answer uses on/off splits already fetched; one `player` fetches his." in (
+        tool.description
+    )
+    assert "scheduled warm" not in tool.description
