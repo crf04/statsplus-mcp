@@ -57,6 +57,19 @@ def historical(matchup):
 
 # --- get_matchup -----------------------------------------------------------------------------------
 
+PTS_BOOKS = [
+    {
+        "book": "DraftKings",
+        "line": 27.5,
+        "over": -115,
+        "under": -105,
+        "best_over": False,
+        "best_under": True,
+    },
+    {"book": "FanDuel", "line": 27.5, "over": -110, "under": -110, "best_over": True, "best_under": False},
+    {"book": "BetMGM", "line": 28.5, "over": -125, "under": 100, "best_over": False, "best_under": False},
+]
+
 
 async def test_matchup_lists_every_provider_and_book_with_prices_for_the_market(call):
     result = await call("get_matchup", {**GAME, **PLAYER, "market": "PTS"}, via=matchup_via())
@@ -68,51 +81,62 @@ async def test_matchup_lists_every_provider_and_book_with_prices_for_the_market(
             "books_closing": False,
             "providers": [
                 {"provider": "PrizePicks", "line": 27.5, "over": None, "under": None},
-                {"provider": "Underdog", "line": 27.5, "over": -112, "under": -112},
+                {"provider": "Underdog", "line": 27.5, "over": -118, "under": -104},
                 {"provider": "Dabble", "line": 27.5, "over": -122, "under": -122},
             ],
-            "books": [
-                {
-                    "book": "DraftKings",
-                    "line": 27.5,
-                    "over": -115,
-                    "under": -105,
-                    "best_over": False,
-                    "best_under": True,
-                },
-                {
-                    "book": "FanDuel",
-                    "line": 27.5,
-                    "over": -110,
-                    "under": -110,
-                    "best_over": True,
-                    "best_under": False,
-                },
-            ],
+            "books": PTS_BOOKS,
         }
     ]
-    assert text.splitlines()[-7:-1] == [
+    assert text.splitlines()[-8:-1] == [
         "PTS posted lines, American odds as posted (providers, then sportsbooks as of 2026-04-10T21:04:11Z):",
         "  PrizePicks 27.5: no per-pick price.",
-        "  Underdog 27.5: Over -112, Under -112.",
+        "  Underdog 27.5: Over -118, Under -104.",
         "  Dabble 27.5: Over -122, Under -122.",
         "  DraftKings 27.5: Over -115, Under -105 (best Under).",
         "  FanDuel 27.5: Over -110, Under -110 (best Over).",
+        "  BetMGM 28.5: Over -125, Under +100.",
     ]
     assert missing_from_text(stated(data), text) == []
 
 
-async def test_matchup_without_market_lists_each_market_that_has_a_line(call):
+async def test_matchup_without_market_lists_every_market_with_a_line_scored_or_not(call):
     result = await call("get_matchup", {**GAME, **PLAYER}, via=matchup_via())
     data, text = result.structured_content, text_of(result)
-    assert [m["market"] for m in data["posted_lines"]] == ["PTS", "REB"]
-    assert data["posted_lines"][1]["providers"] == [
-        {"provider": "PrizePicks", "line": 5.5, "over": None, "under": None}
+    posted = {m["market"]: m for m in data["posted_lines"]}
+    assert list(posted) == ["PTS", "REB", "3PM", "PRA", "FGA"]
+    assert "FGA" not in [m["market"] for m in data["markets"]]
+    assert posted["FGA"]["providers"] == [
+        {"provider": "PrizePicks", "line": 19.5, "over": None, "under": None}
     ]
-    assert data["posted_lines"][1]["books"] == []
-    assert (
-        "REB posted lines, American odds as posted (providers):\n  PrizePicks 5.5: no per-pick price." in text
-    )
+    assert posted["REB"]["providers"] == [
+        {"provider": "PrizePicks", "line": 5.5, "over": None, "under": None},
+        {"provider": "Novig", "line": 5.5, "over": 105, "under": -135},
+    ]
+    assert posted["REB"]["books"] == [
+        {
+            "book": "DraftKings",
+            "line": 5.5,
+            "over": -120,
+            "under": 100,
+            "best_over": False,
+            "best_under": True,
+        },
+        {"book": "FanDuel", "line": 5.5, "over": -105, "under": -115, "best_over": True, "best_under": False},
+    ]
+    assert posted["PRA"]["providers"] == [
+        {"provider": "PrizePicks", "line": 38.5, "over": None, "under": None},
+        {"provider": "Underdog", "line": 38.5, "over": -125, "under": None},
+    ]
+    assert posted["3PM"]["books"] == [
+        {"book": "FanDuel", "line": 3.5, "over": -105, "under": None, "best_over": False, "best_under": False}
+    ]
+    lines = text.splitlines()
+    assert "  Novig 5.5: Over +105, Under -135." in lines
+    assert "  DraftKings 5.5: Over -120, Under +100 (best Under)." in lines
+    assert "  FanDuel 5.5: Over -105, Under -115 (best Over)." in lines
+    assert "  Underdog 38.5: Over -125, no Under price." in lines
+    assert "  FanDuel 3.5: Over -105, no Under price." in lines
+    assert "  PrizePicks 19.5: no per-pick price." in lines
     assert missing_from_text(data, text) == []
 
 
@@ -120,7 +144,27 @@ async def test_matchup_market_narrows_the_prices_to_that_market(call):
     result = await call("get_matchup", {**GAME, **PLAYER, "market": "REB"}, via=matchup_via())
     assert [m["market"] for m in result.structured_content["posted_lines"]] == ["REB"]
     assert "Underdog" not in text_of(result)
-    assert "DraftKings" not in text_of(result)
+    assert "BetMGM" not in text_of(result)
+
+
+async def test_matchup_reads_an_asked_market_with_book_quotes_but_no_score(call):
+    def unscored_reb(matchup):
+        cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
+        del cade["scores"]["REB"]
+        cade["lines"] = {}
+        cade["line_prices"] = {}
+
+    result = await call("get_matchup", {**GAME, **PLAYER, "market": "REB"}, via=matchup_via(unscored_reb))
+    data, text = result.structured_content, text_of(result)
+    assert "REB" not in [m["market"] for m in data["markets"]]
+    assert "Limit: Cade Cunningham has no REB score in this Matchup." in text
+    assert [m["market"] for m in data["posted_lines"]] == ["REB"]
+    assert block(text, "REB posted lines", 3) == [
+        "REB posted lines, American odds as posted (sportsbooks as of 2026-04-10T20:55:00Z):",
+        "  DraftKings 5.5: Over -120, Under +100 (best Under).",
+        "  FanDuel 5.5: Over -105, Under -115 (best Over).",
+    ]
+    assert "no provider or sportsbook has posted" not in text
 
 
 async def test_matchup_says_when_the_asked_market_has_no_posted_line(call):
@@ -164,17 +208,16 @@ async def test_an_unscheduled_matchup_says_it_has_no_posted_lines(call):
     assert "Posted lines: none; an Unscheduled Matchup has no posted lines." in text_of(result)
 
 
-async def test_a_backend_that_sends_no_line_fields_reads_without_a_posted_lines_section(call):
-    result = await call("get_matchup", {**GAME, **PLAYER}, via=matchup_via(strip_lines))
-    assert "posted_lines" not in result.structured_content
-    assert "Posted lines" not in text_of(result)
-    assert "posted lines" not in text_of(result)
-
-
 def strip_lines(matchup):
     for p in matchup["players"]:
         for key in ("lines", "line_prices", "book_lines"):
             p.pop(key, None)
+
+
+async def test_a_backend_that_sends_no_line_fields_reads_without_a_posted_lines_section(call):
+    result = await call("get_matchup", {**GAME, **PLAYER}, via=matchup_via(strip_lines))
+    assert "posted_lines" not in result.structured_content
+    assert "osted lines" not in text_of(result)
 
 
 async def test_matchup_prices_never_become_a_probability_value_or_edge(call):
@@ -185,53 +228,63 @@ async def test_matchup_prices_never_become_a_probability_value_or_edge(call):
 
 # --- query_game_logs -------------------------------------------------------------------------------
 
+PTS_PRICES = {
+    "matchup": "DET vs CHA",
+    "game_date": "2026-09-24",
+    "providers": [
+        {"provider": "PrizePicks", "line": 27.5, "over": None, "under": None},
+        {"provider": "Underdog", "line": 27.5, "over": -118, "under": -104},
+        {"provider": "Dabble", "line": 27.5, "over": -122, "under": -122},
+    ],
+    "books": [
+        {
+            "book": "DraftKings",
+            "line": 27.5,
+            "over": -115,
+            "under": 105,
+            "best_over": False,
+            "best_under": True,
+        },
+        {
+            "book": "FanDuel",
+            "line": 27.5,
+            "over": -110,
+            "under": -110,
+            "best_over": True,
+            "best_under": False,
+        },
+        {"book": "BetMGM", "line": 28.5, "over": -125, "under": 100, "best_over": False, "best_under": False},
+    ],
+    "books_as_of": "2026-09-24T21:04:11Z",
+    "books_closing": False,
+}
+PTS_PRICE_TEXT = [
+    "PTS posted prices for DET vs CHA on 2026-09-24, American odds as posted "
+    "(providers, then sportsbooks as of 2026-09-24T21:04:11Z):",
+    "  PrizePicks 27.5: no per-pick price.",
+    "  Underdog 27.5: Over -118, Under -104.",
+    "  Dabble 27.5: Over -122, Under -122.",
+    "  DraftKings 27.5: Over -115, Under +105 (best Under).",
+    "  FanDuel 27.5: Over -110, Under -110 (best Over).",
+    "  BetMGM 28.5: Over -125, Under +100.",
+]
+
+
+def block(text: str, header_start: str, size: int) -> list[str]:
+    lines = text.splitlines()
+    at = next(n for n, line in enumerate(lines) if line.startswith(header_start))
+    return lines[at : at + size]
+
 
 async def test_game_logs_give_every_provider_and_book_price_for_the_posted_lines_game(call):
     result = await call("query_game_logs", PLAYER, via=logs_via(POSTED_LINE_PRICED))
     data, text = result.structured_content, text_of(result)
-    assert data["line"]["prices"] == {
-        "providers": [
-            {"provider": "PrizePicks", "line": 27.5, "over": None, "under": None},
-            {"provider": "Underdog", "line": 27.5, "over": -112, "under": -112},
-            {"provider": "Dabble", "line": 27.5, "over": -122, "under": -122},
-        ],
-        "books": [
-            {
-                "book": "DraftKings",
-                "line": 27.5,
-                "over": -115,
-                "under": 105,
-                "best_over": False,
-                "best_under": True,
-            },
-            {
-                "book": "FanDuel",
-                "line": 27.5,
-                "over": -110,
-                "under": -110,
-                "best_over": True,
-                "best_under": False,
-            },
-        ],
-        "books_as_of": "2026-09-24T21:04:11Z",
-        "books_closing": False,
-    }
+    assert data["line"]["prices"] == PTS_PRICES
     assert data["line"]["note"] == (
         "No line was named, so every game is counted over his PTS line. Today's line 27.5 (PrizePicks, "
         "DET vs CHA on 2026-09-24); closing lines are not used."
     )
-    lines = text.splitlines()
-    at = lines.index(
-        "PTS posted prices for DET vs CHA on 2026-09-24, American odds as posted "
-        "(providers, then sportsbooks as of 2026-09-24T21:04:11Z):"
-    )
-    assert lines[at + 1 : at + 6] == [
-        "  PrizePicks 27.5: no per-pick price.",
-        "  Underdog 27.5: Over -112, Under -112.",
-        "  Dabble 27.5: Over -122, Under -122.",
-        "  DraftKings 27.5: Over -115, Under +105 (best Under).",
-        "  FanDuel 27.5: Over -110, Under -110 (best Over).",
-    ]
+    assert block(text, "PTS posted prices", 7) == PTS_PRICE_TEXT
     assert missing_from_text(data, text) == []
 
 
@@ -243,6 +296,31 @@ async def test_game_logs_prices_follow_the_charted_market(call):
     assert "Underdog" not in text_of(result)
 
 
+async def test_game_logs_a_3pm_chart_reads_the_3pm_prices(call):
+    result = await call("query_game_logs", {**PLAYER, "market": "3PM"}, via=logs_via(POSTED_LINE_PRICED))
+    data, text = result.structured_content, text_of(result)
+    assert data["line"]["prices"]["providers"] == [
+        {"provider": "PrizePicks", "line": 2.5, "over": None, "under": None},
+        {"provider": "Underdog", "line": 2.5, "over": -108, "under": -112},
+    ]
+    assert block(text, "3PM posted prices", 3) == [
+        "3PM posted prices for DET vs CHA on 2026-09-24, American odds as posted (providers):",
+        "  PrizePicks 2.5: no per-pick price.",
+        "  Underdog 2.5: Over -108, Under -112.",
+    ]
+
+
+async def test_game_logs_a_combo_market_with_a_one_sided_price(call):
+    result = await call("query_game_logs", {**PLAYER, "market": "PRA"}, via=logs_via(POSTED_LINE_PRICED))
+    data, text = result.structured_content, text_of(result)
+    assert data["line"]["prices"]["providers"] == [
+        {"provider": "PrizePicks", "line": 38.5, "over": None, "under": None},
+        {"provider": "Underdog", "line": 38.5, "over": -125, "under": None},
+    ]
+    assert block(text, "PRA posted prices", 3)[2] == "  Underdog 38.5: Over -125, no Under price."
+    assert missing_from_text(data, text) == []
+
+
 @pytest.mark.parametrize("fields", ["absent", "empty"])
 async def test_game_logs_say_in_the_line_sentence_when_the_backend_sent_no_prices(call, fields):
     posted = dict(POSTED_LINE)
@@ -251,6 +329,8 @@ async def test_game_logs_say_in_the_line_sentence_when_the_backend_sent_no_price
     result = await call("query_game_logs", PLAYER, via=logs_via(posted))
     data, text = result.structured_content, text_of(result)
     assert data["line"]["prices"] == {
+        "matchup": "DET vs CHA",
+        "game_date": "2026-09-24",
         "providers": [],
         "books": [],
         "books_as_of": None,
@@ -266,9 +346,38 @@ async def test_game_logs_say_in_the_line_sentence_when_the_backend_sent_no_price
     assert missing_from_text(data, text) == []
 
 
-async def test_a_named_line_lists_no_posted_prices(call):
-    arguments = {**PLAYER, "line": 30.5}
-    result = await call("query_game_logs", arguments, via=logs_via(POSTED_LINE_PRICED))
+async def test_game_logs_with_provider_lines_but_no_prices_say_no_prices_were_sent(call):
+    posted = {
+        **POSTED_LINE,
+        "provider_lines": {"prizepicks": {"PTS": 27.5}},
+        "line_prices": {},
+        "book_lines": {},
+    }
+    result = await call("query_game_logs", PLAYER, via=logs_via(posted))
+    data, text = result.structured_content, text_of(result)
+    assert data["line"]["note"].endswith(
+        "and the backend sent no provider prices or sportsbook lines for it; closing lines are not used."
+    )
+    assert block(text, "PTS posted prices", 2) == [
+        "PTS posted prices for DET vs CHA on 2026-09-24, American odds as posted (providers):",
+        "  PrizePicks 27.5: no per-pick price.",
+    ]
+    assert missing_from_text(data, text) == []
+
+
+async def test_a_named_line_is_still_counted_and_the_posted_prices_are_listed(call):
+    result = await call("query_game_logs", {**PLAYER, "line": 30.5}, via=logs_via(POSTED_LINE_PRICED))
+    data, text = result.structured_content, text_of(result)
+    assert data["line"]["source"] == "user"
+    assert data["display"]["line"] == 30.5
+    assert data["line"]["prices"] == PTS_PRICES
+    assert block(text, "PTS posted prices", 7) == PTS_PRICE_TEXT
+    assert "line source user" in text
+    assert missing_from_text(data, text) == []
+
+
+async def test_a_named_line_with_no_posted_line_lists_no_prices(call):
+    result = await call("query_game_logs", {**PLAYER, "line": 30.5})
     assert "prices" not in result.structured_content["line"]
     assert "posted prices" not in text_of(result)
 
@@ -286,10 +395,14 @@ async def test_tool_descriptions_and_instructions_state_the_price_rule(server_fo
     for name in ("get_matchup", "query_game_logs"):
         text = descriptions[name]
         assert "Quote a price as posted (American odds, with its provider or book)" in text, name
-        assert "never as a probability, value or edge" in text, name
+        assert "never as a probability, value or edge, and never against a Matchup Score" in text, name
         assert "Cannot answer: picks, predictions or probabilities" in text, name
     assert "sportsbook lines the backend lacks" not in descriptions["query_game_logs"]
     assert "lines the backend lacks" not in descriptions["get_matchup"]
+    assert (
+        "A named `line` is still the line counted; the posted prices are listed beside it."
+        in descriptions["query_game_logs"]
+    )
     told = instructions(False)
     assert (
         "quote a price as posted, in American odds with its provider or book (a provider with no per-pick "

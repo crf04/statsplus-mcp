@@ -543,7 +543,7 @@ def _player_output(
     }
     if only_market:
         data["asked_market"] = only_market
-    data.update(_posted_lines(row, context, matchup, [m["market"] for m in markets], only_market))
+    data.update(_posted_lines(row, context, matchup, only_market))
     if injury and injury[1]:
         data["injury_report_stale"] = True
     return ToolOutput(data, _player_lines(data), reading=READING_PLAYER, card=True)
@@ -553,7 +553,6 @@ def _posted_lines(
     row: dict[str, Any],
     context: dict[str, Any],
     matchup: dict[str, Any],
-    markets: list[str],
     only_market: str | None,
 ) -> dict[str, Any]:
     """The player's posted provider lines and sportsbook lines with their prices, per market shown
@@ -563,10 +562,14 @@ def _posted_lines(
     keys = ("lines", "line_prices", "book_lines")
     if not any(k in row for k in keys):
         return {}
+    # Providers and books quote markets the Matchup does not score, so every market with a line is read,
+    # not only the scored ones.
+    quoted = {
+        m for by_market in (row.get("lines") or {}).values() if isinstance(by_market, dict) for m in by_market
+    }
+    quoted |= set(row.get("book_lines") or {}) if isinstance(row.get("book_lines"), dict) else set()
     posted = []
-    for market in markets:
-        if only_market and market != only_market:
-            continue
+    for market in [only_market] if only_market else sorted(quoted, key=market_sort_key):
         providers = provider_entries(row.get("lines"), row.get("line_prices"), market)
         books = book_entries(row.get("book_lines"), market)
         if providers or books:

@@ -82,10 +82,12 @@ _DESCRIPTION = (
     "closing line and any other game against his season average rounded to 1 decimal). Returns the filters in words with what each ranks, the backend's filtered and "
     "season averages (the season average ignores minutes, location, opponent, teammate, stat and from_date "
     "filters), and "
-    "games oldest first. When the line is a posted line, it also lists every provider's line with its Over and "
+    "games oldest first. When the answer has a posted line, it also lists every provider's line with its Over and "
     "Under price (a provider with no per-pick price, such as PrizePicks, says so) and every sportsbook's line "
     "and prices with the best Over and best Under marked and the books' as_of, for that line's game. Quote a "
-    "price as posted (American odds, with its provider or book); never as a probability, value or edge. "
+    "price as posted (American odds, with its provider or book); never as a probability, value or edge, and "
+    "never against a Matchup Score. A named `line` is still the line counted; the posted prices are listed "
+    "beside it. "
     "Cannot answer: picks, predictions or probabilities; sportsbook lines for any other game or market; opponent "
     "ranks as of a past date (ranks are whole-season as of today); each game's opponent rank."
 )
@@ -604,6 +606,7 @@ async def run(
     if identity_warning:
         player_data["identity_warning"] = identity_warning
     closing = None
+    prices = _posted_prices(body, chart)
     if line is not None:
         line_value = float(line)
         line_data = {
@@ -627,7 +630,7 @@ async def run(
             f"{_line_text(line_value)} ({posted['provider']}, "
             + " on ".join(x for x in (posted["matchup"], posted["game_date"]) if x)
             + ")"
-            + ("" if _has_prices(posted["prices"]) else f", and {NO_PRICES} for it")
+            + ("" if _has_prices(prices) else f", and {NO_PRICES} for it")
             + "; closing lines are not used.",
         }
     else:
@@ -647,6 +650,8 @@ async def run(
             for game, closing_line in zip(games, closing, strict=True):
                 game["closing_line"] = closing_line
             line_data = _closing_line_data(closing, line_value, through_words)
+    if prices and (prices["providers"] or prices["books"] or line_data["source"] == "posted_line"):
+        line_data["prices"] = prices
     data = {
         "player": player_data,
         "applied": {
@@ -1134,39 +1139,56 @@ def _posted_line(body: dict[str, Any], chart: str) -> dict[str, Any] | None:
     if not (math.isfinite(value) and 0 <= value <= MAX_LINE) or not isinstance(provider, str) or not provider:
         return None
     game_date, matchup = found.get("game_date"), found.get("matchup")
-    books = book_entries(found.get("book_lines"), chart)
     return {
         "value": float(value),
         "provider": PROVIDER_NAMES.get(provider, BOOK_NAMES.get(provider, provider)),
         "game_date": game_date if isinstance(game_date, str) else None,
         "matchup": matchup if isinstance(matchup, str) and matchup else None,
-        # Every provider's line and price and every sportsbook's for the posted line's game (crf04/statsplus#265).
-        "prices": {
-            "providers": provider_entries(found.get("provider_lines"), found.get("line_prices"), chart),
-            "books": books["books"] if books else [],
-            "books_as_of": books["as_of"] if books else None,
-            "books_closing": books["closing"] if books else None,
-        },
+    }
+
+
+def _posted_prices(body: dict[str, Any], chart: str) -> dict[str, Any] | None:
+    """Every provider's line and price and every sportsbook's for `chart` in the posted line's game
+    (crf04/statsplus#265), with that game's teams and date; None when the body has no `posted_line`. The
+    line used for counting does not matter: a named line leaves these as posted."""
+
+    found = body.get("posted_line")
+    if not isinstance(found, dict):
+        return None
+    game_date, matchup = found.get("game_date"), found.get("matchup")
+    books = book_entries(found.get("book_lines"), chart)
+    return {
+        "matchup": matchup if isinstance(matchup, str) and matchup else None,
+        "game_date": game_date if isinstance(game_date, str) else None,
+        "providers": provider_entries(found.get("provider_lines"), found.get("line_prices"), chart),
+        "books": books["books"] if books else [],
+        "books_as_of": books["as_of"] if books else None,
+        "books_closing": books["closing"] if books else None,
     }
 
 
 def _has_prices(prices: dict[str, Any]) -> bool:
-    return bool(prices["providers"] or prices["books"])
+    """Whether any provider states a per-pick price or any sportsbook has a line: a provider's line alone
+    is not a price."""
+
+    return bool(
+        prices["books"] or any(p["over"] is not None or p["under"] is not None for p in prices["providers"])
+    )
 
 
 def _price_lines(d: dict[str, Any]) -> list[str]:
     """The posted line's game's provider and sportsbook prices, after the sentence that states the line."""
 
     line = d["line"]
-    if line["source"] != "posted_line" or not _has_prices(line["prices"]):
+    prices = line.get("prices")
+    if not prices or not (prices["providers"] or prices["books"]):
         return []
-    prices = line["prices"]
     books = (
         {"as_of": prices["books_as_of"], "closing": prices["books_closing"], "books": prices["books"]}
         if prices["books"]
         else None
     )
-    game = " on ".join(x for x in (line["matchup"], line["game_date"]) if x)
+    game = " on ".join(x for x in (prices["matchup"], prices["game_date"]) if x)
     subject = (
         f"{d['chart_stat']} posted prices for {game}, American odds as posted"
         if game

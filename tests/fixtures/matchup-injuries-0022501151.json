@@ -2334,19 +2334,29 @@
       ],
       "focal_game_line": null,
       "posted_markets": [
+        "3PM",
+        "FGA",
+        "PRA",
         "PTS",
         "REB"
       ],
       "provenance": {
         "prizepicks": [
+          "3PM",
+          "FGA",
+          "PRA",
           "PTS",
           "REB"
         ],
         "underdog": [
+          "PRA",
           "PTS"
         ],
         "dabble": [
           "PTS"
+        ],
+        "novig": [
+          "REB"
         ]
       },
       "season_scoring": 25.8,
@@ -2827,26 +2837,43 @@
       "lines": {
         "prizepicks": {
           "PTS": 27.5,
-          "REB": 5.5
+          "REB": 5.5,
+          "PRA": 38.5,
+          "3PM": 3.5,
+          "FGA": 19.5
         },
         "underdog": {
-          "PTS": 27.5
+          "PTS": 27.5,
+          "PRA": 38.5
         },
         "dabble": {
           "PTS": 27.5
+        },
+        "novig": {
+          "REB": 5.5
         }
       },
       "line_prices": {
         "underdog": {
           "PTS": {
-            "over": -112,
-            "under": -112
+            "over": -118,
+            "under": -104
+          },
+          "PRA": {
+            "over": -125,
+            "under": null
           }
         },
         "dabble": {
           "PTS": {
             "over": -122,
             "under": -122
+          }
+        },
+        "novig": {
+          "REB": {
+            "over": 105,
+            "under": -135
           }
         }
       },
@@ -2871,6 +2898,54 @@
               "under": -110,
               "updated_at": "2026-04-10T21:03:02Z",
               "best_over": true,
+              "best_under": false
+            },
+            {
+              "book": "betmgm",
+              "line": 28.5,
+              "over": -125,
+              "under": 100,
+              "updated_at": "2026-04-10T21:04:11Z",
+              "best_over": false,
+              "best_under": false
+            }
+          ]
+        },
+        "REB": {
+          "as_of": "2026-04-10T20:55:00Z",
+          "closing": false,
+          "books": [
+            {
+              "book": "draftkings",
+              "line": 5.5,
+              "over": -120,
+              "under": 100,
+              "updated_at": "2026-04-10T20:55:00Z",
+              "best_over": false,
+              "best_under": true
+            },
+            {
+              "book": "fanduel",
+              "line": 5.5,
+              "over": -105,
+              "under": -115,
+              "updated_at": "2026-04-10T20:54:00Z",
+              "best_over": true,
+              "best_under": false
+            }
+          ]
+        },
+        "3PM": {
+          "as_of": "2026-04-10T20:50:00Z",
+          "closing": false,
+          "books": [
+            {
+              "book": "fanduel",
+              "line": 3.5,
+              "over": -105,
+              "under": null,
+              "updated_at": "2026-04-10T20:50:00Z",
+              "best_over": false,
               "best_under": false
             }
           ]
