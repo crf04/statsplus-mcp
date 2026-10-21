@@ -126,10 +126,13 @@ MARKET_COLUMNS = {
     "STKS": "STKS",
     "FGA": "FGA",
     "FG3A": "FG3A",
+    "FG2A": "FG2A",
+    "FG2M": "FG2M",
 }
 Market = Literal[
-    "PTS", "REB", "AST", "3PM", "STL", "BLK", "TOV", "PRA", "PA", "PR", "RA", "STKS", "FGA", "FG3A"
-]
+    "PTS", "REB", "AST", "3PM", "STL", "BLK", "TOV", "PRA", "PA", "PR", "RA", "STKS", "FGA", "FG3A", "FG2A",
+    "FG2M",
+]  # fmt: skip
 READING = (
     "Reading: the line is the standard, so lead with the games over it: overall, last 5 and last 10, naming "
     "the line (his season average when none was named); then the filtered vs season average and the per-36 "
@@ -218,7 +221,7 @@ MinutesRange = Annotated[
 
 # The backend's `self_filters[STAT]` keys, plus `3PM`, the `market` spelling of FG3M, and `USG%`, the label of USG_PCT.
 Stat = Literal[
-    "MIN", "PTS", "REB", "AST", "FGM", "FGA", "FG_PCT", "FG3M", "3PM", "FG3A", "FTM", "FTA", "OREB",
+    "MIN", "PTS", "REB", "AST", "FGM", "FGA", "FG_PCT", "FG2M", "FG2A", "FG3M", "3PM", "FG3A", "FTM", "FTA", "OREB",
     "DREB", "TOV", "STL", "BLK", "PF", "PRA", "PA", "PR", "RA", "STKS", "FD_PTS", "USG%",
 ]  # fmt: skip
 STAT_COLUMNS = {stat: stat for stat in get_args(Stat)} | {"3PM": "FG3M", "USG%": "USG_PCT"}
