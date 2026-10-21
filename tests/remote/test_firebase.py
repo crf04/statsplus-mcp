@@ -20,7 +20,7 @@ PROJECT_ID = "statsplus-test"
 ISSUER = f"https://securetoken.google.com/{PROJECT_ID}"
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def keypair():
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     return private_key, private_key.public_key()
