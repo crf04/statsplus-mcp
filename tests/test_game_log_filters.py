@@ -679,3 +679,27 @@ async def test_an_unavailable_read_does_not_name_the_season(call):
     result = await call("query_game_logs", {**PLAYER, "date": "2026-10-25"}, via=transport, today=OCTOBER_18)
     assert result.structured_content["applied"]["season"] == "current season"
     assert "game logs, current season," in text_of(result)
+
+
+# --- two-point attempts and makes -------------------------------------------------
+
+
+async def test_two_point_attempts_are_a_chartable_market(call):
+    result = await call("query_game_logs", {**PLAYER, "market": "FG2A"})
+    data, text = result.structured_content, text_of(result)
+    assert data["markets"][0] == "FG2A"
+    assert [g["FG2A"] for g in data["games"]] == [14, 14, 14, 14, 12, 14, 16, 13, 14, 14, 15]
+    assert data["season_averages"]["FG2A"] == 14.0
+    assert (data["line"]["source"], data["line"]["value"]) == ("season_average", 14.0)
+    assert data["display"]["over_line"] == "2/11"
+    assert missing_from_text(data, text) == []
+
+
+async def test_two_point_ranges_map_to_self_filters(call, transport):
+    stats = [{"stat": "FG2A", "min": 14}, {"stat": "FG2M", "max": 8}]
+    await call("query_game_logs", {**PLAYER, "stats": stats})
+    assert sent(transport) == [
+        ("player_name", "Cade Cunningham"),
+        ("self_filters[FG2A]", "14,999"),
+        ("self_filters[FG2M]", "0,8"),
+    ]
