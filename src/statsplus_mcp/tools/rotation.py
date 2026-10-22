@@ -217,6 +217,7 @@ async def run(
         output.reading = WITHOUT_READING
         if game_logs:
             output.meta = {GAME_LOGS_KEY: _game_logs(body["without"])}
+            output.meta_requested = True
     else:
         output = _player_output(body) if "player" in body else _team_output(body)
         output.reading = READING

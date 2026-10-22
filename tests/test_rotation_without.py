@@ -609,3 +609,8 @@ async def test_team_game_logs_are_keyed_by_teammate(call):
         "without": [{"game_date": "2026-01-02", "started": False, "minutes": 10.0, "box": None}],
         "with": [],
     }
+    # Asked for, so a client without MCP Apps (a script) gets them too.
+    plain = await call(
+        "get_rotation", {"team": "DET", "without": "Cade Cunningham", "game_logs": True}, via=via, apps=False
+    )
+    assert plain.meta["courtai/game_logs"] == result.meta["courtai/game_logs"]
