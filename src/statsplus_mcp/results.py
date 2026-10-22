@@ -2,7 +2,8 @@
 
 Claude reasons from the text, never from a card, so the text states every fact
 in the structured data (crf04/statsplus#83). `structuredContent` goes only to a
-client that negotiated MCP Apps, and so does a card's card-only `_meta` (`ToolOutput.meta`).
+client that negotiated MCP Apps, and so does a card's card-only `_meta` (`ToolOutput.meta`)
+unless the caller asked for it (`meta_requested`).
 """
 
 from __future__ import annotations
@@ -51,6 +52,8 @@ class ToolOutput:
     # (e.g. `_meta["courtai/record"]`, a Backtest's per-game rows). Kept on the output, so a cached
     # entry keeps it.
     meta: dict[str, Any] | None = None
+    # The caller asked for `meta` (get_rotation `game_logs`): sent to every client, Apps or not.
+    meta_requested: bool = False
 
     @property
     def text(self) -> str:
@@ -86,7 +89,7 @@ def to_result(
     return CallToolResult(
         content=[TextContent(type="text", text=text)],
         structured_content=data if structured else None,
-        meta=output.meta if structured and output.meta else None,
+        meta=output.meta if output.meta and (structured or output.meta_requested) else None,
     )
 
 

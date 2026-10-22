@@ -122,6 +122,7 @@ async def run(
     game: str | None = None,
     date: str | None = None,
     without: str | list[str] | None = None,
+    game_logs: bool = False,
 ) -> ToolOutput:
     absent = [without] if isinstance(without, str) else list(without or [])
     absent = [name for name in absent if name and name.strip()]
@@ -168,6 +169,8 @@ async def run(
         # The whole season is always split; `last_n` is not sent. The backend resolves each name against the
         # subject team's box scores, so a `(TEAM)` suffix is split off and not sent.
         params += [("without", split_team_suffix(name)[0]) for name in absent]
+        if game_logs:
+            params.append(("game_logs", "true"))
     elif last_n is not None:
         params.append(("last_n", str(last_n)))
     if season:
@@ -212,10 +215,29 @@ async def run(
     if absent:
         output = _without_player_output(body) if "player" in body else _without_team_output(body)
         output.reading = WITHOUT_READING
+        if game_logs:
+            output.meta = {GAME_LOGS_KEY: _game_logs(body["without"])}
+            output.meta_requested = True
     else:
         output = _player_output(body) if "player" in body else _team_output(body)
         output.reading = READING
     return read_from(body, output)
+
+
+#: `_meta` key for the per-game rows `game_logs=true` asks for: for a script or card, never in the text or
+#: structuredContent, so they are exempt from text parity and the result cap (as Backtest records are).
+GAME_LOGS_KEY = "courtai/game_logs"
+
+
+def _game_logs(split: dict[str, Any]) -> dict[str, Any]:
+    """Each side's games as the backend sends them: the player's own sides, or every teammate's by name."""
+
+    def sides(entry: dict[str, Any]) -> dict[str, Any]:
+        return {side: entry[side].get("game_logs") or [] for side in ("without", "with")}
+
+    if "players" in split:
+        return {"players": {p["name"]: sides(p) for p in split["players"]}}
+    return sides(split)
 
 
 def _without_rejected(error: APIError) -> ToolOutput:
