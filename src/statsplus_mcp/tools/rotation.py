@@ -77,7 +77,8 @@ GAME_READING = (
 TEAM_PLAYERS = 10  # the largest minute changes the team view lists (the backend sorts them)
 PERIOD_CHART = ("Q1", "Q2", "Q3", "Q4", "OT")
 SPLIT_FIELDS = ("games", "played", "starts", "minutes", "closed")
-STAT_KEYS = ("PTS", "REB", "AST", "3PM", "PRA", "FGA")
+#: Fields of a side's `stats` that are not box-score averages; every other key the backend sends is one.
+NOT_STATS = ("played", "minutes", "missing_logs")
 MIN_WITHOUT_GAMES = 3  # the backend's sample floor for a rotation split, stated beside every insufficient one
 
 
@@ -303,7 +304,10 @@ def _stats_text(label: str, split: dict[str, Any]) -> str:
     stats = split["stats"]
     if stats is None:
         return f"{label} no games played"
-    figures = ", ".join(f"{key} {stats[key]}" for key in STAT_KEYS)
+    # Every average the backend sends, in its order: the server relays the box score, it does not choose from it.
+    figures = ", ".join(
+        f"{key} {value}" for key, value in stats.items() if key not in NOT_STATS and value is not None
+    )
     missing = stats.get("missing_logs") or 0
     note = f"; {_games(missing)} played without a game log, left out" if missing else ""
     return f"{label} {figures}, {stats['minutes']} min, per game (played {stats['played']}){note}"
