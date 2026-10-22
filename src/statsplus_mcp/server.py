@@ -925,11 +925,27 @@ def build_server(
                 "played; `last_n` is ignored and `game` cannot be combined with it."
             ),
         ] = None,
+        game_logs: Annotated[
+            bool,
+            Field(
+                description="With `without`, for a script or card: also send each side's games (date, started, "
+                "minutes, box score) as the result's `_meta`. The answer's text is unchanged; leave it off to answer a "
+                "question."
+            ),
+        ] = False,
     ) -> CallToolResult:
         # Per-call: the backend computes the figures, nothing is cached here. Only the game view has a card.
         async def work() -> ToolOutput:
             return await rotation.run(
-                await api(), player, team, last_n, season, game=game, date=date, without=without
+                await api(),
+                player,
+                team,
+                last_n,
+                season,
+                game=game,
+                date=date,
+                without=without,
+                game_logs=game_logs,
             )
 
         return await call(
@@ -944,6 +960,7 @@ def build_server(
                 "game": game,
                 "date": date,
                 "without": without,
+                "game_logs": game_logs,
             },
             work=work,
         )

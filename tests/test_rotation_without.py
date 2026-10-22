@@ -564,3 +564,48 @@ async def test_the_served_description_and_reading_route_and_guide_the_stats_ques
         "when stats are stated, name the players whose production for the stat the user asked about moved "
         "most, each with his without and with figures and games played, and say missing logs when stated"
     ) in reading
+
+
+async def test_game_logs_asks_the_backend_and_sends_each_sides_games_as_meta_only(call):
+    body = load("rotation-without-player-ausar-thompson.json")
+    games = [
+        {"game_date": "2026-01-07", "started": True, "minutes": 26.0, "box": {"PTS": 20.0, "FG3A": 6.0}},
+        {"game_date": "2026-01-04", "started": False, "minutes": 0.0, "box": None},
+    ]
+    body["without"]["without"]["game_logs"] = games
+    body["without"]["with"]["game_logs"] = []
+    seen = []
+
+    def answer(request):
+        seen.append(request.url.params.get("game_logs"))
+        return httpx.Response(200, json=body)
+
+    via = FixtureTransport({"/games/rotation": answer})
+    plain = await call("get_rotation", {"player": "Ausar Thompson", "without": "Cade Cunningham"}, via=via)
+    asked = await call(
+        "get_rotation", {"player": "Ausar Thompson", "without": "Cade Cunningham", "game_logs": True}, via=via
+    )
+    assert seen == [None, "true"]
+    assert asked.meta["courtai/game_logs"] == {"without": games, "with": []}
+    assert text_of(asked) == text_of(plain)
+    assert "game_logs" not in str(asked.structured_content)
+    assert not (plain.meta or {}).get("courtai/game_logs")
+
+
+async def test_team_game_logs_are_keyed_by_teammate(call):
+    body = load("rotation-without-team-det.json")
+    for p in body["without"]["players"]:
+        p["without"]["game_logs"] = [
+            {"game_date": "2026-01-02", "started": False, "minutes": 10.0, "box": None}
+        ]
+    via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
+    result = await call(
+        "get_rotation", {"team": "DET", "without": "Cade Cunningham", "game_logs": True}, via=via
+    )
+    players = result.meta["courtai/game_logs"]["players"]
+    assert len(players) == len(body["without"]["players"])
+    first = body["without"]["players"][0]["name"]
+    assert players[first] == {
+        "without": [{"game_date": "2026-01-02", "started": False, "minutes": 10.0, "box": None}],
+        "with": [],
+    }
