@@ -310,7 +310,8 @@ def _stats_text(label: str, split: dict[str, Any]) -> str:
     )
     missing = stats.get("missing_logs") or 0
     note = f"; {_games(missing)} played without a game log, left out" if missing else ""
-    return f"{label} {figures}, {stats['minutes']} min, per game (played {stats['played']}){note}"
+    minutes = f", {stats['minutes']} min" if stats.get("minutes") is not None else ""
+    return f"{label} {figures}{minutes}, per game (played {stats['played']}){note}"
 
 
 DEFINITION = (

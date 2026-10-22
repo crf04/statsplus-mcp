@@ -505,6 +505,17 @@ async def test_every_stat_the_backend_sends_is_stated_in_its_order_and_a_null_on
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
+async def test_null_minutes_are_left_out_like_any_null_average(call):
+    body = load("rotation-without-player-ausar-thompson.json")
+    body["without"]["without"]["stats"] = {**stats(4, 34.2, 12.1, 8.0, 2.5, 0.3, 22.6, 9.0), "minutes": None}
+    body["without"]["with"]["stats"] = None
+    via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
+    result = await call("get_rotation", {"player": "Ausar Thompson", "without": "Cade Cunningham"}, via=via)
+    text = text_of(result)
+    assert "None" not in text
+    assert "without PTS 12.1, REB 8.0, AST 2.5, 3PM 0.3, PRA 22.6, FGA 9.0, per game (played 4)" in text
+
+
 async def test_an_older_backend_without_stats_keeps_todays_text(call):
     result = await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"})
     text = text_of(result)
