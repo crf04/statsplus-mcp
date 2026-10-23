@@ -32,6 +32,7 @@ from statsplus_mcp.tools.matchup_reading import (
     CORE_BASES,
     InjuryReport,
     active_bases,
+    base_season,
     components_by_base,
     diet_of,
     diet_slices,
@@ -47,6 +48,8 @@ from statsplus_mcp.tools.matchup_reading import (
     opponent_slices,
     season_score,
     soft_and_tough,
+    trailing_of,
+    trailing_words,
 )
 from statsplus_mcp.vocabulary import (
     BASE_LABELS,
@@ -262,6 +265,16 @@ async def _unscheduled(
     sections = (matchup.get("experience") or {}).get("sections") or {}
     if (sections.get("season_defense") or {}).get("context") == "completed_season":
         context["season_reading"] = "completed season"
+    trailing = trailing_of(matchup)
+    if trailing:
+        context["trailing"] = trailing_words(trailing)
+        diets = next((e["serving_season"] for e in trailing if e["family"] == "player_diets"), None)
+        served = {
+            "season_defense": (sections.get("season_defense") or {}).get("season"),
+            "last_15_defense": (sections.get("last_15_defense") or {}).get("season"),
+            "player_diets": diets,
+        }
+        context["input_seasons"] = {k: v for k, v in served.items() if v and v != raw.get("season")}
     limits = [*extra_limits, *matchup_limits(matchup), NOT_APPLICABLE]
     if not player:
         basis = (matchup.get("experience") or {}).get("participants_basis")
@@ -359,9 +372,11 @@ async def _catalog_player(api: StatsPlusAPI, name: str) -> tuple[str, list[str]]
     return ToolOutput(data, [line])
 
 
-def _as_of_words(as_of: dict[str, Any]) -> str:
+def _as_of_words(as_of: dict[str, Any], seasons: dict[str, str]) -> str:
+    """Each input's as-of date, and its season when it is not the Matchup's (a trailing family)."""
+
     def day(key: str) -> str:
-        return as_of.get(key) or "none"
+        return (as_of.get(key) or "none") + (f" ({seasons[key]} season)" if key in seasons else "")
 
     return (
         f"{as_of.get('season') or 'season not reported'} season (Season defense {day('season_defense')}, "
@@ -379,8 +394,11 @@ def _heading(d: dict[str, Any], subject: str) -> str:
     date = as_of.get("season_defense") or as_of.get("player_diets") or "an unreported date"
     completed = "completed " if d.get("season_reading") == "completed season" else ""
     season = f"the {completed}{as_of.get('season') or 'latest'} season"
+    if d.get("trailing"):
+        season += f", with {d['trailing']}"
     return (
-        f"{UNSCHEDULED_HEAD}, data as of {date}: {subject}, {completed}{_as_of_words(as_of)}. "
+        f"{UNSCHEDULED_HEAD}, data as of {date}: {subject}, "
+        f"{completed}{_as_of_words(as_of, d.get('input_seasons') or {})}. "
         f"{UNSCHEDULED_WORDING.format(season=season)}"
     )
 
@@ -490,6 +508,7 @@ def _player_output(
 ) -> ToolOutput:
     opponent = opponent_of(matchup, row.get("tricode"))
     bases = active_bases(matchup, row, opponent)
+    trailing = trailing_of(matchup)
     markets = []
     # Every market goes to the card, which switches between them; with `only_market` the text states
     # only that one (crf04/statsplus#143), so the answer stays short while the card stays whole.
@@ -511,7 +530,7 @@ def _player_output(
             "last15_agrees": last15_agrees,
             "components": components_by_base(season_window, bases),
             "drivers": _drivers(row, opponent, market, season_window, season, sheet_filters),
-            "bases": _market_bases(row, opponent, market, season_window, bases),
+            "bases": _market_bases(row, opponent, market, season_window, bases, trailing),
         }
         missing = season_window.get("missing_inputs") or []
         if missing:
@@ -670,6 +689,7 @@ def _market_bases(
     market: str,
     window: dict[str, Any],
     bases_in_use: tuple[tuple[str, str], ...] = CORE_BASES,
+    trailing: list[dict[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     """For each Base with a component in this market, the opponent's rank and % vs league in every slice
     of his Diet there, in the order `diet` lists them (crf04/statsplus-mcp#28). Traditional has no Diet:
@@ -710,6 +730,12 @@ def _market_bases(
         ]
         if slices:
             bases.append({"base": label, "slices": slices})
+    # A Base served from an earlier season says which (crf04/statsplus#304); the card badges it.
+    keys = {label: key for key, label in bases_in_use}
+    for b in bases:
+        season = base_season(trailing or [], keys[b["base"]])
+        if season:
+            b["season"] = season
     return bases
 
 
@@ -868,14 +894,15 @@ def _diet_lines(diet: list[dict[str, Any]]) -> list[str]:
 
 
 def _market_base_line(market: str, b: dict[str, Any], opponent: str | None) -> str:
+    base = f"{b['base']} ({b['season']} season)" if b.get("season") else b["base"]
     if b["base"] == "Traditional":
         t = b["slices"][0]
         return (
-            f"  {market} Traditional, {opponent}: {t['slice']} ranks {t['opponent_rank']}, "
+            f"  {market} {base}, {opponent}: {t['slice']} ranks {t['opponent_rank']}, "
             f"{t['vs_league']} vs league ({t['metric']})."
         )
     if b.get("unavailable"):
-        return f"  {market} {b['base']}, {opponent}: unavailable ({b['unavailable']})."
+        return f"  {market} {base}, {opponent}: unavailable ({b['unavailable']})."
     slices = [
         f"{s['slice']} no opponent row"
         if s["opponent_rank"] is None
@@ -884,11 +911,11 @@ def _market_base_line(market: str, b: dict[str, Any], opponent: str | None) -> s
     ]
     if b.get("diet_unavailable"):
         return (
-            f"  {market} {b['base']}, {opponent} by slice, Defense Sheet order "
+            f"  {market} {base}, {opponent} by slice, Defense Sheet order "
             f"({b['diet_unavailable']}): {'; '.join(slices)}."
         )
     diet = "his thin Diet (few rebounds per game)" if b.get("diet_thin") else "his Diet"
-    return f"  {market} {b['base']}, {opponent} by slice of {diet}: {'; '.join(slices)}."
+    return f"  {market} {base}, {opponent} by slice of {diet}: {'; '.join(slices)}."
 
 
 def _for_game(

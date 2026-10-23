@@ -186,6 +186,11 @@
     </div>`;
   }
 
+  // A Base served from an earlier season while its family trails (crf04/statsplus#304) names that season.
+  function seasonTag(base) {
+    return base && base.season ? ` · ${window.sp.esc(base.season)} season` : "";
+  }
+
   function butterfly(m, base, opp) {
     const { esc, minus, ordinal, SHORT, pct } = window.sp;
     const slices = joined(m, base);
@@ -205,7 +210,7 @@
         <div class="rb">${v == null ? "" : `<i style="${v >= 0 ? "left:50%" : "right:50%"};width:${w.toFixed(1)}%;background:${soft(v)}"></i>`}</div>
         <span class="t r"><span>${s.vs_league == null ? "–" : esc(minus(s.vs_league))}</span><span>${s.opponent_rank == null ? "" : ordinal(s.opponent_rank)}</span></span>`;
     }).join("");
-    return `<div class="sec"><span>${esc(base.base)} · ${esc(m.market)}</span><span class="rk ${comp && comp.value >= 0 ? "up" : "down"}">${comp ? pct(comp.value) : ""}</span></div>
+    return `<div class="sec"><span>${esc(base.base)} · ${esc(m.market)}${seasonTag(base)}</span><span class="rk ${comp && comp.value >= 0 ? "up" : "down"}">${comp ? pct(comp.value) : ""}</span></div>
       <div class="bf" aria-label="${esc(base.base)}: his Diet against what ${esc(opp)} allows">
         <span class="hd l">His Diet</span><span class="hd r">${esc(opp)} allows</span>${rows}</div>${note ? `<p class="sub">${esc(note)}</p>` : ""}`;
   }
@@ -219,7 +224,7 @@
     const allowed = /^(.*) allowed per 48$/.exec(t.metric);
     const what = allowed ? `${esc(opp)} allows ${esc(allowed[1])}` : `${esc(opp)}: ${esc(t.metric)}`;
     const vs = t.vs_league ? `, ${esc(minus(t.vs_league))} vs league per 48` : "";
-    return `<div class="sec"><span>Traditional · ${esc(m.market)}</span></div>
+    return `<div class="sec"><span>Traditional · ${esc(m.market)}${seasonTag(base)}</span></div>
       <div class="trad">${rankPill(t.opponent_rank)}<div><b>${what}</b> · ${ordinal(t.opponent_rank)} in the league${vs}</div><span class="rk ${comp.value >= 0 ? "up" : "down"}">${pct(comp.value)}</span></div>`;
   }
 
@@ -236,9 +241,12 @@
     const unscheduled = d.mode === "unscheduled";
     let meta;
     if (unscheduled) {
-      const asOf = d.as_of && (d.as_of.season_defense || d.as_of.player_diets);
+      const key = d.as_of && (d.as_of.season_defense ? "season_defense" : d.as_of.player_diets ? "player_diets" : null);
+      const asOf = key && d.as_of[key];
       const date = !asOf ? "an unreported date" : /^\d{4}-\d{2}-\d{2}$/.test(asOf) ? day(asOf) : asOf;
-      meta = `${esc(d.player.team || "team n/a")} vs <b>${esc(opp)}</b> · Unscheduled Matchup (no scheduled game) · data as of ${esc(date)}`;
+      // The date is that input's own: a trailing input's date says which season it is from.
+      const season = key && d.input_seasons && d.input_seasons[key] ? ` (${d.input_seasons[key]} season)` : "";
+      meta = `${esc(d.player.team || "team n/a")} vs <b>${esc(opp)}</b> · Unscheduled Matchup (no scheduled game) · data as of ${esc(date + season)}`;
     } else {
       const [away, home] = String(d.game.label).split(" @ ");
       const where = d.player.team === away ? `${esc(away)} @ <b>${esc(home)}</b>` : d.player.team === home ? `${esc(home)} vs <b>${esc(away)}</b>` : esc(d.game.label);
@@ -273,7 +281,7 @@
     const others = bases.filter((b) => b !== spatial);
     const trad = tradRow(m, opp);
     const left = spatial
-      ? `<div><div class="sec"><span>${esc(spatial.base)} · ${esc(m.market)}</span><span class="rk ${m.components[spatial.base] && m.components[spatial.base].value >= 0 ? "up" : "down"}">${m.components[spatial.base] ? pct(m.components[spatial.base].value) : ""}</span></div>
+      ? `<div><div class="sec"><span>${esc(spatial.base)} · ${esc(m.market)}${seasonTag(spatial)}</span><span class="rk ${m.components[spatial.base] && m.components[spatial.base].value >= 0 ? "up" : "down"}">${m.components[spatial.base] ? pct(m.components[spatial.base].value) : ""}</span></div>
           ${court(m, spatial, opp)}
           <div class="legend"><b>${esc(opp)} allows vs league</b><span>Less</span><span class="grad"></span><span>More</span></div>
           ${courtKey(m, spatial, opp)}</div>`

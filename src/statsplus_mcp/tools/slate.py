@@ -15,9 +15,12 @@ from statsplus_mcp.tools.matchup_reading import (
     driver_for,
     fallback_note,
     matchup_limits,
+    merge_trailing,
     opponent_of,
     season_score,
     season_window,
+    trailing_note,
+    trailing_of,
 )
 from statsplus_mcp.vocabulary import (
     BASES,
@@ -110,13 +113,17 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
     players: list[dict[str, Any]] = []
     excluded_thin = 0
     degraded = False
+    trailing: list[list[dict[str, str]]] = []
+    published = None
     for game, matchup in zip(games, matchups, strict=True):
         label = game_label(game)
         if isinstance(matchup, APIError):
             limits.append(f"Matchup for {label} unavailable ({matchup.code}).")
             degraded = True
             continue
-        for limit in matchup_limits(matchup):
+        trailing.append(trailing_of(matchup))
+        published = published or (matchup.get("as_of") or {}).get("season")
+        for limit in matchup_limits(matchup, season_note=False):
             if limit not in limits:
                 limits.append(limit)
         home = ((game.get("home_team") or {}).get("tricode")) or None
@@ -164,6 +171,12 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
         "excluded_thin": excluded_thin,
         "limits": limits,
     }
+    # One sentence for the whole Slate while any input trails (crf04/statsplus#304, decision 9): the
+    # Slate's own list (crf04/statsplus-backend#552), else, from a backend before it, its Matchups'.
+    listed = trailing_of(slate) if "trailing" in slate else merge_trailing(trailing)
+    note = trailing_note(listed, published)
+    if note:
+        data["season_note"] = note
     if generation is not None:
         data["matchup_generation"] = generation
     # The Slate's own block is carried as received; the footer renders from it and every game's
@@ -311,6 +324,8 @@ def _lines(d: dict[str, Any]) -> list[str]:
         + (f" ({games})." if d["games"] else f". {EMPTY_SLATE}"),
         f"Ranking: {d['ranking']}. Score window: {d['score_window']}. Opponent ranks: {d['rank_scale']}.",
     ]
+    if d.get("season_note"):
+        lines.append(d["season_note"])
     if d["top"]:
         lines.append(
             f"Top {len(d['top'])} players by {d['score_window']} points (PTS) Matchup Score, favourable only "

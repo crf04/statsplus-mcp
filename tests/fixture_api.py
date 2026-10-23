@@ -726,3 +726,54 @@ def strip_opening(text: str) -> str:
         if lines and lines[0].startswith("The user sees this answer's card"):
             lines = lines[1:]
     return "\n".join(lines)
+
+
+PUBLISHED_SEASON = "2026-27"
+PREVIOUS_SEASON = "2025-26"
+TRAILING_RULES = {
+    "player_diets": "every team has played 10 games",
+    "team_defense": "every team has played 10 games",
+    "synergy": "NBA has published the season and every team has played 10 games",
+}
+# The family that serves each Base's opponent rows (backend `serving_season.READINESS_RULES`).
+DEFENSE_FAMILY = {"play_types": "synergy"}
+
+
+def trailing(*families: str) -> list[dict[str, str]]:
+    """A `trailing` list, entries as the backend documents them (statsplus-backend 622a98b)."""
+
+    return [{"family": f, "serving_season": PREVIOUS_SEASON, "rule": TRAILING_RULES[f]} for f in families]
+
+
+def after_cutover(
+    matchup: dict[str, Any], *families: str, as_of: bool = True, published: str = PUBLISHED_SEASON
+) -> dict[str, Any]:
+    """`matchup` after an opening-week Season Cutover to 2026-27 with `families` still on 2025-26, in the
+    shape statsplus-backend documents at 622a98b (Trailing inputs; section and Base window `season` and
+    `window_games`) plus crf04/statsplus-backend#552's game-Matchup `as_of.season`. `as_of=False` is a
+    game Matchup from a backend before #552. `published="2025-26"` with no family is the same backend before
+    any cutover: the new fields present, nothing trailing. Every number is the fixture's own."""
+
+    out = deepcopy(matchup)
+    out["trailing"] = trailing(*families)
+    if as_of:
+        out["as_of"] = {**(out.get("as_of") or {}), "season": published}
+    seasons: dict[str, str] = {}
+    for base, windows in ((out.get("league") or {}).get("surface_availability") or {}).items():
+        family = DEFENSE_FAMILY.get(base, "team_defense")
+        for name, state in windows.items():
+            served = PREVIOUS_SEASON if name == "season" and family in families else published
+            available = state.get("status") == "available"
+            windows[name] = {**state, "season": served if available else None, "window_games": None}
+            if available:
+                seasons[name] = min(seasons.get(name, served), served)
+    sections = (out.get("experience") or {}).get("sections") or {}
+    for key, name in (("season_defense", "season"), ("last_15_defense", "last_15")):
+        if key in sections:
+            available = sections[key].get("status") == "available"
+            sections[key] = {
+                **sections[key],
+                "season": seasons.get(name) if available else None,
+                "window_games": None,
+            }
+    return out
