@@ -47,7 +47,7 @@ def test_matchup_rank_passes_the_backend_rank_through_with_30_allowing_the_most(
 def test_filter_enum_covers_exactly_the_backend_team_filters():
     assert {f.token for f in v.OPPONENT_FILTERS} == BACKEND_TEAM_FILTERS
     assert set(typing.get_args(v.FilterLabel)) == set(v.FILTER_BY_LABEL)
-    assert len(v.FILTER_BY_LABEL) == len(v.OPPONENT_FILTERS) + 26
+    assert len(v.FILTER_BY_LABEL) == len(v.OPPONENT_FILTERS) + 15
 
 
 SHEET_ROWS = {
