@@ -480,8 +480,8 @@ def trailing_words(trailing: list[dict[str, str]]) -> str:
 def base_season(matchup: dict[str, Any], trailing: list[dict[str, str]], base: str) -> str | None:
     """Which season each side of a Base is served from, in words, while either side trails: "2025-26
     season" when his Diet and the opponent's rows share it, else "2025-26 Diet, 2026-27 defense". A side
-    on the Published Season is named only when the Matchup names that season (crf04/statsplus-backend#552);
-    without it, only the trailing side is. The opponent's season is the Base's own Season window `season`
+    on the Published Season is named only when the Matchup (crf04/statsplus-backend#552) or the Base window
+    names that season; otherwise only the trailing side is. The opponent's season is the Base's own Season window `season`
     when the backend sends one, else its family's. None when nothing trails, so today's payloads read as
     before."""
 
@@ -497,6 +497,8 @@ def base_season(matchup: dict[str, Any], trailing: list[dict[str, str]], base: s
         # Without the Published Season, a window season is earlier exactly when a trailing family serves it.
         earlier = window["season"] != published if published else window["season"] in serving.values()
         defense = window["season"] if earlier else None
+        # A window on the Published Season names that season even from a backend that sends no `as_of`.
+        published = published or (None if earlier else window["season"])
     else:
         defense = serving.get(DEFENSE_FAMILY.get(base, "team_defense"))
     if base not in DIET_FAMILY:

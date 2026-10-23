@@ -342,7 +342,11 @@ async def test_an_unscheduled_matchup_with_nothing_trailing_reads_as_today(call)
             True,
             {"Shot types": "2025-26 Diet, 2026-27 defense", "Play types": None, "Traditional": None},
         ),
-        (("player_diets",), False, {"Shot types": "2025-26 Diet", "Play types": None, "Traditional": None}),
+        (
+            ("player_diets",),
+            False,
+            {"Shot types": "2025-26 Diet, 2026-27 defense", "Play types": None, "Traditional": None},
+        ),
         (
             ("team_defense",),
             True,
