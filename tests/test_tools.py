@@ -1586,7 +1586,7 @@ async def test_game_logs_send_a_sheet_row_straight_through(call, transport):
     assert "Filter row sheet:play_types:PRBallHandler:PTS (ranks PnR ball handler points" in text_of(result)
 
 
-# crf04/statsplus#311: the web app's 26 Defense Sheet Team Filters, label -> exact `sheet:` token.
+# crf04/statsplus#311: the web app's 15 Defense Sheet Team Filters, label -> exact `sheet:` token.
 SHEET_LABELS = {
     "Shot zone: Restricted Area Makes": "sheet:shot_zones:Restricted Area:FGM",
     "Shot zone: Restricted Area Attempts": "sheet:shot_zones:Restricted Area:FGA",
@@ -1602,18 +1602,7 @@ SHEET_LABELS = {
     "Shot type: Catch & Shoot 2PA": "sheet:shot_types:Catch and Shoot:FG2A",
     "Shot type: Pull-Up 2PA": "sheet:shot_types:Pullups:FG2A",
     "Shot type: Pull-Up 3PA": "sheet:shot_types:Pullups:FG3A",
-    "Shot type: Inside 10 ft Attempts": "sheet:shot_types:Less Than 10 ft:FG2A",
-    "Play type volume: Transition Possessions": "sheet:play_types:Transition:POSS",
-    "Play type volume: Isolation Possessions": "sheet:play_types:Isolation:POSS",
-    "Play type volume: P&R Ball-Handler Possessions": "sheet:play_types:PRBallHandler:POSS",
-    "Play type volume: P&R Roll-Man Possessions": "sheet:play_types:PRRollMan:POSS",
-    "Play type volume: Putbacks Possessions": "sheet:play_types:OffRebound:POSS",
-    "Play type volume: Spot-Up Possessions": "sheet:play_types:Spotup:POSS",
-    "Play type volume: Cuts Possessions": "sheet:play_types:Cut:POSS",
-    "Play type volume: Handoff Possessions": "sheet:play_types:Handoff:POSS",
-    "Play type volume: Off-Screen Possessions": "sheet:play_types:OffScreen:POSS",
-    "Play type volume: Miscellaneous Possessions": "sheet:play_types:Misc:POSS",
-    "Play type volume: Post-Up Possessions": "sheet:play_types:Postup:POSS",
+    "Shot type: Inside 10 ft 2PA": "sheet:shot_types:Less Than 10 ft:FG2A",
 }
 
 
@@ -1646,6 +1635,20 @@ async def test_a_shot_zone_label_filters_without_a_row(call, transport):
         }
     ]
     assert "Restricted Area Makes" in text_of(result) and "sheet:" not in text_of(result)
+
+
+async def test_play_type_volume_labels_are_no_longer_offered(call, transport):
+    from statsplus_mcp.vocabulary import FILTER_BY_LABEL
+
+    # Founder, 2026-10-23: the 11 sheet:play_types:<PlayType>:POSS labels were removed (crf04/statsplus#311).
+    arguments = {
+        "player": "Cade Cunningham",
+        "vs": [{"filter": "Play type volume: Isolation Possessions", "ranks": [21, 30]}],
+    }
+    result = await call("query_game_logs", arguments, sheet_filters=True)
+    assert result.is_error
+    assert "/api/games/game_logs" not in transport.paths()
+    assert not any("Possessions" in label for label in FILTER_BY_LABEL)
 
 
 async def test_sheet_labels_are_refused_while_sheet_filters_are_off(call, transport):

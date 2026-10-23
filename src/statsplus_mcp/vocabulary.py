@@ -114,20 +114,7 @@ _SHOT_TYPE_SHEET_FILTERS = (
     ("Catch and Shoot:FG2A", "Catch & Shoot 2PA"),
     ("Pullups:FG2A", "Pull-Up 2PA"),
     ("Pullups:FG3A", "Pull-Up 3PA"),
-    ("Less Than 10 ft:FG2A", "Inside 10 ft Attempts"),
-)
-_PLAY_TYPE_VOLUME_FILTERS = (
-    ("Transition", "Transition"),
-    ("Isolation", "Isolation"),
-    ("PRBallHandler", "P&R Ball-Handler"),
-    ("PRRollMan", "P&R Roll-Man"),
-    ("OffRebound", "Putbacks"),
-    ("Spotup", "Spot-Up"),
-    ("Cut", "Cuts"),
-    ("Handoff", "Handoff"),
-    ("OffScreen", "Off-Screen"),
-    ("Misc", "Miscellaneous"),
-    ("Postup", "Post-Up"),
+    ("Less Than 10 ft:FG2A", "Inside 10 ft 2PA"),
 )
 
 
@@ -139,10 +126,6 @@ def _sheet_filters() -> tuple[OpponentFilter, ...]:
             for stat, words in (("FGM", "Makes"), ("FGA", "Attempts"))
         ),
         *(("Shot type", "shot_types", key, name) for key, name in _SHOT_TYPE_SHEET_FILTERS),
-        *(
-            ("Play type volume", "play_types", f"{key}:POSS", f"{name} Possessions")
-            for key, name in _PLAY_TYPE_VOLUME_FILTERS
-        ),
     ]
     return tuple(
         OpponentFilter(
@@ -152,7 +135,7 @@ def _sheet_filters() -> tuple[OpponentFilter, ...]:
     )
 
 
-# The enum Claude picks from. Kept literal so the JSON schema lists every label; the last 26 are the
+# The enum Claude picks from. Kept literal so the JSON schema lists every label; the last 15 are the
 # Defense Sheet row filters (SHEET_LABEL_FILTERS).
 FilterLabel = Literal[
     "Traditional: Points allowed",
@@ -204,18 +187,7 @@ FilterLabel = Literal[
     "Shot type: Catch & Shoot 2PA",
     "Shot type: Pull-Up 2PA",
     "Shot type: Pull-Up 3PA",
-    "Shot type: Inside 10 ft Attempts",
-    "Play type volume: Transition Possessions",
-    "Play type volume: Isolation Possessions",
-    "Play type volume: P&R Ball-Handler Possessions",
-    "Play type volume: P&R Roll-Man Possessions",
-    "Play type volume: Putbacks Possessions",
-    "Play type volume: Spot-Up Possessions",
-    "Play type volume: Cuts Possessions",
-    "Play type volume: Handoff Possessions",
-    "Play type volume: Off-Screen Possessions",
-    "Play type volume: Miscellaneous Possessions",
-    "Play type volume: Post-Up Possessions",
+    "Shot type: Inside 10 ft 2PA",
 ]
 
 # ---------------------------------------------------------------------------
@@ -432,7 +404,7 @@ def row_metric(base: str, row_key: str, *, with_slice: bool = True) -> str:
 SHEET_LABEL_FILTERS: tuple[OpponentFilter, ...] = _sheet_filters()
 FILTER_BY_LABEL = {f.label: f for f in (*OPPONENT_FILTERS, *SHEET_LABEL_FILTERS)}
 FILTER_BY_TOKEN = {f.token: f for f in (*OPPONENT_FILTERS, *SHEET_LABEL_FILTERS)}
-SHEET_LABEL_WORDS = "the Shot zone and Play type volume labels and Shot type: " + ", ".join(
+SHEET_LABEL_WORDS = "the Shot zone labels and Shot type: " + ", ".join(
     f.label.removeprefix("Shot type: ") for f in SHEET_LABEL_FILTERS if f.category == "Shot type"
 )
 

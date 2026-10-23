@@ -137,7 +137,7 @@ ANSWER_SHAPE = (
 RANKS_SHEET = (
     f"Every opponent rank is on one scale: {RANK_SCALE}. To chain a Matchup driver into game logs, pass its "
     "`row`, or its readable `filter` when it carries one (shot-zone drivers do): the game logs then rank the "
-    "same metric as the Matchup. For a shot zone, play-type volume or other Defense Sheet row the user names "
+    "same metric as the Matchup. For a shot zone or other Defense Sheet row the user names "
     "(e.g. 'vs the top 10 Restricted Area makes allowed'), pass its query_game_logs label "
     "('Shot zone: Restricted Area Makes', ranks [21, 30]). Rebound types rows are the one exception: "
     "they have no game-log equivalent, so they always rank the closest metric, rebounds allowed per 48 "
