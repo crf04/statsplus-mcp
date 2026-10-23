@@ -329,8 +329,10 @@ STAT_WORDS = {
 _SHOT_TYPE_FILTERS: dict[tuple[str, str], str] = {
     ("Catch and Shoot", "FG3M"): "C&S 3s",
     ("Catch and Shoot", "FG3A"): "C&S 3A",
+    ("Catch and Shoot", "PTS"): "C&S PTS",
     ("Catch and Shoot", "FG2M"): "C&S PTS",
     ("Catch and Shoot", "FG2A"): "C&S PTS",
+    ("Pullups", "PTS"): "PU PTS",
     ("Pullups", "FG2M"): "PU 2s",
     ("Pullups", "FG3M"): "PU 3s",
     ("Pullups", "FG2A"): "PU 2s",
@@ -340,6 +342,8 @@ _SHOT_TYPE_EXACT = frozenset(
     {
         ("Catch and Shoot", "FG3M"),
         ("Catch and Shoot", "FG3A"),
+        ("Catch and Shoot", "PTS"),  # 2*FG2M + 3*FG3M per 48, the combined column behind "C&S points"
+        ("Pullups", "PTS"),
         ("Pullups", "FG2M"),
         ("Pullups", "FG3M"),
         ("Less Than 10 ft", "FG2M"),
@@ -423,8 +427,8 @@ def filter_for_row(base: str, slice_key: str, stat_key: str) -> RowFilter | None
 
     `exact` is True only when the filter ranks the same Season allowed-per-48
     metric the Sheet row ranks, so a team's rank matches (up to ties). Play
-    types rank points per possession, `C&S PTS` / `PU PTS` rank a points
-    composite, and shot zones have no named-token filter: those are nearest filters.
+    types rank points per possession, `Less Than 10 ft:PTS` has no points filter (the
+    named one ranks 2PT makes), and shot zones have no named-token filter: those are nearest filters.
     """
 
     if base == "play_types":
@@ -455,7 +459,8 @@ def filter_for_row(base: str, slice_key: str, stat_key: str) -> RowFilter | None
         return None
     if exact:
         return RowFilter(found.label, True)
-    with_slice = base in ("shot_zones", "assist_locations")
+    # A shot type's points row says its slice: "points" alone would read as the 2PT makes the filter ranks.
+    with_slice = base in ("shot_zones", "assist_locations") or (base == "shot_types" and stat_key == "PTS")
     row_key = slice_key if slice_key == stat_key else f"{slice_key}:{stat_key}"
     reason = (
         f"{found.label.split(': ', 1)[-1]} filter ranks {found.metric}; "
@@ -787,7 +792,7 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
 
 _SAMPLE_ROWS: dict[str, tuple[str, ...]] = {
     "play_types": ("PTS",),
-    "shot_types": ("FG2M", "FG2A", "FG3M", "FG3A"),
+    "shot_types": ("FG2M", "FG2A", "FG3M", "FG3A", "PTS"),
     "shot_zones": ("FGM", "FGA"),
 }
 

@@ -199,13 +199,35 @@ def _market_rows(opponent: dict[str, Any], base: str, market: str) -> list[dict[
     ]
 
 
+# The markets whose own stat row is `PTS`: points, and the points part of PA, PR and PRA.
+POINTS_MARKETS = frozenset({"PTS", "PA", "PR", "PRA"})
+
+
+def pick_slice_row(mine: list[dict[str, Any]], market: str) -> dict[str, Any] | None:
+    """The one row that reads a slice for a market, among that slice's market-tagged rows.
+
+    The market's own stat row (`PTS` for a points market) when the opponent has it: the web app
+    shows that row, and a shot type's 2P made or 3P made row says little about points. Otherwise
+    scored rows over `POSS`, then the one furthest from league average (crf04/statsplus#315).
+    """
+
+    if not mine:
+        return None
+    if market in POINTS_MARKETS:
+        own = [r for r in mine if split_row_key(r["key"])[1] == "PTS"]
+        if own:
+            return own[0]
+    mine = [r for r in mine if split_row_key(r["key"])[1] != "POSS"] or mine
+    return max(mine, key=lambda r: abs(r["season"]["percent_vs_league_average"]))
+
+
 def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, market: str) -> Driver | None:
     """The opponent's Defense Sheet row behind one component.
 
     The slice is the one holding the largest share of the player's own Diet in
     that Base (Traditional has no Diet, so its single matching row); within a
-    slice, the row that bears on the market and sits furthest from league
-    average. Pure selection over backend values.
+    slice, `pick_slice_row`'s row: the market's own points row when there is one, else
+    the row that bears on the market and sits furthest from league average. Pure selection over backend values.
     """
 
     rows = _market_rows(opponent, base, market)
@@ -220,9 +242,9 @@ def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, mark
         if not by_slice:
             return None
         top_slice = max({split_row_key(r["key"])[0] for r in by_slice}, key=lambda s: (shares[s], s))
-        rows = [r for r in by_slice if split_row_key(r["key"])[0] == top_slice]
+        rows = [r for r in _market_rows(opponent, base, market) if split_row_key(r["key"])[0] == top_slice]
         share = shares[top_slice]
-    row = max(rows, key=lambda r: abs(r["season"]["percent_vs_league_average"]))
+    row = pick_slice_row(rows, market)
     thin = (player.get("diet_thin") or {}).get(base) if base == "rebound_types" else None
     return Driver(base, row["key"], row["season"], share, thin)
 
@@ -268,10 +290,9 @@ def diet_of(player: dict[str, Any], bases: tuple[tuple[str, str], ...] = CORE_BA
     return diet
 
 
-def _slice_row(rows: list[dict[str, Any]], key: str) -> dict[str, Any] | None:
+def _slice_row(rows: list[dict[str, Any]], key: str, market: str) -> dict[str, Any] | None:
     mine = [r for r in rows if split_row_key(r["key"])[0] == key]
-    mine = [r for r in mine if split_row_key(r["key"])[1] != "POSS"] or mine
-    return max(mine, key=lambda r: abs(r["season"]["percent_vs_league_average"])) if mine else None
+    return pick_slice_row(mine, market)
 
 
 def opponent_slices(opponent: dict[str, Any] | None, base: str, market: str) -> list[dict[str, Any]]:
@@ -281,7 +302,7 @@ def opponent_slices(opponent: dict[str, Any] | None, base: str, market: str) -> 
     rows = _market_rows(opponent, base, market) if opponent else []
     out = []
     for key in SLICE_LABELS.get(base, {}):
-        row = _slice_row(rows, key)
+        row = _slice_row(rows, key, market)
         if row:
             out.append(
                 {
@@ -299,8 +320,8 @@ def diet_slices(
     """Every slice of the player's Diet in a Base, largest share first, against the opponent's row for it.
 
     The per-slice opponent row follows `driver_for`'s rule applied to one slice: among the opponent's
-    rows for that slice that bear on the market, scored rows over `POSS`, then the one furthest from
-    league average. A slice with no such row (or no opponent) has no rank and no % vs league.
+    rows for that slice that bear on the market, `pick_slice_row`'s choice: the points row for a
+    points market, else scored rows over `POSS`, then the one furthest from league average. A slice with no such row (or no opponent) has no rank and no % vs league.
     """
 
     rows = _market_rows(opponent, base, market) if opponent else []
@@ -308,7 +329,7 @@ def diet_slices(
     sds = diet_sds(player, base)
     slices = []
     for key in diet_order(player, base):
-        row = _slice_row(rows, key)
+        row = _slice_row(rows, key, market)
         slices.append(
             {
                 "slice": slice_label(base, key),

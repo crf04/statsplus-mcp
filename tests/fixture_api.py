@@ -777,3 +777,71 @@ def after_cutover(
                 "window_games": None,
             }
     return out
+
+
+# The `<slice>:PTS` shot-type rows crf04/statsplus#315 adds to `defense_sheet.shot_types`, as literal
+# Season cells on the opponent's rows: (rank, % vs league). The backend ranks them like `/api/teams/stats`'s
+# "C&S points" (1 = allows the fewest, 30 = the most), and the MCP passes the rank through.
+SHOT_TYPE_POINTS_CELLS: dict[str, tuple[int, float]] = {
+    "Catch and Shoot": (16, 0.6),
+    "Pullups": (28, 11.0),
+    "Less Than 10 ft": (12, -3.2),
+}
+# The same two C&S makes rows as the issue's example: 2P made +15% and 3P made -0.1%, both off the Points row.
+SHOT_TYPE_MAKES_CELLS: dict[str, tuple[int, float]] = {
+    "Catch and Shoot:FG2M": (25, 15.0),
+    "Catch and Shoot:FG3M": (15, -0.1),
+}
+
+
+def with_shot_type_points(matchup: dict[str, Any]) -> dict[str, Any]:
+    """`matchup` as a backend that ships crf04/statsplus#315 sends it: every team's and the league's
+    `defense_sheet.shot_types` gain one `<slice>:PTS` row per shot type (`markets` PTS, PA, PR, PRA;
+    value allowed per 48 = 2·FG2M + 3·FG3M), and CHA's Catch and Shoot makes rows read +15% (2P) and
+    -0.1% (3P). The cells are `SHOT_TYPE_POINTS_CELLS` and `SHOT_TYPE_MAKES_CELLS`."""
+
+    out = deepcopy(matchup)
+    for team in out["teams"]:
+        rows = team["defense_sheet"]["shot_types"]
+        by_key = {r["key"]: r for r in rows}
+        for slice_key, (rank, percent) in SHOT_TYPE_POINTS_CELLS.items():
+            made = [
+                by_key[f"{slice_key}:FG2M"]["season"]["allowed_per_48"],
+                by_key[f"{slice_key}:FG3M"]["season"]["allowed_per_48"],
+            ]
+            rows.append(
+                {
+                    "key": f"{slice_key}:PTS",
+                    "label": f"{slice_key} PTS",
+                    "markets": ["PTS", "PA", "PR", "PRA"],
+                    "season": {
+                        "allowed_per_48": round(2 * made[0] + 3 * made[1], 4),
+                        "percent_vs_league_average": percent,
+                        "sigma_deviation": round(percent / 8, 4),
+                        "rank": rank,
+                    },
+                    "last_15": None,
+                }
+            )
+        if team["tricode"] == "CHA":
+            for key, (rank, percent) in SHOT_TYPE_MAKES_CELLS.items():
+                by_key[key]["season"].update(
+                    percent_vs_league_average=percent, sigma_deviation=round(percent / 8, 4), rank=rank
+                )
+    league_rows = out["league"]["defense_sheet"]["shot_types"]
+    league = {r["key"]: r for r in league_rows}
+    for slice_key in SHOT_TYPE_POINTS_CELLS:
+        two, three = league[f"{slice_key}:FG2M"]["season"], league[f"{slice_key}:FG3M"]["season"]
+        league_rows.append(
+            {
+                "key": f"{slice_key}:PTS",
+                "season": {
+                    "average_allowed_per_48": round(
+                        2 * two["average_allowed_per_48"] + 3 * three["average_allowed_per_48"], 4
+                    ),
+                    "sigma": round(2 * two["sigma"] + 3 * three["sigma"], 4),
+                },
+                "last_15": None,
+            }
+        )
+    return out
