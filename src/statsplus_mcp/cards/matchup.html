@@ -186,9 +186,9 @@
     </div>`;
   }
 
-  // A Base served from an earlier season while its family trails (crf04/statsplus#304) names that season.
+  // A Base with a side served from an earlier season (crf04/statsplus#304) says which, in the tool's words.
   function seasonTag(base) {
-    return base && base.season ? ` · ${window.sp.esc(base.season)} season` : "";
+    return base && base.season ? ` · ${window.sp.esc(base.season)}` : "";
   }
 
   function butterfly(m, base, opp) {

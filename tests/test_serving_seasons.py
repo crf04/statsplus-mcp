@@ -181,7 +181,17 @@ async def test_a_completed_season_unscheduled_matchup_with_trailing_inputs_names
     mixed["experience"]["sections"]["season_defense"]["context"] = "completed_season"
     result = await call("get_matchup", UNSCHEDULED, via=served(unscheduled=mixed))
 
-    assert "the latest data" not in text_of(result)
+    assert "the latest data" not in text_of(result) and "completed" not in text_of(result)
+    assert (
+        strip_opening(text_of(result))
+        .splitlines()[0]
+        .startswith(
+            "Unscheduled Matchup (no scheduled game), data as of 2026-04-14: Cade Cunningham (DET) vs CHA, 2026-27 "
+            "season (Season defense 2026-04-14 (2025-26 season), Last 15 defense none, player Diets 2026-04-14). In "
+            "your answer, call this an Unscheduled Matchup and say its data is the 2026-27 season, with 2025-26 team "
+            "defense; "
+        )
+    )
     assert (
         "Limit: Scores use 2025-26 team defense until every team has played 10 games; every other input is "
         "2026-27."
@@ -274,11 +284,13 @@ async def test_the_footer_dates_prior_season_reads_under_their_own_season(call):
         "get_matchup", PLAYER, via=served({"0022501151": matchup}), clock=late_october.timestamp
     )
 
-    assert result.structured_content["data_as_of"][0] == (
+    footer = (
         "Data as of the 2026-10-27 per-36 rates, and the 2025-26 season's 2026-04-13 Diets, Season team "
         "defense, play-type defense, Season shot-zone defense, Season shot-type defense and Season "
         "assist-location defense."
     )
+    assert result.structured_content["data_as_of"][0] == footer
+    assert footer in text_of(result).splitlines()
 
 
 @needs_node
@@ -320,3 +332,46 @@ async def test_an_unscheduled_matchup_with_nothing_trailing_reads_as_today(call)
 
     assert text_of(new) == text_of(today)
     assert new.structured_content == today.structured_content
+
+
+@pytest.mark.parametrize(
+    ("families", "labels"),
+    [
+        (("player_diets",), {"Shot types": "2025-26 Diet", "Play types": None, "Traditional": None}),
+        (
+            ("team_defense",),
+            {"Shot types": "2025-26 defense", "Play types": None, "Traditional": "2025-26 defense"},
+        ),
+        (("synergy",), {"Shot types": None, "Play types": "2025-26 season", "Traditional": None}),
+        (
+            ("player_diets", "team_defense"),
+            {"Shot types": "2025-26 season", "Play types": None, "Traditional": "2025-26 defense"},
+        ),
+    ],
+)
+async def test_a_base_names_which_side_trails_his_diet_or_the_opponents_rows(call, families, labels):
+    """A Base's Diet and opponent rows switch with different families: each side is named on its own."""
+
+    for as_of in (True, False):
+        result = await call(
+            "get_matchup",
+            EVERY_MARKET,
+            via=served({"0022501151": after_cutover(stored(), *families, as_of=as_of)}),
+        )
+        reb = {b["base"]: b.get("season") for m in result.structured_content["markets"] for b in m["bases"]}
+        assert {base: reb[base] for base in labels} == labels
+        for base, label in labels.items():
+            assert (f" {base} ({label}), CHA" in text_of(result)) == bool(label)
+        assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_the_opponents_side_follows_the_bases_own_window_season(call):
+    """With the Published Season named, a Base window's own `season` decides the opponent's side: a Shot
+    types window already on 2026-27 is not labelled even while team defense trails elsewhere."""
+
+    mixed = after_cutover(stored(), "team_defense")
+    mixed["league"]["surface_availability"]["shot_types"]["season"]["season"] = "2026-27"
+    result = await call("get_matchup", PLAYER, via=served({"0022501151": mixed}))
+
+    assert "  PTS Shot types, CHA by slice of his Diet: " in text_of(result)
+    assert "  PTS Shot zones (2025-26 defense), CHA by slice of his Diet: " in text_of(result)

@@ -407,16 +407,22 @@ _REASON_WORDS = {
 
 # --- Serving Seasons (crf04/statsplus#304) ---------------------------------------------------------
 
-# Each family a Matchup's `trailing` can name, in the backend's order: its words, and the Bases whose
-# Diet or opponent rows it serves (backend `serving_season.READINESS_RULES`).
-TRAILING_FAMILIES: dict[str, tuple[str, frozenset[str]]] = {
-    "player_diets": ("Diets", frozenset({"shot_types", "shot_zones", "assist_locations", "rebound_types"})),
-    "team_defense": (
-        "team defense",
-        frozenset({"shot_types", "shot_zones", "assist_locations", "traditional", "rebound_types"}),
-    ),
-    "synergy": ("play types", frozenset({"play_types"})),
+# Each family a Matchup's `trailing` can name, in the backend's order, with its words.
+TRAILING_FAMILIES: dict[str, str] = {
+    "player_diets": "Diets",
+    "team_defense": "team defense",
+    "synergy": "play types",
 }
+# The family serving each Base's Diet (Traditional has none) and its opponent rows (backend
+# `serving_season.READINESS_RULES`).
+DIET_FAMILY = {
+    "shot_types": "player_diets",
+    "shot_zones": "player_diets",
+    "assist_locations": "player_diets",
+    "rebound_types": "player_diets",
+    "play_types": "synergy",
+}
+DEFENSE_FAMILY = {"play_types": "synergy"}  # every other Base: team_defense
 
 
 def trailing_of(matchup: dict[str, Any]) -> list[dict[str, str]]:
@@ -454,7 +460,7 @@ def trailing_note(trailing: list[dict[str, str]], published: str | None) -> str 
 
     groups: dict[tuple[str, str], list[str]] = {}
     for e in trailing:
-        groups.setdefault((e["serving_season"], e["rule"]), []).append(TRAILING_FAMILIES[e["family"]][0])
+        groups.setdefault((e["serving_season"], e["rule"]), []).append(TRAILING_FAMILIES[e["family"]])
     if not groups:
         return None
     clauses = [f"{season} {_and(words)} until {rule}" for (season, rule), words in groups.items()]
@@ -467,15 +473,32 @@ def trailing_words(trailing: list[dict[str, str]]) -> str:
 
     groups: dict[str, list[str]] = {}
     for e in trailing:
-        groups.setdefault(e["serving_season"], []).append(TRAILING_FAMILIES[e["family"]][0])
+        groups.setdefault(e["serving_season"], []).append(TRAILING_FAMILIES[e["family"]])
     return _and([f"{season} {_and(words)}" for season, words in groups.items()])
 
 
-def base_season(trailing: list[dict[str, str]], base: str) -> str | None:
-    """The earlier season a Base's Diet or opponent rows are served from, or None when neither trails."""
+def base_season(matchup: dict[str, Any], trailing: list[dict[str, str]], base: str) -> str | None:
+    """Which side of a Base is served from an earlier season, in words: "2025-26 season" when his Diet
+    and the opponent's rows both are, else "2025-26 Diet" or "2025-26 defense". The opponent's season
+    is the Base's own Season window `season` when the Matchup names its Published Season, else its
+    family's. None when nothing trails, so today's payloads read as before."""
 
-    seasons = [e["serving_season"] for e in trailing if base in TRAILING_FAMILIES[e["family"]][1]]
-    return min(seasons) if seasons else None
+    if not trailing:
+        return None
+    published = (matchup.get("as_of") or {}).get("season")
+    serving = {e["family"]: e["serving_season"] for e in trailing}
+    diet = serving.get(DIET_FAMILY.get(base, ""))
+    window = (
+        (((matchup.get("league") or {}).get("surface_availability") or {}).get(base) or {}).get("season")
+    ) or {}
+    if published and window.get("season"):
+        defense = window["season"] if window["season"] != published else None
+    else:
+        defense = serving.get(DEFENSE_FAMILY.get(base, "team_defense"))
+    if diet and diet == defense:
+        return f"{diet} season"
+    words = [f"{diet} Diet" if diet else "", f"{defense} defense" if defense else ""]
+    return ", ".join(w for w in words if w) or None
 
 
 def matchup_limits(matchup: dict[str, Any], *, season_note: bool = True) -> list[str]:

@@ -263,9 +263,10 @@ async def _unscheduled(
         k: raw.get(k) for k in ("season", "season_defense", "last_15_defense", "player_diets")
     }
     sections = (matchup.get("experience") or {}).get("sections") or {}
-    if (sections.get("season_defense") or {}).get("context") == "completed_season":
-        context["season_reading"] = "completed season"
     trailing = trailing_of(matchup)
+    # "Completed" describes one season; with an input trailing, the heading names each input's instead.
+    if (sections.get("season_defense") or {}).get("context") == "completed_season" and not trailing:
+        context["season_reading"] = "completed season"
     if trailing:
         context["trailing"] = trailing_words(trailing)
         diets = next((e["serving_season"] for e in trailing if e["family"] == "player_diets"), None)
@@ -509,6 +510,7 @@ def _player_output(
     opponent = opponent_of(matchup, row.get("tricode"))
     bases = active_bases(matchup, row, opponent)
     trailing = trailing_of(matchup)
+    seasons = {key: base_season(matchup, trailing, key) for key, _ in bases}
     markets = []
     # Every market goes to the card, which switches between them; with `only_market` the text states
     # only that one (crf04/statsplus#143), so the answer stays short while the card stays whole.
@@ -530,7 +532,7 @@ def _player_output(
             "last15_agrees": last15_agrees,
             "components": components_by_base(season_window, bases),
             "drivers": _drivers(row, opponent, market, season_window, season, sheet_filters),
-            "bases": _market_bases(row, opponent, market, season_window, bases, trailing),
+            "bases": _market_bases(row, opponent, market, season_window, bases, seasons),
         }
         missing = season_window.get("missing_inputs") or []
         if missing:
@@ -689,7 +691,7 @@ def _market_bases(
     market: str,
     window: dict[str, Any],
     bases_in_use: tuple[tuple[str, str], ...] = CORE_BASES,
-    trailing: list[dict[str, str]] | None = None,
+    seasons: dict[str, str | None] | None = None,
 ) -> list[dict[str, Any]]:
     """For each Base with a component in this market, the opponent's rank and % vs league in every slice
     of his Diet there, in the order `diet` lists them (crf04/statsplus-mcp#28). Traditional has no Diet:
@@ -730,10 +732,10 @@ def _market_bases(
         ]
         if slices:
             bases.append({"base": label, "slices": slices})
-    # A Base served from an earlier season says which (crf04/statsplus#304); the card badges it.
+    # A Base with a side served from an earlier season says which (crf04/statsplus#304); the card shows it.
     keys = {label: key for key, label in bases_in_use}
     for b in bases:
-        season = base_season(trailing or [], keys[b["base"]])
+        season = (seasons or {}).get(keys[b["base"]])
         if season:
             b["season"] = season
     return bases
@@ -894,7 +896,7 @@ def _diet_lines(diet: list[dict[str, Any]]) -> list[str]:
 
 
 def _market_base_line(market: str, b: dict[str, Any], opponent: str | None) -> str:
-    base = f"{b['base']} ({b['season']} season)" if b.get("season") else b["base"]
+    base = f"{b['base']} ({b['season']})" if b.get("season") else b["base"]
     if b["base"] == "Traditional":
         t = b["slices"][0]
         return (
