@@ -335,43 +335,67 @@ async def test_an_unscheduled_matchup_with_nothing_trailing_reads_as_today(call)
 
 
 @pytest.mark.parametrize(
-    ("families", "labels"),
+    ("families", "as_of", "labels"),
     [
-        (("player_diets",), {"Shot types": "2025-26 Diet", "Play types": None, "Traditional": None}),
+        (
+            ("player_diets",),
+            True,
+            {"Shot types": "2025-26 Diet, 2026-27 defense", "Play types": None, "Traditional": None},
+        ),
+        (("player_diets",), False, {"Shot types": "2025-26 Diet", "Play types": None, "Traditional": None}),
         (
             ("team_defense",),
+            True,
+            {
+                "Shot types": "2026-27 Diet, 2025-26 defense",
+                "Play types": None,
+                "Traditional": "2025-26 defense",
+            },
+        ),
+        (
+            ("team_defense",),
+            False,
             {"Shot types": "2025-26 defense", "Play types": None, "Traditional": "2025-26 defense"},
         ),
-        (("synergy",), {"Shot types": None, "Play types": "2025-26 season", "Traditional": None}),
+        (("synergy",), True, {"Shot types": None, "Play types": "2025-26 season", "Traditional": None}),
         (
             ("player_diets", "team_defense"),
+            False,
             {"Shot types": "2025-26 season", "Play types": None, "Traditional": "2025-26 defense"},
         ),
     ],
 )
-async def test_a_base_names_which_side_trails_his_diet_or_the_opponents_rows(call, families, labels):
-    """A Base's Diet and opponent rows switch with different families: each side is named on its own."""
+async def test_a_base_names_which_side_trails_his_diet_or_the_opponents_rows(call, families, as_of, labels):
+    """A Base's Diet and opponent rows switch with different families: each side is named on its own, the
+    side on the Published Season only when the Matchup names that season (crf04/statsplus-backend#552)."""
 
-    for as_of in (True, False):
-        result = await call(
-            "get_matchup",
-            EVERY_MARKET,
-            via=served({"0022501151": after_cutover(stored(), *families, as_of=as_of)}),
-        )
-        reb = {b["base"]: b.get("season") for m in result.structured_content["markets"] for b in m["bases"]}
-        assert {base: reb[base] for base in labels} == labels
-        for base, label in labels.items():
-            assert (f" {base} ({label}), CHA" in text_of(result)) == bool(label)
-        assert missing_from_text(result.structured_content, text_of(result)) == []
+    result = await call(
+        "get_matchup",
+        EVERY_MARKET,
+        via=served({"0022501151": after_cutover(stored(), *families, as_of=as_of)}),
+    )
+    seasons = {b["base"]: b.get("season") for m in result.structured_content["markets"] for b in m["bases"]}
+    assert {base: seasons[base] for base in labels} == labels
+    for base, label in labels.items():
+        assert (f" {base} ({label}), CHA" in text_of(result)) == bool(label)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+    # The card opens on PTS, whose Shot types and Play types sections it draws.
+    html = render_card("matchup", result.structured_content)
+    for base in ("Shot types", "Play types"):
+        tag = f" · {labels[base]}" if labels[base] else ""
+        assert f"<span>{base} · PTS{tag}</span>" in html
 
 
-async def test_the_opponents_side_follows_the_bases_own_window_season(call):
-    """With the Published Season named, a Base window's own `season` decides the opponent's side: a Shot
-    types window already on 2026-27 is not labelled even while team defense trails elsewhere."""
+@pytest.mark.parametrize("as_of", [True, False])
+async def test_the_opponents_side_follows_the_bases_own_window_season(call, as_of):
+    """A Base window's own `season` decides the opponent's side, with or without the Matchup's `as_of`: a
+    Shot types window already on 2026-27 is not labelled while team defense trails elsewhere."""
 
-    mixed = after_cutover(stored(), "team_defense")
+    mixed = after_cutover(stored(), "team_defense", as_of=as_of)
     mixed["league"]["surface_availability"]["shot_types"]["season"]["season"] = "2026-27"
     result = await call("get_matchup", PLAYER, via=served({"0022501151": mixed}))
 
     assert "  PTS Shot types, CHA by slice of his Diet: " in text_of(result)
-    assert "  PTS Shot zones (2025-26 defense), CHA by slice of his Diet: " in text_of(result)
+    zones = "2026-27 Diet, 2025-26 defense" if as_of else "2025-26 defense"
+    assert f"  PTS Shot zones ({zones}), CHA by slice of his Diet: " in text_of(result)

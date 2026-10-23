@@ -478,27 +478,35 @@ def trailing_words(trailing: list[dict[str, str]]) -> str:
 
 
 def base_season(matchup: dict[str, Any], trailing: list[dict[str, str]], base: str) -> str | None:
-    """Which side of a Base is served from an earlier season, in words: "2025-26 season" when his Diet
-    and the opponent's rows both are, else "2025-26 Diet" or "2025-26 defense". The opponent's season
-    is the Base's own Season window `season` when the Matchup names its Published Season, else its
-    family's. None when nothing trails, so today's payloads read as before."""
+    """Which season each side of a Base is served from, in words, while either side trails: "2025-26
+    season" when his Diet and the opponent's rows share it, else "2025-26 Diet, 2026-27 defense". A side
+    on the Published Season is named only when the Matchup names that season (crf04/statsplus-backend#552);
+    without it, only the trailing side is. The opponent's season is the Base's own Season window `season`
+    when the backend sends one, else its family's. None when nothing trails, so today's payloads read as
+    before."""
 
     if not trailing:
         return None
     published = (matchup.get("as_of") or {}).get("season")
     serving = {e["family"]: e["serving_season"] for e in trailing}
     diet = serving.get(DIET_FAMILY.get(base, ""))
-    window = (
-        (((matchup.get("league") or {}).get("surface_availability") or {}).get(base) or {}).get("season")
+    window = (((matchup.get("league") or {}).get("surface_availability") or {}).get(base) or {}).get(
+        "season"
     ) or {}
-    if published and window.get("season"):
-        defense = window["season"] if window["season"] != published else None
+    if window.get("season"):
+        # Without the Published Season, a window season is earlier exactly when a trailing family serves it.
+        earlier = window["season"] != published if published else window["season"] in serving.values()
+        defense = window["season"] if earlier else None
     else:
         defense = serving.get(DEFENSE_FAMILY.get(base, "team_defense"))
-    if diet and diet == defense:
+    if base not in DIET_FAMILY:
+        return f"{defense} defense" if defense else None
+    if not diet and not defense:
+        return None
+    if diet == defense:
         return f"{diet} season"
-    words = [f"{diet} Diet" if diet else "", f"{defense} defense" if defense else ""]
-    return ", ".join(w for w in words if w) or None
+    sides = [("Diet", diet or published), ("defense", defense or published)]
+    return ", ".join(f"{season} {side}" for side, season in sides if season)
 
 
 def matchup_limits(matchup: dict[str, Any], *, season_note: bool = True) -> list[str]:
