@@ -639,8 +639,9 @@ def _posted_line_lines(d: dict[str, Any]) -> list[str]:
 
 
 SLICE_LIMIT = (
-    "Each slice's opponent rank and % vs league come from its row for that market (scored rows over "
-    "possessions, then the furthest from league average); a slice with no such row has none."
+    "Each slice's opponent rank and % vs league come from its points row for a points market (PTS, PA, "
+    "PR, PRA), otherwise its row for that market (scored rows over possessions, then the furthest from "
+    "league average); a slice with no such row has none."
 )
 NO_BLEND_LIMIT = (
     "The backend sends no Blend for defensive markets (TOV, STL, BLK, STKS); their score is the "
