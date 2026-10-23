@@ -568,8 +568,10 @@ async def test_slate_with_sheet_filters_carries_the_exact_row(call):
         "filter_match": "exact",
     }
     assert _base(cade, "Shot zones")["driver"]["row"] == "sheet:shot_zones:Restricted Area:FGM"
+    assert _base(cade, "Shot zones")["driver"]["filter"] == "Shot zone: Restricted Area Makes"
     drivers = [b["driver"] for e in top for b in e["bases"]]
-    assert all("filter" not in d and d["filter_match"] == "exact" for d in drivers)
+    assert all(d["filter_match"] == "exact" for d in drivers)
+    assert all("filter" not in d for d in drivers if not d["row"].startswith("sheet:shot_zones:"))
     text = text_of(result)
     assert "nearest" not in text
     assert "Top slice PnR ball handler (37% of his Diet, +14% vs league), opponent ranks 26 in " in text
@@ -1582,6 +1584,130 @@ async def test_game_logs_send_a_sheet_row_straight_through(call, transport):
         "ranks": [1, 8],
     }
     assert "Filter row sheet:play_types:PRBallHandler:PTS (ranks PnR ball handler points" in text_of(result)
+
+
+# crf04/statsplus#311: the web app's 26 Defense Sheet Team Filters, label -> exact `sheet:` token.
+SHEET_LABELS = {
+    "Shot zone: Restricted Area Makes": "sheet:shot_zones:Restricted Area:FGM",
+    "Shot zone: Restricted Area Attempts": "sheet:shot_zones:Restricted Area:FGA",
+    "Shot zone: Paint (Non-RA) Makes": "sheet:shot_zones:In The Paint (Non-RA):FGM",
+    "Shot zone: Paint (Non-RA) Attempts": "sheet:shot_zones:In The Paint (Non-RA):FGA",
+    "Shot zone: Mid-Range Makes": "sheet:shot_zones:Mid-Range:FGM",
+    "Shot zone: Mid-Range Attempts": "sheet:shot_zones:Mid-Range:FGA",
+    "Shot zone: Corner 3 Makes": "sheet:shot_zones:Corner 3:FGM",
+    "Shot zone: Corner 3 Attempts": "sheet:shot_zones:Corner 3:FGA",
+    "Shot zone: Above the Break 3 Makes": "sheet:shot_zones:Above the Break 3:FGM",
+    "Shot zone: Above the Break 3 Attempts": "sheet:shot_zones:Above the Break 3:FGA",
+    "Shot type: Catch & Shoot 2s": "sheet:shot_types:Catch and Shoot:FG2M",
+    "Shot type: Catch & Shoot 2PA": "sheet:shot_types:Catch and Shoot:FG2A",
+    "Shot type: Pull-Up 2PA": "sheet:shot_types:Pullups:FG2A",
+    "Shot type: Pull-Up 3PA": "sheet:shot_types:Pullups:FG3A",
+    "Shot type: Inside 10 ft Attempts": "sheet:shot_types:Less Than 10 ft:FG2A",
+    "Play type volume: Transition Possessions": "sheet:play_types:Transition:POSS",
+    "Play type volume: Isolation Possessions": "sheet:play_types:Isolation:POSS",
+    "Play type volume: P&R Ball-Handler Possessions": "sheet:play_types:PRBallHandler:POSS",
+    "Play type volume: P&R Roll-Man Possessions": "sheet:play_types:PRRollMan:POSS",
+    "Play type volume: Putbacks Possessions": "sheet:play_types:OffRebound:POSS",
+    "Play type volume: Spot-Up Possessions": "sheet:play_types:Spotup:POSS",
+    "Play type volume: Cuts Possessions": "sheet:play_types:Cut:POSS",
+    "Play type volume: Handoff Possessions": "sheet:play_types:Handoff:POSS",
+    "Play type volume: Off-Screen Possessions": "sheet:play_types:OffScreen:POSS",
+    "Play type volume: Miscellaneous Possessions": "sheet:play_types:Misc:POSS",
+    "Play type volume: Post-Up Possessions": "sheet:play_types:Postup:POSS",
+}
+
+
+@pytest.mark.parametrize(("label", "token"), list(SHEET_LABELS.items()))
+async def test_game_logs_send_each_sheet_label_as_its_exact_token(call, transport, label, token):
+    arguments = {"player": "Cade Cunningham", "vs": [{"filter": label, "ranks": [21, 30]}]}
+    result = await call("query_game_logs", arguments, sheet_filters=True)
+    assert not result.is_error, text_of(result)
+    params = sent_params(transport)
+    assert [v for k, v in params if k == "teams_against[]"] == [token]
+    assert [v for k, v in params if k == "rank_filter[]"] == ["1,10"]
+
+
+async def test_a_shot_zone_label_filters_without_a_row(call, transport):
+    arguments = {
+        "player": "Cade Cunningham",
+        "vs": [{"filter": "Shot zone: Restricted Area Makes", "ranks": [21, 30]}],
+        "market": "REB",
+    }
+    result = await call("query_game_logs", arguments, sheet_filters=True)
+    assert [v for k, v in sent_params(transport) if k == "teams_against[]"] == [
+        "sheet:shot_zones:Restricted Area:FGM"
+    ]
+    assert result.structured_content["applied"]["filters"] == [
+        {
+            "filter": "Shot zone: Restricted Area Makes",
+            "metric": "Restricted area field goals made allowed per 48",
+            "words": "ranked 21–30 of 30 in allowing Restricted Area Makes (the 10 that allow the most)",
+            "ranks": [21, 30],
+        }
+    ]
+    assert "Restricted Area Makes" in text_of(result) and "sheet:" not in text_of(result)
+
+
+async def test_sheet_labels_are_refused_while_sheet_filters_are_off(call, transport):
+    arguments = {
+        "player": "Cade Cunningham",
+        "vs": [{"filter": "Shot zone: Restricted Area Makes", "ranks": [21, 30]}],
+    }
+    result = await call("query_game_logs", arguments, sheet_filters=False)
+    assert result.is_error
+    assert "not enabled" in text_of(result)
+    assert "/api/games/game_logs" not in transport.paths()
+
+
+def _shot_zone_drivers(data):
+    """Every dict in a result that chains on a shot-zone Defense Sheet row."""
+
+    if isinstance(data, dict):
+        if str(data.get("row", "")).startswith("sheet:shot_zones:"):
+            yield data
+        for value in data.values():
+            yield from _shot_zone_drivers(value)
+    elif isinstance(data, list):
+        for value in data:
+            yield from _shot_zone_drivers(value)
+
+
+async def test_a_matchup_shot_zone_driver_chains_through_its_readable_filter(call, transport):
+    result = await call("get_matchup", CALLS["get_matchup"], sheet_filters=True)
+    driver = next(
+        d
+        for d in _shot_zone_drivers(result.structured_content)
+        if d["row"] == "sheet:shot_zones:Restricted Area:FGM"
+    )
+    assert driver["filter"] == "Shot zone: Restricted Area Makes"
+    assert (
+        "exact filter: Shot zone: Restricted Area Makes or row sheet:shot_zones:Restricted Area:FGM"
+        in text_of(result)
+    )
+    arguments = {"player": "Cade Cunningham", "vs": [{"filter": driver["filter"], "ranks": [21, 30]}]}
+    await call("query_game_logs", arguments, sheet_filters=True)
+    assert [v for k, v in sent_params(transport) if k == "teams_against[]"] == [driver["row"]]
+
+
+async def test_vocabulary_and_instructions_name_the_sheet_labels(server_for, transport):
+    from statsplus_mcp.vocabulary import vocabulary_markdown
+
+    resource = vocabulary_markdown(sheet_filters=True)
+    for label in SHEET_LABELS:
+        assert f"- {label}: " in resource, label
+    assert (
+        "('Shot zone: Restricted Area Makes', ranks [21, 30])"
+        in server_for(transport, sheet_filters=True).instructions
+    )
+
+
+async def test_the_shot_zone_filters_are_described_by_setting(server_for, transport):
+    on = {t.name: t.description for t in await server_for(transport, sheet_filters=True).list_tools()}
+    off = {t.name: t.description for t in await server_for(transport, sheet_filters=False).list_tools()}
+    for tools in (on, off):
+        assert "Shot zones have only nearest filters" not in tools["query_game_logs"]
+    assert "'Shot zone: Restricted Area Makes' (no `row` needed)" in on["query_game_logs"]
+    assert "need Defense Sheet row filters, which this server has off" in off["query_game_logs"]
 
 
 @pytest.mark.parametrize(

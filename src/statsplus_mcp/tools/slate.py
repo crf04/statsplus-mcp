@@ -46,7 +46,10 @@ _DESCRIPTION = (
     "report is stored yet (name them with get_injuries). Cannot answer: picks, predictions or probabilities; "
     "posted lines the backend lacks; per-player detail (use get_matchup) or game logs (use query_game_logs)."
 )
-CHAIN_SHEET = "`row`, the exact reference to pass to query_game_logs' `vs` (same metric and scale)."
+CHAIN_SHEET = (
+    "`row`, the exact reference to pass to query_game_logs' `vs` (same metric and scale), and also a readable "
+    "`filter` that ranks the same row when it has one (e.g. 'Shot zone: Restricted Area Makes')."
+)
 CHAIN_NEAREST = (
     "the game-log filter to pass to query_game_logs, marked `exact` (same metric) or `nearest` (a different "
     "metric, reason given, so the same team can rank differently in the game logs)."

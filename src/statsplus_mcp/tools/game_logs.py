@@ -41,6 +41,8 @@ from statsplus_mcp.vocabulary import (
     FILTER_BY_LABEL,
     RANK_SCALE,
     RANK_TEAMS,
+    SHEET_LABEL_WORDS,
+    SHEET_PREFIX,
     FilterLabel,
     describe_ranks,
     describe_row_ranks,
@@ -92,15 +94,18 @@ _DESCRIPTION = (
     "ranks as of a past date (ranks are whole-season as of today); each game's opponent rank."
 )
 CHAIN_SHEET = (
-    "To chain from get_matchup or get_slate, pass the driver's `row` as {row, ranks}: it ranks exactly the "
-    "Matchup row's Season metric, on the same scale as the Matchup rank. Exception: a Rebound types row has no "
+    f"{SHEET_LABEL_WORDS[0].upper()}{SHEET_LABEL_WORDS[1:]} each rank one Defense Sheet row's Season allowed "
+    "per 48, e.g. 'Shot zone: Restricted Area Makes' (no `row` needed). To chain from get_matchup or "
+    "get_slate, pass the driver's `row` as {row, ranks}, or its `filter` when it carries one: either ranks "
+    "exactly the Matchup row's Season metric, on the same scale as the Matchup rank. Exception: a Rebound types row has no "
     "game-log equivalent, so it ranks the closest metric, rebounds allowed per 48 (OPP_REB), and the answer says so."
 )
 CHAIN_NEAREST = (
     "To chain from get_matchup or get_slate, pass the driver's `filter`. A driver marked `nearest` ranks a "
     "different metric than the Matchup row (for example, play types rank points per possession, not points "
-    "allowed per 48), so a team's rank here can differ from its Matchup rank: say so. Shot zones have only "
-    "nearest filters."
+    "allowed per 48), so a team's rank here can differ from its Matchup rank: say so. "
+    f"{SHEET_LABEL_WORDS[0].upper()}{SHEET_LABEL_WORDS[1:]} need Defense Sheet row filters, which this server "
+    "has off, so a shot-zone driver carries a nearest filter."
 )
 
 
@@ -184,7 +189,11 @@ RankRange = Annotated[
 class VsFilter(BaseModel):
     """One opponent filter: opponents ranked low..high (30 = allows the most) on `filter` or `row`."""
 
-    filter: FilterLabel | None = Field(default=None, description="A readable game-log filter label.")
+    filter: FilterLabel | None = Field(
+        default=None,
+        description="A readable game-log filter label, e.g. 'Shot zone: Restricted Area Makes' for "
+        "opponents by Restricted Area makes allowed.",
+    )
     row: str | None = Field(
         default=None,
         description="A Defense Sheet row reference 'sheet:<base>:<row key>', exactly as a get_matchup or "
@@ -355,10 +364,14 @@ def _plan(
     line_day = line_day or slate_day
     if start and end and start > end:
         return _error("from_date must not be after to_date.", "from_date")
-    if not sheet_filters and any(item.row for item in vs or []):
+    if not sheet_filters and any(
+        item.row or FILTER_BY_LABEL[item.filter].token.startswith(SHEET_PREFIX)  # type: ignore[index]
+        for item in vs or []
+    ):
         return _error(
-            "Defense Sheet row filters (sheet:...) are not enabled on this server. Pass the driver's readable "
-            "`filter` label instead; get_matchup marks whether it is exact or the nearest filter.",
+            "Defense Sheet row filters (sheet:...) are not enabled on this server, so neither a `row` nor "
+            f"{SHEET_LABEL_WORDS} works. Pass the driver's readable `filter` "
+            "label instead; get_matchup marks whether it is exact or the nearest filter.",
             "vs",
         )
     chart = market if market in MARKET_COLUMNS else "PTS"

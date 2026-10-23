@@ -94,8 +94,9 @@ _DESCRIPTION = (
     "never against a Matchup Score."
 )
 CHAIN_SHEET = (
-    "the row reference `row` (sheet:<base>:<row key>). Pass `row` straight to query_game_logs' `vs` to rank "
-    "the game logs on exactly the same metric and scale as this Matchup rank. Exception: a Rebound types "
+    "the row reference `row` (sheet:<base>:<row key>), and also a readable `filter` when the row has one "
+    "(e.g. a shot-zone row: 'Shot zone: Restricted Area Makes'). Pass either straight to query_game_logs' "
+    "`vs` to rank the game logs on exactly the same metric and scale as this Matchup rank. Exception: a Rebound types "
     "driver carries the closest filter (Traditional: Rebounds allowed, OPP_REB) instead of a `row`, because it "
     "has no game-log equivalent."
 )
