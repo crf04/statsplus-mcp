@@ -126,3 +126,13 @@ def test_opponent_slices_and_diet_slices_pick_the_points_row_directly():
     assert diet_slices(player, cha, "shot_types", "PR") == [
         {"slice": "Catch & shoot", "share": "50%", "sd": None, "opponent_rank": 16, "vs_league": "+0.6%"}
     ]
+    # A competing PR-tagged row further from league average must not displace the Points row.
+    far = {
+        "key": "Catch and Shoot:FG2M",
+        "markets": ["PR"],
+        "season": {"rank": 29, "percent_vs_league_average": 30.0},
+    }
+    cha["defense_sheet"]["shot_types"].append(far)
+    assert diet_slices(player, cha, "shot_types", "PR") == [
+        {"slice": "Catch & shoot", "share": "50%", "sd": None, "opponent_rank": 16, "vs_league": "+0.6%"}
+    ]
