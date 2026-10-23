@@ -52,7 +52,7 @@ def test_filter_enum_covers_exactly_the_backend_team_filters():
 
 SHEET_ROWS = {
     "play_types": ("PTS", "POSS"),
-    "shot_types": ("FG2M", "FG2A", "FG3M", "FG3A"),
+    "shot_types": ("FG2M", "FG2A", "FG3M", "FG3A", "PTS"),
     "shot_zones": ("FGM", "FGA"),
 }
 
@@ -76,6 +76,9 @@ def test_every_matchup_row_maps_to_a_real_filter_label():
         ("shot_types", "Pullups", "FG2M", "Shot type: Pull-up 2s"),
         ("shot_types", "Pullups", "FG3M", "Shot type: Pull-up 3s"),
         ("shot_types", "Less Than 10 ft", "FG2M", "Shot type: Less Than 10 ft"),
+        # The :PTS rows (crf04/statsplus#315) are the combined 2*FG2M + 3*FG3M per 48 the points filters rank.
+        ("shot_types", "Catch and Shoot", "PTS", "Shot type: Catch & shoot points"),
+        ("shot_types", "Pullups", "PTS", "Shot type: Pull-up points"),
     ],
 )
 def test_a_filter_is_exact_only_when_it_ranks_the_rows_own_metric(base, slice_key, stat, label):
@@ -124,6 +127,14 @@ def test_a_filter_is_exact_only_when_it_ranks_the_rows_own_metric(base, slice_ke
             "the Matchup ranked 3PT makes allowed per 48",
         ),
         (
+            "shot_types",
+            "Less Than 10 ft",
+            "PTS",
+            "Shot type: Less Than 10 ft",
+            "Less Than 10 ft filter ranks 2PT makes allowed per 48; "
+            "the Matchup ranked Less Than 10 ft points allowed per 48",
+        ),
+        (
             "shot_zones",
             "Restricted Area",
             "FGM",
@@ -143,6 +154,17 @@ def test_a_filter_is_exact_only_when_it_ranks_the_rows_own_metric(base, slice_ke
 )
 def test_a_nearest_filter_says_which_metric_it_ranks_instead(base, slice_key, stat, label, reason):
     assert v.filter_for_row(base, slice_key, stat) == v.RowFilter(label, exact=False, reason=reason)
+
+
+def test_a_shot_type_points_row_chains_to_its_points_filter_or_its_sheet_row():
+    assert v.chain_filter("shot_types", "Catch and Shoot:PTS", sheet_filters=False) == {
+        "filter": "Shot type: Catch & shoot points",
+        "filter_match": "exact",
+    }
+    assert v.chain_filter("shot_types", "Less Than 10 ft:PTS", sheet_filters=True) == {
+        "row": "sheet:shot_types:Less Than 10 ft:PTS",
+        "filter_match": "exact",
+    }
 
 
 def test_chaining_uses_the_exact_sheet_row_when_row_filters_are_on():

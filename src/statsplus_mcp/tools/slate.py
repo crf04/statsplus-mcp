@@ -155,8 +155,8 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
         "(PTS) Matchup Score; a score of exactly 0 is in neither; other markets are not ranked on the Slate "
         "(use get_matchup).",
         "A low-confidence score is excluded from the ranking.",
-        "Each slice's opponent rank and % vs league come from its points row (scored rows over possessions, "
-        "then the furthest from league average); a slice with no such row has none.",
+        "Each slice's opponent rank and % vs league come from its points row (without one, scored rows over "
+        "possessions, then the furthest from league average); a slice with no such row has none.",
         SHEET_LIMIT if sheet_filters else NEAREST_LIMIT,
     ]
     blocks = [None if isinstance(m, APIError) else block_of(m) for m in matchups]
