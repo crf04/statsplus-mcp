@@ -1659,14 +1659,46 @@ async def test_sheet_labels_are_refused_while_sheet_filters_are_off(call, transp
     assert "/api/games/game_logs" not in transport.paths()
 
 
+def _shot_zone_drivers(data):
+    """Every dict in a result that chains on a shot-zone Defense Sheet row."""
+
+    if isinstance(data, dict):
+        if str(data.get("row", "")).startswith("sheet:shot_zones:"):
+            yield data
+        for value in data.values():
+            yield from _shot_zone_drivers(value)
+    elif isinstance(data, list):
+        for value in data:
+            yield from _shot_zone_drivers(value)
+
+
 async def test_a_matchup_shot_zone_driver_chains_through_its_readable_filter(call, transport):
-    slate = (await call("get_slate", {"date": DATE}, sheet_filters=True)).structured_content
-    driver = _base(slate["top"][0], "Shot zones")["driver"]
+    result = await call("get_matchup", CALLS["get_matchup"], sheet_filters=True)
+    driver = next(
+        d
+        for d in _shot_zone_drivers(result.structured_content)
+        if d["row"] == "sheet:shot_zones:Restricted Area:FGM"
+    )
     assert driver["filter"] == "Shot zone: Restricted Area Makes"
-    assert driver["row"] == "sheet:shot_zones:Restricted Area:FGM"
+    assert (
+        "exact filter: Shot zone: Restricted Area Makes or row sheet:shot_zones:Restricted Area:FGM"
+        in text_of(result)
+    )
     arguments = {"player": "Cade Cunningham", "vs": [{"filter": driver["filter"], "ranks": [21, 30]}]}
     await call("query_game_logs", arguments, sheet_filters=True)
     assert [v for k, v in sent_params(transport) if k == "teams_against[]"] == [driver["row"]]
+
+
+async def test_vocabulary_and_instructions_name_the_sheet_labels(server_for, transport):
+    from statsplus_mcp.vocabulary import vocabulary_markdown
+
+    resource = vocabulary_markdown(sheet_filters=True)
+    for label in SHEET_LABELS:
+        assert f"- {label}: " in resource, label
+    assert (
+        "('Shot zone: Restricted Area Makes', ranks [21, 30])"
+        in server_for(transport, sheet_filters=True).instructions
+    )
 
 
 async def test_the_shot_zone_filters_are_described_by_setting(server_for, transport):
