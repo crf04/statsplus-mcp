@@ -82,7 +82,10 @@ simpler; ask for one only when a number would otherwise be wrong.
   Words describe amounts, never quality.
 - **Exact or nearest filter.** A Matchup or Slate driver chains into
   `query_game_logs`. With `STATSPLUS_SHEET_FILTERS=1` it carries its exact Defense
-  Sheet row reference `sheet:<base>:<row key>` (crf04/statsplus-backend#308). While
+  Sheet row reference `sheet:<base>:<row key>` (crf04/statsplus-backend#308), plus
+  its readable `filter` when the row is one of the web app's 26 Defense Sheet Team
+  Filters (`vocabulary.SHEET_LABEL_FILTERS`, crf04/statsplus#311), which
+  `query_game_logs` sends as that exact token. Those labels need the setting too. While
   that setting is off, it carries the readable-label filter, marked `exact` only
   when that filter ranks the row's own Season per-48 metric, and otherwise
   `nearest` with the reason in words (`vocabulary.filter_for_row`). Never call a

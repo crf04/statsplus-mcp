@@ -98,10 +98,62 @@ def _filters() -> tuple[OpponentFilter, ...]:
 
 
 OPPONENT_FILTERS: tuple[OpponentFilter, ...] = _filters()
-FILTER_BY_LABEL = {f.label: f for f in OPPONENT_FILTERS}
-FILTER_BY_TOKEN = {f.token: f for f in OPPONENT_FILTERS}
 
-# The enum Claude picks from. Kept literal so the JSON schema lists every label.
+# The Defense Sheet rows the web app's Team Filter offers by name (crf04/statsplus#311): each label sends
+# its exact `sheet:` reference, so it ranks the row's Season allowed per 48 like a chained `row`. The
+# labels after the category are the web app's.
+_SHOT_ZONE_FILTERS = (
+    ("Restricted Area", "Restricted Area"),
+    ("In The Paint (Non-RA)", "Paint (Non-RA)"),
+    ("Mid-Range", "Mid-Range"),
+    ("Corner 3", "Corner 3"),
+    ("Above the Break 3", "Above the Break 3"),
+)
+_SHOT_TYPE_SHEET_FILTERS = (
+    ("Catch and Shoot:FG2M", "Catch & Shoot 2s"),
+    ("Catch and Shoot:FG2A", "Catch & Shoot 2PA"),
+    ("Pullups:FG2A", "Pull-Up 2PA"),
+    ("Pullups:FG3A", "Pull-Up 3PA"),
+    ("Less Than 10 ft:FG2A", "Inside 10 ft Attempts"),
+)
+_PLAY_TYPE_VOLUME_FILTERS = (
+    ("Transition", "Transition"),
+    ("Isolation", "Isolation"),
+    ("PRBallHandler", "P&R Ball-Handler"),
+    ("PRRollMan", "P&R Roll-Man"),
+    ("OffRebound", "Putbacks"),
+    ("Spotup", "Spot-Up"),
+    ("Cut", "Cuts"),
+    ("Handoff", "Handoff"),
+    ("OffScreen", "Off-Screen"),
+    ("Misc", "Miscellaneous"),
+    ("Postup", "Post-Up"),
+)
+
+
+def _sheet_filters() -> tuple[OpponentFilter, ...]:
+    rows = [
+        *(
+            ("Shot zone", "shot_zones", f"{zone}:{stat}", f"{name} {words}")
+            for zone, name in _SHOT_ZONE_FILTERS
+            for stat, words in (("FGM", "Makes"), ("FGA", "Attempts"))
+        ),
+        *(("Shot type", "shot_types", key, name) for key, name in _SHOT_TYPE_SHEET_FILTERS),
+        *(
+            ("Play type volume", "play_types", f"{key}:POSS", f"{name} Possessions")
+            for key, name in _PLAY_TYPE_VOLUME_FILTERS
+        ),
+    ]
+    return tuple(
+        OpponentFilter(
+            f"{category}: {name}", sheet_reference(base, row_key), category, row_metric(base, row_key)
+        )
+        for category, base, row_key, name in rows
+    )
+
+
+# The enum Claude picks from. Kept literal so the JSON schema lists every label; the last 26 are the
+# Defense Sheet row filters (SHEET_LABEL_FILTERS).
 FilterLabel = Literal[
     "Traditional: Points allowed",
     "Traditional: Rebounds allowed",
@@ -138,6 +190,32 @@ FilterLabel = Literal[
     "Assist location: Corner 3",
     "Assist location: Short mid-range",
     "Assist location: Long mid-range",
+    "Shot zone: Restricted Area Makes",
+    "Shot zone: Restricted Area Attempts",
+    "Shot zone: Paint (Non-RA) Makes",
+    "Shot zone: Paint (Non-RA) Attempts",
+    "Shot zone: Mid-Range Makes",
+    "Shot zone: Mid-Range Attempts",
+    "Shot zone: Corner 3 Makes",
+    "Shot zone: Corner 3 Attempts",
+    "Shot zone: Above the Break 3 Makes",
+    "Shot zone: Above the Break 3 Attempts",
+    "Shot type: Catch & Shoot 2s",
+    "Shot type: Catch & Shoot 2PA",
+    "Shot type: Pull-Up 2PA",
+    "Shot type: Pull-Up 3PA",
+    "Shot type: Inside 10 ft Attempts",
+    "Play type volume: Transition Possessions",
+    "Play type volume: Isolation Possessions",
+    "Play type volume: P&R Ball-Handler Possessions",
+    "Play type volume: P&R Roll-Man Possessions",
+    "Play type volume: Putbacks Possessions",
+    "Play type volume: Spot-Up Possessions",
+    "Play type volume: Cuts Possessions",
+    "Play type volume: Handoff Possessions",
+    "Play type volume: Off-Screen Possessions",
+    "Play type volume: Miscellaneous Possessions",
+    "Play type volume: Post-Up Possessions",
 ]
 
 # ---------------------------------------------------------------------------
@@ -248,8 +326,8 @@ StatColumn = Literal[
     "FG%", "3P%", "TS%", "PTS/FGA",
 ]  # fmt: skip
 
-# Shot zones have no readable-label game-log filter (crf04/statsplus#78 known
-# gap). Without Defense Sheet row filters these are the nearest filters.
+# Shot zones have no named-token game-log filter, only Defense Sheet row filters (crf04/statsplus#311).
+# Without Defense Sheet row filters these are the nearest filters.
 SHOT_ZONE_FALLBACKS: dict[str, str] = {
     "Restricted Area": "Shot type: Less Than 10 ft",
     "In The Paint (Non-RA)": "Shot type: Less Than 10 ft",
@@ -350,6 +428,15 @@ def row_metric(base: str, row_key: str, *, with_slice: bool = True) -> str:
     return f"{name} {stat} allowed per 48" if with_slice else f"{stat} allowed per 48"
 
 
+# The named-token filters, then the Defense Sheet row filters, which need STATSPLUS_SHEET_FILTERS.
+SHEET_LABEL_FILTERS: tuple[OpponentFilter, ...] = _sheet_filters()
+FILTER_BY_LABEL = {f.label: f for f in (*OPPONENT_FILTERS, *SHEET_LABEL_FILTERS)}
+FILTER_BY_TOKEN = {f.token: f for f in (*OPPONENT_FILTERS, *SHEET_LABEL_FILTERS)}
+SHEET_LABEL_WORDS = "the Shot zone and Play type volume labels and Shot type: " + ", ".join(
+    f.label.removeprefix("Shot type: ") for f in SHEET_LABEL_FILTERS if f.category == "Shot type"
+)
+
+
 @dataclass(frozen=True)
 class RowFilter:
     """The readable-label game-log filter nearest to one Matchup Defense Sheet row."""
@@ -365,7 +452,7 @@ def filter_for_row(base: str, slice_key: str, stat_key: str) -> RowFilter | None
     `exact` is True only when the filter ranks the same Season allowed-per-48
     metric the Sheet row ranks, so a team's rank matches (up to ties). Play
     types rank points per possession, `C&S PTS` / `PU PTS` rank a points
-    composite, and shot zones have no filter: those are nearest filters.
+    composite, and shot zones have no named-token filter: those are nearest filters.
     """
 
     if base == "play_types":
@@ -408,13 +495,17 @@ def filter_for_row(base: str, slice_key: str, stat_key: str) -> RowFilter | None
 def chain_filter(base: str, row_key: str, *, sheet_filters: bool) -> dict[str, Any]:
     """What `query_game_logs` should be given to chain on one Defense Sheet row.
 
-    With Defense Sheet row filters on, the exact `sheet:` reference; otherwise
+    With Defense Sheet row filters on, the exact `sheet:` reference, plus its readable label when it has
+    one; otherwise
     the nearest readable-label filter, marked `exact` or `nearest` with the
     reason in words.
     """
 
     if sheet_filters and base != "rebound_types":
-        return {"row": sheet_reference(base, row_key), "filter_match": "exact"}
+        row = sheet_reference(base, row_key)
+        labelled = FILTER_BY_TOKEN.get(row)
+        # A row the web app's Team Filter names (crf04/statsplus#311) also carries that label: both rank it.
+        return {"row": row, **({"filter": labelled.label} if labelled else {}), "filter_match": "exact"}
     slice_key, stat_key = split_row_key(row_key)
     found = filter_for_row(base, slice_key, stat_key)
     if found is None:
@@ -428,6 +519,8 @@ def chain_filter(base: str, row_key: str, *, sheet_filters: bool) -> dict[str, A
 def chain_text(chain: dict[str, Any]) -> str:
     """The words for `chain_filter`'s result, stating every field it carries."""
 
+    if "row" in chain and "filter" in chain:
+        return f"exact filter: {chain['filter']} or row {chain['row']} (ranks the same Season metric)"
     if "row" in chain:
         return f"exact filter: row {chain['row']} (ranks the same Season metric)"
     if chain.get("filter") is None:
@@ -687,6 +780,11 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         "",
         *(f"- {f.label}: {f.metric}" for f in OPPONENT_FILTERS),
         "",
+        "Defense Sheet row labels: each ranks its row's Season allowed per 48, like a chained `row`"
+        + ("." if sheet_filters else ", and needs Defense Sheet row filters, which are off on this server."),
+        "",
+        *(f"- {f.label}: {f.metric}" for f in SHEET_LABEL_FILTERS),
+        "",
         "## Other game-log filters",
         "",
         "query_game_logs also takes these, alongside `vs`; a game must satisfy all of them:",
@@ -730,7 +828,9 @@ def _chaining_section(sheet_filters: bool) -> list[str]:
             "Every driver from get_matchup and get_slate carries `row`, the exact Defense Sheet row reference"
             " `sheet:<base>:<row key>`. Pass it to query_game_logs as `vs: [{row, ranks: [low, high]}]`: the"
             " game logs then rank the 30 opponents by that row's Season allowed per 48, the same metric and"
-            " the same 1-30 scale as the Matchup rank (ties aside). This also covers shot zones.",
+            " the same 1-30 scale as the Matchup rank (ties aside). A driver on a row with a readable label"
+            " (shot-zone makes and attempts, play-type possessions and five shot-type rows) also carries that"
+            " `filter`, which ranks the same row: pass either.",
             "",
             "Rebound types rows are the one exception: they have no game-log equivalent, so they always rank the closest metric, rebounds allowed per 48 (Traditional: Rebounds allowed, OPP_REB), and the answer says so.",
         ]
@@ -757,7 +857,7 @@ def _chaining_section(sheet_filters: bool) -> list[str]:
                 lines.append(f"| {base_label} | {row_metric(base, row_key)} | {found.label} | {match} |")
     lines += [
         "",
-        "Shot-zone fallbacks (shot zones have no readable-label filter):",
+        "Shot-zone fallbacks (the Shot zone labels need Defense Sheet row filters):",
         "",
         *(f"- {slice_label('shot_zones', zone)} -> {label}" for zone, label in SHOT_ZONE_FALLBACKS.items()),
     ]

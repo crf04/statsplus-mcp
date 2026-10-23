@@ -392,7 +392,8 @@ def test_the_server_instructions_state_the_rebound_types_exception_when_sheet_fi
 
     text = instructions(sheet_filters=True)
     assert (
-        "pass its `row`: the game logs then rank the same metric as the Matchup. Rebound types rows" in text
+        "the game logs then rank the same metric as the Matchup." in text
+        and "Rebound types rows are the one exception" in text
     )
     assert (
         "they have no game-log equivalent, so they always rank the closest metric, rebounds allowed per 48 "
