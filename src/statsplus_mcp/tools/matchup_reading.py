@@ -405,12 +405,123 @@ _REASON_WORDS = {
 }
 
 
-def matchup_limits(matchup: dict[str, Any]) -> list[str]:
-    """Honest limits drawn from the Matchup's own `experience` declaration."""
+# --- Serving Seasons (crf04/statsplus#304) ---------------------------------------------------------
+
+# Each family a Matchup's `trailing` can name, in the backend's order, with its words.
+TRAILING_FAMILIES: dict[str, str] = {
+    "player_diets": "Diets",
+    "team_defense": "team defense",
+    "synergy": "play types",
+}
+# The family serving each Base's Diet (Traditional has none) and its opponent rows (backend
+# `serving_season.READINESS_RULES`).
+DIET_FAMILY = {
+    "shot_types": "player_diets",
+    "shot_zones": "player_diets",
+    "assist_locations": "player_diets",
+    "rebound_types": "player_diets",
+    "play_types": "synergy",
+}
+DEFENSE_FAMILY = {"play_types": "synergy"}  # every other Base: team_defense
+
+
+def trailing_of(matchup: dict[str, Any]) -> list[dict[str, str]]:
+    """The families the Matchup serves from an earlier season; [] from a backend that predates the list."""
+
+    return [
+        e
+        for e in matchup.get("trailing") or []
+        if isinstance(e, dict)
+        and e.get("family") in TRAILING_FAMILIES
+        and e.get("serving_season")
+        and e.get("rule")
+    ]
+
+
+def merge_trailing(lists: list[list[dict[str, str]]]) -> list[dict[str, str]]:
+    """One list from several Matchups': each family's first entry, in the backend's order."""
+
+    first: dict[str, dict[str, str]] = {}
+    for entries in lists:
+        for e in entries:
+            first.setdefault(e["family"], e)
+    return [first[family] for family in TRAILING_FAMILIES if family in first]
+
+
+def _and(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+
+
+def trailing_note(trailing: list[dict[str, str]], published: str | None) -> str | None:
+    """The web app's Slate note (statsplus-frontend `servingSeason.trailingNote`), families sharing a
+    season and a rule named together, then the season of every other input: "Scores use 2025-26 Diets
+    and team defense until every team has played 10 games; every other input is 2026-27." None when
+    nothing trails."""
+
+    groups: dict[tuple[str, str], list[str]] = {}
+    for e in trailing:
+        groups.setdefault((e["serving_season"], e["rule"]), []).append(TRAILING_FAMILIES[e["family"]])
+    if not groups:
+        return None
+    clauses = [f"{season} {_and(words)} until {rule}" for (season, rule), words in groups.items()]
+    rest = f"; every other input is {published}" if published else ""
+    return f"Scores use {', and '.join(clauses)}{rest}."
+
+
+def trailing_words(trailing: list[dict[str, str]]) -> str:
+    """ "2025-26 Diets and team defense": each trailing family with its season, no rules."""
+
+    groups: dict[str, list[str]] = {}
+    for e in trailing:
+        groups.setdefault(e["serving_season"], []).append(TRAILING_FAMILIES[e["family"]])
+    return _and([f"{season} {_and(words)}" for season, words in groups.items()])
+
+
+def base_season(matchup: dict[str, Any], trailing: list[dict[str, str]], base: str) -> str | None:
+    """Which season each side of a Base is served from, in words, while either side trails: "2025-26
+    season" when his Diet and the opponent's rows share it, else "2025-26 Diet, 2026-27 defense". A side
+    on the Published Season is named only when the Matchup (crf04/statsplus-backend#552) or the Base window
+    names that season; otherwise only the trailing side is. The opponent's season is the Base's own Season window `season`
+    when the backend sends one, else its family's. None when nothing trails, so today's payloads read as
+    before."""
+
+    if not trailing:
+        return None
+    published = (matchup.get("as_of") or {}).get("season")
+    serving = {e["family"]: e["serving_season"] for e in trailing}
+    diet = serving.get(DIET_FAMILY.get(base, ""))
+    window = (((matchup.get("league") or {}).get("surface_availability") or {}).get(base) or {}).get(
+        "season"
+    ) or {}
+    if window.get("season"):
+        # Without the Published Season, a window season is earlier exactly when a trailing family serves it.
+        earlier = window["season"] != published if published else window["season"] in serving.values()
+        defense = window["season"] if earlier else None
+        # A window on the Published Season names that season even from a backend that sends no `as_of`.
+        published = published or (None if earlier else window["season"])
+    else:
+        defense = serving.get(DEFENSE_FAMILY.get(base, "team_defense"))
+    if base not in DIET_FAMILY:
+        return f"{defense} defense" if defense else None
+    if not diet and not defense:
+        return None
+    if diet == defense:
+        return f"{diet} season"
+    sides = [("Diet", diet or published), ("defense", defense or published)]
+    return ", ".join(f"{season} {side}" for side, season in sides if season)
+
+
+def matchup_limits(matchup: dict[str, Any], *, season_note: bool = True) -> list[str]:
+    """Honest limits drawn from the Matchup's own `experience` declaration, led by its trailing note
+    unless `season_note` is off (get_slate states one note for all its Matchups)."""
 
     experience = matchup.get("experience") or {}
     sections = experience.get("sections") or {}
     limits = []
+    trailing = trailing_of(matchup)
+    note = trailing_note(trailing, (matchup.get("as_of") or {}).get("season"))
+    if note and season_note:
+        limits.append(note)
     if experience.get("mode") == "historical":
         limits.append("Past game: no posted lines; players are those who appeared in the game.")
     for key, words in _SECTION_WORDS.items():
@@ -421,6 +532,8 @@ def matchup_limits(matchup: dict[str, Any]) -> list[str]:
             limits.append(f"{words} unavailable ({_REASON_WORDS.get(reason, reason or status)}).")
         elif key == "season_defense" and section.get("context") == "completed_season":
             if experience.get("mode") == "unscheduled":
+                if trailing:
+                    continue  # the note above names each input's season; no single season to call completed
                 # No game date, so nothing is after it: the completed season is simply the latest data.
                 season = (matchup.get("as_of") or {}).get("season") or "latest"
                 limits.append(f"Defense and Diets are the completed {season} season, the latest data.")
