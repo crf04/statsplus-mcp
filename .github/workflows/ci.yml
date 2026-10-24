@@ -1,9 +1,17 @@
 name: CI
 
+# main has strict branch protection (required check `checks`, branch must be up
+# to date), so the pull request run already tested the exact tree that gets
+# merged. A push run would repeat it. The one push that still runs is a change
+# to the files that key the uv cache below: a cache saved on a pull request ref
+# is unreadable by other pull requests, so main has to save it for them.
 on:
   pull_request:
   push:
     branches: [main]
+    paths:
+      - pyproject.toml
+      - .github/workflows/ci.yml
 
 permissions:
   contents: read
