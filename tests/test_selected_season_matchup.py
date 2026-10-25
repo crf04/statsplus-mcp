@@ -249,6 +249,40 @@ async def test_an_unscheduled_matchup_that_cannot_take_a_season_yet_is_refused_i
     assert [p for p, _ in sent(via)] == ["/players", "/matchups/unscheduled"]
 
 
+def unscheduled_invalid_input(details: dict | None) -> FixtureTransport:
+    error = {"code": "invalid_input", "message": "Refused."}
+    if details is not None:
+        error["details"] = details
+    return FixtureTransport(
+        {
+            "/matchups/unscheduled": lambda r: (
+                httpx.Response(400, json={"error": error}) if "season" in r.url.params else None
+            )
+        }
+    )
+
+
+@pytest.mark.parametrize("parameter", ["opponent", "player"])
+async def test_an_unscheduled_invalid_input_naming_another_parameter_is_not_blamed_on_the_season(
+    call, parameter
+):
+    via = unscheduled_invalid_input({"parameters": [parameter]})
+    result = await call("get_matchup", {**UNSCHEDULED, "season": "2026-27"}, via=via)
+
+    assert result.is_error
+    assert text_of(result) == "CourtAI returned an error (400 invalid_input): Refused."
+    assert "2026-27" not in text_of(result)
+
+
+async def test_an_unscheduled_invalid_input_without_details_keeps_the_generic_wording(call):
+    via = unscheduled_invalid_input(None)
+    result = await call("get_matchup", {**UNSCHEDULED, "season": "2026-27"}, via=via)
+
+    assert result.is_error
+    assert text_of(result) == "CourtAI returned an error (400 invalid_input): Refused."
+    assert "2026-27" not in text_of(result)
+
+
 @needs_node
 @pytest.mark.parametrize(
     ("tool", "args", "card", "after"),
