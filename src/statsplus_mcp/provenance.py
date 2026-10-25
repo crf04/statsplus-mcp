@@ -189,8 +189,9 @@ def _order(name: str) -> tuple[int, str]:
     return (NAME_ORDER.index(base) if base in NAME_ORDER else len(NAME_ORDER), name)
 
 
-def _stream_groups(generation: list[dict[str, Any]], current_season: str) -> list[dict[str, Any]]:
-    """One group per user-facing name and state (cutoff date, season, freshness, age)."""
+def _stream_groups(generation: list[dict[str, Any]], answer_season: str) -> list[dict[str, Any]]:
+    """One group per user-facing name and state (cutoff date, season, freshness, age); `season` is set
+    only on a stream read from a season other than `answer_season`."""
 
     streams = []
     for read in generation:
@@ -206,7 +207,7 @@ def _stream_groups(generation: list[dict[str, Any]], current_season: str) -> lis
                 "diet": key in DIET_STREAMS,
                 "state": state,
                 "date": None if state == "unavailable" else _cutoff_date(read.get("coverage_cutoff")),
-                "season": season if state != "unavailable" and season and season != current_season else None,
+                "season": season if state != "unavailable" and season and season != answer_season else None,
                 "age": _age_words(read.get("age_seconds")) if state == "stale" else None,
             }
         )
@@ -249,28 +250,50 @@ def _retrieved(source: dict[str, Any], now: datetime) -> str:
     return f"retrieved {_age_words((now - at).total_seconds())} ago"
 
 
-def footer_lines(block: dict[str, Any] | None, now: datetime) -> list[str]:
+def chosen_words(context: dict[str, str]) -> str:
+    """A Selected Season other than the default, in words (crf04/statsplus#330)."""
+
+    return (
+        f"Season {context['selected_season']} was chosen; CourtAI's default season is still "
+        f"{context['published_season']}."
+    )
+
+
+def footer_lines(
+    block: dict[str, Any] | None, now: datetime, season_context: dict[str, str] | None = None
+) -> list[str]:
     """The as-of footer for a provenance block: one line when everything is fresh; a `Stale:` line
     naming each stale group with its age, and an `Unavailable:` line, when needed. None (an older
-    backend) or a block that names nothing gives no footer."""
+    backend) or a block that names nothing gives no footer. Under a Selected Season (`season_context`)
+    a stream is labelled with its season when it is not the selected one, and a selection other than
+    the default season opens the footer with `chosen_words`."""
 
-    return _footer(block, now)[0]
+    return _footer(block, now, season_context)[0]
 
 
-def data_age(block: dict[str, Any] | None, now: datetime) -> dict[str, Any] | None:
+def data_age(
+    block: dict[str, Any] | None, now: datetime, season_context: dict[str, str] | None = None
+) -> dict[str, Any] | None:
     """The cards' one-line footer (crf04/statsplus#155), from the same block as `footer_lines`, never
     from its prose: `as_of`, the oldest Publication cutoff date the footer names (US Eastern, as the
     footer dates it; the oldest source retrieval date when the block names no dated Publication), and
     `state`, `stale` exactly when the footer has a `Stale:` or `Unavailable:` line (the backend's
     labels), else `fresh`. None when there is no footer."""
 
-    return _footer(block, now)[1]
+    return _footer(block, now, season_context)[1]
 
 
-def _footer(block: dict[str, Any] | None, now: datetime) -> tuple[list[str], dict[str, Any] | None]:
+def _footer(
+    block: dict[str, Any] | None, now: datetime, season_context: dict[str, str] | None
+) -> tuple[list[str], dict[str, Any] | None]:
     if not block:
         return [], None
-    groups = _stream_groups(block.get("generation") or [], season_of(now.astimezone(EASTERN)))
+    # The answer's own season. With none selected, the calendar season keeps an omitted-season answer
+    # byte for byte as before (crf04/statsplus#330 AC1).
+    answer_season = (
+        season_context["selected_season"] if season_context else season_of(now.astimezone(EASTERN))
+    )
+    groups = _stream_groups(block.get("generation") or [], answer_season)
     as_of: dict[tuple[Any, Any], list[str]] = {}
     stale: dict[str, list[str]] = {}
     unavailable: list[str] = []
@@ -319,6 +342,8 @@ def _footer(block: dict[str, Any] | None, now: datetime) -> tuple[list[str], dic
         lines.append(f"Unavailable: {', '.join(unavailable)}.")
     if not lines:
         return [], None
+    if season_context and season_context["selected_season"] != season_context["published_season"]:
+        lines.insert(0, chosen_words(season_context))
     dates = [date for date, _ in as_of if _iso_date(date)]
     if not dates:
         retrieved = [

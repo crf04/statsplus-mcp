@@ -58,6 +58,10 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "posted_by": (r"\bposted by {v} of \d+ sources?\b",),
     "source_count": (r"\bposted by \d+ of {v} sources?\b",),
     "season_average_games": (r"\bgames had a closing line and {v} had none\b",),
+    "season_games": (r"(?<![\d.]){v} \d{{4}}-\d{{2}} games? for him\b",),
+    "matched_games": (r"\b{v} matching the filters\b",),
+    "team_games.min": (r"(?<![\d.]){v}(?:–\d+)? games per team\b",),
+    "team_games.max": (r"(?:(?<![\d.])|\d–){v} games per team\b",),
 }
 
 
@@ -89,7 +93,8 @@ def _range_stated(low: int, high: int, text: str) -> bool:
 
 
 def _scalar_found(path: str, value: Any, text: str) -> bool:
-    key = path.rpartition(".")[2]
+    # A key too generic to place on its own ("min") is placed by its parent's name too.
+    key = path if path in INT_CONTEXT else path.rpartition(".")[2]
     if isinstance(value, list):  # a rank range
         return _range_stated(value[0], value[1], text)
     if isinstance(value, int):
@@ -228,7 +233,8 @@ def _missing_anywhere(data: Any, text: str, path: str, key: str | None) -> list[
     missing: list[str] = []
     if isinstance(data, dict):
         for child_key, value in data.items():
-            missing += _missing_anywhere(value, text, f"{path}.{child_key}", child_key)
+            placed = f"{key}.{child_key}" if f"{key}.{child_key}" in INT_CONTEXT else child_key
+            missing += _missing_anywhere(value, text, f"{path}.{child_key}", placed)
     elif isinstance(data, list):
         if key == "ranks" and len(data) == 2 and all(isinstance(v, int) for v in data):
             if not _range_stated(data[0], data[1], text):
