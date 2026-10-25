@@ -536,6 +536,20 @@ def build_server(
             work=work,
         )
 
+    # Each tool a report card can name maps its validated arguments to its run() in one `*_output`
+    # function, so another caller (a report's rerun, crf04/statsplus#342) runs exactly what the tool runs.
+    async def get_matchup_output(*, game, date, player, opponent, team, market) -> ToolOutput:
+        return await matchup.run(
+            await api(),
+            game,
+            date,
+            player,
+            opponent=opponent,
+            team=team,
+            sheet_filters=sheet_filters,
+            market=market,
+        )
+
     async def get_matchup(
         ctx: Context,
         game: Annotated[
@@ -576,15 +590,8 @@ def build_server(
         ] = None,
     ) -> CallToolResult:
         async def work() -> ToolOutput:
-            return await matchup.run(
-                await api(),
-                game,
-                date,
-                player,
-                opponent=opponent,
-                team=team,
-                sheet_filters=sheet_filters,
-                market=market,
+            return await get_matchup_output(
+                game=game, date=date, player=player, opponent=opponent, team=team, market=market
             )
 
         return await call(
@@ -612,6 +619,17 @@ def build_server(
                 market if player else None,  # the team view ignores it, so it must not split the cache
             ),
             work=work,
+        )
+
+    async def query_game_logs_output(**arguments: Any) -> ToolOutput:
+        resolved_api = await api()
+        return await game_logs.run(
+            resolved_api,
+            **arguments,
+            send_date_to=resolved_api.settings.send_date_to,
+            sheet_filters=sheet_filters,
+            today=today,
+            now=clock,
         )
 
     async def query_game_logs(
@@ -653,18 +671,13 @@ def build_server(
     ) -> CallToolResult:
         # Per-user (game_logs.run resolves the player itself); never put in the shared cache.
         async def work() -> ToolOutput:
-            resolved_api = await api()
-            return await game_logs.run(
-                resolved_api,
+            return await query_game_logs_output(
                 player=player,
                 vs=vs,
                 last_n=last_n,
                 season=season,
                 date=date,
                 market=market,
-                send_date_to=resolved_api.settings.send_date_to,
-                sheet_filters=sheet_filters,
-                today=today,
                 minutes=minutes,
                 location=location,
                 opponent=opponent,
@@ -675,7 +688,6 @@ def build_server(
                 to_date=to_date,
                 line=line,
                 line_date=line_date,
-                now=clock,
             )
 
         return await call(
@@ -894,6 +906,21 @@ def build_server(
             kwargs["with_"] = kwargs.pop("with")
         return await save_filter_set_impl(*args, **kwargs)
 
+    async def get_rotation_output(
+        *, player, team, last_n, season, game, date, without, game_logs
+    ) -> ToolOutput:
+        return await rotation.run(
+            await api(),
+            player,
+            team,
+            last_n,
+            season,
+            game=game,
+            date=date,
+            without=without,
+            game_logs=game_logs,
+        )
+
     async def get_rotation(
         ctx: Context,
         player: Annotated[
@@ -950,12 +977,11 @@ def build_server(
     ) -> CallToolResult:
         # Per-call: the backend computes the figures, nothing is cached here. Only the game view has a card.
         async def work() -> ToolOutput:
-            return await rotation.run(
-                await api(),
-                player,
-                team,
-                last_n,
-                season,
+            return await get_rotation_output(
+                player=player,
+                team=team,
+                last_n=last_n,
+                season=season,
                 game=game,
                 date=date,
                 without=without,
@@ -1007,6 +1033,9 @@ def build_server(
             ctx, None, tool="get_season_stats", arguments={"player": player, "season": season}, work=work
         )
 
+    async def get_injuries_output(*, date, team) -> ToolOutput:
+        return await injuries.run(await api(), date or eastern_today(clock), team)
+
     async def get_injuries(
         ctx: Context,
         date: DateArg = None,
@@ -1017,9 +1046,12 @@ def build_server(
     ) -> CallToolResult:
         # Not cached: the stored report is refreshed every 30 minutes on game days.
         async def work() -> ToolOutput:
-            return await injuries.run(await api(), date or eastern_today(clock), team)
+            return await get_injuries_output(date=date, team=team)
 
         return await call(ctx, date, tool="get_injuries", arguments={"date": date, "team": team}, work=work)
+
+    async def get_injury_scenarios_output(*, date, game, player) -> ToolOutput:
+        return await injury_scenarios.run(await api(), date or eastern_today(clock), game, player)
 
     async def get_injury_scenarios(
         ctx: Context,
@@ -1037,7 +1069,7 @@ def build_server(
     ) -> CallToolResult:
         # Not cached: the backend rebuilds it from the stored report, which is refreshed every 30 minutes.
         async def work() -> ToolOutput:
-            return await injury_scenarios.run(await api(), date or eastern_today(clock), game, player)
+            return await get_injury_scenarios_output(date=date, game=game, player=player)
 
         return await call(
             ctx,
@@ -1046,6 +1078,9 @@ def build_server(
             arguments={"date": date, "game": game, "player": player},
             work=work,
         )
+
+    async def get_on_off_output(*, team, on, off, season) -> ToolOutput:
+        return await on_off.run(await api(), team=team, on=on, off=off, season=season)
 
     async def get_on_off(
         ctx: Context,
@@ -1071,7 +1106,7 @@ def build_server(
     ) -> CallToolResult:
         # Not cached here: the backend caches each split for 24 hours.
         async def work() -> ToolOutput:
-            return await on_off.run(await api(), team=team, on=on, off=off, season=season)
+            return await get_on_off_output(team=team, on=on, off=off, season=season)
 
         return await call(
             ctx,
@@ -1081,8 +1116,8 @@ def build_server(
             work=work,
         )
 
-    apps = Apps()
-    for fn, name, title, description, card in (
+    # The card tools, registered from this table.
+    card_tools = (
         (get_slate, "get_slate", "Slate", slate.description(sheet_filters), "slate"),
         (get_matchup, "get_matchup", "Matchup", matchup.description(sheet_filters), "matchup"),
         (query_game_logs, "query_game_logs", "Game logs", game_logs.description(sheet_filters), "game-logs"),
@@ -1098,7 +1133,14 @@ def build_server(
         (get_on_off, "get_on_off", "On/off splits", on_off.DESCRIPTION, "on-off"),
         (get_injuries, "get_injuries", "Injury report", injuries.DESCRIPTION, "injuries"),
         (get_rotation, "get_rotation", "Rotation", rotation.DESCRIPTION, "rotation"),
-    ):
+    )
+    # Each card's served HTML, built once.
+    card_html = {
+        card: build_card(card)
+        for card in ("slate", "matchup", "game-logs", "on-off", "injuries", "rotation", *FONT_CARDS)
+    }
+    apps = Apps()
+    for fn, name, title, description, card in card_tools:
         apps.tool(
             resource_uri=f"ui://statsplus/{card}.html",
             name=name,
@@ -1106,10 +1148,10 @@ def build_server(
             description=description,
             annotations=READ_ONLY,
         )(fn)
-    for card in ("slate", "matchup", "game-logs", "on-off", "injuries", "rotation", *FONT_CARDS):
+    for card, html in card_html.items():
         apps.add_html_resource(
             f"ui://statsplus/{card}.html",
-            build_card(card),
+            html,
             name=f"CourtAI {card} card",
             csp=FONT_CSP if card in FONT_CARDS else None,
             prefers_border=True,
