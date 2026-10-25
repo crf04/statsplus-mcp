@@ -17,6 +17,7 @@ from mcp_types import CallToolResult, TextContent
 
 from statsplus_mcp.provenance import block_of, footer_lines, raw_block
 from statsplus_mcp.provenance import data_age as data_age_of
+from statsplus_mcp.season_choice import context_of
 
 MAX_RESULT_CHARS = 150_000
 # Shown as the second line to a client that negotiated MCP Apps, for a tool that renders a card.
@@ -42,6 +43,9 @@ class ToolOutput:
     # provenance.merged for an answer read from several responses). Both are kept on the output, so
     # a cached entry keeps the provenance it was built from.
     as_of: dict[str, Any] | None = None
+    # The backend's `season_context` under an explicit season (crf04/statsplus#330), or None: the footer
+    # labels streams against the selected season and says when it is not the default one.
+    season_context: dict[str, str] | None = None
     # The `Reading:` line that opens the text (crf04/statsplus#143): set only on an answer, never on an
     # error or a needs_choice. Kept apart from `lines` so the cache stores no per-call text.
     reading: str | None = None
@@ -71,7 +75,7 @@ def to_result(
 
     if output.error:
         return error_result(output.text)
-    footer = footer_lines(output.as_of, now) if data_age else []
+    footer = footer_lines(output.as_of, now, output.season_context) if data_age else []
     opening = [output.reading] if output.reading else []
     if opening and output.card and structured:
         opening.append(CARD_LINE)
@@ -81,7 +85,7 @@ def to_result(
         data = {**data, "provenance": output.provenance}
     if output.as_of is not None and data_age:
         data = {**data, "data_as_of": footer}
-        if (age := data_age_of(output.as_of, now)) is not None:
+        if (age := data_age_of(output.as_of, now, output.season_context)) is not None:
             data = {**data, "data_age": age}
     size = len(text) + (len(json.dumps(data)) if structured else 0)
     if size > MAX_RESULT_CHARS:  # pragma: no cover - guarded by trimming; a safety net only
@@ -102,6 +106,7 @@ def read_from(body: dict[str, Any] | None, output: ToolOutput) -> ToolOutput:
 
     output.provenance = raw_block(body)
     output.as_of = block_of(body)
+    output.season_context = context_of(body)
     return output
 
 

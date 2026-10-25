@@ -14,7 +14,9 @@ from datetime import date as Date
 from typing import Any
 from urllib.parse import quote_plus
 
+from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.provenance import chosen_words
 from statsplus_mcp.resolve import normalize
 from statsplus_mcp.results import ToolOutput, limit_lines
 from statsplus_mcp.tools import backtest, game_logs
@@ -43,7 +45,9 @@ FILTER_SET_DESCRIPTION = (
     "in the web app's Log Workspace. Call it only when the user asks to save; one Filter Set per call; it "
     "never edits or deletes anything. `name` (1-100 characters, unique in the account) is required, with "
     "the same `player`, `season`, `last_n`, `from_date`, `to_date`, `vs`, `minutes`, `location`, "
-    "`opponent`, `stats`, `with` and `without` as query_game_logs. A Filter Set cannot hold the charted "
+    "`opponent`, `stats`, `with` and `without` as query_game_logs. CourtAI's default season is still "
+    "2025-26; `season` '2026-27' can be chosen explicitly, and the answer then says so; a season CourtAI "
+    "does not offer yet is an error and nothing is saved. A Filter Set cannot hold the charted "
     "market, a line, a line date or a Slate date: if the user asked for one, say what it cannot keep and "
     "save only when they agree. It never applies the Slate-day cutoff, so the set is timeless. A player or "
     "teammate name that is ambiguous returns `needs_choice`; one that is only a close match is saved as "
@@ -334,6 +338,7 @@ async def save_filter_set(
         "url": url,
         "limits": [
             *found.limits,
+            *([chosen_words(context)] if (context := season_choice.departing(found.body)) else []),
             "A Saved Filter Set holds filters only: not the charted market, a line, a line date or a Slate "
             "date. Open the link in the Log Workspace; there is no link for one set.",
         ],

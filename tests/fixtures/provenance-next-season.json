@@ -1,0 +1,79 @@
+{
+  "game_logs": {
+    "generation": [
+      {
+        "stream_key": "player_game_logs",
+        "publication_id": "pub-player_game_logs",
+        "season": "2026-27",
+        "coverage_cutoff": "2026-09-24T09:00:00+00:00",
+        "version": 1,
+        "status": "candidate",
+        "freshness": "fresh",
+        "age_seconds": 600,
+        "source": "database",
+        "unavailable_reason": null
+      },
+      {
+        "stream_key": "exact_shot_zones",
+        "publication_id": "pub-exact_shot_zones",
+        "season": "2025-26",
+        "coverage_cutoff": "2026-04-13T09:00:00+00:00",
+        "version": 1,
+        "status": "prior_season",
+        "freshness": "fresh",
+        "age_seconds": 600,
+        "source": "database",
+        "unavailable_reason": null
+      },
+      {
+        "stream_key": "grouped_shot_types",
+        "publication_id": "pub-grouped_shot_types",
+        "season": "2025-26",
+        "coverage_cutoff": "2026-04-13T09:00:00+00:00",
+        "version": 1,
+        "status": "prior_season",
+        "freshness": "fresh",
+        "age_seconds": 600,
+        "source": "database",
+        "unavailable_reason": null
+      },
+      {
+        "stream_key": "player_assist_locations",
+        "publication_id": "pub-player_assist_locations",
+        "season": "2025-26",
+        "coverage_cutoff": "2026-04-13T09:00:00+00:00",
+        "version": 1,
+        "status": "prior_season",
+        "freshness": "fresh",
+        "age_seconds": 600,
+        "source": "database",
+        "unavailable_reason": null
+      },
+      {
+        "stream_key": "synergy_play_types",
+        "publication_id": "pub-synergy_play_types",
+        "season": "2025-26",
+        "coverage_cutoff": "2026-04-13T09:00:00+00:00",
+        "version": 1,
+        "status": "prior_season",
+        "freshness": "fresh",
+        "age_seconds": 600,
+        "source": "database",
+        "unavailable_reason": null
+      },
+      {
+        "stream_key": "synergy_play_types_opponent_season",
+        "publication_id": "pub-synergy_play_types_opponent_season",
+        "season": "2025-26",
+        "coverage_cutoff": "2026-04-13T03:30:00+00:00",
+        "version": 1,
+        "status": "prior_season",
+        "freshness": "fresh",
+        "age_seconds": 600,
+        "source": "database",
+        "unavailable_reason": null
+      }
+    ],
+    "sources": {}
+  }
+}

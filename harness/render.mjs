@@ -26,6 +26,7 @@ const edges = [
   { ...loadFixture("game-logs", "game-logs-closing"), name: "game-logs-closing" },
   { ...loadFixture("game-logs", "game-logs-posted-line"), name: "game-logs-posted-line" },
   { ...loadFixture("game-logs", "game-logs-line-sources"), name: "game-logs-line-sources" },
+  { ...loadFixture("game-logs", "game-logs-selected-season"), name: "game-logs-selected-season" },
   ...["slate", "matchup", "game-logs"].flatMap((card) =>
     ["fresh", "stale", "unavailable"].map((s) => ({ ...loadFixture(card, `${card}-as-of-${s}`), name: `${card}-as-of-${s}` }))
   ),
@@ -255,6 +256,10 @@ for (const j of jobs) {
     const warning = j.structured.player.identity_warning || null;
     const shown = (await frame.locator(".identity").count()) ? (await frame.locator(".identity").innerText()).trim() : null;
     if (shown !== warning) errors.push(`${j.file}: identity warning "${shown}", expected "${warning}"`);
+    // crf04/statsplus#330: a season chosen by name is said beside the title, line for line.
+    const season = j.structured.season_choice ? j.structured.season_choice.words : [];
+    const seasonShown = (await frame.locator(".season-choice").allInnerTexts()).map((t) => t.trim());
+    if (JSON.stringify(seasonShown) !== JSON.stringify(season)) errors.push(`${j.file}: season lines ${JSON.stringify(seasonShown)}, expected ${JSON.stringify(season)}`);
   }
   const height = (await page.evaluate(() => window.__log.sizes)).at(-1);
   console.log(`${j.file.padEnd(30)} height=${height}px`);

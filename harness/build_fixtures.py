@@ -179,6 +179,19 @@ async def build() -> None:
         await game_logs.run(split_api, today=lambda: TODAY, vs=None, date=None, **common),
     )
 
+    # A season chosen by name (crf04/statsplus#330): the card says 2026-27 was chosen, the default, the
+    # sample and each trailing input.
+    next_season = {
+        **thin_body,
+        "season_game_count": len(thin_rows),
+        "season_context": {"selected_season": "2026-27", "published_season": "2025-26"},
+        "provenance": load("provenance-next-season.json")["game_logs"],
+    }
+    _write_as_served(
+        "game-logs-selected-season.json",
+        await _game_logs_with(next_season, vs=None, date=None, **{**common, "season": "2026-27"}),
+    )
+
     empty_body = {**body, "game_logs": [], "averages": []}
     _write("game-logs-empty.json", await _game_logs_with(empty_body, vs=FILTER, date=DATE, **common))
 

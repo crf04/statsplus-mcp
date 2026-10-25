@@ -16,6 +16,7 @@ from typing import Annotated, Any, Literal, get_args
 
 from pydantic import BaseModel, Field, model_validator
 
+from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.ops.cache import eastern_today
 from statsplus_mcp.provenance import raw_block
@@ -76,7 +77,10 @@ _DESCRIPTION = (
     "range: a list of {{stat, min, max}} (inclusive; give min, max or both; e.g. {{stat: 'PTS', min: 30}} = 30+ "
     "points); FG_PCT is a 0-1 fraction; USG% is "
     "PBPStats usage on a 0-100 scale (e.g. 25 to 40). `last_n` keeps his last N games; "
-    "`season` is 'YYYY-YY' (default: the season CourtAI has published, or the date's own season when that is an earlier one); `market` picks the charted "
+    "`season` is 'YYYY-YY' (default: the season CourtAI has published, or the date's own season when that is an earlier one). "
+    "CourtAI's default season is still 2025-26; 2026-27 can be chosen explicitly, and the answer then says it was chosen, "
+    "that the default is still 2025-26, his 2026-27 sample, and each input read from another season with its season "
+    "and games. A season CourtAI does not offer yet is an error, never another season's numbers. `market` picks the charted "
     "stat (default PTS); `line` (0 to 1000) is the number to count that stat's games over (a game exactly on it is not "
     "over; omit it and, when he has a line for that stat in the line day's game, every game is counted over "
     "that one line, named with its provider and game. `line_date` (YYYY-MM-DD) is that line day (default: the Slate `date`, else today, moving to his next game when he does not play today): pass it when the question is "
@@ -721,6 +725,8 @@ async def run(
     }
     if found.suggestions:
         data["suggestions"] = found.suggestions
+    if (choice := season_choice.for_game_logs(body, body.get("season_game_count"), len(games))) is not None:
+        data["season_choice"] = choice
     if line is not None:
         reading = READING_LINE
     elif line_data["source"] == "posted_line":
@@ -1348,6 +1354,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         head = f'Game logs for the closest match to "{p["closest_match_to"]}" ({team})'
     lines = [
         f"{head}, {a['season']}, {a['through_words']}: {a['summary']}. Opponent rank scale: {d['rank_scale']}.",
+        *(d["season_choice"]["words"] if "season_choice" in d else []),
     ]
     if not p["name"]:
         lines.append(

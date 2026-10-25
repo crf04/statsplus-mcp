@@ -35,6 +35,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp_types import CallToolResult, Icon, ToolAnnotations
 from pydantic import Field
 
+from statsplus_mcp import season_choice
 from statsplus_mcp.api import (
     NEXT_GAME_DAY,
     APIError,
@@ -248,7 +249,13 @@ LogVs = Annotated[
     ),
 ]
 LogLastN = Annotated[int | None, Field(ge=1, le=82, description="Keep only his last N games.")]
-LogSeason = Annotated[str | None, Field(description="Season as 'YYYY-YY', e.g. '2025-26'.")]
+LogSeason = Annotated[
+    str | None,
+    Field(
+        description="Season as 'YYYY-YY', e.g. '2025-26'. CourtAI's default season is still 2025-26; "
+        "2026-27 can be chosen explicitly, and is an error until CourtAI offers it."
+    ),
+]
 LogLocation = Annotated[game_logs.Location | None, Field(description="Keep only his 'home' or 'away' games.")]
 LogOpponent = Annotated[
     str | None,
@@ -477,7 +484,9 @@ def build_server(
             if error.code == "waitlisted":
                 cache.access.revoke(uid)
             error_text = f"CourtAI returned an error ({error.status} {error.code}): {error.message}"
-            if error.code == "season_unavailable":
+            if (selected := season_choice.unavailable_text(error)) is not None:
+                error_text = selected
+            elif error.code == "season_unavailable":
                 error_text = backtest.season_unavailable_text(error)
             elif error.refuses_the_account:
                 error_text = account_gate_text(error)
