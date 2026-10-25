@@ -6,11 +6,13 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.provenance import block_of, least_fresh, merged, raw_block, read_identity
 from statsplus_mcp.resolve import game_label
 from statsplus_mcp.results import ToolOutput, limit_lines
 from statsplus_mcp.tools.matchup_reading import (
+    answer_season,
     diet_slices,
     driver_for,
     fallback_note,
@@ -86,7 +88,9 @@ NEAREST_LIMIT = (
 )
 
 
-async def _fetch_matchups(api: StatsPlusAPI, games: list[dict[str, Any]]) -> list[dict[str, Any] | APIError]:
+async def _fetch_matchups(
+    api: StatsPlusAPI, games: list[dict[str, Any]], season: str | None
+) -> list[dict[str, Any] | APIError]:
     """Every game's Matchup in parallel. A game whose Matchup fails with an /api error becomes that error
     (reported as a limit), unless the backend refused the account (rate_limited, waitlisted), which like
     any other failure cancels the sibling requests and is raised as itself."""
@@ -96,7 +100,7 @@ async def _fetch_matchups(api: StatsPlusAPI, games: list[dict[str, Any]]) -> lis
     async def fetch(game: dict[str, Any]) -> dict[str, Any] | APIError:
         async with semaphore:
             try:
-                return await api.matchup(str(game["game_id"]))
+                return await api.matchup(str(game["game_id"]), season)
             except APIError as error:
                 if error.refuses_the_account:
                     raise
@@ -110,19 +114,21 @@ async def _fetch_matchups(api: StatsPlusAPI, games: list[dict[str, Any]]) -> lis
     return [task.result() for task in tasks]
 
 
-async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = False) -> ToolOutput:
-    slate = await api.slate(date, follow_next_game_day=True)
+async def run(
+    api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = False, season: str | None = None
+) -> ToolOutput:
+    slate = await api.slate(date, follow_next_game_day=True, season=season)
     slate_date = slate.get("slate_date") or date
     fallback = slate.get("fallback") if date is None else None
     games = slate.get("games") or []
-    matchups = await _fetch_matchups(api, games)
+    matchups = await _fetch_matchups(api, games, season)
 
     limits: list[str] = []
     players: list[dict[str, Any]] = []
     excluded_thin = 0
     degraded = False
     trailing: list[list[dict[str, str]]] = []
-    published = None
+    answer = None
     for game, matchup in zip(games, matchups, strict=True):
         label = game_label(game)
         if isinstance(matchup, APIError):
@@ -130,7 +136,7 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
             degraded = True
             continue
         trailing.append(trailing_of(matchup))
-        published = published or (matchup.get("as_of") or {}).get("season")
+        answer = answer or answer_season(matchup)
         for limit in matchup_limits(matchup, season_note=False):
             if limit not in limits:
                 limits.append(limit)
@@ -183,8 +189,10 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
     # One sentence for the whole Slate while any input trails (crf04/statsplus#304, decision 9): the
     # Slate's own list (crf04/statsplus-backend#552), else, from a backend before it, its Matchups'.
     listed = trailing_of(slate) if "trailing" in slate else merge_trailing(trailing)
-    note = trailing_note(listed, published)
-    if note:
+    # A chosen season states each trailing input with its sample in `season_choice` instead.
+    if (choice := season_choice.for_selection(slate)) is not None:
+        data["season_choice"] = choice
+    elif note := trailing_note(listed, answer):
         data["season_note"] = note
     if generation is not None:
         data["matchup_generation"] = generation
@@ -197,6 +205,7 @@ async def run(api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = Fals
         degraded=degraded,
         provenance=raw_block(slate),
         as_of=merged(reads),
+        season_context=season_choice.context_of(slate),
         reading=READING,
         card=True,
     )
@@ -337,7 +346,9 @@ def _lines(d: dict[str, Any]) -> list[str]:
         + (f" ({games})." if d["games"] else f". {EMPTY_SLATE}"),
         f"Ranking: {d['ranking']}. Score window: {d['score_window']}. Opponent ranks: {d['rank_scale']}.",
     ]
-    if d.get("season_note"):
+    if d.get("season_choice"):
+        lines += d["season_choice"]["words"]
+    elif d.get("season_note"):
         lines.append(d["season_note"])
     if d["top"]:
         lines.append(

@@ -288,16 +288,19 @@ class StatsPlusAPI:
 
     # Typed helpers, one per allowlisted endpoint.
 
-    async def slate(self, date: str | None, *, follow_next_game_day: bool = False) -> dict[str, Any]:
+    async def slate(
+        self, date: str | None, *, follow_next_game_day: bool = False, season: str | None = None
+    ) -> dict[str, Any]:
         # get_slate and get_matchup with no date ask for the next game day when today has none
-        # (crf04/statsplus#242). An explicit date is sent alone: the backend rejects `date` with
-        # `fallback`. Other tools keep today's Slate.
+        # (crf04/statsplus#242). An explicit date is sent without `fallback`: the backend rejects the
+        # two together. Other tools keep today's Slate. `season` is a Selected Season (crf04/statsplus#330).
         if date:
-            return await self.get("/games/slate", [("date", date)])
-        return await self.get("/games/slate", [("fallback", NEXT_GAME_DAY)] if follow_next_game_day else [])
+            return await self.get("/games/slate", [("date", date), *_season(season)])
+        fallback = [("fallback", NEXT_GAME_DAY)] if follow_next_game_day else []
+        return await self.get("/games/slate", [*fallback, *_season(season)])
 
-    async def matchup(self, game_id: str) -> dict[str, Any]:
-        return await self.get("/games/matchup", [("game_id", game_id)])
+    async def matchup(self, game_id: str, season: str | None = None) -> dict[str, Any]:
+        return await self.get("/games/matchup", [("game_id", game_id), *_season(season)])
 
     async def unscheduled_matchup(self, params: Params) -> dict[str, Any]:
         return await self.get("/matchups/unscheduled", params)
@@ -409,3 +412,10 @@ def _retry_after(response: httpx.Response) -> int | None:
 
     value = response.headers.get("Retry-After", "").strip()
     return int(value) if value.isascii() and value.isdigit() else None
+
+
+def _season(season: str | None) -> Params:
+    """A Selected Season's query parameter; none when the caller chose no season, so an omitted-season
+    request is sent exactly as before (crf04/statsplus#330 AC1)."""
+
+    return [("season", season)] if season else []

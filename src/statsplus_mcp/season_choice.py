@@ -121,3 +121,18 @@ def unavailable_text(error: APIError) -> str | None:
         f"Season {selected} is not available in CourtAI yet, so there is no {selected} answer, and none from "
         f"another season in its place.{default}"
     )
+
+
+def after_game_text(error: APIError) -> str | None:
+    """`400 season_after_game`, in words: a later season's evidence never scores an earlier season's game,
+    and no other season answers in its place. None for any other refusal."""
+
+    details = error.details or {}
+    selected, game = details.get("selected_season"), details.get("game_season")
+    if error.code != "season_after_game" or not selected or not game:
+        return None
+    return (
+        f"{selected} evidence can't score a {game} game: a game is read with its own season's schedule, "
+        f"players, injuries and lines, so CourtAI gives no {selected} answer for it, and none from another "
+        "season in its place. Ask again without `season` to read this game."
+    )
