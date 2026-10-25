@@ -486,8 +486,10 @@ def build_server(
             error_text = f"CourtAI returned an error ({error.status} {error.code}): {error.message}"
             if (selected := season_choice.unavailable_text(error)) is not None:
                 error_text = selected
-            elif error.code == "season_unavailable":
+            elif error.code == "season_unavailable" and tool == "backtest_draft_target":
                 error_text = backtest.season_unavailable_text(error)
+            elif error.code == "season_unavailable":
+                error_text = f"That season's data is unavailable: {backtest.season_unavailable_cause(error)}"
             elif error.refuses_the_account:
                 error_text = account_gate_text(error)
         except Exception:
