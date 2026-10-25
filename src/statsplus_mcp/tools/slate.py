@@ -75,8 +75,9 @@ STRIP_BASES = tuple((key, label) for key, label in BASES if key in ("shot_types"
 MAX_CONCURRENCY = 6
 SHEET_LIMIT = "Each driver's row ranks game logs on exactly the Matchup row's Season metric."
 SLICE_MIX_LIMIT = (
-    " Exception: where the backend scores Shot types on his own mix of 2s and 3s, each Shot types slice "
-    "shows its % vs league for that mix, with no opponent rank."
+    " Exception: where the backend scores a Shot types slice on his own mix of 2s and 3s, that slice "
+    "shows its % vs league for that mix, with no opponent rank; a Shot types slice it scored without his "
+    "split keeps its opponent rank and % vs league."
 )
 NEAREST_LIMIT = (
     "Defense Sheet row filters are off: a driver marked nearest filter ranks a different metric in game "

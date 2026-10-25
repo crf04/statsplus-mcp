@@ -17,7 +17,9 @@ MIX = " vs league for his mix of 2s and 3s"
 NEAREST = "the filter ranks team points allowed per 48, not his mix of 2s and 3s"
 
 
-def _transport(*, mix: bool = True, shot_types_lead: bool = False) -> FixtureTransport:
+def _transport(
+    *, mix: bool = True, shot_types_lead: bool = False, without: tuple[str, ...] = ()
+) -> FixtureTransport:
     matchup = with_shot_type_points(load("matchup-0022501151.json"))
     if mix:
         matchup = with_shot_type_mix(matchup)
@@ -25,6 +27,11 @@ def _transport(*, mix: bool = True, shot_types_lead: bool = False) -> FixtureTra
         # Make Shot types the PTS driver: its component is the largest, as Robinson's is for his Pull-ups.
         cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
         cade["scores"]["PTS"]["season"]["components"]["shot_types"]["value"] = 0.2
+    for p in matchup["players"]:
+        for scores in p["scores"].values():
+            cell = ((scores or {}).get("season") or {}).get("components", {}).get("shot_types")
+            if cell and "slices" in cell:
+                cell["slices"] = [x for x in cell["slices"] if x["key"] not in without]
     transport = FixtureTransport()
     transport.matchups["0022501151"] = matchup
     return transport
@@ -40,13 +47,14 @@ def _shot_types(result, market):
 
 async def test_pts_slices_state_his_mix_with_no_rank(call):
     result = await call("get_matchup", {**GAME, "market": "PTS"}, via=_transport())
+    mixed = {"opponent_rank": None, "his_mix": True}
     assert _shot_types(result, "PTS") == {
         "base": "Shot types",
         "his_mix": True,
         "slices": [
-            {"slice": "Pull-ups", "opponent_rank": None, "vs_league": "+21%"},
-            {"slice": "Less Than 10 ft", "opponent_rank": None, "vs_league": "+3%"},
-            {"slice": "Catch & shoot", "opponent_rank": None, "vs_league": "+0.1%"},
+            {"slice": "Pull-ups", "vs_league": "+21%", **mixed},
+            {"slice": "Less Than 10 ft", "vs_league": "+3%", **mixed},
+            {"slice": "Catch & shoot", "vs_league": "+0.1%", **mixed},
         ],
     }
     text = result.content[0].text
@@ -68,9 +76,9 @@ async def test_every_market_states_its_mix_values_in_the_text(call):
 async def test_the_slice_limit_states_the_new_rule_only_with_slices(call):
     with_mix = await call("get_matchup", {**GAME, "market": "PTS"}, via=_transport())
     assert (
-        "Exception: where the backend scores Shot types on his own mix of 2s and 3s (points and "
-        "field-goal-attempt markets), each Shot types slice shows its % vs league for that mix, with no "
-        "opponent rank."
+        "Exception: where the backend scores a Shot types slice on his own mix of 2s and 3s (points and "
+        "field-goal-attempt markets), that slice shows its % vs league for that mix, with no opponent rank; "
+        "a Shot types slice it scored without his split keeps its opponent rank and % vs league."
     ) in with_mix.structured_content["limits"][-1]
     without = await call("get_matchup", {**GAME, "market": "PTS"}, via=_transport(mix=False))
     assert not any("Exception" in limit for limit in without.structured_content["limits"])
@@ -119,16 +127,16 @@ async def test_pa_and_pra_use_the_pts_slices(call):
         assert _shot_types(result, market)["his_mix"] is True
 
 
-async def test_fga_uses_its_own_slices_and_leaves_an_unused_slice_unscored(call):
+async def test_fga_uses_its_own_slices_and_reads_an_unused_slice_from_its_row(call):
     result = await call("get_matchup", {**GAME, "market": "FGA"}, via=_transport())
     assert _shot_types(result, "FGA")["slices"] == [
-        {"slice": "Pull-ups", "opponent_rank": None, "vs_league": "+9%"},
-        {"slice": "Less Than 10 ft", "opponent_rank": None, "vs_league": None},
-        {"slice": "Catch & shoot", "opponent_rank": None, "vs_league": "-2%"},
+        {"slice": "Pull-ups", "opponent_rank": None, "vs_league": "+9%", "his_mix": True},
+        {"slice": "Less Than 10 ft", "opponent_rank": 27, "vs_league": "+15%"},
+        {"slice": "Catch & shoot", "opponent_rank": None, "vs_league": "-2%", "his_mix": True},
     ]
     assert (
         "  FGA Shot types, CHA by slice of his Diet: Pull-ups +9% vs league for his mix of 2s and 3s; "
-        "Less Than 10 ft not scored for his mix; Catch & shoot -2% vs league for his mix of 2s and 3s."
+        "Less Than 10 ft ranks 27, +15% vs league; Catch & shoot -2% vs league for his mix of 2s and 3s."
     ) in result.content[0].text
 
 
@@ -189,7 +197,7 @@ async def test_the_slate_reads_his_mix_with_no_rank(call):
         f"nearest filter: Shot type: Pull-up points ({NEAREST})."
     ) in text
     assert any(
-        "Exception: where the backend scores Shot types" in limit
+        "Exception: where the backend scores a Shot types slice" in limit
         for limit in data.structured_content["limits"]
     )
     assert missing_from_text(data.structured_content, text) == []
@@ -215,4 +223,57 @@ async def test_the_card_without_slices_keeps_the_rank(call):
     result = await call("get_matchup", {**GAME, "market": "PTS"}, via=_transport(mix=False))
     html = render_card("matchup", result.structured_content)
     assert '<span class="t r"><span>+11%</span><span>28th</span></span>' in html
+    assert '<span class="hd r">CHA allows</span>' in html
+
+
+async def test_a_slice_absent_from_slices_reads_its_points_row(call):
+    # The backend omits a slice it scored without his own split: Pull-ups keeps #315's Points row.
+    transport = _transport(without=("Pullups",))
+    result = await call("get_matchup", {**GAME, "market": "PTS"}, via=transport)
+    assert _shot_types(result, "PTS") == {
+        "base": "Shot types",
+        "his_mix": True,
+        "slices": [
+            {"slice": "Pull-ups", "opponent_rank": 28, "vs_league": "+11%"},
+            {"slice": "Less Than 10 ft", "opponent_rank": None, "vs_league": "+3%", "his_mix": True},
+            {"slice": "Catch & shoot", "opponent_rank": None, "vs_league": "+0.1%", "his_mix": True},
+        ],
+    }
+    text = result.content[0].text
+    assert (
+        "  PTS Shot types, CHA by slice of his Diet: Pull-ups ranks 28, +11% vs league; "
+        "Less Than 10 ft +3% vs league for his mix of 2s and 3s; "
+        "Catch & shoot +0.1% vs league for his mix of 2s and 3s."
+    ) in text
+    assert "not scored" not in text
+    limit = result.structured_content["limits"][-1]
+    assert "a Shot types slice it scored without his split keeps its opponent rank and % vs league." in limit
+    full = await call("get_matchup", GAME, via=_transport(without=("Pullups",), shot_types_lead=True))
+    assert missing_from_text(full.structured_content, full.content[0].text) == []
+
+
+async def test_the_driver_follows_the_same_rule_for_an_absent_top_slice(call):
+    result = await call(
+        "get_matchup",
+        {**GAME, "market": "PTS"},
+        via=_transport(shot_types_lead=True, without=("Pullups",)),
+    )
+    assert _market(result, "PTS")["drivers"][0] == {
+        "base": "Shot types",
+        "slice": "Pull-ups",
+        "metric": "Pull-ups points allowed per 48",
+        "opponent_rank": 28,
+        "vs_league": "+11%",
+        "diet_share": "47%",
+        "filter": "Shot type: Pull-up points",
+        "filter_match": "exact",
+    }
+
+
+@needs_node
+async def test_the_card_shows_a_rank_only_for_the_slice_without_his_split(call):
+    result = await call("get_matchup", {**GAME, "market": "PTS"}, via=_transport(without=("Pullups",)))
+    html = render_card("matchup", result.structured_content)
+    assert '<span class="t r"><span>+11%</span><span>28th</span></span>' in html
+    assert '<span class="t r"><span>+3%</span><span></span></span>' in html
     assert '<span class="hd r">CHA allows</span>' in html

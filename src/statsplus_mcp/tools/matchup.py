@@ -651,9 +651,10 @@ SLICE_LIMIT = (
     "league average); a slice with no such row has none."
 )
 SLICE_LIMIT_MIX = (
-    SLICE_LIMIT + " Exception: where the backend scores Shot types on his own mix of 2s and 3s (points and "
-    "field-goal-attempt markets), each Shot types slice shows its % vs league for that mix, with no "
-    "opponent rank."
+    SLICE_LIMIT
+    + " Exception: where the backend scores a Shot types slice on his own mix of 2s and 3s (points and "
+    "field-goal-attempt markets), that slice shows its % vs league for that mix, with no opponent rank; "
+    "a Shot types slice it scored without his split keeps its opponent rank and % vs league."
 )
 NO_BLEND_LIMIT = (
     "The backend sends no Blend for defensive markets (TOV, STL, BLK, STKS); their score is the "
@@ -741,11 +742,17 @@ def _market_bases(
                 )
             continue
         read = diet_slices(player, opponent, key, market)
-        slices = [{k: s[k] for k in ("slice", "opponent_rank", "vs_league")} for s in read]
+        # A slice read from his mix of 2s and 3s (crf04/statsplus#332) carries no opponent rank and says so.
+        slices = [
+            {k: s[k] for k in ("slice", "opponent_rank", "vs_league", "his_mix") if k in s} for s in read
+        ]
         if slices:
-            # His mix of 2s and 3s (crf04/statsplus#332): the slices carry no opponent rank, and the card says so.
             bases.append(
-                {"base": label, "slices": slices, **({"his_mix": True} if read[0].get("his_mix") else {})}
+                {
+                    "base": label,
+                    "slices": slices,
+                    **({"his_mix": True} if any("his_mix" in s for s in read) else {}),
+                }
             )
     # A Base with a side served from an earlier season says which (crf04/statsplus#304); the card shows it.
     keys = {label: key for key, label in bases_in_use}
@@ -913,10 +920,8 @@ def _diet_lines(diet: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
-def _slice_words(s: dict[str, Any], his_mix: bool) -> str:
-    if his_mix:
-        if s["vs_league"] is None:
-            return f"{s['slice']} not scored for his mix"
+def _slice_words(s: dict[str, Any]) -> str:
+    if s.get("his_mix"):
         return f"{s['slice']} {s['vs_league']} vs league for his mix of 2s and 3s"
     if s["opponent_rank"] is None:
         return f"{s['slice']} no opponent row"
@@ -933,7 +938,7 @@ def _market_base_line(market: str, b: dict[str, Any], opponent: str | None) -> s
         )
     if b.get("unavailable"):
         return f"  {market} {base}, {opponent}: unavailable ({b['unavailable']})."
-    slices = [_slice_words(s, b.get("his_mix", False)) for s in b["slices"]]
+    slices = [_slice_words(s) for s in b["slices"]]
     if b.get("diet_unavailable"):
         return (
             f"  {market} {base}, {opponent} by slice, Defense Sheet order "

@@ -285,12 +285,16 @@ def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, mark
 
     mix = shot_mix(player, market) if base == "shot_types" else None
     if mix is not None:
-        shares = {k: v for k, v in diet_shares(player, base).items() if k in mix}
+        # A slice the backend scored on his mix competes by Diet share with a slice read from its Points row.
+        shares = diet_shares(player, base)
+        row_slices = {split_row_key(r["key"])[0] for r in _market_rows(opponent, base, market)}
+        shares = {k: v for k, v in shares.items() if k in mix or k in row_slices}
         if shares:
             top = max(shares, key=lambda k: (shares[k], k))
-            return Driver(
-                base, f"{top}:PTS", {"percent_vs_league_average": mix[top]}, shares[top], his_mix=True
-            )
+            if top in mix:
+                return Driver(
+                    base, f"{top}:PTS", {"percent_vs_league_average": mix[top]}, shares[top], his_mix=True
+                )
     rows = _market_rows(opponent, base, market)
     scored_rows = [r for r in rows if split_row_key(r["key"])[1] != "POSS"]
     rows = scored_rows or rows
@@ -392,7 +396,7 @@ def diet_slices(
     sds = diet_sds(player, base)
     slices = []
     for key in diet_order(player, base):
-        if mix is not None:
+        if mix is not None and key in mix:
             # His own mix of 2s and 3s: the slice's % vs league as the backend scored it, no opponent rank.
             slices.append(
                 {
@@ -400,7 +404,7 @@ def diet_slices(
                     "share": share_text(shares[key]),
                     "sd": sds[key],
                     "opponent_rank": None,
-                    "vs_league": vs_league_text(mix[key]) if key in mix else None,
+                    "vs_league": vs_league_text(mix[key]),
                     "his_mix": True,
                 }
             )
