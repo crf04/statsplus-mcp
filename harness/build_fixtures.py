@@ -42,6 +42,7 @@ from fixture_api import (  # noqa: E402
     game_logs_with_closing,
     load,
     make_api,
+    selection_api,
 )
 from statsplus_mcp.results import ToolOutput, to_result  # noqa: E402
 from statsplus_mcp.tools import backtest, game_logs, matchup, rotation, slate, targets  # noqa: E402
@@ -224,6 +225,21 @@ async def build() -> None:
     # A full 15-game Slate (crf04/statsplus#107 round 2): it must fit the result cap.
     _write_as_served(
         "slate-as-of-full.json", await slate.run(make_api(full_slate()), DATE, sheet_filters=False)
+    )
+
+    # 2026-27 chosen by name (crf04/statsplus#330): the Slate and Matchup cards say so under the title,
+    # with each trailing input's season and team games.
+    chosen = make_api(selection_api())
+    _write_as_served(
+        "slate-selected-season.json", await slate.run(chosen, DATE, sheet_filters=False, season="2026-27")
+    )
+    _write_as_served(
+        "matchup-selected-season.json",
+        await matchup.run(chosen, GAME, DATE, PLAYER, sheet_filters=False, season="2026-27"),
+    )
+    _write_as_served(
+        "matchup-unscheduled-selected-season.json",
+        await matchup.run(chosen, None, None, PLAYER, opponent="CHA", sheet_filters=False, season="2026-27"),
     )
 
 

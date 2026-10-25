@@ -7,20 +7,21 @@ each input is named against the selected season. The fixtures are the stored Mat
 
 from __future__ import annotations
 
+import html as html_text
+import re
 from urllib.parse import parse_qsl
 
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, after_cutover, load, strip_opening
+from card_js import needs_node, render_card
+from fixture_api import FixtureTransport, selection_api, strip_opening
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 
 pytestmark = pytest.mark.anyio
 
 DATE = "2026-04-10"
-SELECTED = {"selected_season": "2026-27", "published_season": "2025-26"}
-GAMES = {"0022501151": "matchup-0022501151.json", "0022501152": "matchup-0022501152.json"}
 PLAYER = {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"}
 UNSCHEDULED = {"player": "Cade Cunningham", "opponent": "CHA"}
 CHOSEN = "Season 2026-27 was chosen; CourtAI's default season is still 2025-26."
@@ -28,45 +29,6 @@ TRAILING_LINES = [
     "Trailing input: Diets, 2025-26 season, 2–4 games per team.",
     "Trailing input: team defense, 2025-26 season, 2–4 games per team.",
 ]
-
-
-def chosen(body: dict) -> dict:
-    """`body` as the backend answers it with 2026-27 chosen and the Diets and team defense on 2025-26."""
-
-    out = after_cutover(body, "player_diets", "team_defense", published="2026-27")
-    out["as_of"]["season"] = "2025-26"
-    out["season_context"] = dict(SELECTED)
-    for entry in out["trailing"]:
-        entry["team_games"] = {"min": 2, "max": 4}
-    return out
-
-
-def selection_api() -> FixtureTransport:
-    """The fixture /api answering every Slate, Matchup and Unscheduled Matchup as `chosen` when the request
-    names `season`, and as today when it does not."""
-
-    def by_season(today, selected):
-        def respond(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json=selected() if "season" in request.url.params else today())
-
-        return respond
-
-    slate = lambda: load("slate-2026-04-10.json")  # noqa: E731
-    selected_slate = lambda: {  # noqa: E731
-        **slate(),
-        "season_context": dict(SELECTED),
-        "trailing": chosen(load(GAMES["0022501151"]))["trailing"],
-    }
-    unscheduled = lambda: load("matchup-unscheduled-cade-cunningham-cha.json")  # noqa: E731
-    overrides = {
-        "/games/slate": by_season(slate, selected_slate),
-        "/matchups/unscheduled": by_season(unscheduled, lambda: chosen(unscheduled())),
-    }
-    for game_id, name in GAMES.items():
-        overrides[f"/games/matchup?game_id={game_id}"] = by_season(
-            lambda name=name: load(name), lambda name=name: chosen(load(name))
-        )
-    return FixtureTransport(overrides)
 
 
 def refusing(path: str, status: int, code: str, details: dict) -> FixtureTransport:
@@ -88,6 +50,10 @@ def sent(transport: FixtureTransport) -> list[tuple[str, dict[str, str]]]:
 
 def text_of(result) -> str:
     return result.content[0].text
+
+
+def season_lines(html: str) -> list[str]:
+    return [html_text.unescape(t) for t in re.findall(r'<p class="season-choice">(.*?)</p>', html)]
 
 
 @pytest.mark.parametrize(
@@ -265,3 +231,40 @@ async def test_season_takes_only_the_two_offered_seasons(call):
 
     assert result.is_error
     assert "2025-26" in text_of(result) and "2026-27" in text_of(result)
+
+
+async def test_an_unscheduled_matchup_that_cannot_take_a_season_yet_is_refused_in_words(call):
+    """Until crf04/statsplus-backend#583, the route refuses `season` as an unknown parameter: never retried
+    without it, so no 2025-26 answer stands in for 2026-27."""
+
+    via = refusing("/matchups/unscheduled", 400, "invalid_input", {"parameters": ["season"]})
+    result = await call("get_matchup", {**UNSCHEDULED, "season": "2026-27"}, via=via)
+
+    assert result.is_error
+    assert text_of(result) == (
+        "CourtAI can't read 2026-27 for an Unscheduled Matchup yet, so there is no 2026-27 answer, and none "
+        "from another season in its place. Ask again without `season` for CourtAI's default season, or name a "
+        "scheduled game to read it with 2026-27 evidence."
+    )
+    assert [p for p, _ in sent(via)] == ["/players", "/matchups/unscheduled"]
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("tool", "args", "card", "after"),
+    [
+        ("get_slate", {"date": DATE}, "slate", '<div class="brand">CourtAI</div>\n      </div>'),
+        ("get_matchup", PLAYER, "matchup", "Matchup Score</div></div>\n      </div>"),
+        ("get_matchup", UNSCHEDULED, "matchup", "Matchup Score</div></div>\n      </div>"),
+    ],
+)
+async def test_a_chosen_season_card_says_so_under_its_title_and_an_omitted_one_does_not(
+    call, tool, args, card, after
+):
+    selected = await call(tool, {**args, "season": "2026-27"}, via=selection_api())
+    default = await call(tool, args, via=selection_api())
+
+    html = render_card(card, selected.structured_content)
+    assert season_lines(html) == [CHOSEN, *TRAILING_LINES]
+    assert html.index(after) + len(after) == html.index('<p class="season-choice">')
+    assert season_lines(render_card(card, default.structured_content)) == []

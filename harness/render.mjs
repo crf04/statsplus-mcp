@@ -27,6 +27,10 @@ const edges = [
   { ...loadFixture("game-logs", "game-logs-posted-line"), name: "game-logs-posted-line" },
   { ...loadFixture("game-logs", "game-logs-line-sources"), name: "game-logs-line-sources" },
   { ...loadFixture("game-logs", "game-logs-selected-season"), name: "game-logs-selected-season" },
+  ...["slate", "matchup", "matchup-unscheduled"].map((name) => ({
+    ...loadFixture(name.split("-")[0], `${name}-selected-season`),
+    name: `${name}-selected-season`,
+  })),
   ...["slate", "matchup", "game-logs"].flatMap((card) =>
     ["fresh", "stale", "unavailable"].map((s) => ({ ...loadFixture(card, `${card}-as-of-${s}`), name: `${card}-as-of-${s}` }))
   ),
@@ -256,7 +260,9 @@ for (const j of jobs) {
     const warning = j.structured.player.identity_warning || null;
     const shown = (await frame.locator(".identity").count()) ? (await frame.locator(".identity").innerText()).trim() : null;
     if (shown !== warning) errors.push(`${j.file}: identity warning "${shown}", expected "${warning}"`);
-    // crf04/statsplus#330: a season chosen by name is said beside the title, line for line.
+  }
+  // crf04/statsplus#330: a season chosen by name is said under the title, line for line; none without one.
+  if (["slate", "matchup", "game-logs"].includes(j.card) && j.structured) {
     const season = j.structured.season_choice ? j.structured.season_choice.words : [];
     const seasonShown = (await frame.locator(".season-choice").allInnerTexts()).map((t) => t.trim());
     if (JSON.stringify(seasonShown) !== JSON.stringify(season)) errors.push(`${j.file}: season lines ${JSON.stringify(seasonShown)}, expected ${JSON.stringify(season)}`);

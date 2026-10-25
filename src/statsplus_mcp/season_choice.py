@@ -123,6 +123,20 @@ def unavailable_text(error: APIError) -> str | None:
     )
 
 
+def unscheduled_text(error: APIError, selected: str) -> str | None:
+    """A backend's Unscheduled Matchup that does not take `season` yet refuses it as `400 invalid_input`
+    naming it (crf04/statsplus-backend#583 adds it): said in words, never answered from another season.
+    None for any other refusal."""
+
+    if error.code != "invalid_input" or "season" not in (error.details or {}).get("parameters", []):
+        return None
+    return (
+        f"CourtAI can't read {selected} for an Unscheduled Matchup yet, so there is no {selected} answer, and "
+        "none from another season in its place. Ask again without `season` for CourtAI's default season, or "
+        f"name a scheduled game to read it with {selected} evidence."
+    )
+
+
 def after_game_text(error: APIError) -> str | None:
     """`400 season_after_game`, in words: a later season's evidence never scores an earlier season's game,
     and no other season answers in its place. None for any other refusal."""

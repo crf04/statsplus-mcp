@@ -876,3 +876,47 @@ def with_shot_type_mix(matchup: dict[str, Any], player: str = "Cade Cunningham")
     fga["season"]["blend"] = {"value": 0.05, "thin": False}
     scores["FGA"] = fga
     return out
+
+
+_SELECTED = {"selected_season": "2026-27", "published_season": "2025-26"}
+_SELECTION_GAMES = {"0022501151": "matchup-0022501151.json", "0022501152": "matchup-0022501152.json"}
+
+
+def _chosen(body: dict[str, Any]) -> dict[str, Any]:
+    """`body` as the backend answers it with 2026-27 chosen and the Diets and team defense on 2025-26."""
+
+    out = after_cutover(body, "player_diets", "team_defense", published="2026-27")
+    out["as_of"]["season"] = "2025-26"
+    out["season_context"] = dict(_SELECTED)
+    for entry in out["trailing"]:
+        entry["team_games"] = {"min": 2, "max": 4}
+    return out
+
+
+def selection_api() -> FixtureTransport:
+    """The fixture /api answering every Slate, Matchup and Unscheduled Matchup with 2026-27 chosen (the
+    Diets and team defense trailing on 2025-26, 2-4 games per team) when the request names `season`, and
+    as today when it does not (crf04/statsplus#330)."""
+
+    def by_season(today, selected):
+        def respond(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json=selected() if "season" in request.url.params else today())
+
+        return respond
+
+    slate = lambda: load("slate-2026-04-10.json")  # noqa: E731
+    selected_slate = lambda: {  # noqa: E731
+        **slate(),
+        "season_context": dict(_SELECTED),
+        "trailing": _chosen(load(_SELECTION_GAMES["0022501151"]))["trailing"],
+    }
+    unscheduled = lambda: load("matchup-unscheduled-cade-cunningham-cha.json")  # noqa: E731
+    overrides = {
+        "/games/slate": by_season(slate, selected_slate),
+        "/matchups/unscheduled": by_season(unscheduled, lambda: _chosen(unscheduled())),
+    }
+    for game_id, name in _SELECTION_GAMES.items():
+        overrides[f"/games/matchup?game_id={game_id}"] = by_season(
+            lambda name=name: load(name), lambda name=name: _chosen(load(name))
+        )
+    return FixtureTransport(overrides)

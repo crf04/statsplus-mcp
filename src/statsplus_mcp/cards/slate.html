@@ -82,7 +82,7 @@
     root.className = "card";
     const bottom = d.bottom || [];
     if (!d.top.length && !bottom.length) {
-      root.innerHTML = `<div class="head"><div class="title">${esc(day(d.date))} Slate</div><div class="brand">CourtAI</div></div>
+      root.innerHTML = `<div class="head"><div class="title">${esc(day(d.date))} Slate</div><div class="brand">CourtAI</div></div>${window.sp.seasonChoice(d)}
         <p class="sub">${d.games.length ? `${d.games.length} games, but no scores that are not low confidence or exactly 0.` : "No games on this date."}</p>${window.sp.asOf(d)}`;
       return;
     }
@@ -109,7 +109,7 @@
       <div class="head">
         <div class="title">${esc(day(d.date))} Slate <span class="sub">${d.game_count} games</span></div>
         <div class="brand">CourtAI</div>
-      </div>
+      </div>${window.sp.seasonChoice(d)}
       <div class="sub">${esc(d.score_window)} PTS Matchup Score · each bar is his Diet in that Base</div>
       <div class="legend"><span>Width = his share · colour = opponent allows</span><span>less</span><span class="grad"></span><span>more than league</span></div>
       <div class="lists">

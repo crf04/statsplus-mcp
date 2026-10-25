@@ -109,6 +109,10 @@ window.sp = {
     const p = (l) => `<p${/^(Stale|Unavailable):/.test(l) ? ' class="warn"' : ""}>${esc(l)}</p>`;
     return `<details class="as-of rule"><summary>${date ? `Data as of ${esc(date)}` : "Data age"}${state}</summary>${shown.map(p).join("")}</details>`;
   },
+  // A season chosen by name (crf04/statsplus#330): the tool text's own `season_choice.words`, one line
+  // each (chosen, the default, any sample, each trailing input). Nothing when no season was chosen.
+  seasonChoice: (d) => (d && d.season_choice ? d.season_choice.words : [])
+    .map((w) => `<p class="season-choice">${window.sp.esc(w)}</p>`).join(""),
   // Short Base labels for narrow cards (Slate and Matchup both show these).
   SHORT: { "Shot types": "Shot", "Shot zones": "Zone", "Play types": "Play", "Assist locations": "Assist", "Traditional": "Trad" },
 };

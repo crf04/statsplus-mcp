@@ -247,6 +247,8 @@ async def _unscheduled(
     try:
         matchup = await api.unscheduled_matchup(params)
     except APIError as error:
+        if season and (refused := season_choice.unscheduled_text(error, season)) is not None:
+            return ToolOutput({}, [refused], error=True)
         reason = error.details.get("reason") if error.code == "resource_not_found" else None
         if reason == "team_not_found":
             return _team_not_found(player_team if player and player_team else opponent)

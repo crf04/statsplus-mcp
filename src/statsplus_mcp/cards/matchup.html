@@ -308,7 +308,7 @@
           <div class="meta">${meta}</div>
         </div>
         <div class="sc"><div class="brand">CourtAI</div>${pill}<div class="meta">${esc(m.market)} Matchup Score${season && season.thin ? " · low confidence" : ""}${season && season.no_blend_component ? ` · ${esc(season.no_blend_component)} only` : ""}</div></div>
-      </div>
+      </div>${window.sp.seasonChoice(d)}
       <div class="sstrip" role="group" aria-label="Market">
         <div class="tile minutes"><span class="k">MIN, last 10</span><span class="v">${average == null ? "—" : average}${spark(minutes)}</span></div>
         ${tiles}
