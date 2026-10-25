@@ -1,0 +1,571 @@
+"""publish_report: a report's card calls rerun as the caller, then posted to /user/reports (crf04/statsplus#342)."""
+
+from __future__ import annotations
+
+import json
+from copy import deepcopy
+
+import httpx
+import pytest
+from mcp import Client
+
+from conftest import APPS
+from fixture_api import FixtureTransport
+from parity import missing_from_text
+from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
+
+pytestmark = pytest.mark.anyio
+
+DATE = "2026-04-10"
+URL = "https://courtai.app/reports/k3x9q2mtzr"
+# One call per card tool, each with arguments that exercise its own adaptation: query_game_logs' `with`
+# alias and default market, get_injuries' omitted date (today, US Eastern), get_rotation's game view.
+CALLS = {
+    "query_game_logs": {
+        "player": "Cade Cunningham",
+        "vs": [{"filter": "Play type: PnR ball handler", "ranks": [1, 8]}],
+        "with": ["Jalen Duren"],
+        "stats": [{"stat": "PTS", "min": 20}],
+        "date": DATE,
+    },
+    "get_on_off": {"team": "Nuggets", "off": ["Nikola Jokic"]},
+    "get_matchup": {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"},
+    "get_rotation": {"game": "DET @ CHA", "date": DATE},
+    "get_injuries": {},
+}
+CARD = {
+    "query_game_logs": "game-logs",
+    "get_on_off": "on-off",
+    "get_matchup": "matchup",
+    "get_rotation": "rotation",
+    "get_injuries": "injuries",
+}
+
+
+def text_of(result) -> str:
+    return result.content[0].text
+
+
+def report(*cards: str, **item) -> dict:
+    return {
+        "title": "Injury brief: April 10",
+        "date": DATE,
+        "opening": ["Two games, one spot worth a look."],
+        "skill": {"name": "CourtAI injury brief", "url": "https://courtai.app/connect"},
+        "footnote": "A spot is a place to look, not a pick.",
+        "tabs": [
+            {
+                "title": "Spots",
+                "layout": "rows",
+                "items": [
+                    {
+                        "title": "Cade Cunningham points",
+                        "tag": "lean",
+                        "subtitle": "DET @ CHA",
+                        "key": "Beat 6 of 11 <b>without</b> Duren",
+                        "body": ["His usage rises when Ivey sits."],
+                        "bullets": [["Line", "27.5 at PrizePicks"]],
+                        "watch": "Ivey's status at 5 pm ET.",
+                        "cards": list(cards),
+                        "sources": [["Ivey questionable", "https://www.nba.com/injuries"]],
+                        **item,
+                    }
+                ],
+            }
+        ],
+    }
+
+
+def call_list(*tools: str) -> list[dict]:
+    return [{"id": f"c{n}", "tool": tool, "args": CALLS[tool]} for n, tool in enumerate(tools, 1)]
+
+
+def publish_args(*tools: str, show_author: bool = False) -> dict:
+    calls = call_list(*tools)
+    return {"report": report(*(c["id"] for c in calls)), "calls": calls, "show_author": show_author}
+
+
+def roomy() -> RateLimiter:
+    return RateLimiter(LimiterSettings(per_minute=1000, per_day=1000))
+
+
+def backend_reads(transport: FixtureTransport) -> list[tuple[str, str]]:
+    return [(r.method, str(r.url)) for r in transport.requests if r.url.path != "/api/user/reports"]
+
+
+def refusing(status: int, code: str, message: str, headers: dict | None = None) -> FixtureTransport:
+    body = {"error": {"code": code, "message": message}}
+    return FixtureTransport(
+        {"/user/reports": lambda request: httpx.Response(status, json=body, headers=headers)}
+    )
+
+
+# --- publishing -------------------------------------------------------------------
+
+
+async def test_publish_posts_the_report_its_reruns_and_each_cards_html_and_returns_the_link(
+    call, transport, server_for
+):
+    arguments = publish_args(*CALLS, show_author=True)
+    result = await call("publish_report", arguments, limiter=roomy())
+
+    assert not result.is_error, text_of(result)
+    assert result.structured_content == {"published": True, "id": "k3x9q2mtzr", "url": URL}
+    assert f"Published the CourtAI report k3x9q2mtzr: {URL}" in text_of(result)
+    assert "Give the user this link" in text_of(result)
+
+    [body] = transport.report_bodies()
+    assert set(body) == {"report", "calls", "cards", "show_author"}
+    assert body["report"] == arguments["report"]  # every field the contract names, as given
+    assert body["show_author"] is True
+    assert [(c["id"], c["tool"], c["card"]) for c in body["calls"]] == [
+        ("c1", "query_game_logs", "game-logs"),
+        ("c2", "get_on_off", "on-off"),
+        ("c3", "get_matchup", "matchup"),
+        ("c4", "get_rotation", "rotation"),
+        ("c5", "get_injuries", "injuries"),
+    ]
+    for posted, given in zip(body["calls"], arguments["calls"], strict=True):
+        assert set(posted) == {"id", "tool", "args", "structured", "card"}  # none of these has card `_meta`
+        assert posted["args"] == given["args"]
+    async with Client(server_for(transport), extensions=[APPS]) as client:
+        served = {
+            card: (await client.read_resource(f"ui://statsplus/{card}.html")).contents[0].text
+            for card in CARD.values()
+        }
+    assert body["cards"] == served
+
+
+async def test_optional_report_fields_left_out_are_not_posted(call, transport):
+    minimal = {"title": "Slate notes", "tabs": [{"title": "Games", "layout": "tiles"}]}
+    result = await call("publish_report", {"report": minimal, "calls": []})
+
+    assert result.structured_content["published"] is True
+    assert transport.report_bodies() == [
+        {
+            "report": {
+                "title": "Slate notes",
+                "opening": [],
+                "tabs": [{"title": "Games", "layout": "tiles", "items": []}],
+            },
+            "calls": [],
+            "cards": {},
+            "show_author": False,
+        }
+    ]
+
+
+@pytest.mark.parametrize("tool", list(CALLS))
+async def test_a_rerun_sends_the_requests_and_keeps_the_answer_the_direct_call_gives(call, tool):
+    direct_transport, publish_transport = FixtureTransport(), FixtureTransport()
+    direct = await call(tool, CALLS[tool], via=direct_transport)
+    published = await call("publish_report", publish_args(tool), via=publish_transport)
+
+    assert published.structured_content["published"] is True
+    assert backend_reads(publish_transport) == backend_reads(direct_transport)
+    [posted] = publish_transport.report_bodies()[0]["calls"]
+    assert posted["structured"] == direct.structured_content
+    # The card's own `_meta`; the SDK adds its server info to every result.
+    card_meta = {k: v for k, v in (direct.meta or {}).items() if k != "io.modelcontextprotocol/serverInfo"}
+    assert posted.get("meta") == (card_meta or None)
+
+
+async def test_a_rerun_without_a_date_reads_today_us_eastern_as_the_tool_does(call, transport):
+    await call("publish_report", publish_args("get_injuries"))
+    assert transport.injuries_params() == [{"date": "2026-09-24"}]
+
+
+async def test_each_distinct_card_is_posted_once(call, transport):
+    calls = [
+        {"id": "pts", "tool": "query_game_logs", "args": CALLS["query_game_logs"]},
+        {"id": "reb", "tool": "query_game_logs", "args": {**CALLS["query_game_logs"], "market": "REB"}},
+        {"id": "last-5", "tool": "query_game_logs", "args": {"player": "Cade Cunningham", "last_n": 5}},
+        {"id": "report", "tool": "get_injuries", "args": {"date": DATE}},
+    ]
+    result = await call("publish_report", {"report": report("pts", "reb", "last-5"), "calls": calls})
+
+    assert result.structured_content["published"] is True
+    [body] = transport.report_bodies()
+    assert list(body["cards"]) == ["game-logs", "injuries"]
+    assert [c["card"] for c in body["calls"]] == ["game-logs", "game-logs", "game-logs", "injuries"]
+
+
+async def test_a_38_card_report_publishes_under_the_size_cap(call, transport):
+    calls = [
+        {"id": f"logs-{n}", "tool": "query_game_logs", "args": {"player": "Cade Cunningham", "last_n": n}}
+        for n in range(1, 31)
+    ] + [
+        {
+            "id": f"matchup-{market.lower()}",
+            "tool": "get_matchup",
+            "args": {**CALLS["get_matchup"], "market": market},
+        }
+        for market in ("PTS", "REB", "AST", "3PM")
+    ]
+    calls += [
+        {"id": "on-off", "tool": "get_on_off", "args": CALLS["get_on_off"]},
+        {"id": "rotation", "tool": "get_rotation", "args": CALLS["get_rotation"]},
+        {"id": "injuries", "tool": "get_injuries", "args": {"date": DATE}},
+        {"id": "injuries-det", "tool": "get_injuries", "args": {"date": DATE, "team": "DET"}},
+    ]
+    assert len(calls) == 38
+    tiles = [{"title": f"Card {n}", "cards": [c["id"] for c in calls[n : n + 8]]} for n in range(0, 38, 8)]
+    document = {"title": "Every card", "tabs": [{"title": "Games", "layout": "tiles", "items": tiles}]}
+
+    result = await call("publish_report", {"report": document, "calls": calls}, limiter=roomy())
+
+    assert result.structured_content == {"published": True, "id": "k3x9q2mtzr", "url": URL}
+    [request] = [r for r in transport.requests if r.url.path == "/api/user/reports"]
+    body = json.loads(request.content)
+    assert [c["id"] for c in body["calls"]] == [c["id"] for c in calls]
+    assert list(body["cards"]) == ["game-logs", "matchup", "on-off", "rotation", "injuries"]
+    assert len(request.content) < 2 * 1024 * 1024
+
+
+# --- metering ---------------------------------------------------------------------
+
+
+async def test_each_rerun_counts_against_the_callers_limit(server_for, transport):
+    limiter = RateLimiter(LimiterSettings(per_minute=1000, per_day=4))
+    async with Client(server_for(transport, limiter=limiter), extensions=[APPS]) as client:
+        published = await client.call_tool("publish_report", publish_args("get_injuries", "get_on_off"))
+        assert published.structured_content["published"] is True
+        # The publish and its two reruns used 3 of the 4 calls a day; one is left.
+        assert not (await client.call_tool("get_injuries", {"date": DATE})).is_error
+        capped = await client.call_tool("get_injuries", {"date": DATE})
+    assert "limit_reached" in capped.structured_content
+
+
+async def test_a_capped_rerun_refuses_the_publish_naming_the_call_before_any_rerun(call, transport):
+    limiter = RateLimiter(LimiterSettings(per_minute=3, per_day=1000))
+    result = await call(
+        "publish_report", publish_args("get_injuries", "get_on_off", "get_matchup"), limiter=limiter
+    )
+
+    data = result.structured_content
+    assert data["published"] is False
+    assert data["limits"] == [
+        "Call c3 (get_matchup): CourtAI MCP minute limit reached (3 calls per minute); try again in 60s."
+    ]
+    assert transport.requests == []  # no rerun ran and nothing was posted
+
+
+# --- refusals before any rerun ---------------------------------------------------------
+
+
+def _replace_item(arguments: dict, **item) -> dict:
+    arguments = deepcopy(arguments)
+    arguments["report"]["tabs"][0]["items"][0].update(item)
+    return arguments
+
+
+VALID = publish_args("get_injuries")
+
+
+def _over(path: str, value) -> dict:
+    arguments = deepcopy(VALID)
+    target = arguments
+    *parents, last = path.split(".")
+    for key in parents:
+        target = target[int(key)] if key.isdigit() else target[key]
+    target[last] = value
+    return arguments
+
+
+OVER_LIMIT = {
+    "49 calls": {
+        **VALID,
+        "calls": [{"id": f"c{n}", "tool": "get_injuries", "args": {}} for n in range(49)],
+    },
+    "title over 120": _over("report.title", "x" * 121),
+    "no tabs": _over("report.tabs", []),
+    "six tabs": _over("report.tabs", [{"title": "T", "layout": "list"}] * 6),
+    "tab title over 30": _over("report.tabs.0.title", "x" * 31),
+    "unknown layout": _over("report.tabs.0.layout", "grid"),
+    "61 items": _over("report.tabs.0.items", [{"title": "x"}] * 61),
+    "four opening paragraphs": _over("report.opening", ["x"] * 4),
+    "opening over 600": _over("report.opening", ["x" * 601]),
+    "footnote over 300": _over("report.footnote", "x" * 301),
+    "not a date": _over("report.date", "April 10"),
+    "not a calendar date": _over("report.date", "2026-02-30"),
+    "skill name over 60": _over("report.skill", {"name": "x" * 61}),
+    "skill link off courtai.app": _over("report.skill", {"name": "x", "url": "https://evil.example/"}),
+    "skill link over http": _over("report.skill", {"name": "x", "url": "http://courtai.app/connect"}),
+    "unknown grade": _replace_item(VALID, tag="smash"),
+    "item title over 120": _replace_item(VALID, title="x" * 121),
+    "subtitle over 240": _replace_item(VALID, subtitle="x" * 241),
+    "key over 240": _replace_item(VALID, key="x" * 241),
+    "seven body paragraphs": _replace_item(VALID, body=["x"] * 7),
+    "body over 1500": _replace_item(VALID, body=["x" * 1501]),
+    "eleven bullets": _replace_item(VALID, bullets=[["a", "b"]] * 11),
+    "bullet label over 80": _replace_item(VALID, bullets=[["x" * 81, "b"]]),
+    "bullet text over 300": _replace_item(VALID, bullets=[["a", "x" * 301]]),
+    "watch over 500": _replace_item(VALID, watch="x" * 501),
+    "nine cards": _replace_item(VALID, cards=["c1"] * 9),
+    "13 sources": _replace_item(VALID, sources=[["fact", "https://nba.com"]] * 13),
+    "a javascript source": _replace_item(VALID, sources=[["fact", "javascript:alert(1)"]]),
+    "a source fact over 200": _replace_item(VALID, sources=[["x" * 201, "https://nba.com"]]),
+    "a source URL over 500": _replace_item(VALID, sources=[["fact", "https://nba.com/" + "x" * 490]]),
+    "an unknown item field": _replace_item(VALID, html="<b>x</b>"),
+    "a call id with capitals": _over("calls.0.id", "Injuries"),
+    "a call id over 40": _over("calls.0.id", "x" * 41),
+    "a tool that cannot be a card call": _over("calls.0.tool", "get_slate"),
+    "a save tool": _over("calls.0.tool", "save_target"),
+}
+
+
+@pytest.mark.parametrize("case", list(OVER_LIMIT))
+async def test_over_limit_input_is_refused_before_any_rerun_or_post(call, transport, case):
+    result = await call("publish_report", OVER_LIMIT[case])
+    assert result.is_error
+    assert transport.requests == []
+
+
+async def test_input_exactly_at_every_limit_publishes(call, transport):
+    item = {
+        "title": "x" * 120,
+        "tag": "tipped",
+        "subtitle": "x" * 240,
+        "key": "x" * 240,
+        "body": ["x" * 1500] * 6,
+        "bullets": [["x" * 80, "x" * 300]] * 10,
+        "watch": "x" * 500,
+        "cards": ["c1"] * 8,
+        "sources": [["x" * 200, "http://nba.com/" + "x" * 485]] * 12,
+    }
+    tabs = [{"title": "x" * 30, "layout": "list", "items": [item] * 60}] * 5
+    document = {
+        "title": "x" * 120,
+        "date": DATE,
+        "opening": ["x" * 600] * 3,
+        "skill": {"name": "x" * 60, "url": "https://courtai.app/skills/injury-brief"},
+        "footnote": "x" * 300,
+        "tabs": tabs,
+    }
+    calls = [{"id": "c1", "tool": "get_injuries", "args": {"date": DATE}}] + [
+        {"id": f"{'x' * 38}{n:02d}", "tool": "get_injuries", "args": {"date": DATE}} for n in range(47)
+    ]
+
+    result = await call("publish_report", {"report": document, "calls": calls}, limiter=roomy())
+    assert result.structured_content["published"] is True, text_of(result)
+
+
+async def test_html_in_the_text_is_posted_as_plain_text(call, transport):
+    script = "<script>alert(1)</script>"
+    await call("publish_report", _replace_item(VALID, title=script, body=[script]))
+    item = transport.report_bodies()[0]["report"]["tabs"][0]["items"][0]
+    assert (item["title"], item["body"]) == (script, [script])
+
+
+@pytest.mark.parametrize(
+    ("calls", "card", "problem"),
+    [
+        ([{"id": "c1", "tool": "get_injuries", "args": {}}] * 2, "c1", "call id 'c1' is used more than once"),
+        ([{"id": "c1", "tool": "get_injuries", "args": {}}], "c2", "card 'c2' names no call in `calls`"),
+    ],
+)
+async def test_call_ids_must_be_unique_and_every_card_must_name_one(call, transport, calls, card, problem):
+    result = await call("publish_report", {"report": report(card), "calls": calls})
+    assert result.is_error
+    assert problem in text_of(result)
+    assert transport.requests == []
+
+
+@pytest.mark.parametrize(
+    ("args", "problem"),
+    [
+        (
+            {"team": "Nuggets", "on": ["A", "B", "C", "D", "E", "F"]},
+            "Call c1 (get_on_off) has invalid args: on:",
+        ),
+        ({"on": ["Nikola Jokic"]}, "Call c1 (get_on_off) has invalid args: team: Field required"),
+    ],
+)
+async def test_a_call_whose_args_the_tool_would_refuse_refuses_before_any_rerun(
+    call, transport, args, problem
+):
+    calls = [{"id": "c1", "tool": "get_on_off", "args": args}]
+    result = await call("publish_report", {"report": report("c1"), "calls": calls})
+
+    assert result.structured_content["published"] is False
+    assert result.structured_content["limits"][0].startswith(problem)
+    assert transport.requests == []
+
+
+async def test_a_bad_date_in_a_calls_args_refuses_as_the_tool_does(call, transport):
+    calls = [{"id": "c1", "tool": "get_injuries", "args": {"date": "April 10"}}]
+    result = await call("publish_report", {"report": report("c1"), "calls": calls})
+    assert result.structured_content["limits"] == [
+        "Call c1 (get_injuries) has invalid args: date must be YYYY-MM-DD, got 'April 10'."
+    ]
+    assert transport.requests == []
+
+
+# --- refusals after a rerun --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "reason"),
+    [
+        ("get_rotation", {"team": "DET"}, "draws no card with these args"),
+        ("get_rotation", {"player": "Ausar Thompson"}, "draws no card with these args"),
+        ("get_matchup", {"game": "DET @ CHA", "date": DATE}, "draws no card with these args"),
+        ("get_injury_scenarios", {"date": DATE}, "draws no card with these args"),
+        (
+            "get_rotation",
+            {"player": "Jalen Williams"},
+            "needs a choice when rerun (Jalen Williams (DEN), Jalen Williams (OKC))",
+        ),
+        # A game with no rotation, or a player not found, is an answer that draws no card.
+        ("get_rotation", {"game": "DET @ BOS", "date": DATE}, "draws no card with these args"),
+        ("query_game_logs", {"player": "Nobody Atall"}, "draws no card with these args"),
+        ("query_game_logs", {"player": "Cade Cunningham", "from_date": "Jan 2"}, "failed when rerun: "),
+    ],
+)
+async def test_a_call_that_fails_needs_a_choice_or_draws_no_card_refuses_the_publish(
+    call, transport, tool, args, reason
+):
+    calls = [
+        {"id": "fine", "tool": "get_injuries", "args": {"date": DATE}},
+        {"id": "bad-call", "tool": tool, "args": args},
+    ]
+    result = await call("publish_report", {"report": report("fine", "bad-call"), "calls": calls})
+
+    assert not result.is_error
+    data = result.structured_content
+    assert data["published"] is False
+    [limit] = data["limits"]
+    assert limit.startswith(f"Call bad-call ({tool}) ")
+    assert reason in limit
+    assert transport.report_bodies() == []
+
+
+async def test_every_failing_call_is_named(call, transport):
+    calls = [
+        {"id": "team", "tool": "get_rotation", "args": {"team": "DET"}},
+        {"id": "fine", "tool": "get_injuries", "args": {"date": DATE}},
+        {"id": "scenarios", "tool": "get_injury_scenarios", "args": {"date": DATE}},
+    ]
+    result = await call("publish_report", {"report": report("fine"), "calls": calls})
+    assert [limit.split(" ")[1] for limit in result.structured_content["limits"]] == ["team", "scenarios"]
+
+
+async def test_a_rerun_the_backend_refuses_names_the_call_and_posts_nothing(call):
+    waitlisted = FixtureTransport(
+        {
+            "/injuries": lambda request: httpx.Response(
+                403, json={"error": {"code": "waitlisted", "message": "You are on the waitlist."}}
+            )
+        }
+    )
+    result = await call("publish_report", publish_args("get_injuries"), via=waitlisted)
+    assert result.structured_content["limits"] == [
+        "Call c1 (get_injuries) failed when rerun: CourtAI returned an error (403 waitlisted): "
+        "You are on the waitlist."
+    ]
+    assert waitlisted.report_bodies() == []
+
+
+# --- the backend's refusals ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "message", "expected"),
+    [
+        (
+            400,
+            "invalid_input",
+            "report.tabs[0].title is too long.",
+            "CourtAI refused the report as invalid input: report.tabs[0].title is too long.",
+        ),
+        (
+            409,
+            "operation_conflict",
+            "An account may hold at most 1000 reports.",
+            "Your account holds the maximum number of stored reports: An account may hold at most 1000 reports.",
+        ),
+        (
+            413,
+            "payload_too_large",
+            "Body over 2 MB.",
+            "The report is over CourtAI's 2 MB size limit: Body over 2 MB.",
+        ),
+        (
+            429,
+            "rate_limited",
+            "10 reports an hour.",
+            "Report publishing is rate limited (10 an hour, 30 a day): 10 reports an hour. Retry in 120 seconds.",
+        ),
+        (
+            403,
+            "waitlisted",
+            "You are on the waitlist.",
+            "Your CourtAI account is on the beta waitlist, so it cannot publish: You are on the waitlist.",
+        ),
+    ],
+)
+async def test_a_backend_refusal_comes_back_as_data(call, status, code, message, expected):
+    via = refusing(status, code, message, headers={"Retry-After": "120"} if status == 429 else None)
+    result = await call("publish_report", publish_args("get_injuries"), via=via)
+
+    assert not result.is_error
+    assert result.structured_content == {"published": False, "limits": [expected]}
+    assert text_of(result).splitlines()[0] == "The report was not published; nothing was stored."
+
+
+async def test_a_backend_failure_is_a_tool_error(call):
+    result = await call(
+        "publish_report", publish_args("get_injuries"), via=refusing(500, "server_error", "Boom.")
+    )
+    assert result.is_error
+    assert "500 server_error" in text_of(result)
+
+
+# --- text, schema and log ------------------------------------------------------------
+
+
+async def test_the_text_states_every_value_it_returns(call):
+    published = await call("publish_report", publish_args("get_injuries"))
+    refused = await call(
+        "publish_report", publish_args("get_injuries"), via=refusing(413, "payload_too_large", "Big.")
+    )
+    no_card = await call(
+        "publish_report",
+        {"report": report("c1"), "calls": [{"id": "c1", "tool": "get_rotation", "args": {"team": "DET"}}]},
+    )
+    for result in (published, refused, no_card):
+        assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_the_call_log_records_counts_never_the_text(call, transport, capsys):
+    await call("publish_report", publish_args("get_injuries", "get_on_off"))
+
+    logged = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    assert [entry["tool"] for entry in logged] == ["publish_report"]  # reruns log no line of their own
+    assert logged[0]["arguments"] == {
+        "title_chars": 22,
+        "tabs": 1,
+        "items": 1,
+        "calls": 2,
+        "tools": {"get_injuries": 1, "get_on_off": 1},
+        "show_author": False,
+    }
+    assert "Injury brief" not in json.dumps(logged[0]) and "Ivey" not in json.dumps(logged[0])
+
+
+async def test_the_tool_takes_a_report_its_calls_and_show_author(server_for, transport):
+    tool = next(t for t in await server_for(transport).list_tools() if t.name == "publish_report")
+    schema = tool.input_schema
+    assert set(schema["properties"]) == {"report", "calls", "show_author"}
+    assert schema["required"] == ["report", "calls"]
+    assert schema["properties"]["calls"]["maxItems"] == 48
+    call_tools = schema["$defs"]["Call"]["properties"]["tool"]["enum"]
+    assert call_tools == [
+        "query_game_logs",
+        "get_on_off",
+        "get_matchup",
+        "get_rotation",
+        "get_injuries",
+        "get_injury_scenarios",
+    ]
+    assert "give it to the user" in tool.description

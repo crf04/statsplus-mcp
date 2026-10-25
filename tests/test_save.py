@@ -14,7 +14,7 @@ from statsplus_mcp.tools.save import canonical_query_string
 pytestmark = pytest.mark.anyio
 
 CORNER_3 = {"base": "shot_zones", "slice_key": "Corner 3", "comparator": "at_or_above", "threshold": 0.4}
-SAVES = {"save_target", "save_filter_set"}
+SAVES = {"save_target", "save_filter_set", "publish_report"}
 
 TARGET_ARGUMENTS = {
     "opponent": "Thunder",
@@ -115,7 +115,7 @@ def saved_set(name: str = "Cade vs bigs") -> dict:
 # --- annotations ---------------------------------------------------------------
 
 
-async def test_only_the_two_saves_can_write_and_neither_edits_or_deletes(server_for, transport):
+async def test_only_the_creates_can_write_and_none_edits_or_deletes(server_for, transport):
     tools = {t.name: t for t in await server_for(transport).list_tools()}
 
     assert {name for name, t in tools.items() if t.annotations.read_only_hint is False} == SAVES

@@ -1,5 +1,6 @@
 """Builds the StatsPlus `MCPServer`: ten read tools, the create-only `save_target` and
-`save_filter_set` (crf04/statsplus#255), and the vocabulary resource.
+`save_filter_set` (crf04/statsplus#255) and `publish_report` (crf04/statsplus#342), and the vocabulary
+resource.
 
 SDK traps from crf04/statsplus#79:
 - `MCPServer(extensions=[apps])` reads the Apps extension at construction, so a
@@ -32,8 +33,9 @@ from mcp.server.apps import Apps, ResourceCsp, client_supports_apps
 from mcp.server.auth.provider import OAuthAuthorizationServerProvider
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata, func_metadata
 from mcp_types import CallToolResult, Icon, ToolAnnotations
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import (
@@ -58,6 +60,7 @@ from statsplus_mcp.tools import (
     injury_scenarios,
     matchup,
     on_off,
+    reports,
     rotation,
     save,
     season_stats,
@@ -536,8 +539,8 @@ def build_server(
             work=work,
         )
 
-    # Each tool a report card can name maps its validated arguments to its run() in one `*_output`
-    # function, so another caller (a report's rerun, crf04/statsplus#342) runs exactly what the tool runs.
+    # Each tool a report card can name (crf04/statsplus#342) maps its validated arguments to its run() in
+    # one `*_output` function, shared by the tool and by publish_report's rerun of the same call.
     async def get_matchup_output(*, game, date, player, opponent, team, market) -> ToolOutput:
         return await matchup.run(
             await api(),
@@ -1116,7 +1119,71 @@ def build_server(
             work=work,
         )
 
-    # The card tools, registered from this table.
+    # publish_report's rerun of a report card call (crf04/statsplus#342): each tool's arguments are validated
+    # by the model the SDK builds from the tool's own signature (its defaults, Field bounds and the `with`
+    # alias), then passed to the same `*_output` function the tool's call runs.
+    reruns = {
+        "query_game_logs": (query_game_logs, query_game_logs_output),
+        "get_on_off": (get_on_off, get_on_off_output),
+        "get_matchup": (get_matchup, get_matchup_output),
+        "get_rotation": (get_rotation, get_rotation_output),
+        "get_injuries": (get_injuries, get_injuries_output),
+        "get_injury_scenarios": (get_injury_scenarios, get_injury_scenarios_output),
+    }
+    rerun_arguments: dict[str, FuncMetadata] = {}
+
+    def prepare_rerun(tool: str, arguments: dict[str, Any]) -> Callable[[], Awaitable[ToolOutput]]:
+        fn, output = reruns[tool]
+        if tool not in rerun_arguments:
+            rerun_arguments[tool] = func_metadata(fn, skip_names=["ctx"])
+        try:
+            kwargs = rerun_arguments[tool].validate_arguments(arguments)
+        except ValidationError as error:
+            raise reports.InvalidArguments(
+                "; ".join(f"{'.'.join(map(str, e['loc'])) or 'args'}: {e['msg']}" for e in error.errors())
+            ) from error
+        if "with" in kwargs:  # the alias, renamed as the tool's own wrapper does
+            kwargs["with_"] = kwargs.pop("with")
+        if not valid_date(kwargs.get("date")):  # as `call` checks before running a tool
+            raise reports.InvalidArguments(f"date must be YYYY-MM-DD, got {kwargs['date']!r}.")
+        return lambda: output(**kwargs)
+
+    async def publish_report(
+        ctx: Context,
+        report: reports.Report,
+        calls: reports.Calls,
+        show_author: Annotated[
+            bool,
+            Field(
+                description="Show the author's public CourtAI handle on the page. Default: 'Built by a CourtAI user'."
+            ),
+        ] = False,
+    ) -> CallToolResult:
+        # A write, per-user and uncached: every card call is rerun as this caller, each metered.
+        async def work() -> ToolOutput:
+            uid = caller_uid()
+            return await reports.run(
+                await api(),
+                report=report,
+                calls=calls,
+                show_author=show_author,
+                prepare=prepare_rerun,
+                allow=lambda: limiter.allow(uid),
+                card_of=card_of,
+                card_html=card_html,
+                now=datetime.fromtimestamp(clock(), tz=UTC),
+                data_age=not hide_data_age,
+            )
+
+        return await call(
+            ctx,
+            None,
+            tool="publish_report",
+            arguments=reports.log_arguments(report, calls, show_author),  # counts only, never the text
+            work=work,
+        )
+
+    # The card tools: registered from this table, and publish_report names each call's card from it.
     card_tools = (
         (get_slate, "get_slate", "Slate", slate.description(sheet_filters), "slate"),
         (get_matchup, "get_matchup", "Matchup", matchup.description(sheet_filters), "matchup"),
@@ -1134,7 +1201,8 @@ def build_server(
         (get_injuries, "get_injuries", "Injury report", injuries.DESCRIPTION, "injuries"),
         (get_rotation, "get_rotation", "Rotation", rotation.DESCRIPTION, "rotation"),
     )
-    # Each card's served HTML, built once.
+    card_of = {name: card for _, name, _, _, card in card_tools}
+    # Each card's served HTML, built once: the ui:// resource and every report that shows the card.
     card_html = {
         card: build_card(card)
         for card in ("slate", "matchup", "game-logs", "on-off", "injuries", "rotation", *FONT_CARDS)
@@ -1185,10 +1253,12 @@ def build_server(
         annotations=READ_ONLY,
     )(get_season_stats)
 
-    # The two creates have no card either; the only tools that are not read-only (crf04/statsplus#255).
+    # The three creates have no card either; the only tools that are not read-only (crf04/statsplus#255,
+    # crf04/statsplus#342).
     for fn, name, title, description in (
         (save_target, "save_target", "Save a Target", save.TARGET_DESCRIPTION),
         (save_filter_set, "save_filter_set", "Save a Filter Set", save.FILTER_SET_DESCRIPTION),
+        (publish_report, "publish_report", "Publish a report", reports.DESCRIPTION),
     ):
         server.tool(name=name, title=title, description=description, annotations=SAVE)(fn)
 
