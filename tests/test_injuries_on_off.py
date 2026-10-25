@@ -499,6 +499,20 @@ async def test_on_off_translates_names_to_ids_and_renders_every_teammate(call, t
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
+async def test_on_off_for_an_unserved_season_says_so_without_calling_it_a_backtest(call):
+    details = {"season": "2026-27", "published_season": "2025-26", "stream": "player_game_logs"}
+    refusal = {"error": {"code": "season_unavailable", "message": "unavailable", "details": details}}
+    via = FixtureTransport({"/teams/DEN/season-minutes": lambda r: httpx.Response(503, json=refusal)})
+
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"], "season": "2026-27"}, via=via)
+
+    assert result.is_error
+    assert lines_of(result) == [
+        "That season's data is unavailable: CourtAI cannot read the 2026-27 player_game_logs data. The "
+        "2025-26 default season may be read by omitting `season`."
+    ]
+
+
 async def test_on_off_sends_on_and_off_players_and_the_requested_season(call, transport):
     result = await call(
         "get_on_off",
