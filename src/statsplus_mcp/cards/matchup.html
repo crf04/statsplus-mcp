@@ -198,12 +198,14 @@
     const comp = m.components[base.base];
     // The tool's own disclosure when the Base cannot be read in full (his Diet or the opponent's rows are missing).
     const note = base.unavailable ? `Unavailable: ${base.unavailable}.` : base.diet_unavailable ? `${base.diet_unavailable}.` : "";
+    // His mix of 2s and 3s (crf04/statsplus#332): the slice reads % vs league for his mix, with no opponent rank.
+    const mix = !!base.his_mix;
     const rows = slices.map((s) => {
       // A row with no Diet share (his Diet is unavailable) is the opponent's alone: no share, bar or tick.
       const noShare = s.share == null;
       const share = noShare ? 0 : num(s.share) / 100, league = s.league_share == null ? null : num(s.league_share) / 100;
       const v = num(s.vs_league), w = v == null ? 0 : Math.min(50, (Math.abs(v) / 30) * 50);
-      const tip = `${s.slice}: ${noShare ? "no Diet share" : `${s.share} of his Diet`}${s.league_share == null ? "" : ` (league ${s.league_share})`} · ${s.opponent_rank == null ? "no opponent row" : `${opp} ${ordinal(s.opponent_rank)} (${s.vs_league} vs league)`}`;
+      const tip = `${s.slice}: ${noShare ? "no Diet share" : `${s.share} of his Diet`}${s.league_share == null ? "" : ` (league ${s.league_share})`} · ${mix ? (s.vs_league == null ? "not scored for his mix" : `${s.vs_league} vs league for his mix of 2s and 3s`) : s.opponent_rank == null ? "no opponent row" : `${opp} ${ordinal(s.opponent_rank)} (${s.vs_league} vs league)`}`;
       return `<span class="t l">${noShare ? "–" : esc(s.share)}</span>
         <div class="lb">${noShare ? "" : `<i style="width:${((share / mx) * 100).toFixed(1)}%"></i>`}${league == null ? "" : `<s style="right:${((league / mx) * 100).toFixed(1)}%"></s>`}</div>
         <span class="lab" title="${esc(tip)}">${esc(s.slice)}</span>
@@ -212,7 +214,7 @@
     }).join("");
     return `<div class="sec"><span>${esc(base.base)} · ${esc(m.market)}${seasonTag(base)}</span><span class="rk ${comp && comp.value >= 0 ? "up" : "down"}">${comp ? pct(comp.value) : ""}</span></div>
       <div class="bf" aria-label="${esc(base.base)}: his Diet against what ${esc(opp)} allows">
-        <span class="hd l">His Diet</span><span class="hd r">${esc(opp)} allows</span>${rows}</div>${note ? `<p class="sub">${esc(note)}</p>` : ""}`;
+        <span class="hd l">His Diet</span><span class="hd r">${mix ? `${esc(opp)} allows, for his mix` : `${esc(opp)} allows`}</span>${rows}</div>${note ? `<p class="sub">${esc(note)}</p>` : ""}`;
   }
 
   function tradRow(m, opp) {

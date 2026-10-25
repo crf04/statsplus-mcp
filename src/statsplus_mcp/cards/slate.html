@@ -88,7 +88,7 @@
     }
     const seg = (s, opp) => {
       const share = num(s.share), vs = num(s.vs_league);
-      const rank = s.opponent_rank == null ? "no opponent row" : `${esc(opp)} ${ordinal(s.opponent_rank)} (${esc(s.vs_league)} vs league)`;
+      const rank = s.his_mix ? (s.vs_league == null ? "not scored for his mix" : `${esc(s.vs_league)} vs league for his mix of 2s and 3s`) : s.opponent_rank == null ? "no opponent row" : `${esc(opp)} ${ordinal(s.opponent_rank)} (${esc(s.vs_league)} vs league)`;
       const label = share > LABEL_MIN_SHARE ? `<i>${esc(SLICE_SHORT[s.slice] || s.slice.split(" ")[0])} ${esc(s.share)}</i>` : "";
       return `<span style="flex:${share};background:${soft(vs)}" data-tip="${esc(s.slice)}: ${esc(s.share)} of his Diet · ${rank}">${label}</span>`;
     };
