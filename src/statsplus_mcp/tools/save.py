@@ -16,7 +16,6 @@ from urllib.parse import quote_plus
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
-from statsplus_mcp.provenance import chosen_words
 from statsplus_mcp.resolve import normalize
 from statsplus_mcp.results import ToolOutput, limit_lines
 from statsplus_mcp.tools import backtest, game_logs
@@ -329,6 +328,7 @@ async def save_filter_set(
         found.name or found.query, plan, stat_filters, teammate_filters, minutes, location, last_n
     )
     url = f"{WEB_APP}/?{query_string}"
+    choice = season_choice.for_selection(found.body)
     data = {
         "saved": True,
         "saved_filter_set": {"name": stored.get("name") or name},
@@ -338,11 +338,13 @@ async def save_filter_set(
         "url": url,
         "limits": [
             *found.limits,
-            *([chosen_words(context)] if (context := season_choice.departing(found.body)) else []),
+            *(choice["words"] if choice else []),
             "A Saved Filter Set holds filters only: not the charted market, a line, a line date or a Slate "
             "date. Open the link in the Log Workspace; there is no link for one set.",
         ],
     }
+    if choice:
+        data["season_choice"] = choice
     lines = [
         f'Saved the Filter Set "{data["saved_filter_set"]["name"]}": {"; ".join(words)}.',
         f"Open in the Log Workspace: {url}",

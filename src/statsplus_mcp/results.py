@@ -17,7 +17,7 @@ from mcp_types import CallToolResult, TextContent
 
 from statsplus_mcp.provenance import block_of, footer_lines, raw_block
 from statsplus_mcp.provenance import data_age as data_age_of
-from statsplus_mcp.season_choice import context_of
+from statsplus_mcp.season_choice import context_of, for_selection
 
 MAX_RESULT_CHARS = 150_000
 # Shown as the second line to a client that negotiated MCP Apps, for a tool that renders a card.
@@ -107,6 +107,11 @@ def read_from(body: dict[str, Any] | None, output: ToolOutput) -> ToolOutput:
     output.provenance = raw_block(body)
     output.as_of = block_of(body)
     output.season_context = context_of(body)
+    # A tool that states its own season choice (game logs) sets it first; every other answer states
+    # the generic one in its text, never only in the footer.
+    if "season_choice" not in output.data and (choice := for_selection(body)) is not None:
+        output.data["season_choice"] = choice
+        output.lines[1:1] = choice["words"]
     return output
 
 
