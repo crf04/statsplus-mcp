@@ -496,6 +496,9 @@ def chain_filter(base: str, row_key: str, *, sheet_filters: bool) -> dict[str, A
 def chain_text(chain: dict[str, Any]) -> str:
     """The words for `chain_filter`'s result, stating every field it carries."""
 
+    if "row" in chain and chain.get("filter_match") == "nearest":
+        which = f"{chain['filter']} or row {chain['row']}" if "filter" in chain else f"row {chain['row']}"
+        return f"nearest filter: {which} ({chain['nearest_reason']})"
     if "row" in chain and "filter" in chain:
         return f"exact filter: {chain['filter']} or row {chain['row']} (ranks the same Season metric)"
     if "row" in chain:

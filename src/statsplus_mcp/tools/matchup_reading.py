@@ -149,6 +149,7 @@ class Driver:
     season: dict[str, Any]
     share: float | None
     diet_thin: bool | None = None  # only the Rebound types Diet carries a thin flag in the tool's output
+    his_mix: bool = False  # a shot-type slice read from his own mix of 2s and 3s, with no opponent rank
 
     @property
     def slice_key(self) -> str:
@@ -156,6 +157,16 @@ class Driver:
 
     def as_dict(self, *, sheet_filters: bool) -> dict[str, Any]:
         thin = {"diet_thin": True} if self.diet_thin else {}
+        if self.his_mix:
+            return {
+                "base": BASE_LABELS[self.base],
+                "slice": slice_label(self.base, self.slice_key),
+                "metric": HIS_MIX,
+                "opponent_rank": None,
+                "vs_league": vs_league_text(self.season.get("percent_vs_league_average")),
+                "diet_share": share_text(self.share),
+                **_mix_chain(self.base, self.row_key, sheet_filters),
+            }
         return {
             "base": BASE_LABELS[self.base],
             "slice": slice_label(self.base, self.slice_key),
@@ -166,6 +177,48 @@ class Driver:
             **thin,
             **chain_filter(self.base, self.row_key, sheet_filters=sheet_filters),
         }
+
+
+# The words a shot-type slice read from his own mix carries where a metric would stand.
+HIS_MIX = "his mix of 2s and 3s"
+MIX_MARKETS = frozenset({"PTS", "PA", "PR", "PRA", "FGA"})
+
+
+def shot_mix(player: dict[str, Any], market: str) -> dict[str, float] | None:
+    """Each shot-type slice's % vs league for his own mix of 2s and 3s, when the backend sends it
+    (crf04/statsplus#332): the Season `shot_types` cell's `slices` in the PTS market (PA, PR and PRA read the
+    PTS cell's) or the FGA market. None for any other market or a backend that sends none."""
+
+    if market not in MIX_MARKETS:
+        return None
+    source = market if market == "FGA" else "PTS"
+    window = ((player.get("scores") or {}).get(source) or {}).get("season") or {}
+    cell = (window.get("components") or {}).get("shot_types") or {}
+    slices = cell.get("slices")
+    if not isinstance(slices, list) or not slices:
+        return None
+    return {
+        s["key"]: float(s["percent_vs_league_average"])
+        for s in slices
+        if s.get("key") is not None and s.get("percent_vs_league_average") is not None
+    }
+
+
+def _mix_chain(base: str, row_key: str, sheet_filters: bool) -> dict[str, Any]:
+    """The chain for a slice read from his mix: its Points row, always a nearest filter, because that row
+    ranks team points allowed and not his mix."""
+
+    chain = chain_filter(base, row_key, sheet_filters=sheet_filters)
+    if chain.get("filter_match") == "none":
+        return chain
+    own = chain.get("nearest_reason")
+    chain["filter_match"] = "nearest"
+    chain["nearest_reason"] = (
+        f"{own}; it also ranks the team, not {HIS_MIX}"
+        if own
+        else f"the filter ranks team points allowed per 48, not {HIS_MIX}"
+    )
+    return chain
 
 
 def diet_shares(player: dict[str, Any], base: str) -> dict[str, float]:
@@ -230,6 +283,18 @@ def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, mark
     the row that bears on the market and sits furthest from league average. Pure selection over backend values.
     """
 
+    mix = shot_mix(player, market) if base == "shot_types" else None
+    if mix is not None:
+        # A slice the backend scored on his mix competes by Diet share with a slice read from its Points row.
+        shares = diet_shares(player, base)
+        row_slices = {split_row_key(r["key"])[0] for r in _market_rows(opponent, base, market)}
+        shares = {k: v for k, v in shares.items() if k in mix or k in row_slices}
+        if shares:
+            top = max(shares, key=lambda k: (shares[k], k))
+            if top in mix:
+                return Driver(
+                    base, f"{top}:PTS", {"percent_vs_league_average": mix[top]}, shares[top], his_mix=True
+                )
     rows = _market_rows(opponent, base, market)
     scored_rows = [r for r in rows if split_row_key(r["key"])[1] != "POSS"]
     rows = scored_rows or rows
@@ -322,13 +387,28 @@ def diet_slices(
     The per-slice opponent row follows `driver_for`'s rule applied to one slice: among the opponent's
     rows for that slice that bear on the market, `pick_slice_row`'s choice: the points row for a
     points market, else scored rows over `POSS`, then the one furthest from league average. A slice with no such row (or no opponent) has no rank and no % vs league.
+    With the backend's per-slice values for his own mix (`shot_mix`), a shot-type slice carries those instead, with no rank.
     """
 
+    mix = shot_mix(player, market) if base == "shot_types" else None
     rows = _market_rows(opponent, base, market) if opponent else []
     shares = diet_shares(player, base)
     sds = diet_sds(player, base)
     slices = []
     for key in diet_order(player, base):
+        if mix is not None and key in mix:
+            # His own mix of 2s and 3s: the slice's % vs league as the backend scored it, no opponent rank.
+            slices.append(
+                {
+                    "slice": slice_label(base, key),
+                    "share": share_text(shares[key]),
+                    "sd": sds[key],
+                    "opponent_rank": None,
+                    "vs_league": vs_league_text(mix[key]),
+                    "his_mix": True,
+                }
+            )
+            continue
         row = _slice_row(rows, key, market)
         slices.append(
             {

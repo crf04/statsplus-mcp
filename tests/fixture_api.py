@@ -845,3 +845,34 @@ def with_shot_type_points(matchup: dict[str, Any]) -> dict[str, Any]:
             }
         )
     return out
+
+
+# The per-slice values crf04/statsplus#332 adds to a PTS market's `shot_types` cell: % vs league for the
+# player's own mix of 2s and 3s (Robinson-like: almost all threes in the pull-up slice), with no rank.
+SHOT_TYPE_MIX_SLICES: list[dict[str, Any]] = [
+    {"key": "Catch and Shoot", "percent_vs_league_average": 0.07},
+    {"key": "Pullups", "percent_vs_league_average": 20.84},
+    {"key": "Less Than 10 ft", "percent_vs_league_average": 2.62},
+]
+
+
+def with_shot_type_mix(matchup: dict[str, Any], player: str = "Cade Cunningham") -> dict[str, Any]:
+    """`matchup` as a backend that ships crf04/statsplus#332 sends it: the player's PTS Season `shot_types`
+    cell gains `slices` (`SHOT_TYPE_MIX_SLICES`). He also gets a PA market (a copy of his PRA window, whose
+    cells carry no `slices`, as the backend sends none outside PTS and FGA) and an FGA market whose
+    `shot_types` cell carries its own `slices`. His 3PM `shot_types` cell stays as it was."""
+
+    out = deepcopy(matchup)
+    scores = next(p for p in out["players"] if p["name"] == player)["scores"]
+    scores["PTS"]["season"]["components"]["shot_types"]["slices"] = deepcopy(SHOT_TYPE_MIX_SLICES)
+    scores["PA"] = deepcopy(scores["PRA"])
+    fga = deepcopy(scores["PTS"])
+    fga["season"]["components"] = {"shot_types": fga["season"]["components"]["shot_types"]}
+    fga["season"]["components"]["shot_types"]["slices"] = [
+        {"key": "Catch and Shoot", "percent_vs_league_average": -1.5},
+        {"key": "Pullups", "percent_vs_league_average": 9.25},
+    ]
+    fga["last_15"] = None
+    fga["season"]["blend"] = {"value": 0.05, "thin": False}
+    scores["FGA"] = fga
+    return out
