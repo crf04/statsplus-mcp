@@ -24,19 +24,12 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
-from statsplus_mcp.ops.limits import LimitDecision, limit_reached_output
+from statsplus_mcp.ops.limits import LimitDecision
 from statsplus_mcp.results import ToolOutput, to_result
 
 MAX_CALLS = 48
-# The tools a card call may name; get_injury_scenarios draws no card today, so its rerun always refuses.
-TOOLS = (
-    "query_game_logs",
-    "get_on_off",
-    "get_matchup",
-    "get_rotation",
-    "get_injuries",
-    "get_injury_scenarios",
-)
+# The tools a card call may name: each draws a card (get_injury_scenarios has none, so it is not one).
+TOOLS = ("query_game_logs", "get_on_off", "get_matchup", "get_rotation", "get_injuries")
 RERUN_CONCURRENCY = 6
 
 DESCRIPTION = (
@@ -50,8 +43,8 @@ DESCRIPTION = (
     "be a call listed in `calls` (at most 48) as {id, tool, args}: the tool you called "
     "(query_game_logs, get_on_off, get_matchup, get_rotation with `game` and `date`, get_injuries) and "
     "the arguments you called it with. The server reruns every call as the user, and each rerun counts "
-    "against the user's tool-call limit; a call that errors, needs a choice or draws no card "
-    "(get_injury_scenarios, get_matchup without a player and get_rotation without `game` draw none) "
+    "against the user's daily tool-call limit; a call that errors, needs a choice or draws no card "
+    "(get_matchup without a player and get_rotation without `game` draw none) "
     "refuses the whole publish, naming the call id. `show_author` shows the user's public handle; off by "
     "default, the page says 'Built by a CourtAI user'. Anyone with the link can view the report. Returns "
     "the report's link: give it to the user. When it is refused, nothing is published and the reasons "
@@ -228,7 +221,7 @@ async def run(
     calls: list[Call],
     show_author: bool,
     prepare: Prepare,
-    allow: Callable[[], LimitDecision],
+    charge_day: Callable[[int], LimitDecision],
     card_of: Mapping[str, str],
     card_html: Mapping[str, str],
     now: datetime,
@@ -250,11 +243,15 @@ async def run(
     if invalid:
         return _not_published(invalid)
 
-    # Each rerun counts against the caller's limit, like the call it repeats; none runs past a cap.
-    for call in calls:
-        decision = allow()
-        if not decision.allowed:
-            return _not_published([f"Call {call.id} ({call.tool}): {limit_reached_output(decision).text}"])
+    # Each rerun counts against the caller's daily limit (the publish itself took one per-minute call), all
+    # or none: when the day's remainder cannot cover every call, none runs.
+    if calls and not (decision := charge_day(len(calls))).allowed:
+        return _not_published(
+            [
+                f"Its {len(calls)} card calls would pass your daily limit of {decision.limit} CourtAI calls; "
+                f"try again in {decision.retry_after_seconds}s, or publish fewer cards."
+            ]
+        )
 
     gate = asyncio.Semaphore(RERUN_CONCURRENCY)
 

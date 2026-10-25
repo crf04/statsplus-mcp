@@ -85,10 +85,6 @@ def publish_args(*tools: str, show_author: bool = False) -> dict:
     return {"report": report(*(c["id"] for c in calls)), "calls": calls, "show_author": show_author}
 
 
-def roomy() -> RateLimiter:
-    return RateLimiter(LimiterSettings(per_minute=1000, per_day=1000))
-
-
 def backend_reads(transport: FixtureTransport) -> list[tuple[str, str]]:
     return [(r.method, str(r.url)) for r in transport.requests if r.url.path != "/api/user/reports"]
 
@@ -107,7 +103,7 @@ async def test_publish_posts_the_report_its_reruns_and_each_cards_html_and_retur
     call, transport, server_for
 ):
     arguments = publish_args(*CALLS, show_author=True)
-    result = await call("publish_report", arguments, limiter=roomy())
+    result = await call("publish_report", arguments)
 
     assert not result.is_error, text_of(result)
     assert result.structured_content == {"published": True, "id": "k3x9q2mtzr", "url": URL}
@@ -212,7 +208,9 @@ async def test_a_38_card_report_publishes_under_the_size_cap(call, transport):
     tiles = [{"title": f"Card {n}", "cards": [c["id"] for c in calls[n : n + 8]]} for n in range(0, 38, 8)]
     document = {"title": "Every card", "tabs": [{"title": "Games", "layout": "tiles", "items": tiles}]}
 
-    result = await call("publish_report", {"report": document, "calls": calls}, limiter=roomy())
+    # At the default caps, 20 a minute and 300 a day: the reruns count against the day only.
+    default_caps = RateLimiter(LimiterSettings(per_minute=20, per_day=300))
+    result = await call("publish_report", {"report": document, "calls": calls}, limiter=default_caps)
 
     assert result.structured_content == {"published": True, "id": "k3x9q2mtzr", "url": URL}
     [request] = [r for r in transport.requests if r.url.path == "/api/user/reports"]
@@ -225,7 +223,7 @@ async def test_a_38_card_report_publishes_under_the_size_cap(call, transport):
 # --- metering ---------------------------------------------------------------------
 
 
-async def test_each_rerun_counts_against_the_callers_limit(server_for, transport):
+async def test_each_rerun_counts_against_the_callers_daily_limit(server_for, transport):
     limiter = RateLimiter(LimiterSettings(per_minute=1000, per_day=4))
     async with Client(server_for(transport, limiter=limiter), extensions=[APPS]) as client:
         published = await client.call_tool("publish_report", publish_args("get_injuries", "get_on_off"))
@@ -233,21 +231,38 @@ async def test_each_rerun_counts_against_the_callers_limit(server_for, transport
         # The publish and its two reruns used 3 of the 4 calls a day; one is left.
         assert not (await client.call_tool("get_injuries", {"date": DATE})).is_error
         capped = await client.call_tool("get_injuries", {"date": DATE})
-    assert "limit_reached" in capped.structured_content
+    assert capped.structured_content["limit_reached"]["window"] == "day"
 
 
-async def test_a_capped_rerun_refuses_the_publish_naming_the_call_before_any_rerun(call, transport):
-    limiter = RateLimiter(LimiterSettings(per_minute=3, per_day=1000))
-    result = await call(
-        "publish_report", publish_args("get_injuries", "get_on_off", "get_matchup"), limiter=limiter
-    )
+async def test_reruns_never_count_against_the_per_minute_limit(server_for, transport):
+    limiter = RateLimiter(LimiterSettings(per_minute=2, per_day=1000))
+    async with Client(server_for(transport, limiter=limiter), extensions=[APPS]) as client:
+        published = await client.call_tool("publish_report", publish_args(*CALLS))
+        assert published.structured_content["published"] is True
+        # The publish took 1 of the 2 calls a minute, its five reruns none.
+        assert not (await client.call_tool("get_injuries", {"date": DATE})).is_error
+        capped = await client.call_tool("get_injuries", {"date": DATE})
+    assert capped.structured_content["limit_reached"]["window"] == "minute"
 
-    data = result.structured_content
-    assert data["published"] is False
-    assert data["limits"] == [
-        "Call c3 (get_matchup): CourtAI MCP minute limit reached (3 calls per minute); try again in 60s."
-    ]
-    assert transport.requests == []  # no rerun ran and nothing was posted
+
+async def test_a_day_too_short_for_every_rerun_refuses_before_any_runs(server_for, transport):
+    limiter = RateLimiter(LimiterSettings(per_minute=1000, per_day=3))
+    async with Client(server_for(transport, limiter=limiter), extensions=[APPS]) as client:
+        # The publish takes 1 of the 3; the 2 left cannot cover 3 reruns.
+        result = await client.call_tool(
+            "publish_report", publish_args("get_injuries", "get_on_off", "get_matchup")
+        )
+        assert transport.requests == []  # no rerun ran and nothing was posted
+        # Nothing was charged for the refused reruns: the 2 calls are still there.
+        assert not (await client.call_tool("get_injuries", {"date": DATE})).is_error
+        assert not (await client.call_tool("get_injuries", {"date": DATE})).is_error
+    assert result.structured_content == {
+        "published": False,
+        "limits": [
+            "Its 3 card calls would pass your daily limit of 3 CourtAI calls; try again in 86400s, or publish "
+            "fewer cards."
+        ],
+    }
 
 
 # --- refusals before any rerun ---------------------------------------------------------
@@ -311,6 +326,7 @@ OVER_LIMIT = {
     "a call id over 40": _over("calls.0.id", "x" * 41),
     "a tool that cannot be a card call": _over("calls.0.tool", "get_slate"),
     "a save tool": _over("calls.0.tool", "save_target"),
+    "get_injury_scenarios, which draws no card": _over("calls.0.tool", "get_injury_scenarios"),
 }
 
 
@@ -346,7 +362,7 @@ async def test_input_exactly_at_every_limit_publishes(call, transport):
         {"id": f"{'x' * 38}{n:02d}", "tool": "get_injuries", "args": {"date": DATE}} for n in range(47)
     ]
 
-    result = await call("publish_report", {"report": document, "calls": calls}, limiter=roomy())
+    result = await call("publish_report", {"report": document, "calls": calls})
     assert result.structured_content["published"] is True, text_of(result)
 
 
@@ -410,7 +426,6 @@ async def test_a_bad_date_in_a_calls_args_refuses_as_the_tool_does(call, transpo
         ("get_rotation", {"team": "DET"}, "draws no card with these args"),
         ("get_rotation", {"player": "Ausar Thompson"}, "draws no card with these args"),
         ("get_matchup", {"game": "DET @ CHA", "date": DATE}, "draws no card with these args"),
-        ("get_injury_scenarios", {"date": DATE}, "draws no card with these args"),
         (
             "get_rotation",
             {"player": "Jalen Williams"},
@@ -444,10 +459,10 @@ async def test_every_failing_call_is_named(call, transport):
     calls = [
         {"id": "team", "tool": "get_rotation", "args": {"team": "DET"}},
         {"id": "fine", "tool": "get_injuries", "args": {"date": DATE}},
-        {"id": "scenarios", "tool": "get_injury_scenarios", "args": {"date": DATE}},
+        {"id": "game", "tool": "get_matchup", "args": {"game": "DET @ CHA", "date": DATE}},
     ]
     result = await call("publish_report", {"report": report("fine"), "calls": calls})
-    assert [limit.split(" ")[1] for limit in result.structured_content["limits"]] == ["team", "scenarios"]
+    assert [limit.split(" ")[1] for limit in result.structured_content["limits"]] == ["team", "game"]
 
 
 async def test_a_rerun_the_backend_refuses_names_the_call_and_posts_nothing(call):
@@ -566,6 +581,5 @@ async def test_the_tool_takes_a_report_its_calls_and_show_author(server_for, tra
         "get_matchup",
         "get_rotation",
         "get_injuries",
-        "get_injury_scenarios",
     ]
     assert "give it to the user" in tool.description

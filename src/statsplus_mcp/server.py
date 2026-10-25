@@ -1053,9 +1053,6 @@ def build_server(
 
         return await call(ctx, date, tool="get_injuries", arguments={"date": date, "team": team}, work=work)
 
-    async def get_injury_scenarios_output(*, date, game, player) -> ToolOutput:
-        return await injury_scenarios.run(await api(), date or eastern_today(clock), game, player)
-
     async def get_injury_scenarios(
         ctx: Context,
         date: DateArg = None,
@@ -1072,7 +1069,7 @@ def build_server(
     ) -> CallToolResult:
         # Not cached: the backend rebuilds it from the stored report, which is refreshed every 30 minutes.
         async def work() -> ToolOutput:
-            return await get_injury_scenarios_output(date=date, game=game, player=player)
+            return await injury_scenarios.run(await api(), date or eastern_today(clock), game, player)
 
         return await call(
             ctx,
@@ -1128,7 +1125,6 @@ def build_server(
         "get_matchup": (get_matchup, get_matchup_output),
         "get_rotation": (get_rotation, get_rotation_output),
         "get_injuries": (get_injuries, get_injuries_output),
-        "get_injury_scenarios": (get_injury_scenarios, get_injury_scenarios_output),
     }
     rerun_arguments: dict[str, FuncMetadata] = {}
 
@@ -1159,7 +1155,7 @@ def build_server(
             ),
         ] = False,
     ) -> CallToolResult:
-        # A write, per-user and uncached: every card call is rerun as this caller, each metered.
+        # A write, per-user and uncached: every card call is rerun as this caller, each on the daily limit.
         async def work() -> ToolOutput:
             uid = caller_uid()
             return await reports.run(
@@ -1168,7 +1164,7 @@ def build_server(
                 calls=calls,
                 show_author=show_author,
                 prepare=prepare_rerun,
-                allow=lambda: limiter.allow(uid),
+                charge_day=lambda count: limiter.charge_day(uid, count),
                 card_of=card_of,
                 card_html=card_html,
                 now=datetime.fromtimestamp(clock(), tz=UTC),
