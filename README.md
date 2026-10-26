@@ -207,7 +207,7 @@ Add the server under `mcpServers`, using absolute paths:
 }
 ```
 
-Reopen Desktop and check that the eleven StatsPlus tools appear in the tools menu.
+Reopen Desktop and check that the thirteen StatsPlus tools appear in the tools menu.
 Then try:
 
 1. "What's on the April 10 slate?"
@@ -256,7 +256,7 @@ Beyond those:
 | `STATSPLUS_FIREBASE_API_KEY` | Yes | The StatsPlus Firebase web API key (public; same as the web app's). |
 | `STATSPLUS_FIREBASE_PROJECT_ID` | Yes | The Firebase project id, e.g. `statsplus-xxxxx`. Used to verify ID tokens (`aud`/`iss`) and to build the login page's `authDomain` (`<project-id>.firebaseapp.com`). |
 | `STATSPLUS_GRANT_ENCRYPTION_KEY` | Yes | A Fernet key (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`) that encrypts every stored Firebase refresh token. Rotating it signs everyone out (existing grants can no longer be decrypted); treat it like a password. |
-| `DATABASE_URL` | Yes | The MCP's **own** Postgres (`migrations/*.sql`: grants and DCR clients), not the backend's database. A standard `postgresql://` DSN. |
+| `DATABASE_URL` | Yes | The MCP's **own** Postgres (`migrations/*.sql`: grants, DCR clients, and issued access tokens and codes), not the backend's database. A standard `postgresql://` DSN. |
 | `STATSPLUS_ISSUER_URL` | Yes | This server's own public HTTPS URL, e.g. `https://mcp.courtai.app` (no path). The connector URL viewers add is `<this>/mcp`; the login page is `<this>/login`. |
 | `STATSPLUS_LEGACY_ISSUER_URLS` | No | Comma-separated earlier public URLs of this server (no path), e.g. `https://statsplus-mcp-production.up.railway.app`. Connectors added from one keep working: sign-ins and grants for `<that>/mcp` are treated as `<STATSPLUS_ISSUER_URL>/mcp`. |
 

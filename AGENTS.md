@@ -56,7 +56,7 @@ simpler; ask for one only when a number would otherwise be wrong.
 | `tests/fixtures/` | `/api` responses built from the backend documentation |
 | `tests/fixture_api.py` | An httpx transport that serves those fixtures and records every request, and `full_slate`, the 15-game Slate the tests and `harness/build_fixtures.py` share |
 | `tests/smoke_server.py` | The real server on stdio over the fixture transport, for the smoke test |
-| `tests/remote/` | Tests for `src/statsplus_mcp/remote/`: `conftest.py`'s `postgres_dsn` fixture is a throwaway local Postgres cluster for `test_postgres_grants.py`/`test_postgres_clients.py`/`test_postgres_issued_tokens.py`; `*_store_behavior.py` are the behavior suites both the in-memory and Postgres store run; `test_app_http.py`/`test_app_tool_calls.py` exercise the built app end to end over an in-process ASGI transport |
+| `tests/remote/` | Tests for `src/statsplus_mcp/remote/`: `conftest.py`'s `postgres_dsn` fixture is a throwaway local Postgres cluster for `test_postgres_grants.py`/`test_postgres_clients.py`/`test_postgres_issued_tokens.py`/`test_postgres_provider.py`; `*_store_behavior.py` are the behavior suites both the in-memory and Postgres store run; `test_app_http.py`/`test_app_tool_calls.py` exercise the built app end to end over an in-process ASGI transport |
 | `harness/` | Renders the served cards through the official MCP Apps host bridge; see [Cards](#cards) |
 | `harness/host.js` | `window.mountCard`: builds the real `AppBridge` host side (theme/size CSS variables, message log) around an iframe, bundled by esbuild into `host.bundle.js` |
 | `tests/card_js.py` | Runs a served card's scripts under Node with a stubbed browser, for the card tests (`test_card_format.py`, `test_card_as_of.py`) |
@@ -75,7 +75,7 @@ simpler; ask for one only when a number would otherwise be wrong.
   an edit or a delete, and all in `GATED_ENDPOINTS`. A fifth POST, `/usage/mcp-tool-calls`, reports one usage event per tool
   call (`{tool, outcome, latency_ms}`, crf04/statsplus#261); it writes nothing the user sees and is not gated. Every
   request carries `X-CourtAI-Client: mcp`. `StatsPlusAPI` refuses any other method or path before
-  it sends a request; a test pins the POST set and refuses PUT, PATCH and DELETE on both routes.
+  it sends a request; a test pins the POST set and refuses PUT, PATCH and DELETE on each create route.
 - **One rank direction.** Ranks run 1-30, where 30 = allows the most (1 = allows the
   fewest), the backend's Matchup and Targets scale and the web app's (crf04/statsplus#121,
   which reversed #91's 1 = allows the most). Matchup ranks pass through unchanged. A
@@ -243,10 +243,13 @@ the text and `limits` state them (card work in crf04/statsplus-mcp#2 must too).
   variables for both are listed in [README.md](README.md).
 - Tests never touch the network. The `/api` is served from fixtures, Google's
   token endpoint is mocked, and the stdio smoke test starts `tests/smoke_server.py`.
-  The one exception is `tests/remote/test_postgres_grants.py`,
-  `test_postgres_clients.py` and `test_postgres_issued_tokens.py`: they start a throwaway local Postgres cluster
+  The exceptions are `tests/remote/test_postgres_grants.py`,
+  `test_postgres_clients.py`, `test_postgres_issued_tokens.py` and
+  `test_postgres_provider.py`: they start a throwaway local Postgres cluster
   (`tests/remote/conftest.py`'s `postgres_dsn` fixture, via `initdb`/`pg_ctl` on
-  `PATH`) and run the same behavior suite as the in-memory store against it.
+  `PATH`) and run the same behavior suite as the in-memory store against it, or,
+  in `test_postgres_provider.py`, check that tokens, codes and revocations
+  survive a restart and cross processes.
   Without `initdb`/`pg_ctl`/`psql` on `PATH`, those tests skip themselves
   rather than fail; the Postgres-backed stores are then exercised only by their
   in-memory counterpart's tests for that run.
