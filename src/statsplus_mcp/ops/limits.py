@@ -120,6 +120,21 @@ class RateLimiter:
             caller.day.record(now)
             return LimitDecision(True)
 
+    def charge_day(self, uid: str, count: int) -> LimitDecision:
+        """Record `count` calls against the daily cap alone, all or none: a report's card reruns
+        (crf04/statsplus#342), which run inside the one publish call the per-minute cap already counted.
+        Refused, nothing is recorded, and `retry_after_seconds` is when the day window resets."""
+
+        now = self._clock()
+        with self._lock:
+            caller = self._caller(uid, now)
+            day = caller.day
+            day._refresh(now)
+            if day.count + count > day.limit:
+                return LimitDecision(False, "day", self.settings.per_day, math.ceil(day.resets_in(now)))
+            day.count += count
+            return LimitDecision(True)
+
 
 def caller_uid() -> str:
     """The calling Firebase uid over remote transport (carried as `uid` on the request's

@@ -201,6 +201,7 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
         "get_season_stats",
         "save_target",
         "save_filter_set",
+        "publish_report",
     }
     for tool in tools:
         assert "Cannot answer" in tool.description
@@ -208,11 +209,14 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
             assert "bottom 10" in tool.description
             assert "only when the user asks about unfavourable matchups" in tool.description
         assert "picks" in tool.description and "probabilities" in tool.description
-        # Only the two creates write (crf04/statsplus#255); test_save.py pins their annotations.
-        assert tool.annotations.read_only_hint is (tool.name not in ("save_target", "save_filter_set"))
+        # Only the three creates write (crf04/statsplus#255, #342); test_save.py pins their annotations.
+        assert tool.annotations.read_only_hint is (
+            tool.name not in ("save_target", "save_filter_set", "publish_report")
+        )
         # A Backtest covers a season and on/off splits a season, not a Slate date (crf04/statsplus#103: no
         # `date` argument). get_rotation takes one only to name a game (`game` + `date`, crf04/statsplus#233).
-        # A saved Target or Filter Set is timeless: neither takes a Slate date.
+        # A saved Target or Filter Set is timeless: neither takes a Slate date. A report's date is in its
+        # document, and each card call carries its own.
         assert ("date" in tool.input_schema["properties"]) is (
             tool.name
             not in (
@@ -221,6 +225,7 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
                 "get_season_stats",
                 "save_target",
                 "save_filter_set",
+                "publish_report",
             )
         )
 
@@ -1987,6 +1992,7 @@ async def test_the_date_argument_says_not_to_guess_a_future_game(server_for, tra
             "get_season_stats",
             "save_target",
             "save_filter_set",
+            "publish_report",
         ):
             continue
         date = tool.input_schema["properties"]["date"]["description"]

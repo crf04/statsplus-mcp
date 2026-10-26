@@ -68,6 +68,7 @@ async def test_allowlist_refuses_other_paths_before_any_request(path):
         ("POST", "/user/targets/preview"),
         ("POST", "/user/targets"),
         ("POST", "/user/saved-filter-sets"),
+        ("POST", "/user/reports"),
         ("POST", "/usage/mcp-tool-calls"),
     ],
 )
@@ -90,6 +91,10 @@ async def test_each_allowlisted_endpoint_reaches_the_backend_with_its_method(met
         "/user/targets/7/backtest",
         "/user/saved-filter-sets/",
         "/user/saved-filter-sets/7",
+        "/user/reports/",
+        "/user/reports/k3x9q2mtzr",
+        "/reports/k3x9q2mtzr",
+        "/admin/reports/k3x9q2mtzr/takedown",
         "/user/targets/preview/",
         "/user/targets/resolve",
         "/games/slate",
@@ -134,7 +139,7 @@ async def test_allowlist_checks_the_method_with_the_path(method, path):
     assert transport.requests == []
 
 
-def test_the_allowlisted_posts_are_the_preview_the_two_creates_and_the_usage_event():
+def test_the_allowlisted_posts_are_the_preview_the_three_creates_and_the_usage_event():
     posts = {path for method, path in ALLOWED_ENDPOINTS if method == "POST"}
     gated_posts = {path for method, path in GATED_ENDPOINTS if method == "POST"}
 
@@ -142,6 +147,7 @@ def test_the_allowlisted_posts_are_the_preview_the_two_creates_and_the_usage_eve
         "/user/targets/preview",
         "/user/targets",
         "/user/saved-filter-sets",
+        "/user/reports",
         "/usage/mcp-tool-calls",
     }
     assert gated_posts == posts - {"/usage/mcp-tool-calls"}
@@ -157,9 +163,11 @@ def test_the_allowlisted_posts_are_the_preview_the_two_creates_and_the_usage_eve
         "/user/targets/7",
         "/user/saved-filter-sets",
         "/user/saved-filter-sets/7",
+        "/user/reports",
+        "/user/reports/k3x9q2mtzr",
     ],
 )
-async def test_the_two_creates_cannot_be_edited_or_deleted(method, path):
+async def test_the_creates_cannot_be_edited_or_deleted(method, path):
     transport = FixtureTransport()
     api = make_api(transport)
     with pytest.raises(EndpointNotAllowed):
@@ -174,6 +182,10 @@ async def test_the_creates_send_their_json_bodies_with_the_bearer_token():
         await api.create_target({"opponent": "OKC", "qualifiers": []})
     with contextlib.suppress(APIError):
         await api.create_saved_filter_set("Brunson vs rim D", "player_name=Jalen+Brunson")
+    with contextlib.suppress(APIError):
+        await api.create_report(
+            {"report": {"title": "Slate"}, "calls": [], "cards": {}, "show_author": False}
+        )
     assert [(r.method, str(r.url), r.headers["Authorization"], r.content) for r in transport.requests] == [
         (
             "POST",
@@ -186,6 +198,12 @@ async def test_the_creates_send_their_json_bodies_with_the_bearer_token():
             "https://statsplus.test/api/user/saved-filter-sets",
             "Bearer test-id-token",
             b'{"name":"Brunson vs rim D","query_string":"player_name=Jalen+Brunson"}',
+        ),
+        (
+            "POST",
+            "https://statsplus.test/api/user/reports",
+            "Bearer test-id-token",
+            b'{"report":{"title":"Slate"},"calls":[],"cards":{},"show_author":false}',
         ),
     ]
 

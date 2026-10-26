@@ -1,5 +1,6 @@
 """Builds the StatsPlus `MCPServer`: ten read tools, the create-only `save_target` and
-`save_filter_set` (crf04/statsplus#255), and the vocabulary resource.
+`save_filter_set` (crf04/statsplus#255) and `publish_report` (crf04/statsplus#342), and the vocabulary
+resource.
 
 SDK traps from crf04/statsplus#79:
 - `MCPServer(extensions=[apps])` reads the Apps extension at construction, so a
@@ -32,8 +33,9 @@ from mcp.server.apps import Apps, ResourceCsp, client_supports_apps
 from mcp.server.auth.provider import OAuthAuthorizationServerProvider
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata, func_metadata
 from mcp_types import CallToolResult, Icon, ToolAnnotations
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import (
@@ -48,7 +50,7 @@ from statsplus_mcp.auth_local import AuthError, FirebaseTokenProvider
 from statsplus_mcp.ops.access import reset_authorized, was_authorized
 from statsplus_mcp.ops.cache import CacheKey, SharedCache, eastern_today, normalize_key_text
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
-from statsplus_mcp.ops.limits import RateLimiter, caller_uid, limit_reached_output
+from statsplus_mcp.ops.limits import LimitDecision, RateLimiter, caller_uid, limit_reached_output
 from statsplus_mcp.resolve import valid_date
 from statsplus_mcp.results import ToolOutput, error_result, to_result
 from statsplus_mcp.tools import (
@@ -58,6 +60,7 @@ from statsplus_mcp.tools import (
     injury_scenarios,
     matchup,
     on_off,
+    reports,
     rotation,
     save,
     season_stats,
@@ -417,6 +420,7 @@ def build_server(
         arguments: dict[str, Any],
         work: Callable[[], Awaitable[ToolOutput]],
         cache_key: CacheKey | None = None,
+        limited: Callable[[LimitDecision], ToolOutput] = limit_reached_output,
     ) -> CallToolResult:
         """Tool dispatch: limits -> cache -> run -> log (crf04/statsplus-mcp#4). `cache_key` is set
         only for the two shared-cache tools (get_slate, get_matchup); get_targets and
@@ -457,7 +461,7 @@ def build_server(
         try:
             if not decision.allowed:
                 outcome = "limit"
-                output = limit_reached_output(decision)
+                output = limited(decision)
             elif cache_key is not None and (hit := cache.get(cache_key)) is not None:
                 # The cache is shared, the backend's answer is not: serve a hit only to an account
                 # the backend lets in (a waitlisted caller gets what the cold path gives them).
@@ -536,6 +540,20 @@ def build_server(
             work=work,
         )
 
+    # Each tool a report card can name (crf04/statsplus#342) maps its validated arguments to its run() in
+    # one `*_output` function, shared by the tool and by publish_report's rerun of the same call.
+    async def get_matchup_output(*, game, date, player, opponent, team, market) -> ToolOutput:
+        return await matchup.run(
+            await api(),
+            game,
+            date,
+            player,
+            opponent=opponent,
+            team=team,
+            sheet_filters=sheet_filters,
+            market=market,
+        )
+
     async def get_matchup(
         ctx: Context,
         game: Annotated[
@@ -576,15 +594,8 @@ def build_server(
         ] = None,
     ) -> CallToolResult:
         async def work() -> ToolOutput:
-            return await matchup.run(
-                await api(),
-                game,
-                date,
-                player,
-                opponent=opponent,
-                team=team,
-                sheet_filters=sheet_filters,
-                market=market,
+            return await get_matchup_output(
+                game=game, date=date, player=player, opponent=opponent, team=team, market=market
             )
 
         return await call(
@@ -612,6 +623,17 @@ def build_server(
                 market if player else None,  # the team view ignores it, so it must not split the cache
             ),
             work=work,
+        )
+
+    async def query_game_logs_output(**arguments: Any) -> ToolOutput:
+        resolved_api = await api()
+        return await game_logs.run(
+            resolved_api,
+            **arguments,
+            send_date_to=resolved_api.settings.send_date_to,
+            sheet_filters=sheet_filters,
+            today=today,
+            now=clock,
         )
 
     async def query_game_logs(
@@ -653,18 +675,13 @@ def build_server(
     ) -> CallToolResult:
         # Per-user (game_logs.run resolves the player itself); never put in the shared cache.
         async def work() -> ToolOutput:
-            resolved_api = await api()
-            return await game_logs.run(
-                resolved_api,
+            return await query_game_logs_output(
                 player=player,
                 vs=vs,
                 last_n=last_n,
                 season=season,
                 date=date,
                 market=market,
-                send_date_to=resolved_api.settings.send_date_to,
-                sheet_filters=sheet_filters,
-                today=today,
                 minutes=minutes,
                 location=location,
                 opponent=opponent,
@@ -675,7 +692,6 @@ def build_server(
                 to_date=to_date,
                 line=line,
                 line_date=line_date,
-                now=clock,
             )
 
         return await call(
@@ -894,6 +910,21 @@ def build_server(
             kwargs["with_"] = kwargs.pop("with")
         return await save_filter_set_impl(*args, **kwargs)
 
+    async def get_rotation_output(
+        *, player, team, last_n, season, game, date, without, game_logs
+    ) -> ToolOutput:
+        return await rotation.run(
+            await api(),
+            player,
+            team,
+            last_n,
+            season,
+            game=game,
+            date=date,
+            without=without,
+            game_logs=game_logs,
+        )
+
     async def get_rotation(
         ctx: Context,
         player: Annotated[
@@ -950,12 +981,11 @@ def build_server(
     ) -> CallToolResult:
         # Per-call: the backend computes the figures, nothing is cached here. Only the game view has a card.
         async def work() -> ToolOutput:
-            return await rotation.run(
-                await api(),
-                player,
-                team,
-                last_n,
-                season,
+            return await get_rotation_output(
+                player=player,
+                team=team,
+                last_n=last_n,
+                season=season,
                 game=game,
                 date=date,
                 without=without,
@@ -1007,6 +1037,9 @@ def build_server(
             ctx, None, tool="get_season_stats", arguments={"player": player, "season": season}, work=work
         )
 
+    async def get_injuries_output(*, date, team) -> ToolOutput:
+        return await injuries.run(await api(), date or eastern_today(clock), team)
+
     async def get_injuries(
         ctx: Context,
         date: DateArg = None,
@@ -1017,7 +1050,7 @@ def build_server(
     ) -> CallToolResult:
         # Not cached: the stored report is refreshed every 30 minutes on game days.
         async def work() -> ToolOutput:
-            return await injuries.run(await api(), date or eastern_today(clock), team)
+            return await get_injuries_output(date=date, team=team)
 
         return await call(ctx, date, tool="get_injuries", arguments={"date": date, "team": team}, work=work)
 
@@ -1047,6 +1080,9 @@ def build_server(
             work=work,
         )
 
+    async def get_on_off_output(*, team, on, off, season) -> ToolOutput:
+        return await on_off.run(await api(), team=team, on=on, off=off, season=season)
+
     async def get_on_off(
         ctx: Context,
         team: Annotated[str, Field(description="The team the splits are for, e.g. 'DEN' or 'Nuggets'.")],
@@ -1071,7 +1107,7 @@ def build_server(
     ) -> CallToolResult:
         # Not cached here: the backend caches each split for 24 hours.
         async def work() -> ToolOutput:
-            return await on_off.run(await api(), team=team, on=on, off=off, season=season)
+            return await get_on_off_output(team=team, on=on, off=off, season=season)
 
         return await call(
             ctx,
@@ -1081,8 +1117,72 @@ def build_server(
             work=work,
         )
 
-    apps = Apps()
-    for fn, name, title, description, card in (
+    # publish_report's rerun of a report card call (crf04/statsplus#342): each tool's arguments are validated
+    # by the model the SDK builds from the tool's own signature (its defaults, Field bounds and the `with`
+    # alias), then passed to the same `*_output` function the tool's call runs.
+    reruns = {
+        "query_game_logs": (query_game_logs, query_game_logs_output),
+        "get_on_off": (get_on_off, get_on_off_output),
+        "get_matchup": (get_matchup, get_matchup_output),
+        "get_rotation": (get_rotation, get_rotation_output),
+        "get_injuries": (get_injuries, get_injuries_output),
+    }
+    rerun_arguments: dict[str, FuncMetadata] = {}
+
+    def prepare_rerun(tool: str, arguments: dict[str, Any]) -> Callable[[], Awaitable[ToolOutput]]:
+        fn, output = reruns[tool]
+        if tool not in rerun_arguments:
+            rerun_arguments[tool] = func_metadata(fn, skip_names=["ctx"])
+        try:
+            kwargs = rerun_arguments[tool].validate_arguments(arguments)
+        except ValidationError as error:
+            raise reports.InvalidArguments(
+                "; ".join(f"{'.'.join(map(str, e['loc'])) or 'args'}: {e['msg']}" for e in error.errors())
+            ) from error
+        if "with" in kwargs:  # the alias, renamed as the tool's own wrapper does
+            kwargs["with_"] = kwargs.pop("with")
+        if not valid_date(kwargs.get("date")):  # as `call` checks before running a tool
+            raise reports.InvalidArguments(f"date must be YYYY-MM-DD, got {kwargs['date']!r}.")
+        return lambda: output(**kwargs)
+
+    async def publish_report(
+        ctx: Context,
+        report: reports.Report,
+        calls: reports.Calls,
+        show_author: Annotated[
+            bool,
+            Field(
+                description="Show the author's public CourtAI handle on the page. Default: 'Built by a CourtAI user'."
+            ),
+        ] = False,
+    ) -> CallToolResult:
+        # A write, per-user and uncached: every card call is rerun as this caller, each on the daily limit.
+        async def work() -> ToolOutput:
+            uid = caller_uid()
+            return await reports.run(
+                await api(),
+                report=report,
+                calls=calls,
+                show_author=show_author,
+                prepare=prepare_rerun,
+                charge_day=lambda count: limiter.charge_day(uid, count),
+                card_of=card_of,
+                card_html=card_html,
+                now=datetime.fromtimestamp(clock(), tz=UTC),
+                data_age=not hide_data_age,
+            )
+
+        return await call(
+            ctx,
+            None,
+            tool="publish_report",
+            limited=reports.limit_refusal,  # its own refusal shape, {published: false, limits}
+            arguments=reports.log_arguments(report, calls, show_author),  # counts only, never the text
+            work=work,
+        )
+
+    # The card tools: registered from this table, and publish_report names each call's card from it.
+    card_tools = (
         (get_slate, "get_slate", "Slate", slate.description(sheet_filters), "slate"),
         (get_matchup, "get_matchup", "Matchup", matchup.description(sheet_filters), "matchup"),
         (query_game_logs, "query_game_logs", "Game logs", game_logs.description(sheet_filters), "game-logs"),
@@ -1098,7 +1198,15 @@ def build_server(
         (get_on_off, "get_on_off", "On/off splits", on_off.DESCRIPTION, "on-off"),
         (get_injuries, "get_injuries", "Injury report", injuries.DESCRIPTION, "injuries"),
         (get_rotation, "get_rotation", "Rotation", rotation.DESCRIPTION, "rotation"),
-    ):
+    )
+    card_of = {name: card for _, name, _, _, card in card_tools}
+    # Each card's served HTML, built once: the ui:// resource and every report that shows the card.
+    card_html = {
+        card: build_card(card)
+        for card in ("slate", "matchup", "game-logs", "on-off", "injuries", "rotation", *FONT_CARDS)
+    }
+    apps = Apps()
+    for fn, name, title, description, card in card_tools:
         apps.tool(
             resource_uri=f"ui://statsplus/{card}.html",
             name=name,
@@ -1106,10 +1214,10 @@ def build_server(
             description=description,
             annotations=READ_ONLY,
         )(fn)
-    for card in ("slate", "matchup", "game-logs", "on-off", "injuries", "rotation", *FONT_CARDS):
+    for card, html in card_html.items():
         apps.add_html_resource(
             f"ui://statsplus/{card}.html",
-            build_card(card),
+            html,
             name=f"CourtAI {card} card",
             csp=FONT_CSP if card in FONT_CARDS else None,
             prefers_border=True,
@@ -1143,10 +1251,12 @@ def build_server(
         annotations=READ_ONLY,
     )(get_season_stats)
 
-    # The two creates have no card either; the only tools that are not read-only (crf04/statsplus#255).
+    # The three creates have no card either; the only tools that are not read-only (crf04/statsplus#255,
+    # crf04/statsplus#342).
     for fn, name, title, description in (
         (save_target, "save_target", "Save a Target", save.TARGET_DESCRIPTION),
         (save_filter_set, "save_filter_set", "Save a Filter Set", save.FILTER_SET_DESCRIPTION),
+        (publish_report, "publish_report", "Publish a report", reports.DESCRIPTION),
     ):
         server.tool(name=name, title=title, description=description, annotations=SAVE)(fn)
 

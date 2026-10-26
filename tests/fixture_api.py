@@ -86,6 +86,16 @@ def _no_games_left(request: httpx.Request, catalog: list[str]) -> bool:
     )
 
 
+# The backend's 201 for `POST /api/user/reports` (crf04/statsplus#342).
+CREATED_REPORT = {
+    "success": True,
+    "report": {
+        "id": "k3x9q2mtzr",
+        "url": "https://courtai.app/reports/k3x9q2mtzr",
+        "created_at": "2026-09-24T16:00:00Z",
+    },
+}
+
 Handler = Callable[[httpx.Request], httpx.Response | None]
 
 
@@ -216,6 +226,8 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             return _injury_scenarios(request)
         if path == "/teams/CHA/season-minutes":
             return httpx.Response(200, json=load("teams-season-minutes-cha.json"))
+        if path == "/user/reports" and request.method == "POST":
+            return httpx.Response(201, json=CREATED_REPORT)
         return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": "unknown"}})
 
     def rotation_params(self) -> list[dict[str, str]]:
@@ -252,6 +264,11 @@ class FixtureTransport(httpx.AsyncBaseTransport):
         """The query of every /injury_scenarios request, in order."""
 
         return [dict(r.url.params) for r in self.requests if r.url.path == "/api/injury_scenarios"]
+
+    def report_bodies(self) -> list[dict[str, Any]]:
+        """The JSON body of every POST /user/reports request, in order."""
+
+        return [json.loads(r.content) for r in self.requests if r.url.path == "/api/user/reports"]
 
     def paths(self) -> list[str]:
         return [r.url.path for r in self.requests]
