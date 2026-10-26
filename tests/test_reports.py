@@ -376,6 +376,7 @@ OVER_LIMIT = {
     "a call id with capitals": _over("calls.0.id", "Injuries"),
     "a call id over 40": _over("calls.0.id", "x" * 41),
     "a call id over 40 that its card names": _replace_item(_over("calls.0.id", "x" * 41), cards=["x" * 41]),
+    "a call id outside [a-z0-9-] that its card names": _replace_item(_over("calls.0.id", "Bane_PTS"), cards=["Bane_PTS"]),
     "a tool that cannot be a card call": _over("calls.0.tool", "get_slate"),
     "a save tool": _over("calls.0.tool", "save_target"),
     "get_injury_scenarios, which draws no card": _over("calls.0.tool", "get_injury_scenarios"),
