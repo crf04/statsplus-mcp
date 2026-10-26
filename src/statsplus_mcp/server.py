@@ -50,7 +50,7 @@ from statsplus_mcp.auth_local import AuthError, FirebaseTokenProvider
 from statsplus_mcp.ops.access import reset_authorized, was_authorized
 from statsplus_mcp.ops.cache import CacheKey, SharedCache, eastern_today, normalize_key_text
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
-from statsplus_mcp.ops.limits import RateLimiter, caller_uid, limit_reached_output
+from statsplus_mcp.ops.limits import LimitDecision, RateLimiter, caller_uid, limit_reached_output
 from statsplus_mcp.resolve import valid_date
 from statsplus_mcp.results import ToolOutput, error_result, to_result
 from statsplus_mcp.tools import (
@@ -420,6 +420,7 @@ def build_server(
         arguments: dict[str, Any],
         work: Callable[[], Awaitable[ToolOutput]],
         cache_key: CacheKey | None = None,
+        limited: Callable[[LimitDecision], ToolOutput] = limit_reached_output,
     ) -> CallToolResult:
         """Tool dispatch: limits -> cache -> run -> log (crf04/statsplus-mcp#4). `cache_key` is set
         only for the two shared-cache tools (get_slate, get_matchup); get_targets and
@@ -460,7 +461,7 @@ def build_server(
         try:
             if not decision.allowed:
                 outcome = "limit"
-                output = limit_reached_output(decision)
+                output = limited(decision)
             elif cache_key is not None and (hit := cache.get(cache_key)) is not None:
                 # The cache is shared, the backend's answer is not: serve a hit only to an account
                 # the backend lets in (a waitlisted caller gets what the cold path gives them).
@@ -1175,6 +1176,7 @@ def build_server(
             ctx,
             None,
             tool="publish_report",
+            limited=reports.limit_refusal,  # its own refusal shape, {published: false, limits}
             arguments=reports.log_arguments(report, calls, show_author),  # counts only, never the text
             work=work,
         )

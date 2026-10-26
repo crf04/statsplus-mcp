@@ -24,7 +24,7 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
-from statsplus_mcp.ops.limits import LimitDecision
+from statsplus_mcp.ops.limits import LimitDecision, limit_reached_output
 from statsplus_mcp.results import ToolOutput, to_result
 
 MAX_CALLS = 48
@@ -176,6 +176,12 @@ def _not_published(limits: list[str]) -> ToolOutput:
         {"published": False, "limits": limits},
         ["The report was not published; nothing was stored.", *limits],
     )
+
+
+def limit_refusal(decision: LimitDecision) -> ToolOutput:
+    """The publish call itself over the caller's limit (the dispatch's check), in this tool's shape."""
+
+    return _not_published([limit_reached_output(decision).text])
 
 
 def _call_failure(call: Call, output: ToolOutput, card_of: Mapping[str, str]) -> str | None:
