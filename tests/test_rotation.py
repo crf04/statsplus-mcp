@@ -327,3 +327,17 @@ async def test_the_team_text_defines_the_starters_and_the_per_player_windows(cal
         "games for DET that list him, where a DNP or inactive counts as 0 minutes; season = all his games, "
         "every team included." in text
     )
+
+
+async def test_an_unserved_season_says_so_without_calling_it_a_backtest(call):
+    details = {"season": "2026-27", "published_season": "2025-26", "stream": "player_game_logs"}
+    refusal = {"error": {"code": "season_unavailable", "message": "unavailable", "details": details}}
+    via = FixtureTransport({"/games/rotation": lambda r: httpx.Response(503, json=refusal)})
+
+    result = await call("get_rotation", {"player": "Ausar Thompson", "season": "2026-27"}, via=via)
+
+    assert result.is_error
+    assert strip_opening(text_of(result)) == (
+        "That season's data is unavailable: CourtAI cannot read the 2026-27 player_game_logs data. The "
+        "2025-26 default season may be read by omitting `season`."
+    )
