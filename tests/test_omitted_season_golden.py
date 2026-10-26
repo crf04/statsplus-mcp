@@ -65,7 +65,8 @@ async def answers(call) -> dict[str, dict]:
 
 async def test_every_tool_answers_an_omitted_season_exactly_as_before(call, server_for):
     tools = {t.name for t in await server_for(FixtureTransport()).list_tools()}
-    assert {name_of(key) for key in OMITTED} == tools
+    # publish_report takes no season: each card call it reruns answers as that tool does (test_reports.py).
+    assert {name_of(key) for key in OMITTED} == tools - {"publish_report"}
 
     recorded = await answers(call)
     if os.environ.get("STATSPLUS_UPDATE_GOLDEN"):

@@ -2,13 +2,14 @@
 
 Only the endpoints the MCP needs can be called, each with its own method. Any other method or path
 raises `EndpointNotAllowed` before a request is built, so no tool can reach an edit, a delete, or an
-admin or unrelated route even by mistake. Three POSTs are allowed: `/user/targets/preview` backtests a
-Draft Target and writes nothing (crf04/statsplus#103), and the two creates `/user/targets` and
+admin or unrelated route even by mistake. Four POSTs are allowed: `/user/targets/preview` backtests a
+Draft Target and writes nothing (crf04/statsplus#103), the two creates `/user/targets` and
 `/user/saved-filter-sets` save one Target or one Saved Filter Set when the user asks
-(crf04/statsplus#255); nothing edits or deletes either. The two saved-Target Backtest reads
+(crf04/statsplus#255), and the third create `/user/reports` publishes one CourtAI report, after its card
+calls were rerun (`publish_report`, crf04/statsplus#342); nothing edits or deletes any of them. The two saved-Target Backtest reads
 (`/user/targets/backtests` and `/user/targets/<id>/backtest`) serve `get_targets` (crf04/statsplus#154).
 `/games/rotation` serves `get_rotation` (crf04/statsplus#223) and `/players/season_stats` serves
-`get_season_stats` (crf04/statsplus#277). A fourth POST, `/usage/mcp-tool-calls`, reports
+`get_season_stats` (crf04/statsplus#277). A fifth POST, `/usage/mcp-tool-calls`, reports
 one usage event per tool call (crf04/statsplus#261); it is best-effort and goes through `post_usage_event`
 only. Every request carries `X-CourtAI-Client: mcp`, so the backend counts it as MCP, not web, traffic.
 """
@@ -51,6 +52,7 @@ ALLOWED_ENDPOINTS = frozenset(
         ("POST", "/user/targets/preview"),
         ("POST", "/user/targets"),
         ("POST", "/user/saved-filter-sets"),
+        ("POST", "/user/reports"),
         ("POST", "/usage/mcp-tool-calls"),
     }
 )
@@ -76,6 +78,7 @@ GATED_ENDPOINTS = frozenset(
         ("POST", "/user/targets/preview"),
         ("POST", "/user/targets"),
         ("POST", "/user/saved-filter-sets"),
+        ("POST", "/user/reports"),
     }
 )
 # The cheapest read behind that gate, for `confirm_access`: the caller's own profile row.
@@ -376,6 +379,12 @@ class StatsPlusAPI:
         `save_filter_set`."""
 
         return await self.post("/user/saved-filter-sets", {"name": name, "query_string": query_string})
+
+    async def create_report(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Publish one CourtAI report (`POST /user/reports`, crf04/statsplus#342): a write, reached only
+        through `publish_report`, after every card call was rerun."""
+
+        return await self.post("/user/reports", body)
 
 
 def _api_error(response: httpx.Response) -> APIError:

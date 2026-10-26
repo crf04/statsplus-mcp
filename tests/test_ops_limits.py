@@ -75,6 +75,28 @@ def test_a_rejected_call_is_not_counted_against_the_cap():
     assert limiter.allow("u1").allowed is True  # still exactly one call recorded before the reset
 
 
+def test_charge_day_counts_only_against_the_daily_cap_all_or_none():
+    clock = FakeClock()
+    limiter = RateLimiter(LimiterSettings(per_minute=1, per_day=10), clock=clock)
+    assert limiter.allow("u1").allowed
+    assert limiter.charge_day("u1", 8).allowed  # past the per-minute cap of 1: it is not charged
+    assert limiter.allow("u1").allowed is False  # the minute holds only the one allow()
+    refused = limiter.charge_day("u1", 2)  # 9 used, 1 left: a charge of 2 is refused whole
+    assert (refused.allowed, refused.window, refused.limit, refused.retry_after_seconds) == (
+        False,
+        "day",
+        10,
+        86400,
+    )
+    clock.now += 60.0
+    assert limiter.allow("u1").allowed  # the refused charge recorded nothing: 10 of 10 now
+    assert limiter.allow("u2").allowed
+    clock.now += 60.0
+    assert limiter.allow("u1").window == "day"
+    clock.now += 86400.0
+    assert limiter.charge_day("u1", 10).allowed  # a new day
+
+
 def test_callers_are_tracked_independently():
     clock = FakeClock()
     limiter = RateLimiter(LimiterSettings(per_minute=1, per_day=100), clock=clock)
