@@ -302,3 +302,23 @@ async def test_a_chosen_season_card_says_so_under_its_title_and_an_omitted_one_d
     assert season_lines(html) == [CHOSEN, *TRAILING_LINES]
     assert html.index(after) + len(after) == html.index('<p class="season-choice">')
     assert season_lines(render_card(card, default.structured_content)) == []
+
+
+async def test_a_report_card_rerun_keeps_its_chosen_season(call):
+    """publish_report reruns a get_matchup card with its `season` (crf04/statsplus#342 meets #330)."""
+    transport = selection_api()
+    calls = [{"id": "c1", "tool": "get_matchup", "args": {**PLAYER, "season": "2026-27"}}]
+    document = {
+        "title": "Season pick",
+        "tabs": [{"title": "Spots", "layout": "tiles", "items": [{"title": "Cade", "cards": ["c1"]}]}],
+    }
+
+    result = await call("publish_report", {"report": document, "calls": calls}, via=transport)
+
+    assert result.structured_content["published"] is True, text_of(result)
+    assert [(p, q.get("season")) for p, q in sent(transport) if p != "/user/reports"] == [
+        ("/games/slate", "2026-27"),
+        ("/games/matchup", "2026-27"),
+    ]
+    [body] = transport.report_bodies()
+    assert body["calls"][0]["structured"]["season_choice"]["words"] == [CHOSEN, *TRAILING_LINES]
