@@ -234,8 +234,8 @@ async def run(
     return output
 
 
-def season_unavailable_text(error: APIError) -> str:
-    """`503 season_unavailable` in words: unavailable is not empty (crf04/statsplus#104).
+def season_unavailable_cause(error: APIError) -> str:
+    """Why a `503 season_unavailable` has no answer, for any tool.
 
     Its `details` name the season and the stream; when 2026-27 is unavailable, the 2025-26 default
     season may still be read. 2025-26 has no earlier season to point to.
@@ -244,11 +244,17 @@ def season_unavailable_text(error: APIError) -> str:
     details = error.details
     season, stream = details.get("season"), details.get("stream")
     if not (season and stream):
-        cause = error.message
-    else:
-        cause = f"CourtAI cannot read the {season} {stream} data."
-        if season != DEFAULT_SEASON and season in SEASONS:
-            cause += f" The {DEFAULT_SEASON} default season may be read by omitting `season`."
+        return error.message
+    cause = f"CourtAI cannot read the {season} {stream} data."
+    if season != DEFAULT_SEASON and season in SEASONS:
+        cause += f" The {DEFAULT_SEASON} default season may be read by omitting `season`."
+    return cause
+
+
+def season_unavailable_text(error: APIError) -> str:
+    """`503 season_unavailable` for a Backtest: unavailable is not empty (crf04/statsplus#104)."""
+
+    cause = season_unavailable_cause(error)
     return (
         f"That season's data is unavailable, so there is no Backtest to report: {cause} "
         "This is not a finding that nobody fits."
