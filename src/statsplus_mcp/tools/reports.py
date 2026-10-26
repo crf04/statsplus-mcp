@@ -197,6 +197,9 @@ def _call_failure(call: Call, output: ToolOutput, card_of: Mapping[str, str]) ->
         return f"Call {call.id} ({call.tool}) needs a choice when rerun ({names}); name one in its args."
     if not output.card or call.tool not in card_of:
         return f"Call {call.id} ({call.tool}) draws no card with these args, so it cannot be a report card."
+    if output.data.get("status") == "unavailable":
+        # A report keeps its cards forever; one frozen in an outage would say "unavailable" for good.
+        return f"Call {call.id} ({call.tool}) is unavailable right now, so its card would show no data; try again later or drop it."
     return None
 
 

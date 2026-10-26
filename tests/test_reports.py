@@ -316,6 +316,34 @@ async def test_card_meta_is_posted_with_its_call(transport):
     assert posted["structured"] == {"games": 1}
 
 
+async def test_a_card_whose_data_is_unavailable_refuses_the_publish(transport):
+    def prepare(tool, args):
+        async def work():
+            return ToolOutput({"status": "unavailable", "players": []}, ["unavailable"], card=True)
+
+        return work
+
+    output = await reports.run(
+        make_api(transport),
+        report=reports.Report.model_validate(report("c1")),
+        calls=[reports.Call(id="c1", tool="get_on_off", args={"team": "ORL", "off": ["Paolo Banchero"]})],
+        show_author=False,
+        prepare=prepare,
+        charge_day=lambda count: LimitDecision(True),
+        card_of={"get_on_off": "on-off"},
+        card_html={"on-off": "<html></html>"},
+        now=NOW,
+    )
+
+    assert output.data == {
+        "published": False,
+        "limits": [
+            "Call c1 (get_on_off) is unavailable right now, so its card would show no data; try again later or drop it."
+        ],
+    }
+    assert transport.report_bodies() == []
+
+
 # --- refusals before any rerun ---------------------------------------------------------
 
 
