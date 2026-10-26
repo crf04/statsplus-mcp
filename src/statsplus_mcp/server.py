@@ -100,6 +100,9 @@ _INSTRUCTIONS = (
     "Over and Under price and every sportsbook's line and prices; quote a price as posted, in American odds "
     "with its provider or book (a provider with no per-pick price, such as PrizePicks, has only its line), "
     "and never turn it into an implied probability, a 'value' or an 'edge', or relate it to a Matchup Score. "
+    "get_matchup and get_slate read CourtAI's default season, 2025-26: pass `season` '2026-27' only when the "
+    "user explicitly asks for 2026-27 or this season's numbers, and then say that 2026-27 was chosen and each "
+    "input still read from 2025-26 with its games, as the answer states them. "
     "{age}{answer}The "
     "statsplus://vocabulary resource has the glossary and filter table."
 )
@@ -239,6 +242,16 @@ DraftSeason = Annotated[
     Field(
         description="'2025-26' or '2026-27'; no other season is available. Omit for the 2025-26 "
         "default season. A past season says nothing about today's players.",
+    ),
+]
+
+EvidenceSeason = Annotated[
+    backtest.Season | None,
+    Field(
+        description="The Evidence season: omit it for CourtAI's default, 2025-26. Pass '2026-27' only when "
+        "the user explicitly asks for 2026-27 or this season's numbers; the answer then says it was chosen "
+        "and names each input still read from 2025-26 with its games. A 2025-26 game cannot be read with "
+        "2026-27 evidence, and a season CourtAI does not offer yet is an error, never another season's numbers.",
     ),
 ]
 
@@ -490,6 +503,8 @@ def build_server(
             error_text = f"CourtAI returned an error ({error.status} {error.code}): {error.message}"
             if (selected := season_choice.unavailable_text(error)) is not None:
                 error_text = selected
+            elif (after_game := season_choice.after_game_text(error)) is not None:
+                error_text = after_game
             elif error.code == "season_unavailable" and tool == "backtest_draft_target":
                 error_text = backtest.season_unavailable_text(error)
             elif error.code == "season_unavailable":
@@ -523,26 +538,29 @@ def build_server(
         )
         return result
 
-    async def get_slate(ctx: Context, date: SlateDateArg = None) -> CallToolResult:
+    async def get_slate(
+        ctx: Context, date: SlateDateArg = None, season: EvidenceSeason = None
+    ) -> CallToolResult:
         async def work() -> ToolOutput:
-            return await slate.run(await api(), date, sheet_filters=sheet_filters)
+            return await slate.run(await api(), date, sheet_filters=sheet_filters, season=season)
 
         return await call(
             ctx,
             date,
             tool="get_slate",
-            arguments={"date": date},
+            arguments={"date": date, "season": season},
             # A no-date read follows the backend's next-game-day fallback, which moves with the ET
-            # day: key it on today's ET date plus the mode, apart from an explicit date's key.
-            cache_key=("get_slate", cache.resolve_date(date))
+            # day: key it on today's ET date plus the mode, apart from an explicit date's key. A chosen
+            # season is its own answer, past dates' hour included (crf04/statsplus#330).
+            cache_key=("get_slate", cache.resolve_date(date), season)
             if date
-            else ("get_slate", cache.resolve_date(date), NEXT_GAME_DAY),
+            else ("get_slate", cache.resolve_date(date), season, NEXT_GAME_DAY),
             work=work,
         )
 
     # Each tool a report card can name (crf04/statsplus#342) maps its validated arguments to its run() in
     # one `*_output` function, shared by the tool and by publish_report's rerun of the same call.
-    async def get_matchup_output(*, game, date, player, opponent, team, market) -> ToolOutput:
+    async def get_matchup_output(*, game, date, player, opponent, team, market, season) -> ToolOutput:
         return await matchup.run(
             await api(),
             game,
@@ -552,6 +570,7 @@ def build_server(
             team=team,
             sheet_filters=sheet_filters,
             market=market,
+            season=season,
         )
 
     async def get_matchup(
@@ -592,10 +611,17 @@ def build_server(
                 "Omit for every market. Ignored without a `player` (the team view)."
             ),
         ] = None,
+        season: EvidenceSeason = None,
     ) -> CallToolResult:
         async def work() -> ToolOutput:
             return await get_matchup_output(
-                game=game, date=date, player=player, opponent=opponent, team=team, market=market
+                game=game,
+                date=date,
+                player=player,
+                opponent=opponent,
+                team=team,
+                market=market,
+                season=season,
             )
 
         return await call(
@@ -609,6 +635,7 @@ def build_server(
                 "opponent": opponent,
                 "team": team,
                 "market": market,
+                "season": season,
             },
             cache_key=(
                 "get_matchup",
@@ -621,6 +648,7 @@ def build_server(
                 normalize_key_text(opponent),
                 normalize_key_text(team),
                 market if player else None,  # the team view ignores it, so it must not split the cache
+                season,
             ),
             work=work,
         )

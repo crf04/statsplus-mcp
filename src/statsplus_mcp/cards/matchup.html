@@ -308,7 +308,7 @@
           <div class="meta">${meta}</div>
         </div>
         <div class="sc"><div class="brand">CourtAI</div>${pill}<div class="meta">${esc(m.market)} Matchup Score${season && season.thin ? " · low confidence" : ""}${season && season.no_blend_component ? ` · ${esc(season.no_blend_component)} only` : ""}</div></div>
-      </div>
+      </div>${window.sp.seasonChoice(d)}
       <div class="sstrip" role="group" aria-label="Market">
         <div class="tile minutes"><span class="k">MIN, last 10</span><span class="v">${average == null ? "—" : average}${spark(minutes)}</span></div>
         ${tiles}
@@ -327,7 +327,7 @@
 
   window.renderCard = function (d) {
     const root = document.getElementById("root");
-    if (!d || !d.markets || !d.markets.length || !d.player) { root.className = "empty"; root.innerHTML = `No matchup data.${window.sp.asOf(d)}`; return; }
+    if (!d || !d.markets || !d.markets.length || !d.player) { root.className = "empty"; root.innerHTML = `No matchup data.${window.sp.seasonChoice(d)}${window.sp.asOf(d)}`; return; }
     data = d;
     // The market Claude was asked about first, else PTS; a player scored in neither starts on his first.
     picked = (d.markets.find((m) => m.market === d.asked_market) || d.markets.find((m) => m.market === "PTS") || d.markets[0]).market;

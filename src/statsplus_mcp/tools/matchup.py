@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from difflib import get_close_matches
 from typing import Any, Literal
 
+from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import (
     Candidate,
@@ -32,6 +33,7 @@ from statsplus_mcp.tools.matchup_reading import (
     CORE_BASES,
     InjuryReport,
     active_bases,
+    answer_season,
     base_season,
     components_by_base,
     diet_of,
@@ -132,9 +134,10 @@ async def run(
     team: str | None = None,
     sheet_filters: bool = False,
     market: str | None = None,
+    season: str | None = None,
 ) -> ToolOutput:
     if game is None and date is None and opponent:
-        return await _unscheduled(api, player, team, opponent, sheet_filters, market)
+        return await _unscheduled(api, player, team, opponent, sheet_filters, market, season)
     if game is None:
         game = " vs ".join(t for t in (team, opponent) if t)
     if not game:
@@ -143,7 +146,7 @@ async def run(
             "`date` for an Unscheduled Matchup."
         )
         return ToolOutput({}, [message], error=True)
-    slate = await api.slate(date, follow_next_game_day=True)
+    slate = await api.slate(date, follow_next_game_day=True, season=season)
     slate_date = slate.get("slate_date") or date
     note = fallback_note(slate.get("fallback") if date is None else None, slate_date)
     games = slate.get("games") or []
@@ -162,9 +165,9 @@ async def run(
             lines.append(RETRY_UNSCHEDULED)
         return read_from(slate, ToolOutput(data, [*note, *lines]))
 
-    matchup = await api.matchup(str(match.game["game_id"]))
+    matchup = await api.matchup(str(match.game["game_id"]), season)
     header = {"label": game_label(match.game), "date": slate_date}
-    limits = matchup_limits(matchup)
+    limits = matchup_limits(matchup, season_note=season_choice.departing(matchup) is None)
     if player:
         state = (match.game.get("status") or {}).get("state")
         output = _for_player(matchup, header, player, limits, sheet_filters, state, market)
@@ -198,6 +201,7 @@ async def _unscheduled(
     opponent: str,
     sheet_filters: bool,
     market: str | None = None,
+    season: str | None = None,
 ) -> ToolOutput:
     """A player, or a team's players, against one opponent's latest Defense Sheet, with no Slate game."""
 
@@ -238,9 +242,13 @@ async def _unscheduled(
             {}, [f"Name a player or a team to see against {opp} in an Unscheduled Matchup."], error=True
         )
 
+    if season:
+        params.append(("season", season))
     try:
         matchup = await api.unscheduled_matchup(params)
     except APIError as error:
+        if season and (refused := season_choice.unscheduled_text(error, season)) is not None:
+            return ToolOutput({}, [refused], error=True)
         reason = error.details.get("reason") if error.code == "resource_not_found" else None
         if reason == "team_not_found":
             return _team_not_found(player_team if player and player_team else opponent)
@@ -260,8 +268,12 @@ async def _unscheduled(
         match = PlayerMatch(None, choices, "identical_names")
         return ToolOutput({"needs_choice": choices, "reason": match.reason}, needs_choice_lines(query, match))
     raw = matchup.get("as_of") or {}
+    # The heading's season is the one the answer is for: under a chosen season `as_of.season` stays the
+    # Published Season (crf04/statsplus#330), and each input is named against the chosen one.
+    answer = answer_season(matchup)
     context["as_of"] = {
-        k: raw.get(k) for k in ("season", "season_defense", "last_15_defense", "player_diets")
+        "season": answer,
+        **{k: raw.get(k) for k in ("season_defense", "last_15_defense", "player_diets")},
     }
     sections = (matchup.get("experience") or {}).get("sections") or {}
     trailing = trailing_of(matchup)
@@ -276,8 +288,9 @@ async def _unscheduled(
             "last_15_defense": (sections.get("last_15_defense") or {}).get("season"),
             "player_diets": diets,
         }
-        context["input_seasons"] = {k: v for k, v in served.items() if v and v != raw.get("season")}
-    limits = [*extra_limits, *matchup_limits(matchup), NOT_APPLICABLE]
+        context["input_seasons"] = {k: v for k, v in served.items() if v and v != answer}
+    season_note = season_choice.departing(matchup) is None
+    limits = [*extra_limits, *matchup_limits(matchup, season_note=season_note), NOT_APPLICABLE]
     if not player:
         basis = (matchup.get("experience") or {}).get("participants_basis")
         if basis:
