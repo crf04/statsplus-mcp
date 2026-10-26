@@ -60,6 +60,7 @@ def season_lines(html: str) -> list[str]:
     ("tool", "args", "paths"),
     [
         ("get_slate", {"date": DATE}, ["/games/slate", "/games/matchup", "/games/matchup"]),
+        ("get_slate", {}, ["/games/slate", "/games/matchup", "/games/matchup"]),
         ("get_matchup", PLAYER, ["/games/slate", "/games/matchup"]),
         ("get_matchup", {"game": "DET @ CHA", "date": DATE}, ["/games/slate", "/games/matchup"]),
         ("get_matchup", UNSCHEDULED, ["/players", "/matchups/unscheduled"]),
@@ -161,7 +162,12 @@ async def test_a_chosen_season_slate_footer_dates_reads_against_the_chosen_seaso
 
 @pytest.mark.parametrize(
     ("tool", "args"),
-    [("get_slate", {"date": DATE}), ("get_matchup", PLAYER), ("get_matchup", UNSCHEDULED)],
+    [
+        ("get_slate", {"date": DATE}),
+        ("get_slate", {}),
+        ("get_matchup", PLAYER),
+        ("get_matchup", UNSCHEDULED),
+    ],
 )
 async def test_the_shared_cache_keeps_a_chosen_season_apart(call, tool, args):
     """A past date is held for an hour; a 2026-27 answer is never served for the default, nor the reverse."""
@@ -302,6 +308,23 @@ async def test_a_chosen_season_card_says_so_under_its_title_and_an_omitted_one_d
     assert season_lines(html) == [CHOSEN, *TRAILING_LINES]
     assert html.index(after) + len(after) == html.index('<p class="season-choice">')
     assert season_lines(render_card(card, default.structured_content)) == []
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("tool", "args", "card", "empty"),
+    [
+        ("get_slate", {"date": DATE}, "slate", {"games": [], "top": [], "bottom": []}),
+        ("get_matchup", PLAYER, "matchup", {"markets": []}),
+    ],
+)
+async def test_an_empty_chosen_season_card_still_says_the_season(call, tool, args, card, empty):
+    selected = await call(tool, {**args, "season": "2026-27"}, via=selection_api())
+
+    assert season_lines(render_card(card, {**selected.structured_content, **empty})) == [
+        CHOSEN,
+        *TRAILING_LINES,
+    ]
 
 
 async def test_a_report_card_rerun_keeps_its_chosen_season(call):
