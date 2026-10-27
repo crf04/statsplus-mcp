@@ -576,3 +576,31 @@ async def test_an_answer_built_from_a_payload_near_its_expiry_is_not_served_afte
     cold_backend.transport.provenance = "fresh"
     cold = await cold_backend.call("user-a", "get_matchup", DUREN)
     assert _answer(after) == _answer(cold) != _answer(built)
+
+
+async def test_an_answer_read_beside_the_slate_expires_with_the_earlier_matchup_payload():
+    now = [_noon_eastern(DATE)]
+    backend = Backend(clock=lambda: now[0])
+    await backend.call("user-a", "get_matchup", CADE)
+    now[0] += DEFAULT_TODAY_TTL_SECONDS  # both reads expired; the game id is still known
+    handle = backend.transport.handle_async_request
+
+    async def slate_answers_half_a_ttl_after_the_matchup(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/games/slate":
+            await _until(
+                lambda: any(
+                    key[0] == "/games/matchup" and entry.expires_at > now[0]
+                    for key, entry in backend.cache._payloads.items()
+                )
+            )
+            now[0] += DEFAULT_TODAY_TTL_SECONDS / 2
+        return await handle(request)
+
+    backend.transport.handle_async_request = slate_answers_half_a_ttl_after_the_matchup
+    await backend.call("user-a", "get_matchup", DUREN)
+    backend.transport.handle_async_request = handle
+
+    now[0] += DEFAULT_TODAY_TTL_SECONDS / 2
+    await backend.call("user-a", "get_matchup", DUREN)
+
+    assert backend.paths().count(MATCHUP_PATH) == 3
