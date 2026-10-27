@@ -955,3 +955,222 @@ async def test_league_share_is_read_from_the_qualifiers_own_slice(call):
 
     assert result.structured_content["draft"]["qualifiers"][0]["league_share"] == "20%"
     assert "Corner 3 ≥ 40% (league average 20%)" in text_of(result)
+
+
+# --- Position and season-average Qualifiers (crf04/statsplus#351) -----------------------------------
+
+BIG_AVERAGE_DRAFT = {
+    "opponent": "OKC",
+    "qualifiers": [
+        {"base": "position", "groups": ["Wing", "Big"]},
+        {"base": "season_average", "stat": "3PA", "comparator": "at_or_above", "threshold": 0.3},
+    ],
+}
+
+
+def _position_preview(without_position: int | None = 2) -> FixtureTransport:
+    """The backend's contract for a Position + Average Draft: no Diet shares on the rows, each row's
+    `position`, and `players_without_position` on the summary."""
+
+    body = load("targets-preview-okc.json")
+    body["target"]["qualifiers"] = BIG_AVERAGE_DRAFT["qualifiers"]
+    body["target"]["title"] = "Wing/Big · 3PA avg ≥ 0.3 vs OKC"
+    body["target"]["conditions"] = {"from": None, "to": None, "player_minutes": None}
+    for player, position in zip(body["players"], ("Wing", None), strict=True):
+        player["shares"] = []
+        player["position"] = position
+    if without_position is not None:
+        body["summary"]["players_without_position"] = without_position
+    return FixtureTransport({"/user/targets/preview": lambda request: httpx.Response(200, json=body)})
+
+
+async def test_a_position_and_an_average_qualifier_are_sent_as_given_and_read_in_words(call):
+    via = _position_preview()
+
+    result = await call("backtest_draft_target", BIG_AVERAGE_DRAFT, via=via)
+
+    assert not result.is_error
+    assert via.preview_bodies() == [{"opponent": "OKC", "qualifiers": BIG_AVERAGE_DRAFT["qualifiers"]}]
+    lines = text_of(result).splitlines()
+    assert lines[0] == (
+        "2025-26 Backtest of the Draft Target 'Wing/Big · 3PA avg ≥ 0.3 vs OKC' (opponent OKC; Qualifiers: "
+        "Position Wing/Big; Season average 3PA ≥ 0.3; Conditions: none). Nothing was saved."
+    )
+    # The no-Position count is a limit stated in the same sentence as the number of players who fit.
+    assert lines[1] == (
+        "2025-26 default season record: 2 players fit, over 3 games against OKC (2 players were left out "
+        "because NBA.com lists no Position for them); OKC games: played 12, kept 3 by the Conditions."
+    )
+    assert "  LeBron James (LAL, Wing): 2 games vs OKC in 2025-26; vs own 2025-26 average: " in " ".join(
+        lines
+    )
+    assert "  Desmond Bane (MEM): 1 game vs OKC in 2025-26; vs own 2025-26 average: " in " ".join(lines)
+    assert "Limit: 2 players were left out because NBA.com lists no Position for them." in lines
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+    data = result.structured_content
+    assert data["draft"]["qualifiers"] == [
+        {"base": "Position", "slice": "Position", "rule": "Wing/Big", "league_share": None},
+        {"base": "Season average", "slice": "3PA", "rule": "≥ 0.3", "league_share": None},
+    ]
+    assert [p["position"] for p in data["players"]] == ["Wing", None]
+    assert data["summary"]["players_without_position"] == 2
+
+
+async def test_one_player_without_a_position_is_said_in_the_singular(call):
+    via = FixtureTransport(
+        {
+            "/user/targets/preview": lambda request: httpx.Response(
+                200, json=_position_body(without_position=1)
+            )
+        }
+    )
+
+    result = await call("backtest_draft_target", BIG_AVERAGE_DRAFT, via=via)
+
+    assert ("(1 player was left out because NBA.com lists no Position for them)") in text_of(
+        result
+    ).splitlines()[1]
+
+
+def _position_body(without_position: int) -> dict:
+    body = load("targets-preview-okc.json")
+    body["target"]["qualifiers"] = BIG_AVERAGE_DRAFT["qualifiers"]
+    body["summary"]["players_without_position"] = without_position
+    return body
+
+
+async def test_a_backtest_without_a_position_qualifier_states_no_position_limit(call, transport):
+    result = await call("backtest_draft_target", DRAFT)
+
+    assert "players_without_position" not in result.structured_content["summary"]
+    assert "NBA.com lists no Position" not in text_of(result)
+    assert "position" not in result.structured_content["players"][0]
+
+
+@pytest.mark.parametrize(
+    "qualifier",
+    [
+        {"base": "position", "groups": []},
+        {"base": "position", "groups": ["Center"]},
+        {"base": "position", "groups": ["Big", "Big"]},
+        {"base": "position", "groups": ["Guard", "Wing", "Big", "Guard"]},
+        {"base": "season_average", "stat": "3PA", "comparator": "at_or_above", "threshold": -0.1},
+        {"base": "season_average", "stat": "3PA", "comparator": "at_or_above", "threshold": float("nan")},
+        {"base": "season_average", "stat": "Misc", "comparator": "at_or_above", "threshold": 1},
+        {"base": "season_average", "stat": "3PA", "comparator": "above", "threshold": 1},
+        {"base": "season_average", "stat": "3PA", "comparator": "at_or_above"},
+        {"base": "height", "groups": ["Big"]},
+    ],
+)
+async def test_a_bad_position_or_average_qualifier_is_refused_by_the_input_schema(call, transport, qualifier):
+    result = await call("backtest_draft_target", {"opponent": "OKC", "qualifiers": [qualifier]})
+
+    assert result.is_error
+    assert transport.requests == []
+
+
+async def test_a_second_position_qualifier_is_refused_before_any_request(call, transport):
+    qualifiers = [{"base": "position", "groups": ["Big"]}, {"base": "position", "groups": ["Wing"]}]
+
+    result = await call("backtest_draft_target", {"opponent": "OKC", "qualifiers": qualifiers})
+
+    assert result.is_error
+    assert text_of(result) == "A Target holds at most one Position Qualifier; name every group in it."
+    assert transport.requests == []
+
+
+async def test_a_per_36_average_with_a_whole_number_threshold_reads_without_decimals(call):
+    qualifiers = [{"base": "season_average", "stat": "3PA/36", "comparator": "at_or_below", "threshold": 2}]
+    body = _position_body(without_position=0)
+    body["target"]["qualifiers"] = qualifiers
+    del body["summary"]["players_without_position"]
+    via = FixtureTransport({"/user/targets/preview": lambda request: httpx.Response(200, json=body)})
+
+    result = await call("backtest_draft_target", {"opponent": "OKC", "qualifiers": qualifiers}, via=via)
+
+    assert via.preview_bodies() == [{"opponent": "OKC", "qualifiers": qualifiers}]
+    assert result.structured_content["draft"]["qualifiers"][0]["rule"] == "≤ 2"
+    assert "Qualifiers: Season average 3PA/36 ≤ 2;" in text_of(result)
+
+
+async def test_the_descriptions_and_schema_name_a_qualifier_as_a_rule_a_player_must_meet(
+    server_for, transport
+):
+    tools = {t.name: t for t in await server_for(transport).list_tools()}
+
+    for name in ("backtest_draft_target", "save_target"):
+        description = tools[name].description
+        assert "a rule a player must meet" in description
+        assert "Position of Guard, Wing or Big" in description or "a Position (`position`" in description
+    bases = {
+        d["properties"]["base"]["const"]
+        for d in tools["backtest_draft_target"].input_schema["$defs"].values()
+        if "const" in d.get("properties", {}).get("base", {})
+    }
+    assert bases == {
+        "shot_zones",
+        "play_types",
+        "shot_types",
+        "assist_locations",
+        "position",
+        "season_average",
+    }
+
+
+@pytest.mark.parametrize(
+    ("threshold", "shown"), [(0.004, "0.004"), (1e-11, "0.00000000001"), (0.123456789012, "0.123456789012")]
+)
+async def test_a_small_average_threshold_is_sent_and_shown_at_its_own_precision(call, threshold, shown):
+    qualifiers = [
+        {"base": "season_average", "stat": "3PA", "comparator": "at_or_above", "threshold": threshold}
+    ]
+    body = _position_body(without_position=0)
+    body["target"]["qualifiers"] = qualifiers
+    del body["summary"]["players_without_position"]
+    via = FixtureTransport({"/user/targets/preview": lambda request: httpx.Response(200, json=body)})
+
+    result = await call("backtest_draft_target", {"opponent": "OKC", "qualifiers": qualifiers}, via=via)
+
+    assert via.preview_bodies() == [{"opponent": "OKC", "qualifiers": qualifiers}]
+    assert result.structured_content["draft"]["qualifiers"][0]["rule"] == f"≥ {shown}"
+    assert f"Qualifiers: Season average 3PA ≥ {shown};" in text_of(result)
+
+
+async def test_a_zero_average_threshold_is_accepted_and_sent(call):
+    qualifiers = [{"base": "season_average", "stat": "3PA", "comparator": "at_or_above", "threshold": 0}]
+    body = _position_body(without_position=0)
+    body["target"]["qualifiers"] = qualifiers
+    del body["summary"]["players_without_position"]
+    via = FixtureTransport({"/user/targets/preview": lambda request: httpx.Response(200, json=body)})
+
+    result = await call("backtest_draft_target", {"opponent": "OKC", "qualifiers": qualifiers}, via=via)
+
+    assert not result.is_error
+    assert via.preview_bodies() == [{"opponent": "OKC", "qualifiers": qualifiers}]
+    assert "Qualifiers: Season average 3PA ≥ 0;" in text_of(result)
+
+
+@pytest.mark.parametrize("threshold", [float("nan"), float("inf"), float("-inf")])
+def test_the_schema_refuses_a_nonfinite_average_threshold_as_not_a_finite_number(threshold):
+    # JSON cannot carry NaN or inf (the client sends null), so the finite check is exercised on the
+    # model the tool schema is built from: the refusal is the schema's own `finite_number`.
+    from pydantic import ValidationError
+
+    from statsplus_mcp.tools.backtest import SeasonAverageQualifier
+
+    with pytest.raises(ValidationError) as refusal:
+        SeasonAverageQualifier(
+            base="season_average", stat="3PA", comparator="at_or_above", threshold=threshold
+        )
+
+    assert [(e["type"], e["loc"]) for e in refusal.value.errors()] == [("finite_number", ("threshold",))]
+
+
+async def test_a_null_average_threshold_is_refused_at_the_threshold_before_any_request(call, transport):
+    qualifier = {"base": "season_average", "stat": "3PA", "comparator": "at_or_above", "threshold": None}
+
+    result = await call("backtest_draft_target", {"opponent": "OKC", "qualifiers": [qualifier]})
+
+    assert result.is_error
+    assert "qualifiers.0.season_average.threshold" in text_of(result)
+    assert transport.requests == []

@@ -46,6 +46,9 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "on_floor_minutes": (r"(?<![\d.]){v} on-floor minutes\b",),
     "off_floor_minutes": (r"(?<![\d.]){v} off-floor minutes\b",),
     "spots_left_out": (r"(?<![\d.]){v} flagged spots? left out\b",),
+    "players_without_position": (
+        r"(?<![\d.]){v} players? (?:was|were) left out because NBA\.com lists no Position",
+    ),
     "player_games": (r"(?<![\d.]){v} player-games\b",),
     "closing_games": (r"(?<![\d.]){v} of the \d+ games had a closing line\b",),
     "games_without": (r"(?<![\d.]){v} games? without\b",),

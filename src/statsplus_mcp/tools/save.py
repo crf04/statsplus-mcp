@@ -19,7 +19,7 @@ from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import normalize
 from statsplus_mcp.results import ToolOutput, limit_lines
 from statsplus_mcp.tools import backtest, game_logs
-from statsplus_mcp.tools.targets import qualifier_display
+from statsplus_mcp.tools.targets import qualifier_display, qualifier_text
 
 WEB_APP = "https://courtai.app"
 MAX_NOTE = 280
@@ -28,7 +28,8 @@ MAX_NAME = 100
 TARGET_DESCRIPTION = (
     "Save one Draft Target to the user's CourtAI account as a Target. Call it only when the user asks to "
     "save; one Target per call; it never edits or deletes anything. Takes backtest_draft_target's inputs "
-    "(an opponent, 1-10 Qualifiers, and optional Conditions: a date range, a defender's minutes, each "
+    "(an opponent, 1-10 Qualifiers, each a rule a player must meet: a Diet share, a Position of Guard, Wing "
+    "or Big (at most one per Target), or a season average in a stat; and optional Conditions: a date range, a defender's minutes, each "
     "player's own minutes; `columns` and `graded_by` become the Target's stat preferences, omitted they "
     "leave the web app's defaults; `season` is '2025-26' or '2026-27' and is used only to find a defender "
     "Condition's player, it is not stored) plus an optional `note` (up to 280 characters). Returns the "
@@ -156,7 +157,7 @@ async def save_target(
 
 def _target_lines(data: dict[str, Any]) -> list[str]:
     target = data["target"]
-    rules = "; ".join(f"{q['base']} {q['slice']} {q['rule']}" for q in target["qualifiers"])
+    rules = "; ".join(qualifier_text(q) for q in target["qualifiers"])
     conditions = "; ".join(target["conditions"]) or "none"
     lines = [
         f"Saved the Target '{target['title']}' (opponent {target['opponent']}; Qualifiers: {rules}; "

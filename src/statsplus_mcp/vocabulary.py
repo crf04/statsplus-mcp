@@ -712,8 +712,11 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         " without vs with, or a team's starters in the games without and its biggest minute changes; fewer than 3"
         " games without is **insufficient**, never a finding.",
         "- **Thin**: a game-log or Backtest sample with too few games to lean on.",
-        "- **Target**: a user's saved opponent plus Qualifiers (Diet share thresholds). A player who meets"
-        " every Qualifier is a **Fit**.",
+        "- **Target**: a user's saved opponent plus Qualifiers. A player who meets every Qualifier is a **Fit**.",
+        "- **Qualifier**: one rule a player must meet to fit a Target: a Diet share against a threshold, a"
+        " **Position** (Guard, Wing or Big, mapped from his NBA.com listed position: G is Guard; G-F, F-G and F are"
+        " Wing; F-C, C-F and C are Big; any other or empty value is no Position, and such a player never fits a"
+        " Position Qualifier) or a season average in one stat (`season_average`, raw or /36).",
         "- **Market**: a stat category such as PTS, REB, AST, 3PM, or a combo such as PRA.",
         "- **Draft Target**: an unsaved Target (opponent, Qualifiers, optional Conditions) whose Backtest"
         " backtest_draft_target reads; the Backtest saves nothing. save_target saves a Draft as a Target, only"
@@ -721,7 +724,7 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         "- **Saved Filter Set**: a named set of game-log filters that opens in the web app's Log Workspace."
         " save_filter_set saves one, only when the user asks; it holds no market, line, line date or Slate date.",
         "- **Backtest**: a Target's season against its opponent: every player who faced the opponent that"
-        " season and meets every Qualifier on his season Diet shares, his games against it and his mean"
+        " season and meets every Qualifier, his games against it and his mean"
         " difference from his own season average in each stat column.",
         "- **Conditions**: optional filters on the opponent's games (a date range, a defender's minutes) and on"
         " each player's own minutes in them.",

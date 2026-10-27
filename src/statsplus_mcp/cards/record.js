@@ -27,7 +27,7 @@ window.rec = (() => {
   const games = (r) => (r && Array.isArray(r.games) ? r.games : []);
   const tipText = (r, g, c) => {
     const p = r.players[g.player] || {};
-    return `${mdy(g.date)} · ${p.name} · ${gn(g.values[c])} ${c} · season ${n1((p.season || {})[c])} · ${sgn(margin(g, c))}`;
+    return `${mdy(g.date)} · ${p.name}${p.position ? ` (${p.position})` : ""} · ${gn(g.values[c])} ${c} · season ${n1((p.season || {})[c])} · ${sgn(margin(g, c))}`;
   };
 
   // A Conditions sentence (get_targets' or backtest_draft_target's words) as the web's short chip.
@@ -99,7 +99,7 @@ window.rec = (() => {
       const p = r.players[g.player] || {}, m = margin(g, graded);
       const rest = columns.filter((c) => c !== graded).map((c) => `<span>${esc(c)} ${gn(g.values[c])} <em class="${tone(sgn(margin(g, c)))}">${sgn(margin(g, c))}</em></span>`).join("");
       return `<li><i class="sq ${grade(m, s)}"></i><time datetime="${esc(g.date)}">${mdy(g.date)}</time>
-        <span class="who"><b>${esc(p.name)}</b> <small>${esc(p.team)}</small></span>
+        <span class="who"><b>${esc(p.name)}</b> <small>${esc(p.team)}${p.position ? ` · ${esc(p.position)}` : ""}</small></span>
         <span class="line"><b>${gn(g.values[graded])}</b> ${esc(graded)}<small> vs ${n1((p.season || {})[graded])}</small></span>
         <span class="mg ${tone(sgn(m))}">${sgn(m)}</span><span class="rest">${rest}</span></li>`;
     }).join("");
