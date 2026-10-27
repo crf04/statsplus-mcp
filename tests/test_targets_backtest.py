@@ -312,3 +312,94 @@ async def test_legacy_games_without_box_lines_still_state_hit_rate_and_usage(cal
         f"  Backtest PTS/36 has no games to compare with own average (hit rate {per36['hit_rate']})."
     ) in text_of(result).splitlines()
     assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+# --- Position and season-average Qualifiers (crf04/statsplus#351) -----------------------------------
+
+POSITION_QUALIFIERS = [
+    {"base": "position", "groups": ["Big", "Wing"]},
+    {"base": "season_average", "stat": "3PA", "comparator": "at_or_above", "threshold": 0.3},
+]
+
+
+def position_transport(without_position: int | None = 3) -> FixtureTransport:
+    """The CHA Target saved with a Position and an Average Qualifier, as the backend resolves it: its fit
+    carries `position` and no Diet shares, and its Backtest summary the no-Position count."""
+
+    resolve = load("targets-resolve-2026-04-10.json")
+    target = resolve["targets"][0]
+    target["target"]["qualifiers"] = POSITION_QUALIFIERS
+    target["target"]["title"] = "Wing/Big · 3PA avg ≥ 0.3 vs CHA"
+    target["players"] = [
+        {**target["players"][0], "name": "Jalen Duren", "shares": [], "position": "Big"},
+        {**target["players"][0], "name": "Ausar Thompson", "shares": [], "position": "Wing", "thin": True},
+    ]
+    batch = target_backtests()
+    for player in batch["backtests"][0]["backtest"]["players"]:
+        player["position"] = "Big"
+    if without_position is not None:
+        batch["backtests"][0]["backtest"]["summary"]["players_without_position"] = without_position
+    return FixtureTransport(
+        {
+            "/user/targets/resolve": lambda request: httpx.Response(200, json=resolve),
+            "/user/targets/backtests": lambda request: httpx.Response(200, json=batch),
+        }
+    )
+
+
+async def test_saved_targets_with_position_and_average_qualifiers_read_in_words_with_each_fits_position(
+    call,
+):
+    result = await call("get_targets", {"date": DATE}, via=position_transport())
+
+    cha = result.structured_content["targets"][0]
+    assert cha["qualifiers"] == [
+        {"base": "Position", "slice": "Position", "rule": "Wing/Big"},
+        {"base": "Season average", "slice": "3PA", "rule": "≥ 0.3"},
+    ]
+    assert [(f["name"], f["position"], f["shares"]) for f in cha["fits"]] == [
+        ("Jalen Duren", "Big", []),
+        ("Ausar Thompson", "Wing", []),
+    ]
+    lines = text_of(result).splitlines()
+    # Groups read in Guard, Wing, Big order whatever order the Target stored them in.
+    assert (
+        "Target 'Wing/Big · 3PA avg ≥ 0.3 vs CHA' (opponent CHA; Qualifiers: Position Wing/Big; "
+        "Season average 3PA ≥ 0.3), note: Leaks PnR;"
+    ) in lines[1]
+    assert "  Fit: Jalen Duren (DET, Big): posted markets none." in lines
+    assert "  Fit: Ausar Thompson (DET, Wing) [low confidence]: posted markets none." in lines
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_saved_targets_backtest_states_the_players_left_out_for_no_position(call):
+    result = await call("get_targets", {"date": DATE}, via=position_transport())
+
+    cha = result.structured_content["targets"][0]
+    assert cha["backtest"]["players_without_position"] == 3
+    assert (
+        "2025-26 Backtest (season reason: default): 15 player-games (3 players were left out because "
+        "NBA.com lists no Position for them); CHA games played 82, kept 29;"
+    ) in text_of(result)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_backtest_without_the_count_states_no_position_limit(call):
+    result = await call("get_targets", {"date": DATE}, via=position_transport(without_position=None))
+
+    assert "players_without_position" not in result.structured_content["targets"][0]["backtest"]
+    assert "NBA.com lists no Position" not in text_of(result)
+
+
+async def test_a_small_average_threshold_is_shown_at_its_own_precision_in_saved_targets(call):
+    via = position_transport()
+    resolve = load("targets-resolve-2026-04-10.json")
+    resolve["targets"][0]["target"]["qualifiers"] = [{**POSITION_QUALIFIERS[1], "threshold": 0.004}]
+    via.overrides["/user/targets/resolve"] = lambda request: httpx.Response(200, json=resolve)
+
+    result = await call("get_targets", {"date": DATE}, via=via)
+
+    assert result.structured_content["targets"][0]["qualifiers"] == [
+        {"base": "Season average", "slice": "3PA", "rule": "≥ 0.004"}
+    ]
+    assert "Qualifiers: Season average 3PA ≥ 0.004)" in text_of(result)

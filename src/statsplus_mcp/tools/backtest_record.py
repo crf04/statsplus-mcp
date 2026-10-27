@@ -329,6 +329,7 @@ def card_record(rows: list[Row], columns: list[str]) -> dict[str, Any]:
                 {
                     "name": row.player.get("name"),
                     "team": row.player.get("tricode"),
+                    **({"position": row.player["position"]} if "position" in row.player else {}),
                     "season": {c: _full(season_stat(row.player, c)) for c in columns},
                 }
             )

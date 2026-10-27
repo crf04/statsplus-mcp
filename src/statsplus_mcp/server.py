@@ -208,7 +208,11 @@ DraftQualifiers = Annotated[
     Field(
         min_length=1,
         max_length=10,
-        description="1-10 Qualifiers; a player must meet every one on his season Diet shares.",
+        description="1-10 Qualifiers, each a rule a player must meet; he must meet every one. Told apart by "
+        "`base`: a Diet share (`shot_zones`, `play_types`, `shot_types`, `assist_locations`: `slice_key`, "
+        "`comparator`, `threshold` 0-1), a Position (`position`: `groups`, a non-empty subset of Guard, Wing "
+        "and Big; at most one per Target) or a season average (`season_average`: `stat`, `comparator`, "
+        "`threshold` 0 or more).",
     ),
 ]
 DraftDefender = Annotated[
@@ -297,7 +301,7 @@ LogStats = Annotated[
     list[game_logs.StatFilter] | None,
     Field(
         description="Ranges on his own stat line; keep only games where every one holds, e.g. "
-        "[{stat: 'PTS', min: 30}] = 30+ points. Inclusive; FG_PCT is a 0-1 fraction; USG% is PBPStats usage on a 0-100 scale."
+        "[{stat: 'PTS', min: 30}] = 30+ points. Inclusive; FG_PCT is a 0-1 fraction; USG% is PBPStats usage on a 0-100 scale; REB_CHANCES and POTENTIAL_AST are NBA.com player-tracking stats (null = not tracked yet, never 0); REB_CONV_PCT and AST_CONV_PCT are 0-1 ratios like FG_PCT."
     ),
 ]
 LogFromDate = Annotated[str | None, Field(description="Keep only his games on or after YYYY-MM-DD.")]
