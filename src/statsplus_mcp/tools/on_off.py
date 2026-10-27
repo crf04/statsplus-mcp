@@ -114,16 +114,17 @@ async def run(
                 shown[side].append(found.player.name)
     if set(ids["on"]) & set(ids["off"]):
         return _error("A player cannot be both on and off the floor.")
-    # Both reads finish before either error is raised, the asked split's first, as when they ran in turn.
-    body, compare = await asyncio.gather(
-        api.on_off(tricode, roster_season, ids["on"], ids["off"]),
-        _compare(api, tricode, roster_season, ids, shown),
-        return_exceptions=True,
-    )
-    if isinstance(body, BaseException):
-        raise body
-    if isinstance(compare, BaseException):
-        raise compare
+    # Both reads run at once; the asked split's error is raised as soon as it arrives, as when they ran in
+    # turn, so a stalled comparison is cancelled rather than waited for.
+    asked = asyncio.create_task(api.on_off(tricode, roster_season, ids["on"], ids["off"]))
+    comparison = asyncio.create_task(_compare(api, tricode, roster_season, ids, shown))
+    try:
+        body = await asked
+    except BaseException:
+        comparison.cancel()
+        await asyncio.wait([comparison])
+        raise
+    compare = await comparison
     return read_from(body, _output(body, tricode, roster_season, shown, compare))
 
 
