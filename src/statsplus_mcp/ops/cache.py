@@ -28,6 +28,7 @@ gated like an answer: a caller is served it only once the access memo vouches fo
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 from collections import OrderedDict
@@ -102,6 +103,7 @@ class SharedCache:
         # set over the cap evicts from the front (the least recently touched entry).
         self._entries: OrderedDict[CacheKey, _Entry] = OrderedDict()
         self._payloads: OrderedDict[CacheKey, _Entry] = OrderedDict()
+        self._fetches: dict[CacheKey, asyncio.Future[None]] = {}
         self._lock = threading.Lock()
         self.access = AccessMemo(clock=clock)
 
@@ -126,16 +128,31 @@ class SharedCache:
         """The game's `/games/matchup` payload, held as long as an answer for `date` is."""
 
         key = ("/games/matchup", game_id, season)
-        payload = self._get(self._payloads, key)
-        if payload is None:
-            payload = await api.matchup(game_id, season)
-            self._set(self._payloads, key, payload, date=date, cap=MAX_MATCHUP_PAYLOADS)
-            return payload
+        while (payload := self._get(self._payloads, key)) is None:
+            fetch = self._fetches.get(key)
+            if fetch is None:
+                return await self._fetch_matchup(api, key, game_id, season, date)
+            # Another call is reading this payload now. If its read fails, the next waiter reads it
+            # with its own token.
+            await asyncio.wait([fetch])
         uid = caller_uid()
         if not self.access.allowed(uid):
             await api.confirm_access()
             self.access.grant(uid)
         return payload
+
+    async def _fetch_matchup(
+        self, api: StatsPlusAPI, key: CacheKey, game_id: str, season: str | None, date: str | None
+    ) -> dict[str, Any]:
+        done = asyncio.get_running_loop().create_future()
+        self._fetches[key] = done
+        try:
+            payload = await api.matchup(game_id, season)
+            self._set(self._payloads, key, payload, date=date, cap=MAX_MATCHUP_PAYLOADS)
+            return payload
+        finally:
+            del self._fetches[key]
+            done.set_result(None)
 
     def _get(self, entries: OrderedDict[CacheKey, _Entry], key: CacheKey) -> Any:
         with self._lock:

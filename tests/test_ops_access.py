@@ -4,6 +4,7 @@ caller must not read what another caller's call warmed (the backend refuses them
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -320,3 +321,62 @@ async def test_the_shared_payload_is_held_exactly_as_long_as_an_answer(now_date,
     now[0] += 1
     await backend.call("user-a", "get_matchup", {**DUREN, "market": "PTS"})
     assert backend.paths().count(MATCHUP_PATH) == 2
+
+
+def _hold_matchup_reads_until_both_slates_are_read(backend: Backend) -> None:
+    """Concurrent calls for one game: no Matchup read answers before both calls have read the Slate."""
+
+    handle = backend.transport.handle_async_request
+
+    async def held(request: httpx.Request) -> httpx.Response:
+        if request.url.path == MATCHUP_PATH:
+            while backend.paths().count("/api/games/slate") < 2:
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.05)  # the other call reaches its Matchup read
+        return await handle(request)
+
+    backend.transport.handle_async_request = held
+
+
+async def test_concurrent_calls_for_one_game_share_one_matchup_read():
+    cold = await Backend().call("user-c", "get_matchup", DUREN)
+    backend = Backend()
+    _hold_matchup_reads_until_both_slates_are_read(backend)
+
+    _, shared = await asyncio.gather(
+        backend.call("user-a", "get_matchup", CADE), backend.call("user-c", "get_matchup", DUREN)
+    )
+
+    assert _answer(shared) == _answer(cold)
+    assert backend.paths().count(MATCHUP_PATH) == 1
+
+
+async def test_a_caller_waiting_on_a_refused_read_reads_the_payload_with_its_own_token():
+    backend = Backend()
+    handle = backend.transport.handle_async_request
+    arrived: list[str] = []
+
+    async def b_reads_first(request: httpx.Request) -> httpx.Response:
+        caller = request.headers["Authorization"]
+        arrived.append(request.url.path)
+        if caller == "Bearer token-user-c" and request.url.path == "/api/games/slate":
+            while MATCHUP_PATH not in arrived:
+                await asyncio.sleep(0.01)
+        if caller == "Bearer token-user-b" and request.url.path == MATCHUP_PATH:
+            while arrived.count("/api/games/slate") < 2:
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.05)  # C reaches its Matchup read and waits on B's
+        return await handle(request)
+
+    backend.transport.handle_async_request = b_reads_first
+
+    refused, served = await asyncio.gather(
+        backend.call("user-b", "get_matchup", CADE), backend.call("user-c", "get_matchup", DUREN)
+    )
+
+    assert (refused.is_error, refused.content[0].text) == (True, WAIT_TEXT)
+    assert not served.is_error and "Jalen Duren" in served.content[0].text
+    assert [r.headers["Authorization"] for r in backend.transport.requests if r.url.path == MATCHUP_PATH] == [
+        "Bearer token-user-b",
+        "Bearer token-user-c",
+    ]
