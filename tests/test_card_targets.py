@@ -256,3 +256,47 @@ async def test_neither_card_draws_a_definitions_footer(call):
         (html,) = drive(card, result.structured_content, result.meta)
         assert "Hit rate =" not in html and 'class="foot"' not in html and "Season Diet share" not in html
         assert "hit rate = the share of player-games above his own season average" in result.content[0].text
+
+
+# --- Position and season-average Qualifiers (crf04/statsplus#351) -----------------------------------
+
+
+async def test_the_targets_card_shows_a_position_rule_and_each_fits_position(call):
+    from test_targets_backtest import position_transport
+
+    result = await call("get_targets", {"date": DATE}, via=position_transport())
+    (html,) = drive("targets", result.structured_content, result.meta)
+
+    assert "<span>Position <b>Wing/Big</b></span><span>3PA avg <b>≥ 0.3</b></span>" in html
+    assert (
+        '<span><b>Jalen Duren</b> <span class="num">DET · Big</span></span>'
+        '<span><b>Ausar Thompson</b> <span class="num">DET · Wing · low confidence</span></span>'
+    ) in html
+
+
+async def test_a_fit_with_no_position_and_no_shares_shows_only_his_team(call):
+    from test_targets_backtest import position_transport
+
+    result = await call("get_targets", {"date": DATE}, via=position_transport())
+    data = result.structured_content
+    data["targets"][0]["fits"][0].pop("position")
+    (html,) = drive("targets", data, result.meta)
+
+    assert '<span><b>Jalen Duren</b> <span class="num">DET</span></span>' in html
+
+
+async def test_the_backtest_card_draws_a_position_and_an_average_rule_as_rows_not_rails(call):
+    from test_backtest import BIG_AVERAGE_DRAFT, _position_preview
+
+    result = await call("backtest_draft_target", BIG_AVERAGE_DRAFT, via=_position_preview())
+    (html,) = drive("backtest", result.structured_content, result.meta)
+
+    assert (
+        '<div class="qrow"><span class="base">Position</span><span class="sl">Position</span>'
+        '<span class="thr">Wing/Big</span></div>'
+    ) in html
+    assert (
+        '<div class="qrow"><span class="base">Season average</span><span class="sl">3PA</span>'
+        '<span class="thr">≥ 0.3</span></div>'
+    ) in html
+    assert 'class="rail"' not in html

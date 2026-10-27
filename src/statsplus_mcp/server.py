@@ -208,7 +208,11 @@ DraftQualifiers = Annotated[
     Field(
         min_length=1,
         max_length=10,
-        description="1-10 Qualifiers; a player must meet every one on his season Diet shares.",
+        description="1-10 Qualifiers, each a rule a player must meet; he must meet every one. Told apart by "
+        "`base`: a Diet share (`shot_zones`, `play_types`, `shot_types`, `assist_locations`: `slice_key`, "
+        "`comparator`, `threshold` 0-1), a Position (`position`: `groups`, a non-empty subset of Guard, Wing "
+        "and Big; at most one per Target) or a season average (`season_average`: `stat`, `comparator`, "
+        "`threshold` 0 or more).",
     ),
 ]
 DraftDefender = Annotated[

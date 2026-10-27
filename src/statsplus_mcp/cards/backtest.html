@@ -60,6 +60,10 @@
   // One rail per Qualifier: threshold dot and the side it keeps, and the league average share.
   function rail(q) {
     const { esc } = window.rec;
+    // A Position or season-average Qualifier has no Diet share to draw on a 0-100% rail: its rule is the row.
+    if (q.base === "Position" || q.base === "Season average") {
+      return `<div class="qrow"><span class="base">${esc(q.base)}</span><span class="sl">${esc(q.slice)}</span><span class="thr">${esc(q.rule)}</span></div>`;
+    }
     const [sign] = q.rule.split(" "), thr = pct(q.rule.slice(sign.length)), lg = pct(q.league_share);
     const max = Math.max(0.6, (thr || 0) * 1.5, (lg || 0) * 2), at = (v) => Math.min(100, (v / max) * 100);
     const edge = (p) => (p < 8 ? " at-start" : p > 92 ? " at-end" : "");

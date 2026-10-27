@@ -43,8 +43,9 @@
   const gradedOf = (i) => state.graded[i] || (state.d.targets[i].backtest || {}).graded_by;
   const quals = (t) => t.qualifiers.map((q) => {
     const [sign] = q.rule.split(" ");
-    const bound = SIGNS[sign] ? `<b>${window.rec.esc(q.rule)}</b>` : window.rec.esc(q.rule);
-    return `<span>${window.rec.esc(q.slice)} ${bound}</span>`;
+    const bound = SIGNS[sign] || q.base === "Position" ? `<b>${window.rec.esc(q.rule)}</b>` : window.rec.esc(q.rule);
+    const name = q.base === "Season average" ? `${q.slice} avg` : q.slice;
+    return `<span>${window.rec.esc(name)} ${bound}</span>`;
   }).join("");
   const gameChip = (g) => {
     const { esc } = window.rec;
@@ -55,7 +56,7 @@
   function fitLine(t) {
     const { esc } = window.rec;
     if (!t.fits.length) return `<span class="dim">nobody fits every Qualifier tonight</span>`;
-    return t.fits.map((f) => `<span><b>${esc(f.name)}</b> <span class="num">${esc(f.team)} · ${f.shares.map((s) => esc(s.share)).join(" / ")}${f.thin ? " · low confidence" : ""}</span></span>`).join("");
+    return t.fits.map((f) => `<span><b>${esc(f.name)}</b> <span class="num">${[esc(f.team), f.position ? esc(f.position) : "", f.shares.map((s) => esc(s.share)).join(" / ")].filter(Boolean).join(" · ")}${f.thin ? " · low confidence" : ""}</span></span>`).join("");
   }
   function miniLine(t, i) {
     const { esc, tone, unit } = window.rec, b = t.backtest;
