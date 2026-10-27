@@ -5,6 +5,7 @@ caller must not read what another caller's call warmed (the backend refuses them
 from __future__ import annotations
 
 from contextlib import contextmanager
+from datetime import datetime
 
 import httpx
 import pytest
@@ -16,7 +17,7 @@ from mcp.server.auth.provider import AccessToken
 from fixture_api import NOW, TODAY, FixtureTransport
 from statsplus_mcp.api import Settings, StatsPlusAPI
 from statsplus_mcp.ops.access import DEFAULT_ACCESS_TTL_SECONDS
-from statsplus_mcp.ops.cache import SharedCache
+from statsplus_mcp.ops.cache import DEFAULT_TODAY_TTL_SECONDS, PAST_TTL_SECONDS, SharedCache
 from statsplus_mcp.ops.limits import caller_uid
 from statsplus_mcp.server import build_server
 
@@ -249,3 +250,73 @@ async def test_an_admitted_caller_is_served_the_held_season_rows_after_one_accou
     assert not held.is_error
     assert backend.paths().count("/api/players/season_stats") == 1
     assert backend.paths().count(PROBE_PATH) == 1
+
+
+# --- One game's Matchup payload, shared across players, markets and callers (crf04/statsplus-mcp#168) ---
+
+MATCHUP_PATH = "/api/games/matchup"
+CADE = {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"}
+DUREN = {"game": "DET @ CHA", "date": DATE, "player": "Jalen Duren", "market": "REB"}
+
+
+def _answer(result) -> tuple:
+    return (result.is_error, [block.text for block in result.content], result.structured_content)
+
+
+async def test_another_player_in_the_same_game_reuses_the_payload_and_answers_as_a_cold_call():
+    cold = await Backend().call("user-c", "get_matchup", DUREN)
+    backend = Backend()
+    await backend.call("user-a", "get_matchup", CADE)
+
+    shared = await backend.call("user-c", "get_matchup", DUREN)
+
+    assert _answer(shared) == _answer(cold)
+    assert "Jalen Duren" in shared.content[0].text
+    assert backend.paths().count(MATCHUP_PATH) == 1
+    assert backend.paths().count(PROBE_PATH) == 1  # C was checked before being served A's fetch
+    assert backend.transport.requests[-1].headers["Authorization"] == "Bearer token-user-c"
+
+
+async def test_a_player_in_another_game_reads_that_games_own_payload():
+    brown = {"game": "BOS @ WAS", "date": DATE, "player": "Jaylen Brown"}
+    cold = await Backend().call("user-a", "get_matchup", brown)
+    backend = Backend()
+    await backend.call("user-a", "get_matchup", CADE)
+
+    other = await backend.call("user-a", "get_matchup", brown)
+
+    assert _answer(other) == _answer(cold)
+    assert backend.paths().count(MATCHUP_PATH) == 2
+
+
+async def test_a_waitlisted_caller_is_not_served_a_matchup_payload_another_caller_fetched():
+    backend = Backend()
+    await backend.call("user-a", "get_matchup", CADE)
+
+    refused = await backend.call("user-b", "get_matchup", DUREN)
+
+    assert (refused.is_error, refused.content[0].text) == (True, WAIT_TEXT)
+    assert backend.paths().count(MATCHUP_PATH) == 1
+
+
+def _noon_eastern(date: str) -> float:
+    return datetime.fromisoformat(f"{date}T12:00:00-04:00").timestamp()
+
+
+@pytest.mark.parametrize(
+    "now_date, held_seconds",
+    [(DATE, DEFAULT_TODAY_TTL_SECONDS), ("2026-04-11", PAST_TTL_SECONDS)],
+    ids=["today", "past date"],
+)
+async def test_the_shared_payload_is_held_exactly_as_long_as_an_answer(now_date, held_seconds):
+    now = [_noon_eastern(now_date)]
+    backend = Backend(clock=lambda: now[0])
+    await backend.call("user-a", "get_matchup", CADE)
+
+    now[0] += held_seconds - 1
+    await backend.call("user-a", "get_matchup", DUREN)
+    assert backend.paths().count(MATCHUP_PATH) == 1
+
+    now[0] += 1
+    await backend.call("user-a", "get_matchup", {**DUREN, "market": "PTS"})
+    assert backend.paths().count(MATCHUP_PATH) == 2

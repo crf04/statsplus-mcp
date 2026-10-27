@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.resolve import (
     Candidate,
     PlayerMatch,
@@ -130,6 +131,7 @@ async def run(
     date: str | None,
     player: str | None,
     *,
+    cache: SharedCache,
     opponent: str | None = None,
     team: str | None = None,
     sheet_filters: bool = False,
@@ -165,7 +167,7 @@ async def run(
             lines.append(RETRY_UNSCHEDULED)
         return read_from(slate, ToolOutput(data, [*note, *lines]))
 
-    matchup = await api.matchup(str(match.game["game_id"]), season)
+    matchup = await cache.matchup(api, str(match.game["game_id"]), season, date=slate_date)
     header = {"label": game_label(match.game), "date": slate_date}
     limits = matchup_limits(matchup, season_note=season_choice.departing(matchup) is None)
     if player:

@@ -566,6 +566,7 @@ def build_server(
             game,
             date,
             player,
+            cache=cache,
             opponent=opponent,
             team=team,
             sheet_filters=sheet_filters,

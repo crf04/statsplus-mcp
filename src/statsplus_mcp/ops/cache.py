@@ -19,6 +19,11 @@ structuredContent from it, so a cache hit renders identically to a fresh call fo
 every client, as `server.py`'s dispatch (limits -> cache -> run -> log) requires. The
 `ToolOutput` keeps the `provenance` it was built from, so a hit's as-of footer is rendered from
 that stored block and never claims fresher data than the entry used.
+
+Below the answers sits one shared backend read (crf04/statsplus-mcp#168): a game's `/games/matchup`
+payload. The backend composes it from the game and season alone, never from the caller, so every
+player, market and caller asking about one game within an answer's TTL reads the one payload. It is
+gated like an answer: a caller is served it only once the access memo vouches for them.
 """
 
 from __future__ import annotations
@@ -29,10 +34,13 @@ from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
+from statsplus_mcp.api import StatsPlusAPI
 from statsplus_mcp.envutil import env_float, env_int
 from statsplus_mcp.ops.access import AccessMemo
+from statsplus_mcp.ops.limits import caller_uid
 from statsplus_mcp.results import ToolOutput
 
 # The Slate date convention (README.md, AGENTS.md): YYYY-MM-DD in US Eastern.
@@ -40,6 +48,7 @@ EASTERN = ZoneInfo("America/New_York")
 DEFAULT_TODAY_TTL_SECONDS = 60.0
 PAST_TTL_SECONDS = 3600.0  # a past date: bounded, so a new Generation reaches it within the hour
 DEFAULT_MAX_ENTRIES = 500  # generous for a Slate's ~15 games x (team + per-player Matchup views)
+MAX_MATCHUP_PAYLOADS = 32  # about 1.3 MB each once parsed: a full Slate plus the past games read that hour
 
 
 @dataclass(frozen=True)
@@ -78,7 +87,7 @@ def _is_past(date_value: str | None, clock: Callable[[], float]) -> bool:
 
 @dataclass
 class _Entry:
-    output: ToolOutput
+    output: Any
     expires_at: float
 
 
@@ -92,6 +101,7 @@ class SharedCache:
         # Insertion order doubles as recency: `get` moves a hit to the end, `set` appends, and a
         # set over the cap evicts from the front (the least recently touched entry).
         self._entries: OrderedDict[CacheKey, _Entry] = OrderedDict()
+        self._payloads: OrderedDict[CacheKey, _Entry] = OrderedDict()
         self._lock = threading.Lock()
         self.access = AccessMemo(clock=clock)
 
@@ -105,21 +115,46 @@ class SharedCache:
         return date if date is not None else eastern_today(self._clock)
 
     def get(self, key: CacheKey) -> ToolOutput | None:
+        return self._get(self._entries, key)
+
+    def set(self, key: CacheKey, output: ToolOutput, *, date: str | None) -> None:
+        self._set(self._entries, key, output, date=date, cap=self.settings.max_entries)
+
+    async def matchup(
+        self, api: StatsPlusAPI, game_id: str, season: str | None, *, date: str | None
+    ) -> dict[str, Any]:
+        """The game's `/games/matchup` payload, held as long as an answer for `date` is."""
+
+        key = ("/games/matchup", game_id, season)
+        payload = self._get(self._payloads, key)
+        if payload is None:
+            payload = await api.matchup(game_id, season)
+            self._set(self._payloads, key, payload, date=date, cap=MAX_MATCHUP_PAYLOADS)
+            return payload
+        uid = caller_uid()
+        if not self.access.allowed(uid):
+            await api.confirm_access()
+            self.access.grant(uid)
+        return payload
+
+    def _get(self, entries: OrderedDict[CacheKey, _Entry], key: CacheKey) -> Any:
         with self._lock:
-            entry = self._entries.get(key)
+            entry = entries.get(key)
             if entry is None:
                 return None
             if self._clock() >= entry.expires_at:
-                del self._entries[key]
+                del entries[key]
                 return None
-            self._entries.move_to_end(key)
+            entries.move_to_end(key)
             return entry.output
 
-    def set(self, key: CacheKey, output: ToolOutput, *, date: str | None) -> None:
+    def _set(
+        self, entries: OrderedDict[CacheKey, _Entry], key: CacheKey, value: Any, *, date: str | None, cap: int
+    ) -> None:
         ttl = PAST_TTL_SECONDS if _is_past(date, self._clock) else self.settings.today_ttl_seconds
         expires_at = self._clock() + ttl
         with self._lock:
-            self._entries[key] = _Entry(output, expires_at)
-            self._entries.move_to_end(key)
-            while len(self._entries) > self.settings.max_entries:
-                self._entries.popitem(last=False)  # evict the least recently used entry
+            entries[key] = _Entry(value, expires_at)
+            entries.move_to_end(key)
+            while len(entries) > cap:
+                entries.popitem(last=False)  # evict the least recently used entry
