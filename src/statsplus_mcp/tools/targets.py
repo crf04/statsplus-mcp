@@ -309,7 +309,7 @@ def _target(item: dict[str, Any], rosters: dict[str, dict[int, str]]) -> dict[st
             **({"position": p["position"]} if "position" in p else {}),
             "thin": bool(p.get("thin")),
             "posted_markets": p.get("posted_markets") or [],
-            "shares": [share_display(s) for s in p.get("shares") or []],
+            "shares": [share_display(s) for s in p.get("shares") or [] if s.get("slice_key") is not None],
         }
         for p in item.get("players") or []
     ]

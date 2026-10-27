@@ -430,7 +430,9 @@ def _data(
                 "team": player.get("tricode"),
                 **({"position": player["position"]} if "position" in player else {}),
                 "games": len(player.get("games") or []),
-                "shares": [share_display(s) for s in player.get("shares") or []],
+                "shares": [
+                    share_display(s) for s in player.get("shares") or [] if s.get("slice_key") is not None
+                ],
                 "vs_own_average": [
                     {"column": c, "mean_difference": record.signed(aggregates[c])} for c in shown
                 ],
