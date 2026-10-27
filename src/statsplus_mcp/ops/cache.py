@@ -19,20 +19,34 @@ structuredContent from it, so a cache hit renders identically to a fresh call fo
 every client, as `server.py`'s dispatch (limits -> cache -> run -> log) requires. The
 `ToolOutput` keeps the `provenance` it was built from, so a hit's as-of footer is rendered from
 that stored block and never claims fresher data than the entry used.
+
+Below the answers sit get_matchup's backend reads (crf04/statsplus-mcp#168): the Slate, a game's
+`/games/matchup` payload, and the `/players` list. The backend builds each from the date, game and
+season alone, never from the caller, so every player, market and caller asking within an answer's TTL
+reads the one payload, and concurrent calls share one read. A payload the backend refuses a waitlisted
+caller is gated like an answer: a caller who did not read it is served it only once the access memo
+vouches for them. That is the Matchup, the `/players` list (optional authentication still refuses a
+waitlisted token) and a selected season's Slate; the default Slate is public. An answer built from
+shared payloads is held no longer than the first of them, so no answer outlives its TTL's data age.
 """
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
+from statsplus_mcp.api import NEXT_GAME_DAY, StatsPlusAPI
 from statsplus_mcp.envutil import env_float, env_int
 from statsplus_mcp.ops.access import AccessMemo
+from statsplus_mcp.ops.limits import caller_uid
 from statsplus_mcp.results import ToolOutput
 
 # The Slate date convention (README.md, AGENTS.md): YYYY-MM-DD in US Eastern.
@@ -40,6 +54,26 @@ EASTERN = ZoneInfo("America/New_York")
 DEFAULT_TODAY_TTL_SECONDS = 60.0
 PAST_TTL_SECONDS = 3600.0  # a past date: bounded, so a new Generation reaches it within the hour
 DEFAULT_MAX_ENTRIES = 500  # generous for a Slate's ~15 games x (team + per-player Matchup views)
+# A Matchup payload is about 1.3 MB once parsed (a Slate's, 6 KB): a full Slate's games plus the past
+# games and Slates read that hour.
+MAX_SHARED_READS = 40
+MAX_GAME_IDS = 2000
+
+# When the first shared payload this tool call read expires. A one-element list for the same reason
+# as `access._AUTHORIZED`: the early Matchup read runs in a child task.
+_SOURCES_EXPIRE: ContextVar[list[float] | None] = ContextVar("statsplus_mcp_sources_expire", default=None)
+
+
+def reset_sources() -> None:
+    """Start a tool call with no shared payload read. Called once per dispatch."""
+
+    _SOURCES_EXPIRE.set([float("inf")])
+
+
+def _note_source(expires_at: float) -> None:
+    mark = _SOURCES_EXPIRE.get()
+    if mark is not None:
+        mark[0] = min(mark[0], expires_at)
 
 
 @dataclass(frozen=True)
@@ -78,7 +112,7 @@ def _is_past(date_value: str | None, clock: Callable[[], float]) -> bool:
 
 @dataclass
 class _Entry:
-    output: ToolOutput
+    output: Any
     expires_at: float
 
 
@@ -92,6 +126,9 @@ class SharedCache:
         # Insertion order doubles as recency: `get` moves a hit to the end, `set` appends, and a
         # set over the cap evicts from the front (the least recently touched entry).
         self._entries: OrderedDict[CacheKey, _Entry] = OrderedDict()
+        self._payloads: OrderedDict[CacheKey, _Entry] = OrderedDict()
+        self._fetches: dict[CacheKey, asyncio.Future[None]] = {}
+        self._game_ids: OrderedDict[CacheKey, str] = OrderedDict()
         self._lock = threading.Lock()
         self.access = AccessMemo(clock=clock)
 
@@ -105,21 +142,123 @@ class SharedCache:
         return date if date is not None else eastern_today(self._clock)
 
     def get(self, key: CacheKey) -> ToolOutput | None:
+        entry = self._get(self._entries, key)
+        return entry.output if entry is not None else None
+
+    def set(self, key: CacheKey, output: ToolOutput, *, date: str | None) -> None:
+        sources_expire = (_SOURCES_EXPIRE.get() or [float("inf")])[0]
+        self._set(
+            self._entries, key, output, date=date, cap=self.settings.max_entries, not_after=sources_expire
+        )
+
+    async def slate(self, api: StatsPlusAPI, date: str | None, season: str | None) -> dict[str, Any]:
+        """get_matchup's `/games/slate` read, held as long as an answer for `date` is. The default
+        Slate is public; a selected season's refuses a waitlisted caller, as `/players` does. A no-date read
+        follows the next game day, keyed apart on today's ET date as get_slate's answers are."""
+
+        key = ("/games/slate", self.resolve_date(date), NEXT_GAME_DAY if date is None else None, season)
+        payload, fetched = await self._shared(
+            key, lambda: api.slate(date, follow_next_game_day=True, season=season), date=date
+        )
+        if not fetched and season is not None:
+            await self._vouch(api)
+        return payload
+
+    async def players(self, api: StatsPlusAPI) -> list[str]:
+        """The `/players` list an Unscheduled Matchup resolves a name against, held as long as a
+        today answer is. The backend lists the same players for every caller and no caller."""
+
+        payload, fetched = await self._shared(("/players",), api.players, date=None)
+        if not fetched:
+            await self._vouch(api)
+        return payload
+
+    def game_id(self, date: str | None, season: str | None, game: str) -> str | None:
+        """The game id this Slate last resolved `game` to: a guess that lets the Matchup read start
+        beside the Slate read. The answer always resolves against the Slate it reads."""
+
         with self._lock:
-            entry = self._entries.get(key)
+            return self._game_ids.get(self._game_key(date, season, game))
+
+    def remember_game_id(self, date: str | None, season: str | None, game: str, game_id: str) -> None:
+        with self._lock:
+            key = self._game_key(date, season, game)
+            self._game_ids[key] = game_id
+            self._game_ids.move_to_end(key)
+            while len(self._game_ids) > MAX_GAME_IDS:
+                self._game_ids.popitem(last=False)
+
+    def _game_key(self, date: str | None, season: str | None, game: str) -> CacheKey:
+        return (self.resolve_date(date), date is None, season, normalize_key_text(game))
+
+    async def matchup(
+        self, api: StatsPlusAPI, game_id: str, season: str | None, *, date: str | None
+    ) -> dict[str, Any]:
+        """The game's `/games/matchup` payload, held as long as an answer for `date` is."""
+
+        key = ("/games/matchup", game_id, season)
+        payload, fetched = await self._shared(key, lambda: api.matchup(game_id, season), date=date)
+        if not fetched:
+            await self._vouch(api)
+        return payload
+
+    async def _vouch(self, api: StatsPlusAPI) -> None:
+        """Serve another call's read only to a caller the backend would have served it to."""
+
+        uid = caller_uid()
+        if not self.access.allowed(uid):
+            await api.confirm_access()
+            self.access.grant(uid)
+
+    async def _shared(
+        self, key: CacheKey, read: Callable[[], Awaitable[Any]], *, date: str | None
+    ) -> tuple[Any, bool]:
+        """The held payload, or one read of it shared by every call that wants it meanwhile; True
+        when this call made the read. If that read fails, the next waiter reads with its own token."""
+
+        fetched = False
+        while (entry := self._get(self._payloads, key)) is None:
+            fetch = self._fetches.get(key)
+            if fetch is None:
+                done = asyncio.get_running_loop().create_future()
+                self._fetches[key] = done
+                try:
+                    entry = self._set(self._payloads, key, await read(), date=date, cap=MAX_SHARED_READS)
+                    fetched = True
+                    break
+                finally:
+                    del self._fetches[key]
+                    done.set_result(None)
+            await asyncio.wait([fetch])
+        _note_source(entry.expires_at)
+        return entry.output, fetched
+
+    def _get(self, entries: OrderedDict[CacheKey, _Entry], key: CacheKey) -> _Entry | None:
+        with self._lock:
+            entry = entries.get(key)
             if entry is None:
                 return None
             if self._clock() >= entry.expires_at:
-                del self._entries[key]
+                del entries[key]
                 return None
-            self._entries.move_to_end(key)
-            return entry.output
+            entries.move_to_end(key)
+            return entry
 
-    def set(self, key: CacheKey, output: ToolOutput, *, date: str | None) -> None:
+    def _set(
+        self,
+        entries: OrderedDict[CacheKey, _Entry],
+        key: CacheKey,
+        value: Any,
+        *,
+        date: str | None,
+        cap: int,
+        not_after: float = float("inf"),
+    ) -> _Entry:
         ttl = PAST_TTL_SECONDS if _is_past(date, self._clock) else self.settings.today_ttl_seconds
-        expires_at = self._clock() + ttl
+        entry = _Entry(value, min(self._clock() + ttl, not_after))
         with self._lock:
-            self._entries[key] = _Entry(output, expires_at)
-            self._entries.move_to_end(key)
-            while len(self._entries) > self.settings.max_entries:
-                self._entries.popitem(last=False)  # evict the least recently used entry
+            entries[key] = entry
+            entries.move_to_end(key)
+            while len(entries) > cap:
+                entries.popitem(last=False)  # evict the least recently used entry
+        return entry

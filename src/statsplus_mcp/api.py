@@ -58,8 +58,9 @@ ALLOWED_ENDPOINTS = frozenset(
 )
 # Endpoints verified (statsplus-backend `require_auth`, which includes the waitlist refusal) to refuse a
 # waitlisted account. Only a 2xx from one of these vouches for the caller's account. Everything else
-# allowlisted is excluded on purpose: `/games/slate` is public and `/players` takes optional
-# authentication, so a waitlisted caller gets 200 from both. A new endpoint is ungated until checked.
+# allowlisted is excluded on purpose: the default `/games/slate` is public, and `/players` and a selected
+# season's Slate take optional authentication, which refuses a waitlisted token but lets one through when
+# the account lookup fails, so their 200 does not vouch. A new endpoint is ungated until checked.
 GATED_ENDPOINTS = frozenset(
     {
         ("GET", "/games/matchup"),

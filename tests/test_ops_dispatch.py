@@ -271,30 +271,35 @@ async def test_a_none_date_slate_gets_a_fresh_cache_key_after_midnight_eastern_r
 # --- O3: get_matchup's cache key normalizes case/whitespace only, not game/player text --------
 
 
-async def test_matchup_cache_key_folds_case_and_whitespace_but_not_wording(call, transport):
+def _cache_hits(capsys) -> list[bool]:
+    """Each call's `cache_hit` from its log line: since the Matchup and Slate reads are shared
+    (crf04/statsplus-mcp#168), an answer-cache miss can make no backend request at all."""
+
+    return [json.loads(line)["cache_hit"] for line in capsys.readouterr().out.strip().splitlines()]
+
+
+async def test_matchup_cache_key_folds_case_and_whitespace_but_not_wording(call, capsys):
     cache = SharedCache(clock=fixed_clock)
+    capsys.readouterr()
     await call("get_matchup", {"game": "DET @ CHA", "date": DATE, "player": None}, cache=cache)
-    made = len(transport.requests)
-
     await call("get_matchup", {"game": "  det   @  cha  ", "date": DATE, "player": None}, cache=cache)
-    assert len(transport.requests) == made  # only case/whitespace differ: same key
-
     await call("get_matchup", {"game": "Pistons at Hornets", "date": DATE, "player": None}, cache=cache)
-    assert len(transport.requests) > made  # different wording for the same game: a cheap key misses it
+    # Only case/whitespace differ: same key. Different wording for the same game: a cheap key misses it.
+    assert _cache_hits(capsys) == [False, True, False]
 
 
-async def test_matchup_cache_key_includes_the_player(call, transport):
+async def test_matchup_cache_key_includes_the_player(call, capsys):
     """A dropped `player` from the cache key (crf04/statsplus-mcp round-2 review RC6 mutation
     survivor) would serve the second player's driver-specific answer from the first player's
     cached entry: same game/date, different player must still be a cache miss."""
 
     cache = SharedCache(clock=fixed_clock)
     args = {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"}
+    capsys.readouterr()
     await call("get_matchup", args, cache=cache)
-    made = len(transport.requests)
-
-    await call("get_matchup", {**args, "player": "Jalen Duren"}, cache=cache)
-    assert len(transport.requests) > made  # different player, same game/date: real backend fetch
+    second = await call("get_matchup", {**args, "player": "Jalen Duren"}, cache=cache)
+    assert _cache_hits(capsys) == [False, False]
+    assert "Jalen Duren" in second.content[0].text and "Cade Cunningham" not in second.content[0].text
 
 
 # --- O5: exactly one log line per call, including invalid dates and unexpected exceptions -----

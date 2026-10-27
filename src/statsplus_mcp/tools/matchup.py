@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable
 from difflib import get_close_matches
 from typing import Any, Literal
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.resolve import (
     Candidate,
     PlayerMatch,
@@ -130,6 +132,7 @@ async def run(
     date: str | None,
     player: str | None,
     *,
+    cache: SharedCache,
     opponent: str | None = None,
     team: str | None = None,
     sheet_filters: bool = False,
@@ -137,7 +140,7 @@ async def run(
     season: str | None = None,
 ) -> ToolOutput:
     if game is None and date is None and opponent:
-        return await _unscheduled(api, player, team, opponent, sheet_filters, market, season)
+        return await _unscheduled(api, cache, player, team, opponent, sheet_filters, market, season)
     if game is None:
         game = " vs ".join(t for t in (team, opponent) if t)
     if not game:
@@ -146,7 +149,16 @@ async def run(
             "`date` for an Unscheduled Matchup."
         )
         return ToolOutput({}, [message], error=True)
-    slate = await api.slate(date, follow_next_game_day=True, season=season)
+    guess = cache.game_id(date, season, game)
+    early = asyncio.create_task(cache.matchup(api, guess, season, date=date)) if guess else None
+    if early is not None:
+        early.add_done_callback(lambda task: task.cancelled() or task.exception())
+    try:
+        slate = await cache.slate(api, date, season)
+    except BaseException:
+        if early is not None:
+            early.cancel()
+        raise
     slate_date = slate.get("slate_date") or date
     note = fallback_note(slate.get("fallback") if date is None else None, slate_date)
     games = slate.get("games") or []
@@ -163,9 +175,18 @@ async def run(
             ]
         if date is None:
             lines.append(RETRY_UNSCHEDULED)
+        if early is not None:
+            early.cancel()
         return read_from(slate, ToolOutput(data, [*note, *lines]))
 
-    matchup = await api.matchup(str(match.game["game_id"]), season)
+    game_id = str(match.game["game_id"])
+    cache.remember_game_id(date, season, game, game_id)
+    if early is not None and guess == game_id:
+        matchup = await early
+    else:
+        if early is not None:
+            early.cancel()
+        matchup = await cache.matchup(api, game_id, season, date=slate_date)
     header = {"label": game_label(match.game), "date": slate_date}
     limits = matchup_limits(matchup, season_note=season_choice.departing(matchup) is None)
     if player:
@@ -196,6 +217,7 @@ NOT_APPLICABLE = (
 
 async def _unscheduled(
     api: StatsPlusAPI,
+    cache: SharedCache,
     player: str | None,
     team: str | None,
     opponent: str,
@@ -214,7 +236,7 @@ async def _unscheduled(
     extra_limits: list[str] = []
     if player:
         query, player_team = split_team_suffix(player)
-        found = await _catalog_player(api, query)
+        found = _catalog_player(await cache.players(api), query)
         if isinstance(found, ToolOutput):
             return found
         found, names = found
@@ -355,7 +377,7 @@ def _team_not_found(query: str) -> ToolOutput:
     )
 
 
-async def _catalog_player(api: StatsPlusAPI, name: str) -> tuple[str, list[str]] | ToolOutput:
+def _catalog_player(catalog: list[str], name: str) -> tuple[str, list[str]] | ToolOutput:
     """The exact `/players` name for `name` (with the list), or what to tell the user instead.
 
     `/players` lists exactly the current-season players with Diets, the ones an
@@ -364,7 +386,7 @@ async def _catalog_player(api: StatsPlusAPI, name: str) -> tuple[str, list[str]]
     used and disclosed when it is not the name asked for.
     """
 
-    names = list(dict.fromkeys(await api.players()))
+    names = list(dict.fromkeys(catalog))
     found = resolve_player(name, [Candidate(n) for n in names])
     if found.player is not None:
         return found.player.name, names
