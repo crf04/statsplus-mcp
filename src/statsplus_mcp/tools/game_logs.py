@@ -76,7 +76,9 @@ _DESCRIPTION = (
     "also stops the season averages at that date. `stats` keeps only games where his own stat line is in a "
     "range: a list of {{stat, min, max}} (inclusive; give min, max or both; e.g. {{stat: 'PTS', min: 30}} = 30+ "
     "points); FG_PCT is a 0-1 fraction; USG% is "
-    "PBPStats usage on a 0-100 scale (e.g. 25 to 40). `last_n` keeps his last N games; "
+    "PBPStats usage on a 0-100 scale (e.g. 25 to 40); REB_CHANCES (rebound chances) and POTENTIAL_AST "
+    "(potential assists) are NBA.com player-tracking stats, also valid as `market`: a game whose tracking "
+    "is not collected yet shows null, meaning not tracked yet, never 0, and no range or line counts it. `last_n` keeps his last N games; "
     "`season` is 'YYYY-YY' (default: the season CourtAI has published, or the date's own season when that is an earlier one). "
     "CourtAI's default season is still 2025-26; 2026-27 can be chosen explicitly, and the answer then says it was chosen, "
     "that the default is still 2025-26, his 2026-27 sample, and each input read from another season with its season "
@@ -137,11 +139,16 @@ MARKET_COLUMNS = {
     "FG3A": "FG3A",
     "FG2A": "FG2A",
     "FG2M": "FG2M",
+    "REB_CHANCES": "REB_CHANCES",
+    "POTENTIAL_AST": "POTENTIAL_AST",
 }
 Market = Literal[
     "PTS", "REB", "AST", "3PM", "STL", "BLK", "TOV", "PRA", "PA", "PR", "RA", "STKS", "FGA", "FG3A", "FG2A",
-    "FG2M",
+    "FG2M", "REB_CHANCES", "POTENTIAL_AST",
 ]  # fmt: skip
+# NBA.com player-tracking stats (crf04/statsplus#349): the backend serves null, never 0, for a game whose
+# tracking is not collected yet, so a null is "not tracked yet" and never counts as a game under a line.
+TRACKING_STATS = frozenset({"REB_CHANCES", "POTENTIAL_AST"})
 READING = (
     "Reading: the line is the standard, so lead with the games over it: overall, last 5 and last 10, naming "
     "the line (his season average when none was named); then the filtered vs season average and the per-36 "
@@ -235,7 +242,8 @@ MinutesRange = Annotated[
 # The backend's `self_filters[STAT]` keys, plus `3PM`, the `market` spelling of FG3M, and `USG%`, the label of USG_PCT.
 Stat = Literal[
     "MIN", "PTS", "REB", "AST", "FGM", "FGA", "FG_PCT", "FG2M", "FG2A", "FG3M", "3PM", "FG3A", "FTM", "FTA", "OREB",
-    "DREB", "TOV", "STL", "BLK", "PF", "PRA", "PA", "PR", "RA", "STKS", "FD_PTS", "USG%",
+    "DREB", "TOV", "STL", "BLK", "PF", "PRA", "PA", "PR", "RA", "STKS", "FD_PTS", "USG%", "REB_CHANCES",
+    "POTENTIAL_AST",
 ]  # fmt: skip
 STAT_COLUMNS = {stat: stat for stat in get_args(Stat)} | {"3PM": "FG3M", "USG%": "USG_PCT"}
 # The web app sends an open-ended range with these ends (statsplus-frontend src/filterUtils.js).
@@ -1092,6 +1100,8 @@ def _display(
     def over(sample: list[dict[str, Any]]) -> str:
         # ChartComponent's overLineCount/numericOrZero: a missing stat counts as 0 (so it is
         # "under"), and every game counts in the denominator, not just games with the stat.
+        if chart in TRACKING_STATS:  # null = not tracked yet: not a game under the line
+            sample = [g for g in sample if g.get(chart) is not None]
         count = sum((g.get(chart) if g.get(chart) is not None else 0) > line_of(g) for g in sample)
         return f"{count}/{len(sample)}"
 
