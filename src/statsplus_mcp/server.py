@@ -297,7 +297,7 @@ LogStats = Annotated[
     list[game_logs.StatFilter] | None,
     Field(
         description="Ranges on his own stat line; keep only games where every one holds, e.g. "
-        "[{stat: 'PTS', min: 30}] = 30+ points. Inclusive; FG_PCT is a 0-1 fraction; USG% is PBPStats usage on a 0-100 scale."
+        "[{stat: 'PTS', min: 30}] = 30+ points. Inclusive; FG_PCT is a 0-1 fraction; USG% is PBPStats usage on a 0-100 scale; REB_CHANCES and POTENTIAL_AST are NBA.com player-tracking stats (null = not tracked yet, never 0); REB_CONV_PCT and AST_CONV_PCT are 0-1 ratios like FG_PCT."
     ),
 ]
 LogFromDate = Annotated[str | None, Field(description="Keep only his games on or after YYYY-MM-DD.")]
