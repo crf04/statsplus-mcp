@@ -330,9 +330,14 @@ def position_transport(without_position: int | None = 3) -> FixtureTransport:
     target = resolve["targets"][0]
     target["target"]["qualifiers"] = POSITION_QUALIFIERS
     target["target"]["title"] = "Wing/Big · 3PA avg ≥ 0.3 vs CHA"
+    # The backend sends one shares entry per Qualifier; a Position or Average entry is all nulls.
+    nulls = [
+        {"base": base, "slice_key": None, "share": None, "league_average_share": None}
+        for base in ("position", "season_average")
+    ]
     target["players"] = [
-        {**target["players"][0], "name": "Jalen Duren", "shares": [], "position": "Big"},
-        {**target["players"][0], "name": "Ausar Thompson", "shares": [], "position": "Wing", "thin": True},
+        {**target["players"][0], "name": "Jalen Duren", "shares": nulls, "position": "Big"},
+        {**target["players"][0], "name": "Ausar Thompson", "shares": nulls, "position": "Wing", "thin": True},
     ]
     batch = target_backtests()
     for player in batch["backtests"][0]["backtest"]["players"]:
@@ -369,6 +374,7 @@ async def test_saved_targets_with_position_and_average_qualifiers_read_in_words_
     ) in lines[1]
     assert "  Fit: Jalen Duren (DET, Big): posted markets none." in lines
     assert "  Fit: Ausar Thompson (DET, Wing) [low confidence]: posted markets none." in lines
+    assert "None" not in text_of(result)
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 

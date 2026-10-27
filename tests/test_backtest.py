@@ -977,7 +977,11 @@ def _position_preview(without_position: int | None = 2) -> FixtureTransport:
     body["target"]["title"] = "Wing/Big · 3PA avg ≥ 0.3 vs OKC"
     body["target"]["conditions"] = {"from": None, "to": None, "player_minutes": None}
     for player, position in zip(body["players"], ("Wing", None), strict=True):
-        player["shares"] = []
+        # The backend sends one entry per Qualifier; a Position or Average entry is all nulls.
+        player["shares"] = [
+            {"base": base, "slice_key": None, "share": None, "league_average_share": None}
+            for base in ("position", "season_average")
+        ]
         player["position"] = position
     if without_position is not None:
         body["summary"]["players_without_position"] = without_position
@@ -1005,6 +1009,7 @@ async def test_a_position_and_an_average_qualifier_are_sent_as_given_and_read_in
         lines
     )
     assert "  Desmond Bane (MEM): 1 game vs OKC in 2025-26; vs own 2025-26 average: " in " ".join(lines)
+    assert "None" not in text_of(result)
     assert "Limit: 2 players were left out because NBA.com lists no Position for them." in lines
     assert missing_from_text(result.structured_content, text_of(result)) == []
     data = result.structured_content
