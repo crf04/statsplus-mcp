@@ -1117,8 +1117,13 @@ async def test_the_descriptions_and_schema_name_a_qualifier_as_a_rule_a_player_m
     }
 
 
-async def test_a_small_average_threshold_is_sent_and_shown_at_its_own_precision(call):
-    qualifiers = [{"base": "season_average", "stat": "3PA", "comparator": "at_or_above", "threshold": 0.004}]
+@pytest.mark.parametrize(
+    ("threshold", "shown"), [(0.004, "0.004"), (1e-11, "0.00000000001"), (0.123456789012, "0.123456789012")]
+)
+async def test_a_small_average_threshold_is_sent_and_shown_at_its_own_precision(call, threshold, shown):
+    qualifiers = [
+        {"base": "season_average", "stat": "3PA", "comparator": "at_or_above", "threshold": threshold}
+    ]
     body = _position_body(without_position=0)
     body["target"]["qualifiers"] = qualifiers
     del body["summary"]["players_without_position"]
@@ -1127,8 +1132,8 @@ async def test_a_small_average_threshold_is_sent_and_shown_at_its_own_precision(
     result = await call("backtest_draft_target", {"opponent": "OKC", "qualifiers": qualifiers}, via=via)
 
     assert via.preview_bodies() == [{"opponent": "OKC", "qualifiers": qualifiers}]
-    assert result.structured_content["draft"]["qualifiers"][0]["rule"] == "≥ 0.004"
-    assert "Qualifiers: Season average 3PA ≥ 0.004;" in text_of(result)
+    assert result.structured_content["draft"]["qualifiers"][0]["rule"] == f"≥ {shown}"
+    assert f"Qualifiers: Season average 3PA ≥ {shown};" in text_of(result)
 
 
 async def test_a_zero_average_threshold_is_accepted_and_sent(call):

@@ -9,6 +9,7 @@ Backtest fails says so with the backend's message; no other Target is blanked.
 from __future__ import annotations
 
 import asyncio
+from decimal import Decimal
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
@@ -223,7 +224,8 @@ POSITION_ORDER = ("Guard", "Wing", "Big")
 def number_text(value: Any) -> str:
     """An Average Qualifier threshold as typed: 0.3 -> "0.3", 2.0 -> "2"."""
 
-    return f"{float(value):.10f}".rstrip("0").rstrip(".")
+    text = format(Decimal(repr(float(value))), "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
 def qualifier_display(q: dict[str, Any]) -> dict[str, Any]:
