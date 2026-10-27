@@ -1115,3 +1115,57 @@ async def test_the_descriptions_and_schema_name_a_qualifier_as_a_rule_a_player_m
         "position",
         "season_average",
     }
+
+
+async def test_a_small_average_threshold_is_sent_and_shown_at_its_own_precision(call):
+    qualifiers = [{"base": "season_average", "stat": "3PA", "comparator": "at_or_above", "threshold": 0.004}]
+    body = _position_body(without_position=0)
+    body["target"]["qualifiers"] = qualifiers
+    del body["summary"]["players_without_position"]
+    via = FixtureTransport({"/user/targets/preview": lambda request: httpx.Response(200, json=body)})
+
+    result = await call("backtest_draft_target", {"opponent": "OKC", "qualifiers": qualifiers}, via=via)
+
+    assert via.preview_bodies() == [{"opponent": "OKC", "qualifiers": qualifiers}]
+    assert result.structured_content["draft"]["qualifiers"][0]["rule"] == "≥ 0.004"
+    assert "Qualifiers: Season average 3PA ≥ 0.004;" in text_of(result)
+
+
+async def test_a_zero_average_threshold_is_accepted_and_sent(call):
+    qualifiers = [{"base": "season_average", "stat": "3PA", "comparator": "at_or_above", "threshold": 0}]
+    body = _position_body(without_position=0)
+    body["target"]["qualifiers"] = qualifiers
+    del body["summary"]["players_without_position"]
+    via = FixtureTransport({"/user/targets/preview": lambda request: httpx.Response(200, json=body)})
+
+    result = await call("backtest_draft_target", {"opponent": "OKC", "qualifiers": qualifiers}, via=via)
+
+    assert not result.is_error
+    assert via.preview_bodies() == [{"opponent": "OKC", "qualifiers": qualifiers}]
+    assert "Qualifiers: Season average 3PA ≥ 0;" in text_of(result)
+
+
+@pytest.mark.parametrize("threshold", [float("nan"), float("inf"), float("-inf")])
+def test_the_schema_refuses_a_nonfinite_average_threshold_as_not_a_finite_number(threshold):
+    # JSON cannot carry NaN or inf (the client sends null), so the finite check is exercised on the
+    # model the tool schema is built from: the refusal is the schema's own `finite_number`.
+    from pydantic import ValidationError
+
+    from statsplus_mcp.tools.backtest import SeasonAverageQualifier
+
+    with pytest.raises(ValidationError) as refusal:
+        SeasonAverageQualifier(
+            base="season_average", stat="3PA", comparator="at_or_above", threshold=threshold
+        )
+
+    assert [(e["type"], e["loc"]) for e in refusal.value.errors()] == [("finite_number", ("threshold",))]
+
+
+async def test_a_null_average_threshold_is_refused_at_the_threshold_before_any_request(call, transport):
+    qualifier = {"base": "season_average", "stat": "3PA", "comparator": "at_or_above", "threshold": None}
+
+    result = await call("backtest_draft_target", {"opponent": "OKC", "qualifiers": [qualifier]})
+
+    assert result.is_error
+    assert "qualifiers.0.season_average.threshold" in text_of(result)
+    assert transport.requests == []

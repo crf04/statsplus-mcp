@@ -335,6 +335,8 @@ def position_transport(without_position: int | None = 3) -> FixtureTransport:
         {**target["players"][0], "name": "Ausar Thompson", "shares": [], "position": "Wing", "thin": True},
     ]
     batch = target_backtests()
+    for player in batch["backtests"][0]["backtest"]["players"]:
+        player["position"] = "Big"
     if without_position is not None:
         batch["backtests"][0]["backtest"]["summary"]["players_without_position"] = without_position
     return FixtureTransport(
@@ -387,3 +389,17 @@ async def test_a_backtest_without_the_count_states_no_position_limit(call):
 
     assert "players_without_position" not in result.structured_content["targets"][0]["backtest"]
     assert "NBA.com lists no Position" not in text_of(result)
+
+
+async def test_a_small_average_threshold_is_shown_at_its_own_precision_in_saved_targets(call):
+    via = position_transport()
+    resolve = load("targets-resolve-2026-04-10.json")
+    resolve["targets"][0]["target"]["qualifiers"] = [{**POSITION_QUALIFIERS[1], "threshold": 0.004}]
+    via.overrides["/user/targets/resolve"] = lambda request: httpx.Response(200, json=resolve)
+
+    result = await call("get_targets", {"date": DATE}, via=via)
+
+    assert result.structured_content["targets"][0]["qualifiers"] == [
+        {"base": "Season average", "slice": "3PA", "rule": "≥ 0.004"}
+    ]
+    assert "Qualifiers: Season average 3PA ≥ 0.004)" in text_of(result)

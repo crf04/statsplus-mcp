@@ -628,3 +628,32 @@ async def test_save_target_says_a_duplicate_position_target_was_not_saved(call, 
         text_of(result) == "You already have a Target for OKC with these Qualifiers; nothing new was saved."
     )
     assert result.structured_content["saved"] is False
+
+
+@pytest.mark.parametrize("threshold", [0, 0.004])
+async def test_save_target_posts_a_zero_or_small_average_threshold_and_shows_it_as_typed(
+    call, transport, threshold
+):
+    average = {**AVERAGE, "threshold": threshold}
+    saved = {"success": True, "target": {**SAVED_TARGET["target"], "qualifiers": [average], "note": None}}
+    saved["target"]["conditions"] = {"from": None, "to": None, "player_minutes": None}
+    saved["target"]["stat_preferences"] = None
+    via = saving("/user/targets", 201, saved)
+
+    result = await call("save_target", {"opponent": "OKC", "qualifiers": [average]}, via=via)
+
+    assert not result.is_error
+    assert creates(via, "/api/user/targets") == [{"opponent": "OKC", "qualifiers": [average]}]
+    assert f"Season average 3PA ≥ {threshold}; Conditions: none)." in text_of(result)
+
+
+async def test_save_target_refuses_a_null_average_threshold_at_the_threshold_and_sends_nothing(
+    call, transport
+):
+    average = {**AVERAGE, "threshold": None}
+
+    result = await call("save_target", {"opponent": "OKC", "qualifiers": [average]})
+
+    assert result.is_error
+    assert "qualifiers.0.season_average.threshold" in text_of(result)
+    assert transport.requests == []

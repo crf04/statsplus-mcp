@@ -300,3 +300,26 @@ async def test_the_backtest_card_draws_a_position_and_an_average_rule_as_rows_no
         '<span class="thr">≥ 0.3</span></div>'
     ) in html
     assert 'class="rail"' not in html
+
+
+async def test_the_draft_card_shows_each_players_position_in_games_and_tips(call):
+    from test_backtest import BIG_AVERAGE_DRAFT, _position_preview
+
+    result = await call("backtest_draft_target", BIG_AVERAGE_DRAFT, via=_position_preview())
+    assert [p.get("position") for p in result.meta["courtai/record"]["players"]] == ["Wing", None]
+    _, tip = drive("backtest", result.structured_content, result.meta, [hover("draft", 0)])
+    (html,) = drive("backtest", result.structured_content, result.meta)
+
+    assert '<span class="who"><b>LeBron James</b> <small>LAL · Wing</small></span>' in html
+    assert '<span class="who"><b>Desmond Bane</b> <small>MEM</small></span>' in html
+    assert tip.split(" · ")[1] == "LeBron James (Wing)"
+
+
+async def test_the_saved_target_card_shows_position_in_its_record_and_waffle_tip(call):
+    from test_targets_backtest import position_transport
+
+    result = await call("get_targets", {"date": DATE}, via=position_transport())
+    assert {p["position"] for p in result.meta["courtai/record"][0]["players"]} == {"Big"}
+    _, tip = drive("targets", result.structured_content, result.meta, [hover(0, 0)])
+
+    assert tip == "Jan 17 · Cade Cunningham (Big) · 27.1 PTS/36 · season 25.4 · +1.7"

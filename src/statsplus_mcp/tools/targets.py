@@ -223,7 +223,7 @@ POSITION_ORDER = ("Guard", "Wing", "Big")
 def number_text(value: Any) -> str:
     """An Average Qualifier threshold as typed: 0.3 -> "0.3", 2.0 -> "2"."""
 
-    return f"{float(value):.2f}".rstrip("0").rstrip(".")
+    return f"{float(value):.10f}".rstrip("0").rstrip(".")
 
 
 def qualifier_display(q: dict[str, Any]) -> dict[str, Any]:
