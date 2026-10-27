@@ -53,6 +53,7 @@ DEFAULT_MAX_ENTRIES = 500  # generous for a Slate's ~15 games x (team + per-play
 # A Matchup payload is about 1.3 MB once parsed (a Slate's, 6 KB): a full Slate's games plus the past
 # games and Slates read that hour.
 MAX_SHARED_READS = 40
+MAX_GAME_IDS = 2000
 
 
 @dataclass(frozen=True)
@@ -107,6 +108,7 @@ class SharedCache:
         self._entries: OrderedDict[CacheKey, _Entry] = OrderedDict()
         self._payloads: OrderedDict[CacheKey, _Entry] = OrderedDict()
         self._fetches: dict[CacheKey, asyncio.Future[None]] = {}
+        self._game_ids: OrderedDict[CacheKey, str] = OrderedDict()
         self._lock = threading.Lock()
         self.access = AccessMemo(clock=clock)
 
@@ -135,6 +137,24 @@ class SharedCache:
             key, lambda: api.slate(date, follow_next_game_day=True, season=season), date=date
         )
         return payload
+
+    def game_id(self, date: str | None, season: str | None, game: str) -> str | None:
+        """The game id this Slate last resolved `game` to: a guess that lets the Matchup read start
+        beside the Slate read. The answer always resolves against the Slate it reads."""
+
+        with self._lock:
+            return self._game_ids.get(self._game_key(date, season, game))
+
+    def remember_game_id(self, date: str | None, season: str | None, game: str, game_id: str) -> None:
+        with self._lock:
+            key = self._game_key(date, season, game)
+            self._game_ids[key] = game_id
+            self._game_ids.move_to_end(key)
+            while len(self._game_ids) > MAX_GAME_IDS:
+                self._game_ids.popitem(last=False)
+
+    def _game_key(self, date: str | None, season: str | None, game: str) -> CacheKey:
+        return (self.resolve_date(date), date is None, season, normalize_key_text(game))
 
     async def matchup(
         self, api: StatsPlusAPI, game_id: str, season: str | None, *, date: str | None

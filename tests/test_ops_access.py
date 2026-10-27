@@ -419,3 +419,42 @@ async def test_a_caller_waiting_on_a_refused_read_reads_the_payload_with_its_own
         "Bearer token-user-b",
         "Bearer token-user-c",
     ]
+
+
+async def test_a_game_resolved_before_reads_its_matchup_beside_the_slate():
+    cold = await Backend().call("user-a", "get_matchup", DUREN)
+    now = [_noon_eastern(DATE)]
+    backend = Backend(clock=lambda: now[0])
+    await backend.call("user-a", "get_matchup", CADE)
+    now[0] += DEFAULT_TODAY_TTL_SECONDS  # both reads expired; the game id is still known
+    arrived: list[str] = []
+    handle = backend.transport.handle_async_request
+
+    async def slate_waits_for_the_matchup_read(request: httpx.Request) -> httpx.Response:
+        arrived.append(request.url.path)
+        if request.url.path == "/api/games/slate":
+            await _until(lambda: MATCHUP_PATH in arrived)
+        return await handle(request)
+
+    backend.transport.handle_async_request = slate_waits_for_the_matchup_read
+
+    both = await backend.call("user-a", "get_matchup", DUREN)
+
+    assert _answer(both) == _answer(cold)
+    assert sorted(p for p in arrived if p != "/api/usage/mcp-tool-calls") == [
+        MATCHUP_PATH,
+        "/api/games/slate",
+    ]
+
+
+async def test_a_wrong_guess_is_dropped_for_the_game_the_slate_names():
+    cold = await Backend().call("user-a", "get_matchup", CADE)
+    backend = Backend()
+    backend.cache.remember_game_id(DATE, None, "DET @ CHA", "0022501152")  # BOS @ WAS
+
+    answer = await backend.call("user-a", "get_matchup", CADE)
+
+    assert _answer(answer) == _answer(cold)
+    assert [r.url.params["game_id"] for r in backend.transport.requests if r.url.path == MATCHUP_PATH][
+        -1
+    ] == ("0022501151")

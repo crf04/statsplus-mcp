@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable
 from difflib import get_close_matches
 from typing import Any, Literal
@@ -148,7 +149,16 @@ async def run(
             "`date` for an Unscheduled Matchup."
         )
         return ToolOutput({}, [message], error=True)
-    slate = await cache.slate(api, date, season)
+    guess = cache.game_id(date, season, game)
+    early = asyncio.create_task(cache.matchup(api, guess, season, date=date)) if guess else None
+    if early is not None:
+        early.add_done_callback(lambda task: task.cancelled() or task.exception())
+    try:
+        slate = await cache.slate(api, date, season)
+    except BaseException:
+        if early is not None:
+            early.cancel()
+        raise
     slate_date = slate.get("slate_date") or date
     note = fallback_note(slate.get("fallback") if date is None else None, slate_date)
     games = slate.get("games") or []
@@ -165,9 +175,18 @@ async def run(
             ]
         if date is None:
             lines.append(RETRY_UNSCHEDULED)
+        if early is not None:
+            early.cancel()
         return read_from(slate, ToolOutput(data, [*note, *lines]))
 
-    matchup = await cache.matchup(api, str(match.game["game_id"]), season, date=slate_date)
+    game_id = str(match.game["game_id"])
+    cache.remember_game_id(date, season, game, game_id)
+    if early is not None and guess == game_id:
+        matchup = await early
+    else:
+        if early is not None:
+            early.cancel()
+        matchup = await cache.matchup(api, game_id, season, date=slate_date)
     header = {"label": game_label(match.game), "date": slate_date}
     limits = matchup_limits(matchup, season_note=season_choice.departing(matchup) is None)
     if player:
