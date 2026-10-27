@@ -148,7 +148,7 @@ async def run(
             "`date` for an Unscheduled Matchup."
         )
         return ToolOutput({}, [message], error=True)
-    slate = await api.slate(date, follow_next_game_day=True, season=season)
+    slate = await cache.slate(api, date, season)
     slate_date = slate.get("slate_date") or date
     note = fallback_note(slate.get("fallback") if date is None else None, slate_date)
     games = slate.get("games") or []

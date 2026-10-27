@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import contextmanager
 from datetime import datetime
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -316,63 +317,101 @@ async def test_the_shared_payload_is_held_exactly_as_long_as_an_answer(now_date,
 
     now[0] += held_seconds - 1
     await backend.call("user-a", "get_matchup", DUREN)
-    assert backend.paths().count(MATCHUP_PATH) == 1
+    assert backend.paths().count(MATCHUP_PATH) == backend.paths().count("/api/games/slate") == 1
 
     now[0] += 1
     await backend.call("user-a", "get_matchup", {**DUREN, "market": "PTS"})
-    assert backend.paths().count(MATCHUP_PATH) == 2
+    assert backend.paths().count(MATCHUP_PATH) == backend.paths().count("/api/games/slate") == 2
 
 
-def _hold_matchup_reads_until_both_slates_are_read(backend: Backend) -> None:
-    """Concurrent calls for one game: no Matchup read answers before both calls have read the Slate."""
+async def test_a_no_date_call_reads_the_next_game_day_slate_apart_from_a_dated_one():
+    now = [_noon_eastern(DATE)]
+    backend = Backend(clock=lambda: now[0])
+    await backend.call("user-a", "get_matchup", CADE)
+    await backend.call("user-a", "get_matchup", {**DUREN, "date": None})
+    slates = [
+        r.url.params.multi_items() for r in backend.transport.requests if r.url.path == "/api/games/slate"
+    ]
+    assert slates == [[("date", DATE)], [("fallback", "next_game_day")]]
 
+
+async def _until(condition) -> None:
+    async with asyncio.timeout(5):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+
+def _hold_reads_until_both_calls_wait_on_them(backend: Backend) -> None:
+    """Two concurrent calls for one game: each backend read answers only once both calls want it."""
+
+    entered: dict[str, int] = {"slate": 0, "matchup": 0}
+    for name in entered:
+        original = getattr(backend.cache, name)
+
+        async def counted(*args, _name=name, _original=original, **kwargs):
+            entered[_name] += 1
+            return await _original(*args, **kwargs)
+
+        setattr(backend.cache, name, counted)
     handle = backend.transport.handle_async_request
 
     async def held(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/games/slate":
+            await _until(lambda: entered["slate"] == 2)
         if request.url.path == MATCHUP_PATH:
-            while backend.paths().count("/api/games/slate") < 2:
-                await asyncio.sleep(0.01)
-            await asyncio.sleep(0.05)  # the other call reaches its Matchup read
+            await _until(lambda: entered["matchup"] == 2)
         return await handle(request)
 
     backend.transport.handle_async_request = held
 
 
-async def test_concurrent_calls_for_one_game_share_one_matchup_read():
+async def test_concurrent_calls_for_one_game_share_one_slate_and_one_matchup_read():
     cold = await Backend().call("user-c", "get_matchup", DUREN)
     backend = Backend()
-    _hold_matchup_reads_until_both_slates_are_read(backend)
+    _hold_reads_until_both_calls_wait_on_them(backend)
 
     _, shared = await asyncio.gather(
         backend.call("user-a", "get_matchup", CADE), backend.call("user-c", "get_matchup", DUREN)
     )
 
     assert _answer(shared) == _answer(cold)
+    assert backend.paths().count("/api/games/slate") == 1
     assert backend.paths().count(MATCHUP_PATH) == 1
 
 
 async def test_a_caller_waiting_on_a_refused_read_reads_the_payload_with_its_own_token():
     backend = Backend()
-    handle = backend.transport.handle_async_request
     arrived: list[str] = []
+    original = backend.cache.matchup
 
-    async def b_reads_first(request: httpx.Request) -> httpx.Response:
-        caller = request.headers["Authorization"]
+    async def b_reads_first(api, *args, **kwargs):
+        if caller_uid() == "user-c":
+            await _until(lambda: MATCHUP_PATH in arrived)
+        return await original(api, *args, **kwargs)
+
+    backend.cache.matchup = b_reads_first
+    handle = backend.transport.handle_async_request
+    c_waiting = [False]
+
+    async def held(request: httpx.Request) -> httpx.Response:
         arrived.append(request.url.path)
-        if caller == "Bearer token-user-c" and request.url.path == "/api/games/slate":
-            while MATCHUP_PATH not in arrived:
-                await asyncio.sleep(0.01)
-        if caller == "Bearer token-user-b" and request.url.path == MATCHUP_PATH:
-            while arrived.count("/api/games/slate") < 2:
-                await asyncio.sleep(0.01)
-            await asyncio.sleep(0.05)  # C reaches its Matchup read and waits on B's
+        if request.url.path == MATCHUP_PATH and request.headers["Authorization"] == "Bearer token-user-b":
+            await _until(lambda: backend.cache._fetches and c_waiting[0])
         return await handle(request)
 
-    backend.transport.handle_async_request = b_reads_first
+    backend.transport.handle_async_request = held
+    wait = asyncio.wait
 
-    refused, served = await asyncio.gather(
-        backend.call("user-b", "get_matchup", CADE), backend.call("user-c", "get_matchup", DUREN)
-    )
+    async def noting_waits(*args, **kwargs):
+        if caller_uid() == "user-c":
+            c_waiting[0] = True
+        return await wait(*args, **kwargs)
+
+    refused, served = None, None
+    with patch("statsplus_mcp.ops.cache.asyncio.wait", noting_waits):
+        refused, served = await asyncio.gather(
+            backend.call("user-b", "get_matchup", CADE), backend.call("user-c", "get_matchup", DUREN)
+        )
 
     assert (refused.is_error, refused.content[0].text) == (True, WAIT_TEXT)
     assert not served.is_error and "Jalen Duren" in served.content[0].text

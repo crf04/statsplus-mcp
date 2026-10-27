@@ -20,10 +20,11 @@ every client, as `server.py`'s dispatch (limits -> cache -> run -> log) requires
 `ToolOutput` keeps the `provenance` it was built from, so a hit's as-of footer is rendered from
 that stored block and never claims fresher data than the entry used.
 
-Below the answers sits one shared backend read (crf04/statsplus-mcp#168): a game's `/games/matchup`
-payload. The backend composes it from the game and season alone, never from the caller, so every
-player, market and caller asking about one game within an answer's TTL reads the one payload. It is
-gated like an answer: a caller is served it only once the access memo vouches for them.
+Below the answers sit get_matchup's two backend reads (crf04/statsplus-mcp#168): the Slate and a game's
+`/games/matchup` payload. The backend builds each from the date, game and season alone, never from the
+caller, so every player, market and caller asking within an answer's TTL reads the one payload, and
+concurrent calls share one read. A Matchup payload is gated like an answer: a caller is served it only
+once the access memo vouches for them. The Slate is public.
 """
 
 from __future__ import annotations
@@ -32,13 +33,13 @@ import asyncio
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from statsplus_mcp.api import StatsPlusAPI
+from statsplus_mcp.api import NEXT_GAME_DAY, StatsPlusAPI
 from statsplus_mcp.envutil import env_float, env_int
 from statsplus_mcp.ops.access import AccessMemo
 from statsplus_mcp.ops.limits import caller_uid
@@ -49,7 +50,9 @@ EASTERN = ZoneInfo("America/New_York")
 DEFAULT_TODAY_TTL_SECONDS = 60.0
 PAST_TTL_SECONDS = 3600.0  # a past date: bounded, so a new Generation reaches it within the hour
 DEFAULT_MAX_ENTRIES = 500  # generous for a Slate's ~15 games x (team + per-player Matchup views)
-MAX_MATCHUP_PAYLOADS = 32  # about 1.3 MB each once parsed: a full Slate plus the past games read that hour
+# A Matchup payload is about 1.3 MB once parsed (a Slate's, 6 KB): a full Slate's games plus the past
+# games and Slates read that hour.
+MAX_SHARED_READS = 40
 
 
 @dataclass(frozen=True)
@@ -122,37 +125,50 @@ class SharedCache:
     def set(self, key: CacheKey, output: ToolOutput, *, date: str | None) -> None:
         self._set(self._entries, key, output, date=date, cap=self.settings.max_entries)
 
+    async def slate(self, api: StatsPlusAPI, date: str | None, season: str | None) -> dict[str, Any]:
+        """get_matchup's `/games/slate` read, held as long as an answer for `date` is. The Slate is
+        public, so it needs no access check; a no-date read follows the next game day, keyed apart
+        on today's ET date as get_slate's answers are."""
+
+        key = ("/games/slate", self.resolve_date(date), NEXT_GAME_DAY if date is None else None, season)
+        payload, _ = await self._shared(
+            key, lambda: api.slate(date, follow_next_game_day=True, season=season), date=date
+        )
+        return payload
+
     async def matchup(
         self, api: StatsPlusAPI, game_id: str, season: str | None, *, date: str | None
     ) -> dict[str, Any]:
         """The game's `/games/matchup` payload, held as long as an answer for `date` is."""
 
         key = ("/games/matchup", game_id, season)
-        while (payload := self._get(self._payloads, key)) is None:
-            fetch = self._fetches.get(key)
-            if fetch is None:
-                return await self._fetch_matchup(api, key, game_id, season, date)
-            # Another call is reading this payload now. If its read fails, the next waiter reads it
-            # with its own token.
-            await asyncio.wait([fetch])
+        payload, fetched = await self._shared(key, lambda: api.matchup(game_id, season), date=date)
         uid = caller_uid()
-        if not self.access.allowed(uid):
+        if not fetched and not self.access.allowed(uid):
             await api.confirm_access()
             self.access.grant(uid)
         return payload
 
-    async def _fetch_matchup(
-        self, api: StatsPlusAPI, key: CacheKey, game_id: str, season: str | None, date: str | None
-    ) -> dict[str, Any]:
-        done = asyncio.get_running_loop().create_future()
-        self._fetches[key] = done
-        try:
-            payload = await api.matchup(game_id, season)
-            self._set(self._payloads, key, payload, date=date, cap=MAX_MATCHUP_PAYLOADS)
-            return payload
-        finally:
-            del self._fetches[key]
-            done.set_result(None)
+    async def _shared(
+        self, key: CacheKey, read: Callable[[], Awaitable[dict[str, Any]]], *, date: str | None
+    ) -> tuple[dict[str, Any], bool]:
+        """The held payload, or one read of it shared by every call that wants it meanwhile; True
+        when this call made the read. If that read fails, the next waiter reads with its own token."""
+
+        while (payload := self._get(self._payloads, key)) is None:
+            fetch = self._fetches.get(key)
+            if fetch is None:
+                done = asyncio.get_running_loop().create_future()
+                self._fetches[key] = done
+                try:
+                    payload = await read()
+                    self._set(self._payloads, key, payload, date=date, cap=MAX_SHARED_READS)
+                    return payload, True
+                finally:
+                    del self._fetches[key]
+                    done.set_result(None)
+            await asyncio.wait([fetch])
+        return payload, False
 
     def _get(self, entries: OrderedDict[CacheKey, _Entry], key: CacheKey) -> Any:
         with self._lock:
