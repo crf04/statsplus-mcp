@@ -7,6 +7,7 @@ Gordon 355).
 
 from __future__ import annotations
 
+import asyncio
 import json
 from copy import deepcopy
 
@@ -810,6 +811,105 @@ async def test_a_failed_comparison_still_answers_with_the_asked_state(call, comp
     )
     assert result.structured_content["players"][0]["compare"] is None
     assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+DOWN = {"error": {"code": "upstream_unavailable", "message": "PBPStats is down."}}
+
+
+@pytest.mark.parametrize("compare", ["answers", "fails", "raises"])
+async def test_a_failed_asked_split_is_a_tool_error_whatever_the_comparison_does(call, compare):
+    def respond(request: httpx.Request) -> httpx.Response:
+        if not request.url.params.get_list("on[]"):
+            return httpx.Response(503, json=DOWN)
+        if compare == "answers":
+            return httpx.Response(200, json=load("on-off-den-jokic-on.json"))
+        if compare == "raises":
+            raise RuntimeError("comparison broke")
+        return httpx.Response(429, json={"error": {"code": "rate_limited", "message": "Slow down."}})
+
+    result = await call(
+        "get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=FixtureTransport({"/on_off": respond})
+    )
+
+    assert result.is_error
+    assert text_of(result) == "CourtAI returned an error (503 upstream_unavailable): PBPStats is down."
+
+
+class ComparisonHeld(FixtureTransport):
+    """Fails the asked Jokić-off split at once and holds the Jokić-on comparison for 2 s."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.comparison_cancelled = False
+
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/on_off" and not request.url.params.get_list("on[]"):
+            return httpx.Response(503, json=DOWN)
+        if request.url.path == "/api/on_off":
+            try:
+                await asyncio.sleep(2)
+            except asyncio.CancelledError:
+                self.comparison_cancelled = True
+                raise
+        return await super()._handle(request)
+
+
+async def test_a_failed_asked_split_returns_at_once_and_cancels_a_held_comparison(call):
+    via = ComparisonHeld()
+    started = asyncio.get_running_loop().time()
+
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=via)
+
+    assert asyncio.get_running_loop().time() - started < 1
+    assert text_of(result) == "CourtAI returned an error (503 upstream_unavailable): PBPStats is down."
+    assert via.comparison_cancelled
+
+
+async def test_a_comparison_exception_other_than_an_api_error_still_surfaces(call):
+    def respond(request: httpx.Request) -> httpx.Response | None:
+        if request.url.params.get_list("on[]"):
+            raise RuntimeError("comparison broke")
+        return None
+
+    result = await call(
+        "get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=FixtureTransport({"/on_off": respond})
+    )
+
+    assert result.is_error
+    assert text_of(result) == "Error executing tool get_on_off"
+
+
+class SplitsHeldUntilBothAsked(FixtureTransport):
+    """Answers no /on_off request until two are in flight; one left alone for 2 s fails instead."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.waiting = 0
+        self.both = asyncio.Event()
+
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/on_off":
+            self.waiting += 1
+            if self.waiting == 2:
+                self.both.set()
+            try:
+                await asyncio.wait_for(self.both.wait(), 2)
+            except TimeoutError:
+                return httpx.Response(503, json=DOWN)
+        return await super()._handle(request)
+
+
+async def test_the_asked_and_comparison_splits_are_fetched_at_once(call):
+    via = SplitsHeldUntilBothAsked()
+
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=via)
+
+    assert not result.is_error, text_of(result)
+    assert lines_of(result)[1] == (
+        "Jamal Murray: minutes 946, possessions 1856, usage 29.62%; per 36 PTS 25.76, REB 4.26, AST 8.45, "
+        "3PM 2.85, FGA 18.76, 3PA 6.74, TOV 3.35, FTA 6.09 | with Nikola Jokić on the floor: minutes 1702, "
+        "usage 25.08%; per 36 PTS 21.22, REB 4, AST 6.39, 3PM 2.96, FGA 16.71, 3PA 8.16, TOV 2.22, FTA 4.02."
+    )
 
 
 async def test_the_new_tools_are_read_only_and_say_what_they_cannot_answer(server_for, transport):
