@@ -70,6 +70,12 @@ def gate(request: httpx.Request) -> httpx.Response | None:
     return None  # fall through to the fixture
 
 
+def gate_selected_season(request: httpx.Request) -> httpx.Response | None:
+    """The public Slate's selected season: `signed_in_user` refuses a waitlisted token, as `require_auth` does."""
+
+    return gate(request) if "season" in request.url.params else None
+
+
 @contextmanager
 def signed_in_as(uid: str):
     reset = auth_context_var.set(
@@ -85,7 +91,10 @@ class Backend:
     def __init__(self, clock=NOW.timestamp):
         self.transport = FixtureTransport(
             {
-                # The real backend serves /games/slate publicly (no require_auth), so it is not gated here.
+                # The real backend serves the default /games/slate publicly (no require_auth). A selected
+                # season and /players take optional authentication, which still refuses a waitlisted token.
+                "/games/slate": gate_selected_season,
+                "/players": gate,
                 "/games/matchup": gate,
                 "/matchups/unscheduled": gate,
                 "/user/profile": gate,
@@ -341,10 +350,13 @@ async def _until(condition) -> None:
             await asyncio.sleep(0.01)
 
 
-def _hold_reads_until_both_calls_wait_on_them(backend: Backend) -> None:
-    """Two concurrent calls for one game: each backend read answers only once both calls want it."""
+HELD_READS = {"slate": "/api/games/slate", "matchup": MATCHUP_PATH, "players": "/api/players"}
 
-    entered: dict[str, int] = {"slate": 0, "matchup": 0}
+
+def _hold_reads_until_both_calls_wait_on_them(backend: Backend, reads=("slate", "matchup")) -> None:
+    """Two concurrent calls: each of `reads` answers only once both calls want it."""
+
+    entered = dict.fromkeys(reads, 0)
     for name in entered:
         original = getattr(backend.cache, name)
 
@@ -356,10 +368,9 @@ def _hold_reads_until_both_calls_wait_on_them(backend: Backend) -> None:
     handle = backend.transport.handle_async_request
 
     async def held(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/games/slate":
-            await _until(lambda: entered["slate"] == 2)
-        if request.url.path == MATCHUP_PATH:
-            await _until(lambda: entered["matchup"] == 2)
+        for name in reads:
+            if request.url.path == HELD_READS[name]:
+                await _until(lambda name=name: entered[name] == 2)
         return await handle(request)
 
     backend.transport.handle_async_request = held
@@ -470,3 +481,98 @@ async def test_unscheduled_matchups_from_two_callers_read_the_player_list_once()
 
     assert _answer(shared) == _answer(cold)
     assert backend.paths().count("/api/players") == 1
+
+
+# --- A shared read a waitlisted caller would be refused, and an answer's age (review of crf04/statsplus-mcp#172) ---
+
+REFUSED_ELSEWHERE = pytest.mark.parametrize(
+    "read, warm, refused",
+    [
+        (
+            "players",
+            {"player": "Cade Cunningham", "opponent": "CHA"},
+            {"player": "Nonesuch Xyz", "opponent": "CHA"},
+        ),
+        ("slate", {**CADE, "season": "2025-26"}, {"game": "Nonesuch Xyz", "date": DATE, "season": "2025-26"}),
+    ],
+    ids=["player list", "selected-season slate"],
+)
+
+
+@REFUSED_ELSEWHERE
+async def test_a_waitlisted_caller_is_refused_an_early_answer_from_a_read_another_caller_made(
+    read, warm, refused
+):
+    cold = await Backend().call("user-b", "get_matchup", refused)
+    backend = Backend()
+    await backend.call("user-a", "get_matchup", warm)
+
+    warmed = await backend.call("user-b", "get_matchup", refused)
+
+    assert _answer(warmed) == _answer(cold)
+    assert (warmed.is_error, warmed.content[0].text) == (True, WAIT_TEXT)
+
+
+@REFUSED_ELSEWHERE
+async def test_a_waitlisted_caller_waiting_on_another_callers_read_is_refused(read, warm, refused):
+    backend = Backend()
+    _hold_reads_until_both_calls_wait_on_them(backend, (read,))
+    leads = asyncio.create_task(backend.call("user-a", "get_matchup", warm))
+    await _until(lambda: backend.cache._fetches)
+
+    follows = await backend.call("user-b", "get_matchup", refused)
+
+    assert not (await leads).is_error
+    assert (follows.is_error, follows.content[0].text) == (True, WAIT_TEXT)
+    assert backend.paths().count(HELD_READS[read]) == 1
+
+
+@pytest.mark.parametrize(
+    "path, season_key",
+    [("/games/slate", "slate"), ("/games/matchup", "matchup")],
+)
+async def test_a_chosen_season_is_never_answered_from_the_default_seasons_read(path, season_key):
+    """The backend refuses 2026-27 here; another caller's default-season read must not answer for it."""
+
+    def unoffered(request: httpx.Request) -> httpx.Response | None:
+        if request.url.params.get("season") != "2026-27":
+            return gate(request)
+        details = {"selected_season": "2026-27", "published_season": "2025-26"}
+        return httpx.Response(
+            503, json={"error": {"code": "season_unavailable", "message": "Refused.", "details": details}}
+        )
+
+    chosen = {**DUREN, "season": "2026-27"}
+    cold_backend = Backend()
+    cold_backend.transport.overrides[path] = unoffered
+    cold = await cold_backend.call("user-a", "get_matchup", chosen)
+    backend = Backend()
+    backend.transport.overrides[path] = unoffered
+    await backend.call("user-a", "get_matchup", CADE)
+
+    answer = await backend.call("user-a", "get_matchup", chosen)
+
+    assert _answer(answer) == _answer(cold)
+    assert answer.is_error and answer.content[0].text.startswith("Season 2026-27 is not available")
+
+
+@pytest.mark.parametrize(
+    "now_date, held_seconds",
+    [(DATE, DEFAULT_TODAY_TTL_SECONDS), ("2026-04-11", PAST_TTL_SECONDS)],
+    ids=["today", "past date"],
+)
+async def test_an_answer_built_from_a_payload_near_its_expiry_is_not_served_after_it(now_date, held_seconds):
+    now = [_noon_eastern(now_date)]
+    backend = Backend(clock=lambda: now[0])
+    await backend.call("user-a", "get_matchup", CADE)
+    now[0] += held_seconds - 1
+    built = await backend.call("user-a", "get_matchup", DUREN)
+
+    now[0] += 1
+    backend.transport.provenance = "fresh"
+    after = await backend.call("user-a", "get_matchup", DUREN)
+
+    cold_backend = Backend(clock=lambda: now[0])
+    cold_backend.transport.provenance = "fresh"
+    cold = await cold_backend.call("user-a", "get_matchup", DUREN)
+    assert _answer(after) == _answer(cold) != _answer(built)

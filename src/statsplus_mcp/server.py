@@ -48,7 +48,7 @@ from statsplus_mcp.api import (
 )
 from statsplus_mcp.auth_local import AuthError, FirebaseTokenProvider
 from statsplus_mcp.ops.access import reset_authorized, was_authorized
-from statsplus_mcp.ops.cache import CacheKey, SharedCache, eastern_today, normalize_key_text
+from statsplus_mcp.ops.cache import CacheKey, SharedCache, eastern_today, normalize_key_text, reset_sources
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
 from statsplus_mcp.ops.limits import LimitDecision, RateLimiter, caller_uid, limit_reached_output
 from statsplus_mcp.resolve import valid_date
@@ -446,6 +446,7 @@ def build_server(
         started = time.perf_counter()
         reset_backend_calls()
         reset_authorized()
+        reset_sources()
 
         def log(*, response_size: int, cache_hit: bool, outcome: str, asks_choice: bool = False) -> None:
             latency_ms = (time.perf_counter() - started) * 1000
