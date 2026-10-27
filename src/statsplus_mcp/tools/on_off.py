@@ -14,6 +14,7 @@ minutes x rate.
 
 from __future__ import annotations
 
+import asyncio
 from difflib import get_close_matches
 from typing import Any
 
@@ -113,8 +114,17 @@ async def run(
                 shown[side].append(found.player.name)
     if set(ids["on"]) & set(ids["off"]):
         return _error("A player cannot be both on and off the floor.")
-    body = await api.on_off(tricode, roster_season, ids["on"], ids["off"])
-    compare = await _compare(api, tricode, roster_season, ids, shown)
+    # Both reads run at once; the asked split's error is raised as soon as it arrives, as when they ran in
+    # turn, so a stalled comparison is cancelled rather than waited for.
+    asked = asyncio.create_task(api.on_off(tricode, roster_season, ids["on"], ids["off"]))
+    comparison = asyncio.create_task(_compare(api, tricode, roster_season, ids, shown))
+    try:
+        body = await asked
+    except BaseException:
+        comparison.cancel()
+        await asyncio.wait([comparison])
+        raise
+    compare = await comparison
     return read_from(body, _output(body, tricode, roster_season, shown, compare))
 
 
