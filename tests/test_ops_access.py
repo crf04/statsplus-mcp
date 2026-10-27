@@ -458,3 +458,15 @@ async def test_a_wrong_guess_is_dropped_for_the_game_the_slate_names():
     assert [r.url.params["game_id"] for r in backend.transport.requests if r.url.path == MATCHUP_PATH][
         -1
     ] == ("0022501151")
+
+
+async def test_unscheduled_matchups_from_two_callers_read_the_player_list_once():
+    cade = {"player": "Cade Cunningham", "opponent": "CHA"}
+    cold = await Backend().call("user-c", "get_matchup", {**cade, "market": "PTS"})
+    backend = Backend()
+    await backend.call("user-a", "get_matchup", cade)
+
+    shared = await backend.call("user-c", "get_matchup", {**cade, "market": "PTS"})
+
+    assert _answer(shared) == _answer(cold)
+    assert backend.paths().count("/api/players") == 1

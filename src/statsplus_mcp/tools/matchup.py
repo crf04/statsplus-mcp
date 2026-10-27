@@ -140,7 +140,7 @@ async def run(
     season: str | None = None,
 ) -> ToolOutput:
     if game is None and date is None and opponent:
-        return await _unscheduled(api, player, team, opponent, sheet_filters, market, season)
+        return await _unscheduled(api, cache, player, team, opponent, sheet_filters, market, season)
     if game is None:
         game = " vs ".join(t for t in (team, opponent) if t)
     if not game:
@@ -217,6 +217,7 @@ NOT_APPLICABLE = (
 
 async def _unscheduled(
     api: StatsPlusAPI,
+    cache: SharedCache,
     player: str | None,
     team: str | None,
     opponent: str,
@@ -235,7 +236,7 @@ async def _unscheduled(
     extra_limits: list[str] = []
     if player:
         query, player_team = split_team_suffix(player)
-        found = await _catalog_player(api, query)
+        found = _catalog_player(await cache.players(api), query)
         if isinstance(found, ToolOutput):
             return found
         found, names = found
@@ -376,7 +377,7 @@ def _team_not_found(query: str) -> ToolOutput:
     )
 
 
-async def _catalog_player(api: StatsPlusAPI, name: str) -> tuple[str, list[str]] | ToolOutput:
+def _catalog_player(catalog: list[str], name: str) -> tuple[str, list[str]] | ToolOutput:
     """The exact `/players` name for `name` (with the list), or what to tell the user instead.
 
     `/players` lists exactly the current-season players with Diets, the ones an
@@ -385,7 +386,7 @@ async def _catalog_player(api: StatsPlusAPI, name: str) -> tuple[str, list[str]]
     used and disclosed when it is not the name asked for.
     """
 
-    names = list(dict.fromkeys(await api.players()))
+    names = list(dict.fromkeys(catalog))
     found = resolve_player(name, [Candidate(n) for n in names])
     if found.player is not None:
         return found.player.name, names

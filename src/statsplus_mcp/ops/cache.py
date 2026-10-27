@@ -20,11 +20,12 @@ every client, as `server.py`'s dispatch (limits -> cache -> run -> log) requires
 `ToolOutput` keeps the `provenance` it was built from, so a hit's as-of footer is rendered from
 that stored block and never claims fresher data than the entry used.
 
-Below the answers sit get_matchup's two backend reads (crf04/statsplus-mcp#168): the Slate and a game's
-`/games/matchup` payload. The backend builds each from the date, game and season alone, never from the
-caller, so every player, market and caller asking within an answer's TTL reads the one payload, and
-concurrent calls share one read. A Matchup payload is gated like an answer: a caller is served it only
-once the access memo vouches for them. The Slate is public.
+Below the answers sit get_matchup's backend reads (crf04/statsplus-mcp#168): the Slate, a game's
+`/games/matchup` payload, and the `/players` list. The backend builds each from the date, game and
+season alone, never from the caller, so every player, market and caller asking within an answer's TTL
+reads the one payload, and concurrent calls share one read. A Matchup payload is gated like an answer:
+a caller is served it only once the access memo vouches for them. The Slate and the player list are
+public.
 """
 
 from __future__ import annotations
@@ -138,6 +139,13 @@ class SharedCache:
         )
         return payload
 
+    async def players(self, api: StatsPlusAPI) -> list[str]:
+        """The `/players` list an Unscheduled Matchup resolves a name against, held as long as a
+        today answer is. The backend lists the same players for every caller and no caller."""
+
+        payload, _ = await self._shared(("/players",), api.players, date=None)
+        return payload
+
     def game_id(self, date: str | None, season: str | None, game: str) -> str | None:
         """The game id this Slate last resolved `game` to: a guess that lets the Matchup read start
         beside the Slate read. The answer always resolves against the Slate it reads."""
@@ -170,8 +178,8 @@ class SharedCache:
         return payload
 
     async def _shared(
-        self, key: CacheKey, read: Callable[[], Awaitable[dict[str, Any]]], *, date: str | None
-    ) -> tuple[dict[str, Any], bool]:
+        self, key: CacheKey, read: Callable[[], Awaitable[Any]], *, date: str | None
+    ) -> tuple[Any, bool]:
         """The held payload, or one read of it shared by every call that wants it meanwhile; True
         when this call made the read. If that read fails, the next waiter reads with its own token."""
 
