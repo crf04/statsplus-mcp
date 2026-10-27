@@ -86,14 +86,23 @@ async def test_tool_text_describes_tracking_stats_and_null(server_for, transport
 
 def with_conversion() -> FixtureTransport:
     body = load("game-logs-cade-cunningham.json")
-    # Newest first. Row 5 is 8 REB / 10 AST: 15 chances (0.533), 13 potential (0.769).
+    # Newest first, 11 games. Index 4 is 8 REB / 10 AST (15 chances 0.533, 13 potential 0.769); index 2 is a
+    # real zero game (0 REB, 2 chances, 0.0; 0 AST, 3 potential, 0.0); index 0 has no tracking yet (null).
     extra = {
         4: {"REB_CHANCES": 15, "REB_CONV_PCT": 0.533, "POTENTIAL_AST": 13, "AST_CONV_PCT": 0.769},
+        2: {
+            "REB": 0,
+            "AST": 0,
+            "REB_CHANCES": 2,
+            "REB_CONV_PCT": 0.0,
+            "POTENTIAL_AST": 3,
+            "AST_CONV_PCT": 0.0,
+        },
         0: {"REB_CHANCES": None, "REB_CONV_PCT": None, "POTENTIAL_AST": None, "AST_CONV_PCT": None},
     }
     rows = [{**row, **extra.get(i, {})} for i, row in enumerate(body["game_logs"])]
-    averages = {"REB_CHANCES": 15.8, "REB_CONV_PCT": 0.4, "POTENTIAL_AST": 12.1, "AST_CONV_PCT": 0.58}
-    season = {"REB_CHANCES": 14.5, "REB_CONV_PCT": 0.43, "POTENTIAL_AST": None, "AST_CONV_PCT": None}
+    averages = {"REB_CHANCES": 15.8, "REB_CONV_PCT": 0.0, "POTENTIAL_AST": 0.0, "AST_CONV_PCT": None}
+    season = {"REB_CHANCES": None, "REB_CONV_PCT": 0.43, "POTENTIAL_AST": 12.1, "AST_CONV_PCT": 0.58}
     body = {
         **body,
         "game_logs": rows,
@@ -103,15 +112,30 @@ def with_conversion() -> FixtureTransport:
     return FixtureTransport({"/games/game_logs": lambda request: httpx.Response(200, json=body)})
 
 
+def companions(data: dict, *stats: str) -> list[tuple]:
+    """Each game, oldest first, as the tuple of its `stats`."""
+
+    return [tuple(g[stat] for stat in stats) for g in data["games"]]
+
+
 async def test_rebound_market_rows_carry_chances_and_conversion(call):
     result = await call("query_game_logs", {**PLAYER, "market": "REB"}, via=with_conversion())
     data = result.structured_content
-    row = next(g for g in data["games"] if g["REB"] == 8)
-    assert (row["REB"], row["REB_CHANCES"], row["REB_CONV_PCT"]) == (8, 15, 0.533)
-    assert "AST_CONV_PCT" not in row
-    assert data["games"][-1]["REB_CHANCES"] is None  # newest game, not tracked yet: null, not 0
-    assert data["averages"]["REB_CHANCES"] == 15.8 and data["averages"]["REB_CONV_PCT"] == 0.4
-    assert data["season_averages"]["REB_CHANCES"] == 14.5
+    assert "AST_CONV_PCT" not in data["games"][0]
+    # Oldest first: untracked games are null, the real zero game keeps 0 / 2 / 0.0, the tracked one 8 / 15 / 0.533.
+    assert companions(data, "REB", "REB_CHANCES", "REB_CONV_PCT") == [
+        (6, None, None), (5, None, None), (6, None, None), (7, None, None), (5, None, None),
+        (6, None, None), (8, 15, 0.533), (6, None, None), (0, 2, 0.0), (7, None, None), (5, None, None),
+    ]  # fmt: skip
+    # The filtered average keeps a real 0.0; the season average keeps a null (never 0).
+    assert {k: data["averages"][k] for k in ("REB_CHANCES", "REB_CONV_PCT")} == {
+        "REB_CHANCES": 15.8,
+        "REB_CONV_PCT": 0.0,
+    }
+    assert {k: data["season_averages"][k] for k in ("REB_CHANCES", "REB_CONV_PCT")} == {
+        "REB_CHANCES": None,
+        "REB_CONV_PCT": 0.43,
+    }
     assert "REB_CONV_PCT 0.533" in text_of(result)
     assert missing_from_text(data, text_of(result)) == []
 
@@ -119,11 +143,19 @@ async def test_rebound_market_rows_carry_chances_and_conversion(call):
 async def test_assist_market_rows_carry_potential_assists_and_conversion(call):
     result = await call("query_game_logs", {**PLAYER, "market": "AST"}, via=with_conversion())
     data = result.structured_content
-    row = next(g for g in data["games"] if g["AST"] == 10 and g["POTENTIAL_AST"] == 13)
-    assert (row["POTENTIAL_AST"], row["AST_CONV_PCT"]) == (13, 0.769)
-    assert "REB_CHANCES" not in row
-    assert data["averages"]["POTENTIAL_AST"] == 12.1 and data["averages"]["AST_CONV_PCT"] == 0.58
-    assert data["season_averages"]["POTENTIAL_AST"] is None  # no qualifying game: null, not 0
+    assert "REB_CHANCES" not in data["games"][0]
+    assert companions(data, "AST", "POTENTIAL_AST", "AST_CONV_PCT") == [
+        (10, None, None), (8, None, None), (11, None, None), (9, None, None), (10, None, None),
+        (7, None, None), (10, 13, 0.769), (8, None, None), (0, 3, 0.0), (9, None, None), (11, None, None),
+    ]  # fmt: skip
+    assert {k: data["averages"][k] for k in ("POTENTIAL_AST", "AST_CONV_PCT")} == {
+        "POTENTIAL_AST": 0.0,
+        "AST_CONV_PCT": None,
+    }
+    assert {k: data["season_averages"][k] for k in ("POTENTIAL_AST", "AST_CONV_PCT")} == {
+        "POTENTIAL_AST": 12.1,
+        "AST_CONV_PCT": 0.58,
+    }
 
 
 async def test_other_markets_carry_no_companions(call):
