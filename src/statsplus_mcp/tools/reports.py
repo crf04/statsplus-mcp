@@ -12,6 +12,10 @@ never as a tool error.
 
 A report is unlisted unless `listed` asks for the public Research feed (crf04/statsplus#372); a listed
 report always shows its author, so `show_author` is sent as true whatever was asked.
+
+`notes` are the user's own words (crf04/statsplus#377), posted exactly as given and left out of the body
+when there are none. The backend owns their rules (plain text, at most 2,000 characters, no links); its
+`notes_links` and `notes_too_long` refusals come back as data.
 """
 
 from __future__ import annotations
@@ -53,10 +57,13 @@ DESCRIPTION = (
     "default, the page says 'Built by a CourtAI user'. Anyone with the link can view the report. A report "
     "stays unlisted unless the user asks to share it publicly: only then set `listed` to put it in "
     "CourtAI's public Research feed (https://courtai.app/research) under the user's public handle, which "
-    "a listed report always shows. Returns "
+    "a listed report always shows. Before you publish, confirm the list of cards with the user and ask "
+    "whether they want to add notes. `notes` is the user's own words, passed exactly as they wrote them: "
+    "never draft, rewrite or summarise notes, and leave `notes` out when the user gives none. The page "
+    "shows them as 'Notes from' the author: plain text, at most 2,000 characters, no links. Returns "
     "the report's link: give it to the user. When it is refused, nothing is published and the reasons "
     "come back as limits. Cannot answer: picks, predictions or probabilities; editing a published "
-    "report; deleting one (the web app does that)."
+    "report (its author does that on the report page); deleting one (the web app does that)."
 )
 
 
@@ -159,7 +166,9 @@ def request_problems(report: Report, calls: list[Call]) -> list[str]:
     return problems
 
 
-def log_arguments(report: Report, calls: list[Call], show_author: bool, listed: bool) -> dict[str, Any]:
+def log_arguments(
+    report: Report, calls: list[Call], show_author: bool, listed: bool, notes: str | None = None
+) -> dict[str, Any]:
     """The call log's view: counts only, never the report's free text or a call's arguments."""
 
     return {
@@ -170,6 +179,7 @@ def log_arguments(report: Report, calls: list[Call], show_author: bool, listed: 
         "tools": dict(sorted(Counter(c.tool for c in calls).items())),
         "show_author": show_author,
         "listed": listed,
+        "notes_chars": len(notes or ""),
     }
 
 
@@ -227,6 +237,17 @@ def _backend_refusal(error: APIError) -> str:
             "listed in any 24 hours. Publish it unlisted (listed false) now, and list it later with the List "
             "toggle on its report page at courtai.app."
         )
+    if error.status == 400 and error.code == "notes_links":
+        return (
+            "CourtAI refused the report's notes because they contain a link (http://, https:// or www.); "
+            "notes are plain text with no links. Ask the user to take the link out of their notes, or "
+            "publish without notes."
+        )
+    if error.status == 400 and error.code == "notes_too_long":
+        return (
+            "CourtAI refused the report's notes because they are over 2,000 characters. Ask the user to "
+            "shorten their notes (never shorten them yourself), or publish without notes."
+        )
     if error.status == 400 and error.code == "invalid_input":
         details = f" ({json.dumps(error.details, sort_keys=True)})" if error.details else ""
         return f"CourtAI refused the report as invalid input: {error.message}{details}"
@@ -251,6 +272,7 @@ async def run(
     calls: list[Call],
     show_author: bool,
     listed: bool = False,
+    notes: str | None = None,
     prepare: Prepare,
     charge_day: Callable[[int], LimitDecision],
     card_of: Mapping[str, str],
@@ -326,6 +348,8 @@ async def run(
         "show_author": show_author or listed,  # a listed report always shows its author
         "listed": listed,
     }
+    if notes is not None:
+        body["notes"] = notes  # the user's words, unchanged
     try:
         created = await api.create_report(body)
     except APIError as error:

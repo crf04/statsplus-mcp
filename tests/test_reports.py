@@ -654,6 +654,87 @@ async def test_a_listing_refusal_comes_back_as_data_that_says_what_to_do(call, s
     assert text_of(result).splitlines() == ["The report was not published; nothing was stored.", expected]
 
 
+# --- the author's notes (crf04/statsplus#377) ----------------------------------------------
+
+NOTES = "  My take: Ivey sitting is the whole spot.\n\nI'd wait for 5 pm ET \u2014 \u00e9 and all.  \n"
+
+
+async def test_notes_are_posted_exactly_as_given(call, transport):
+    result = await call("publish_report", publish_args("get_injuries", notes=NOTES))
+
+    assert result.structured_content == {
+        "published": True,
+        "id": "k3x9q2mtzr",
+        "url": URL,
+        "listed": False,
+    }
+    [body] = transport.report_bodies()
+    assert body["notes"] == (
+        "  My take: Ivey sitting is the whole spot.\n\nI'd wait for 5 pm ET \u2014 \u00e9 and all.  \n"
+    )
+    assert "notes" not in body["report"]
+
+
+@pytest.mark.parametrize("extra", [{}, {"notes": None}])
+async def test_a_report_without_notes_posts_no_notes(call, transport, extra):
+    await call("publish_report", publish_args("get_injuries", **extra))
+
+    [body] = transport.report_bodies()
+    assert set(body) == {"report", "calls", "cards", "show_author", "listed"}
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (
+            "notes_links",
+            "CourtAI refused the report's notes because they contain a link (http://, https:// or www.); "
+            "notes are plain text with no links. Ask the user to take the link out of their notes, or "
+            "publish without notes.",
+        ),
+        (
+            "notes_too_long",
+            "CourtAI refused the report's notes because they are over 2,000 characters. Ask the user to "
+            "shorten their notes (never shorten them yourself), or publish without notes.",
+        ),
+    ],
+)
+async def test_a_notes_refusal_comes_back_as_data_that_says_what_to_do(call, error, expected):
+    result = await call(
+        "publish_report",
+        publish_args("get_injuries", notes="See https://example.com"),
+        via=contract_refusal(400, {"error": error}),
+    )
+
+    assert not result.is_error, text_of(result)
+    assert result.structured_content == {"published": False, "limits": [expected]}
+    assert text_of(result).splitlines() == ["The report was not published; nothing was stored.", expected]
+
+
+async def test_the_call_log_counts_the_notes_never_their_text(call, capsys):
+    await call("publish_report", publish_args("get_injuries", notes="Ivey sitting is the spot."))
+
+    logged = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    assert logged[0]["arguments"]["notes_chars"] == 25
+    assert "Ivey sitting" not in json.dumps(logged[0])
+
+
+async def test_the_description_has_the_assistant_confirm_cards_and_never_write_notes(server_for, transport):
+    tool = next(t for t in await server_for(transport).list_tools() if t.name == "publish_report")
+    notes = tool.input_schema["properties"]["notes"]
+
+    assert notes["default"] is None
+    assert (
+        "Before you publish, confirm the list of cards with the user and ask whether they want to add "
+        "notes." in tool.description
+    )
+    assert (
+        "`notes` is the user's own words, passed exactly as they wrote them: never draft, rewrite or "
+        "summarise notes, and leave `notes` out when the user gives none." in tool.description
+    )
+    assert "Never draft, rewrite or summarise them" in notes["description"]
+
+
 # --- the backend's refusals ------------------------------------------------------------
 
 
@@ -738,6 +819,7 @@ async def test_the_call_log_records_counts_never_the_text(call, transport, capsy
         "tools": {"get_injuries": 1, "get_on_off": 1},
         "show_author": False,
         "listed": False,
+        "notes_chars": 0,
     }
     assert "Injury brief" not in json.dumps(logged[0]) and "Ivey" not in json.dumps(logged[0])
 
@@ -745,7 +827,7 @@ async def test_the_call_log_records_counts_never_the_text(call, transport, capsy
 async def test_the_tool_takes_a_report_its_calls_show_author_and_listed(server_for, transport):
     tool = next(t for t in await server_for(transport).list_tools() if t.name == "publish_report")
     schema = tool.input_schema
-    assert set(schema["properties"]) == {"report", "calls", "show_author", "listed"}
+    assert set(schema["properties"]) == {"report", "calls", "show_author", "listed", "notes"}
     assert schema["required"] == ["report", "calls"]
     assert schema["properties"]["listed"]["default"] is False
     assert "unlisted unless the user asks to share it publicly" in tool.description
