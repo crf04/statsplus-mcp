@@ -67,10 +67,15 @@ LEGEND = (
     "≠ before a name = sources post different lines."
 )
 CURSOR_VERSION = 4
-# A slate has at most 15 games; the recorded order also keeps games that appeared after page 1.
-MAX_ORDER = 30
+# A slate has at most 15 games; the recorded order also keeps games that appeared or went after page 1. A page
+# whose order outgrows this emits no cursor (ORDER_FULL), so every cursor get_board writes is one it reads.
+MAX_ORDER = 60
 INVALID_CURSOR = (
     "`cursor` is not one get_board returned; call get_board again without `cursor` to start over."
+)
+ORDER_FULL = (
+    f"The slate's games changed too often while paging (over {MAX_ORDER} games read); call get_board again "
+    "without `cursor` to start over."
 )
 
 Read = Callable[[Params], Awaitable[dict[str, Any]]]
@@ -315,12 +320,18 @@ async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
     data |= _unnamed((body.get("omitted") or {}).get("book_only_unnamed"))
     if board.only == "disagreements":
         data["left_out"] = agreed
+    # The backend counts unnamed players across the board, not per game, so with any of them a game or board
+    # without rows has no named player's line, which says nothing about whether a source quotes one.
+    named = "named " if "book_only_unnamed" in data else ""
     if not rows:
         if agreed:
             header.append(
-                f"No player's sources post different {board.market} lines for these games and filters; each player "
-                f"with a {board.market} line ({agreed} in all) has the same line from every source posting it."
+                f"No {named}player's sources post different {board.market} lines for these games and filters; each "
+                f"{named}player with a {board.market} line ({agreed} in all) has the same line from every source "
+                "posting it."
             )
+        elif named:
+            header.append(f"No named player has a {board.market} line for these games and filters.")
         else:
             header.append(f"No source posts a {board.market} line for these games and filters.")
         data |= {"shown": 0, "omitted": 0, "disagreements": 0, "cursor": None}
@@ -332,7 +343,8 @@ async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
     lines = [*header, LEGEND]
     unposted = [g["label"] for g in games if not g.get("players")]
     if unposted and not (board.game or board.team or board.sources):
-        lines.append(f"No {board.market} line posted: {', '.join(unposted)}.")
+        absent = f"No named player has a {board.market} line" if named else f"No {board.market} line posted"
+        lines.append(f"{absent}: {', '.join(unposted)}.")
     page = rows[start : start + PAGE_SIZE]
     order = _columns([row for _, row in rows])
     previous = None
@@ -344,6 +356,8 @@ async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
             previous = game
         lines.append(_table_row(row, order))
     end = start + len(page)
+    if end < len(rows) and len(board.order) > MAX_ORDER:
+        return _invalid(ORDER_FULL)
     next_cursor = encode_cursor(replace(board, after=page[-1][1].key)) if end < len(rows) else None
     later = list(dict.fromkeys(game["label"] for game, _ in rows[end:]))
     disagreements = sum(row.differs for _, row in page)

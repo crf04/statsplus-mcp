@@ -804,7 +804,7 @@ def recoded(cursor: str, field: int | tuple[int, int], value: Any) -> str:
         (7, []),
         (7, "0022600200"),
         (7, ["0022600200"] * 10),
-        (7, [f"00226002{i:02d}" for i in range(31)]),
+        (7, [f"00226002{i:02d}" for i in range(61)]),
         ((7, 3), 22600203),  # one recorded game id
         ((7, 3), ""),
         (8, None),  # the last row's key
@@ -952,6 +952,65 @@ async def test_games_new_since_page_one_follow_the_recorded_games_in_the_order_t
     ]
 
 
+async def test_a_game_gone_for_one_page_and_back_is_not_shown_again(board):
+    # ATL @ BOS, all of it on page 1, is missing from page 2's read and back for page 3's.
+    gone = lambda body: {**body, "games": [g for g in body["games"] if g["label"] != "ATL @ BOS"]}  # noqa: E731
+    pages = await pages_of(board, {"PTS": full_slate()}, [gone, lambda _body: full_slate()])
+
+    assert [n for page in pages for n in names(page)] == [f"Player {n:03d}" for n in range(1, 151)]
+    assert [len(names(page)) for page in pages] == [60, 60, 30]
+
+
+async def test_a_game_whose_label_is_corrected_between_pages_keeps_its_place(board):
+    # The game page 1 read as ATL @ BOS comes back, same game id, labelled CHA @ BOS.
+    def relabelled(body: dict[str, Any]) -> dict[str, Any]:
+        body["games"][0]["label"] = "CHA @ BOS"
+        return body
+
+    pages = await pages_of(board, {"PTS": full_slate()}, [relabelled])
+
+    assert [n for page in pages for n in names(page)] == [f"Player {n:03d}" for n in range(1, 151)]
+    assert [line for line in lines_of(pages[2]) if line.startswith("## ")] == [
+        "## MEM @ MIA (7:00 PM ET) continued",
+        "## MIL @ MIN (7:00 PM ET)",
+        "## NOP @ NYK (7:00 PM ET)",
+    ]
+
+
+def with_gone_games(cursor: str, gone: int) -> str:
+    """The cursor as if `gone` games read on earlier pages had since left the slate: their ids lead its recorded
+    order, so its last row's game sits `gone` places later."""
+
+    raw = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+    raw[7] = [f"00226009{i:02d}" for i in range(gone)] + raw[7]
+    raw[8][0] += gone
+    return base64.urlsafe_b64encode(json.dumps(raw).encode()).decode().rstrip("=")
+
+
+async def test_every_cursor_get_board_writes_is_one_it_reads_however_many_games_paging_has_seen(board):
+    body = full_slate()
+    transport = board_api({"PTS": body})
+    first = await board({"date": DATE, "market": "PTS"}, via=transport)
+    cursor = CURSOR.search(closing(first)).group(1)
+    body["games"].append(extra_game(0, "ORL @ PHI", "2026-10-30T02:00:00Z", 201))
+
+    # 49 gone + the 10 page 1 read + ORL @ PHI: 60 games, the most a cursor carries.
+    full = await board({"cursor": with_gone_games(cursor, 49)}, via=transport)
+    assert not full.is_error, text_of(full)
+    assert names(full)[0] == "Player 061"
+    following = await board({"cursor": CURSOR.search(closing(full)).group(1)}, via=transport)
+    assert not following.is_error, text_of(following)
+    assert names(following)[-3:] == ["Player 201", "Player 202", "Player 203"]
+
+    # One more gone game and the page would write a 61-game cursor no call reads; it asks to start over instead.
+    over = await board({"cursor": with_gone_games(cursor, 50)}, via=transport)
+    assert over.is_error
+    assert text_of(over) == (
+        "The slate's games changed too often while paging (over 60 games read); call get_board again without "
+        "`cursor` to start over."
+    )
+
+
 async def test_a_fifteen_game_cursor_stays_small(board):
     body = full_slate()
     body["games"] += [
@@ -1007,4 +1066,51 @@ async def test_the_index_says_per_market_how_many_book_only_players_the_catalog_
     ]
     assert result.structured_content["markets"][0]["book_only_unnamed"] == 3
     assert "book_only_unnamed" not in result.structured_content["markets"][1]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+def unposted(game_id: str, label: str, tip: str) -> dict[str, Any]:
+    return {"game_id": game_id, "label": label, "tip": tip, "status": "scheduled", "players": []}
+
+
+async def test_a_market_only_unnamed_players_are_quoted_for_never_says_no_source_posts_it(board):
+    body = load(BODIES["PTS"])
+    body["games"] = [
+        unposted("0022600121", "BKN @ BOS", "2026-10-29T23:30:00Z"),
+        unposted("0022600122", "GSW @ LAL", "2026-10-30T02:00:00Z"),
+    ]
+    body |= {"players_total": 0, "omitted": {"book_only_unnamed": 2}}
+    result = await board({"date": DATE, "market": "REB"}, via=board_api({"REB": body}))
+
+    assert lines_of(result)[:-3] == [
+        "REB board for 2026-10-29: 0 players in 2 games. Prices are American odds as posted.",
+        SOURCES,
+        "No named player has a REB line for these games and filters.",
+        "",
+        "Shown: 0 of 0 players. Omitted: 0 players. ≠ on 0 of the 0 shown. 2 players with sportsbook lines aren't "
+        "shown because CourtAI's player catalog can't name them. Last page: no cursor.",
+    ]
+    assert result.structured_content["book_only_unnamed"] == 2
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+    named = await board({"date": DATE, "market": "REB"}, via=board_api({"REB": body | {"omitted": {}}}))
+    assert lines_of(named)[2] == "No source posts a REB line for these games and filters."
+
+
+async def test_a_game_whose_only_quotes_may_be_unnamed_is_not_called_unposted(board):
+    body = load(BODIES["FG3A"])
+    body["games"].append(unposted("0022600124", "DET @ CHA", "2026-10-30T00:00:00Z"))
+    body["omitted"] = {"book_only_unnamed": 2}
+    result = await board({"date": DATE, "market": "FG3A"}, via=board_api({"FG3A": body}))
+
+    assert lines_of(result)[:4] == [
+        "FG3A board for 2026-10-29: 3 players in 3 games. Prices are American odds as posted.",
+        SOURCES,
+        LEGEND,
+        "No named player has a FG3A line: DET @ CHA.",
+    ]
+    assert closing(result) == (
+        "Shown: 3 of 3 players (players 1-3). Omitted: 0 players. ≠ on 0 of the 3 shown. 2 players with sportsbook "
+        "lines aren't shown because CourtAI's player catalog can't name them. Last page: no cursor."
+    )
     assert missing_from_text(result.structured_content, text_of(result)) == []
