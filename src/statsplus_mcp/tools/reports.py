@@ -7,7 +7,11 @@ invented: a call that errors, asks for a choice or draws no card refuses the pub
 and nothing is posted. Otherwise the report, each call's `structuredContent` and card `_meta`, and the
 HTML of each distinct card (as `ui://statsplus/<card>.html` serves it) are POSTed to `/user/reports`,
 and the link comes back. The backend's refusals (invalid input, the account cap, the size cap, its rate
-limit, the waitlist) come back as data, never as a tool error.
+limit, the waitlist, and for a listed report a missing public handle or the listing cap) come back as data,
+never as a tool error.
+
+A report is unlisted unless `listed` asks for the public Research feed (crf04/statsplus#372); a listed
+report always shows its author, so `show_author` is sent as true whatever was asked.
 """
 
 from __future__ import annotations
@@ -46,7 +50,10 @@ DESCRIPTION = (
     "against the user's daily tool-call limit; a call that errors, needs a choice or draws no card "
     "(get_matchup without a player and get_rotation without `game` draw none) "
     "refuses the whole publish, naming the call id. `show_author` shows the user's public handle; off by "
-    "default, the page says 'Built by a CourtAI user'. Anyone with the link can view the report. Returns "
+    "default, the page says 'Built by a CourtAI user'. Anyone with the link can view the report. A report "
+    "stays unlisted unless the user asks to share it publicly: only then set `listed` to put it in "
+    "CourtAI's public Research feed (https://courtai.app/research) under the user's public handle, which "
+    "a listed report always shows. Returns "
     "the report's link: give it to the user. When it is refused, nothing is published and the reasons "
     "come back as limits. Cannot answer: picks, predictions or probabilities; editing a published "
     "report; deleting one (the web app does that)."
@@ -152,7 +159,7 @@ def request_problems(report: Report, calls: list[Call]) -> list[str]:
     return problems
 
 
-def log_arguments(report: Report, calls: list[Call], show_author: bool) -> dict[str, Any]:
+def log_arguments(report: Report, calls: list[Call], show_author: bool, listed: bool) -> dict[str, Any]:
     """The call log's view: counts only, never the report's free text or a call's arguments."""
 
     return {
@@ -162,6 +169,7 @@ def log_arguments(report: Report, calls: list[Call], show_author: bool) -> dict[
         "calls": len(calls),
         "tools": dict(sorted(Counter(c.tool for c in calls).items())),
         "show_author": show_author,
+        "listed": listed,
     }
 
 
@@ -206,6 +214,19 @@ def _call_failure(call: Call, output: ToolOutput, card_of: Mapping[str, str]) ->
 def _backend_refusal(error: APIError) -> str:
     """The backend's refusal of the create, in words; anything else propagates."""
 
+    if error.status == 409 and error.code == "handle_required":
+        return (
+            "The report was not listed because the user's CourtAI account has no public handle yet. "
+            "The user sets one on courtai.app: open any of their report pages and use its List toggle, "
+            "which asks for a handle the first time. Or publish it unlisted (listed false) now and "
+            "list it from its report page later."
+        )
+    if error.status == 429 and error.code == "listed_limit":
+        return (
+            "The report was not listed because the user has reached CourtAI's listing limit, 5 reports "
+            "listed in any 24 hours. Publish it unlisted (listed false) now, and list it later with the List "
+            "toggle on its report page at courtai.app."
+        )
     if error.status == 400 and error.code == "invalid_input":
         details = f" ({json.dumps(error.details, sort_keys=True)})" if error.details else ""
         return f"CourtAI refused the report as invalid input: {error.message}{details}"
@@ -229,6 +250,7 @@ async def run(
     report: Report,
     calls: list[Call],
     show_author: bool,
+    listed: bool = False,
     prepare: Prepare,
     charge_day: Callable[[int], LimitDecision],
     card_of: Mapping[str, str],
@@ -301,17 +323,22 @@ async def run(
         "report": report.model_dump(mode="json", exclude_none=True),
         "calls": posted,
         "cards": {card: card_html[card] for card in dict.fromkeys(e["card"] for e in posted)},
-        "show_author": show_author,
+        "show_author": show_author or listed,  # a listed report always shows its author
+        "listed": listed,
     }
     try:
         created = await api.create_report(body)
     except APIError as error:
         return _not_published([_backend_refusal(error)])
     stored = created.get("report") or {}
-    data = {"published": True, "id": stored.get("id"), "url": stored.get("url")}
+    data = {"published": True, "id": stored.get("id"), "url": stored.get("url"), "listed": listed}
     lines = [
         f"Published the CourtAI report {data['id']}: {data['url']}",
-        "Give the user this link. Anyone with it can view the report, signed in or not; it is not listed "
-        "anywhere, and only its author can delete it.",
+        "Give the user this link. It is listed in CourtAI's public Research feed, "
+        "https://courtai.app/research, under the user's public handle; anyone can view it, signed in or "
+        "not, and its author can unlist it with the List toggle on the report page or delete it."
+        if listed
+        else "Give the user this link. Anyone with it can view the report, signed in or not; it is not "
+        "listed anywhere, and only its author can delete it.",
     ]
     return ToolOutput(data, lines)
