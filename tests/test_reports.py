@@ -1050,6 +1050,23 @@ BLOCK_OVER_LIMIT = {
     "61 items": _block({"id": "i", "type": "items", "layout": "list", "items": [{"title": "x"}] * 61}),
     "no sources": _block({"id": "s", "type": "sources", "sources": []}),
     "a javascript source": _block({"id": "s", "type": "sources", "sources": [["f", "javascript:alert(1)"]]}),
+    "an empty block id": _block({**paragraph("p"), "id": ""}),
+    "a lede that is not a bool": _block({**paragraph("p"), "lede": "maybe"}),
+    "an ordered that is not a bool": _block({"id": "l", "type": "list", "items": ["x"], "ordered": [1]}),
+    "a spot title over 120": _block({"id": "s", "type": "spot", "title": "x" * 121}),
+    "a spot subtitle over 240": _block({"id": "s", "type": "spot", "title": "x", "subtitle": "x" * 241}),
+    "a spot key over 240": _block({"id": "s", "type": "spot", "title": "x", "key": "x" * 241}),
+    "no table columns": _block({"id": "t", "type": "table", "columns": [], "rows": [[]]}),
+    "no table rows": _block({"id": "t", "type": "table", "columns": ["a"], "rows": []}),
+    "a column over 40": _block({"id": "t", "type": "table", "columns": ["x" * 41], "rows": [["a"]]}),
+    "an unknown items layout": _block({"id": "i", "type": "items", "layout": "grid", "items": []}),
+    "13 sources": _block({"id": "s", "type": "sources", "sources": [["f", "https://nba.com"]] * 13}),
+    "a source fact over 200": _block(
+        {"id": "s", "type": "sources", "sources": [["x" * 201, "https://nba.com"]]}
+    ),
+    "a source URL over 500": _block(
+        {"id": "s", "type": "sources", "sources": [["f", "https://nba.com/" + "x" * 485]]}
+    ),
     "a tab group of one": _block(tab_group("g", [paragraph("p")])),
     "a tab group of six": _block(tab_group("g", *([paragraph(f"p{n}")] for n in range(6)))),
     "an empty tab": _block(tab_group("g", [], [paragraph("p")])),
@@ -1128,6 +1145,11 @@ async def test_the_description_says_when_to_use_blocks_and_when_tabs(server_for,
         "or prose" in tool.description
     )
     assert "never inside another tabs block" in tool.description
-    report_schema = tool.input_schema["$defs"]["Report"]
+    defs = tool.input_schema["$defs"]
+    [blocks] = [s for s in defs["Report"]["properties"]["blocks"]["anyOf"] if s.get("type") == "array"]
+    assert sorted(blocks["items"]["discriminator"]["mapping"]) == [
+        "callout", "card", "cards", "heading", "items", "list", "paragraph", "sources", "spot", "table", "tabs",
+    ]  # fmt: skip
+    report_schema = defs["Report"]
     assert {"tabs", "blocks"} <= set(report_schema["properties"])
     assert "required" not in report_schema or "tabs" not in report_schema["required"]
