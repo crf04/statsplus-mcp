@@ -1107,17 +1107,12 @@ def build_server(
             str | None, Field(description="The cursor the previous page returned; omit for the first page.")
         ] = None,
     ) -> CallToolResult:
-        # The /games/board payload is shared (`cache.board`), and a paged board is held by its fingerprint, so a
-        # scan's pages read one board; the answer is built per call, so each source's age is the call's own.
+        # The /games/board payload is shared (`cache.board`), so a scan's pages read it once; the answer is built
+        # per call, so each source's age is the call's own.
         async def work() -> ToolOutput:
             resolved_api = await api()
-            reads = board.Reads(
-                read=lambda params: cache.board(resolved_api, tuple(params), date=dict(params)["date"]),
-                held=lambda params, snapshot: cache.held_board(resolved_api, tuple(params), snapshot),
-                hold=lambda params, snapshot, body: cache.hold_board(tuple(params), snapshot, body),
-            )
             return await board.run(
-                reads,
+                lambda params: cache.board(resolved_api, tuple(params), date=dict(params)["date"]),
                 date,
                 eastern_today(clock),
                 market=market,

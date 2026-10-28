@@ -619,7 +619,7 @@ async def test_a_board_read_vouches_for_its_caller_so_their_next_page_is_not_pro
     assert PROBE_PATH not in backend.paths()  # A's own /games/board read vouched for A
 
 
-async def test_a_waitlisted_caller_is_not_served_a_board_or_a_held_page_another_caller_warmed():
+async def test_a_waitlisted_caller_is_not_served_a_board_another_caller_warmed_by_index_or_cursor():
     from test_board import CURSOR, closing, full_slate
 
     backend = Backend()

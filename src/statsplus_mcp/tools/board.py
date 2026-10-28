@@ -5,15 +5,15 @@ The backend's `/api/games/board` returns each game's players with that market's 
 per source posting the market, and pages the players. The pivoted table was the measured winner in the #373
 eval (as accurate as compact JSON at half its tokens). A price is a posted fact, quoted as American odds with
 its source: never an implied probability, a value, an edge, a consensus line or a median. Game and player ids
-never reach a result; the cursor carries the game's label, not its id, and the fingerprint of the board its
-first page read, so a later page is that board's or a refusal, never a page of a board that has since changed.
+never reach the text; the cursor carries the game's label, not its id, and the key of the last row a page showed,
+so the next page starts after that row however the board refreshed in between. A player id is in that key only
+inside the opaque cursor.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
-import hashlib
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -66,21 +66,16 @@ LEGEND = (
     "Each cell: line over/under; — = no line, or no price on that side; a line alone = no per-pick price; "
     "≠ before a name = sources post different lines."
 )
-CURSOR_VERSION = 2
-FINGERPRINT_LENGTH = 16
-RESTART = "call get_board again without `cursor` to start over."
-INVALID_CURSOR = f"`cursor` is not one get_board returned; {RESTART}"
+CURSOR_VERSION = 3
+INVALID_CURSOR = (
+    "`cursor` is not one get_board returned; call get_board again without `cursor` to start over."
+)
 
 Read = Callable[[Params], Awaitable[dict[str, Any]]]
-
-
-@dataclass(frozen=True)
-class Reads:
-    """The `/games/board` read, and the boards a cursor pages, held by fingerprint for a few minutes."""
-
-    read: Read
-    held: Callable[[Params, str], Awaitable[dict[str, Any] | None]]
-    hold: Callable[[Params, str, dict[str, Any]], None]
+# A row's place in the contract's order (crf04/statsplus#374 note 1): game tip, game label, team, player name,
+# player id. A page resumes after its last row's key, so a refresh between pages never skips or repeats a player
+# present on both reads.
+Key = tuple[str, str, str, str, int]
 
 
 @dataclass(frozen=True)
@@ -93,8 +88,7 @@ class Board:
     team: str | None = None  # a tricode
     sources: tuple[str, ...] = ()  # backend source keys
     only: Only = "all"
-    offset: int = 0
-    snapshot: str | None = None  # the fingerprint of the board the first page read
+    after: Key | None = None  # the last row the previous page showed
 
 
 def encode_cursor(board: Board) -> str:
@@ -107,8 +101,7 @@ def encode_cursor(board: Board) -> str:
             board.team,
             list(board.sources),
             board.only,
-            board.offset,
-            board.snapshot,
+            board.after,
         ],
         separators=(",", ":"),
     )
@@ -122,9 +115,9 @@ def decode_cursor(cursor: str) -> Board | None:
         raw = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
     except (ValueError, binascii.Error):
         return None
-    if not isinstance(raw, list) or len(raw) != 9:
+    if not isinstance(raw, list) or len(raw) != 8:
         return None
-    version, date, market, game, team, sources, only, offset, snapshot = raw
+    version, date, market, game, team, sources, only, after = raw
     valid = (
         version == CURSOR_VERSION
         and isinstance(date, str)
@@ -138,26 +131,18 @@ def decode_cursor(cursor: str) -> Board | None:
         and all(isinstance(s, str) and s in SOURCE_NAMES for s in sources)
         and len(set(sources)) == len(sources)
         and only in ("all", "disagreements")
-        and type(offset) is int
-        and offset > 0
-        and isinstance(snapshot, str)
-        and len(snapshot) == FINGERPRINT_LENGTH
-        and all(c in "0123456789abcdef" for c in snapshot)
+        and isinstance(after, list)
+        and len(after) == 5
+        and all(isinstance(part, str) for part in after[:4])
+        and type(after[4]) is int
     )
     if not valid:
         return None
-    return Board(date, market, game, team, tuple(sources), only, offset, snapshot)
-
-
-def fingerprint(body: dict[str, Any]) -> str:
-    """The identity of one `/games/board` read: its games' rows and each source's status and retrieval time."""
-
-    raw = json.dumps([body.get("games"), body.get("sources")], sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(raw.encode()).hexdigest()[:FINGERPRINT_LENGTH]
+    return Board(date, market, game, team, tuple(sources), only, tuple(after))
 
 
 async def run(
-    reads: Reads,
+    read: Read,
     date: str | None,
     today: str,
     *,
@@ -186,10 +171,8 @@ async def run(
     elif game:
         asked = Board(asked.date, asked.market, game, asked.team, asked.sources, asked.only)
     if not asked.market:
-        return await _index(
-            reads.read, asked, filtered=bool(game or team or only == "disagreements"), now=now
-        )
-    return await _market(reads, asked, now)
+        return await _index(read, asked, filtered=bool(game or team or only == "disagreements"), now=now)
+    return await _market(read, asked, now)
 
 
 def _asked(
@@ -274,10 +257,10 @@ async def _index(read: Read, board: Board, *, filtered: bool, now: datetime) -> 
     return _finish(body, ToolOutput(data, lines, reading=READING))
 
 
-async def _market(reads: Reads, board: Board, now: datetime) -> ToolOutput:
+async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
     params: list[tuple[str, str]] = [("date", board.date), ("market", board.market)]
     if board.game:
-        index = await reads.read([("date", board.date)])
+        index = await read([("date", board.date)])
         found = _game_id(board.game, index)
         if isinstance(found, list):
             return _no_such_game(board.game, index.get("date") or board.date, found, index)
@@ -287,20 +270,16 @@ async def _market(reads: Reads, board: Board, now: datetime) -> ToolOutput:
         params.append(("team", board.team))
     if board.sources:
         params.append(("sources", ",".join(board.sources)))
-    body = await reads.held(params, board.snapshot) if board.snapshot else None
-    if body is None:
-        body = await reads.read(params)
-        if board.snapshot and fingerprint(body) != board.snapshot:
-            return _invalid(
-                f"The {board.market} board for {board.date} changed since this cursor's first page (lines or "
-                f"players were refreshed), so its next page could skip or repeat players; {RESTART}"
-            )
+    body = await read(params)
     day = body.get("date") or board.date
     games = body.get("games") or []
     if not games:
         return _no_games(body, day, market=board.market)
     columns = _source_rows(body, now)
-    rows = [(game, _row(player, board.market)) for game in games for player in game.get("players") or []]
+    rows = sorted(
+        ((game, _row(game, player, board.market)) for game in games for player in game.get("players") or []),
+        key=lambda pair: pair[1].key,
+    )
     agreed = 0
     if board.only == "disagreements":
         kept = [(game, row) for game, row in rows if row.differs]
@@ -325,36 +304,30 @@ async def _market(reads: Reads, board: Board, now: datetime) -> ToolOutput:
         data |= {"shown": 0, "omitted": 0, "disagreements": 0, "cursor": None}
         header += ["", _closing(0, 0, 0, [], 0, None)]
         return _finish(body, ToolOutput(data, header, reading=READING))
-    if board.offset >= len(rows):
-        return _invalid(
-            f"The cursor starts at player {board.offset + 1}, past this board's {len(rows)} players; call again "
-            "without `cursor`."
-        )
+    start = 0
+    if board.after is not None:
+        start = next((i for i, (_, row) in enumerate(rows) if row.key > board.after), len(rows))
     lines = [*header, LEGEND]
     unposted = [g["label"] for g in games if not g.get("players")]
     if unposted and not (board.game or board.team or board.sources):
         lines.append(f"No {board.market} line posted: {', '.join(unposted)}.")
-    page = rows[board.offset : board.offset + PAGE_SIZE]
+    page = rows[start : start + PAGE_SIZE]
     order = _columns([row for _, row in rows])
     previous = None
     for index, (game, row) in enumerate(page):
         if game is not previous:
-            started = board.offset + index > 0 and rows[board.offset + index - 1][0] is game
+            started = start + index > 0 and rows[start + index - 1][0] is game
             lines += ["", f"## {game['label']} ({_tip(game)}){' continued' if started else ''}", _head(order)]
             lines.append("|" + "---|" * (len(order) + 2))
             previous = game
         lines.append(_table_row(row, order))
-    end = board.offset + len(page)
-    next_cursor = None
-    if end < len(rows):
-        snapshot = board.snapshot or fingerprint(body)
-        reads.hold(params, snapshot, body)
-        next_cursor = encode_cursor(replace(board, offset=end, snapshot=snapshot))
+    end = start + len(page)
+    next_cursor = encode_cursor(replace(board, after=page[-1][1].key)) if end < len(rows) else None
     later = list(dict.fromkeys(game["label"] for game, _ in rows[end:]))
     disagreements = sum(row.differs for _, row in page)
     data |= {"shown": len(page), "omitted": len(rows) - len(page), "disagreements": disagreements}
     data["cursor"] = next_cursor
-    lines += ["", _closing(board.offset, len(page), len(rows), later, disagreements, next_cursor)]
+    lines += ["", _closing(start, len(page), len(rows), later, disagreements, next_cursor)]
     return _finish(body, ToolOutput(data, lines, reading=READING))
 
 
@@ -390,6 +363,7 @@ def _no_games(body: dict[str, Any], day: str, market: str | None) -> ToolOutput:
 
 @dataclass(frozen=True)
 class Row:
+    key: Key
     name: str
     team: str
     status: str | None
@@ -401,9 +375,10 @@ class Row:
         return len({entry["line"] for entries in self.cells.values() for entry in entries}) > 1
 
 
-def _row(player: dict[str, Any], market: str) -> Row:
+def _row(game: dict[str, Any], player: dict[str, Any], market: str) -> Row:
     """One player's entries by column: providers through `provider_entries`, books through `book_entries`,
-    the shapes get_matchup reads, so a cell and get_matchup's posted lines are the same numbers."""
+    the shapes get_matchup reads, so a cell and get_matchup's posted lines are the same numbers. A player outside
+    the Player Pool has book entries only, so every provider column reads —."""
 
     def per_market(value: Any) -> Any:
         return {key: {market: v} for key, v in value.items()} if isinstance(value, dict) else None
@@ -417,9 +392,18 @@ def _row(player: dict[str, Any], market: str) -> Row:
     for entry in books:
         cells.setdefault(entry["book"], []).append(entry)
     status = player.get("injury_status")
+    name, team = str(player.get("name") or "unnamed player"), str(player.get("team") or "")
+    player_id = player.get("player_id")
     return Row(
-        str(player.get("name") or "unnamed player"),
-        str(player.get("team") or ""),
+        (
+            str(game.get("tip") or ""),
+            str(game.get("label") or ""),
+            team,
+            name,
+            player_id if type(player_id) is int else 0,
+        ),
+        name,
+        team,
         status if isinstance(status, str) and status else None,
         cells,
         frozenset(entry["book"] for entry in books),
@@ -525,17 +509,17 @@ def _source_names(board: Board) -> str:
 
 
 def _closing(
-    offset: int, shown: int, total: int, later: list[str], disagreements: int, cursor: str | None
+    before: int, shown: int, total: int, later: list[str], disagreements: int, cursor: str | None
 ) -> str:
-    before, after = offset, total - offset - shown
+    after = total - before - shown
     if before or after:
-        parts = [f"{before} on earlier pages"] if before else []
+        parts = [f"{before} before this page"] if before else []
         parts += [f"{after} on later pages, in {', '.join(later)}"] if after else []
         omitted = f"Omitted: {before + after} players ({'; '.join(parts)})."
     else:
         omitted = "Omitted: 0 players."
     page = f'Next page: cursor "{cursor}".' if cursor else "Last page: no cursor."
-    span = f" (players {offset + 1}-{offset + shown})" if shown else ""
+    span = f" (players {before + 1}-{before + shown})" if shown else ""
     return f"Shown: {shown} of {total} players{span}. {omitted} ≠ on {disagreements} of the {shown} shown. {page}"
 
 
