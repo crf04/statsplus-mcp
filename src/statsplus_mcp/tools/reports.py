@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -29,7 +30,7 @@ from datetime import date as Date
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.ops.limits import LimitDecision, limit_reached_output
@@ -86,12 +87,31 @@ def _iso_date(value: str | None) -> str | None:
     return value
 
 
+# C0 controls except tab and newline (carriage return included), DEL and C1: the backend's rule.
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def _plain(value: str | None) -> str | None:
+    """Text the backend stores: not blank, and no control characters but tab and newline."""
+
+    if value is not None:
+        if not value.strip():
+            raise ValueError("must not be empty")
+        if _CONTROL.search(value):
+            raise ValueError("must not contain control characters")
+    return value
+
+
+PLAIN = AfterValidator(_plain)
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
 CallId = Annotated[str, Field(min_length=1, max_length=40, pattern=r"^[a-z0-9-]+$")]
-SourceUrl = Annotated[str, Field(max_length=500, pattern=r"^https?://\S+$")]
+# An http(s) URL with a host, as the backend checks it.
+SourceUrl = Annotated[str, PLAIN, Field(max_length=500, pattern=r"^https?://[^\s/?#]+\S*$")]
 
 
 class Call(_Strict):
@@ -103,30 +123,32 @@ class Call(_Strict):
 
 
 class Skill(_Strict):
-    name: Annotated[str, Field(max_length=60)]
-    url: Annotated[str | None, Field(pattern=r"^https://courtai\.app/\S*$")] = None
+    name: Annotated[str, PLAIN, Field(max_length=60)]
+    url: Annotated[str | None, PLAIN, Field(pattern=r"^https://courtai\.app/\S*$")] = None
 
 
 class Item(_Strict):
-    title: Annotated[str, Field(max_length=120)]
+    title: Annotated[str, PLAIN, Field(max_length=120)]
     tag: Literal["strong", "lean", "thin", "pass", "tipped"] | None = None
-    subtitle: Annotated[str | None, Field(max_length=240)] = None
-    key: Annotated[str | None, Field(max_length=240)] = None
-    body: Annotated[list[Annotated[str, Field(max_length=1500)]], Field(max_length=6)] = []
+    subtitle: Annotated[str | None, PLAIN, Field(max_length=240)] = None
+    key: Annotated[str | None, PLAIN, Field(max_length=240)] = None
+    body: Annotated[list[Annotated[str, PLAIN, Field(max_length=1500)]], Field(max_length=6)] = []
     bullets: Annotated[
-        list[tuple[Annotated[str, Field(max_length=80)], Annotated[str, Field(max_length=300)]]],
+        list[
+            tuple[Annotated[str, PLAIN, Field(max_length=80)], Annotated[str, PLAIN, Field(max_length=300)]]
+        ],
         Field(max_length=10, description="[label, text] pairs."),
     ] = []
-    watch: Annotated[str | None, Field(max_length=500)] = None
+    watch: Annotated[str | None, PLAIN, Field(max_length=500)] = None
     cards: Annotated[list[CallId], Field(max_length=8, description="Ids of calls in `calls`.")] = []
     sources: Annotated[
-        list[tuple[Annotated[str, Field(max_length=200)], SourceUrl]],
+        list[tuple[Annotated[str, PLAIN, Field(max_length=200)], SourceUrl]],
         Field(max_length=12, description="[fact, http(s) URL] pairs."),
     ] = []
 
 
 class Tab(_Strict):
-    title: Annotated[str, Field(max_length=30)]
+    title: Annotated[str, PLAIN, Field(max_length=30)]
     layout: Literal["tiles", "rows", "list"]
     items: Annotated[list[Item], Field(max_length=60)] = []
 
@@ -141,28 +163,28 @@ MAX_BLOCKS = 120
 class Heading(_Strict):
     id: BlockId
     type: Literal["heading"]
-    text: Annotated[str, Field(max_length=120)]
+    text: Annotated[str, PLAIN, Field(max_length=120)]
 
 
 class Paragraph(_Strict):
     id: BlockId
     type: Literal["paragraph"]
-    text: Annotated[str, Field(max_length=1500, description="Light formatting.")]
-    lede: bool | None = None
+    text: Annotated[str, PLAIN, Field(max_length=1500, description="Light formatting.")]
+    lede: StrictBool | None = None
 
 
 class ListBlock(_Strict):
     id: BlockId
     type: Literal["list"]
-    items: Annotated[list[Annotated[str, Field(max_length=300)]], Field(min_length=1, max_length=12)]
-    ordered: bool | None = None
+    items: Annotated[list[Annotated[str, PLAIN, Field(max_length=300)]], Field(min_length=1, max_length=12)]
+    ordered: StrictBool | None = None
 
 
 class Callout(_Strict):
     id: BlockId
     type: Literal["callout"]
-    title: Annotated[str | None, Field(max_length=40)] = None
-    text: Annotated[str, Field(max_length=1000, description="Light formatting.")]
+    title: Annotated[str | None, PLAIN, Field(max_length=40)] = None
+    text: Annotated[str, PLAIN, Field(max_length=1000, description="Light formatting.")]
     tone: Literal["warn", "plain"] | None = None
 
 
@@ -184,18 +206,18 @@ class Spot(_Strict):
     id: BlockId
     type: Literal["spot"]
     tag: Grade | None = None
-    title: Annotated[str, Field(max_length=120)]
-    subtitle: Annotated[str | None, Field(max_length=240)] = None
-    key: Annotated[str | None, Field(max_length=240)] = None
+    title: Annotated[str, PLAIN, Field(max_length=120)]
+    subtitle: Annotated[str | None, PLAIN, Field(max_length=240)] = None
+    key: Annotated[str | None, PLAIN, Field(max_length=240)] = None
     cards: Annotated[list[CallId] | None, Field(max_length=8, description="Ids of calls in `calls`.")] = None
 
 
 class Table(_Strict):
     id: BlockId
     type: Literal["table"]
-    columns: Annotated[list[Annotated[str, Field(max_length=40)]], Field(min_length=1, max_length=6)]
+    columns: Annotated[list[Annotated[str, PLAIN, Field(max_length=40)]], Field(min_length=1, max_length=6)]
     rows: Annotated[
-        list[list[Annotated[str, Field(max_length=200)]]],
+        list[list[Annotated[str, PLAIN, Field(max_length=200)]]],
         Field(min_length=1, max_length=20, description="Each row has one cell per column."),
     ]
 
@@ -204,20 +226,20 @@ class ItemsBlock(_Strict):
     id: BlockId
     type: Literal["items"]
     layout: Literal["tiles", "rows", "list"]
-    items: Annotated[list[Item], Field(max_length=60)]
+    items: Annotated[list[Item], Field(max_length=60)] = []
 
 
 class SourcesBlock(_Strict):
     id: BlockId
     type: Literal["sources"]
     sources: Annotated[
-        list[tuple[Annotated[str, Field(max_length=200)], SourceUrl]],
+        list[tuple[Annotated[str, PLAIN, Field(max_length=200)], SourceUrl]],
         Field(min_length=1, max_length=12, description="[fact, http(s) URL] pairs."),
     ]
 
 
 class BlockTab(_Strict):
-    title: Annotated[str, Field(max_length=30)]
+    title: Annotated[str, PLAIN, Field(max_length=30)]
     blocks: Annotated[list[Block], Field(min_length=1, max_length=60)]
 
 
@@ -245,15 +267,15 @@ BlockTab.model_rebuild()
 
 
 class Report(_Strict):
-    title: Annotated[str, Field(max_length=120)]
+    title: Annotated[str, PLAIN, Field(max_length=120)]
     date: Annotated[
         str | None,
         Field(pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD."),
         AfterValidator(_iso_date),
     ] = None
-    opening: Annotated[list[Annotated[str, Field(max_length=600)]], Field(max_length=3)] = []
+    opening: Annotated[list[Annotated[str, PLAIN, Field(max_length=600)]], Field(max_length=3)] = []
     skill: Skill | None = None
-    footnote: Annotated[str | None, Field(max_length=300)] = None
+    footnote: Annotated[str | None, PLAIN, Field(max_length=300)] = None
     tabs: Annotated[
         list[Tab] | None, Field(min_length=1, max_length=5, description="A tab document; or send `blocks`.")
     ] = None

@@ -424,6 +424,16 @@ OVER_LIMIT = {
     "a call id outside [a-z0-9-] that its card names": _replace_item(
         _over("calls.0.id", "Bane_PTS"), cards=["Bane_PTS"]
     ),
+    "an empty item title": _replace_item(VALID, title=""),
+    "a blank item body paragraph": _replace_item(VALID, body=["  "]),
+    "an empty bullet label": _replace_item(VALID, bullets=[["", "b"]]),
+    "an empty watch": _replace_item(VALID, watch=""),
+    "a control character in a subtitle": _replace_item(VALID, subtitle="a\x00b"),
+    "an empty tab title": _over("report.tabs.0.title", ""),
+    "a source URL without a host": _replace_item(VALID, sources=[["fact", "https:///x"]]),
+    "a skill link with a control character": _over(
+        "report.skill", {"name": "x", "url": "https://courtai.app/a\x01"}
+    ),
     "a tool that cannot be a card call": _over("calls.0.tool", "get_slate"),
     "a save tool": _over("calls.0.tool", "save_target"),
     "get_injury_scenarios, which draws no card": _over("calls.0.tool", "get_injury_scenarios"),
@@ -1067,6 +1077,40 @@ BLOCK_OVER_LIMIT = {
     "a source URL over 500": _block(
         {"id": "s", "type": "sources", "sources": [["f", "https://nba.com/" + "x" * 485]]}
     ),
+    # The backend's text rule (crf04/statsplus-backend#646): never blank, no control characters.
+    "an empty table cell": _block({"id": "t", "type": "table", "columns": ["a"], "rows": [[""]]}),
+    "a blank column": _block({"id": "t", "type": "table", "columns": [" "], "rows": [["a"]]}),
+    "an empty heading": _block({"id": "h", "type": "heading", "text": ""}),
+    "a blank paragraph": _block({**paragraph("p"), "text": " \n\t"}),
+    "a paragraph with a control character": _block({**paragraph("p"), "text": "a\x07b"}),
+    "a paragraph with a carriage return": _block({**paragraph("p"), "text": "a\r\nb"}),
+    "an empty list item": _block({"id": "l", "type": "list", "items": ["a", ""]}),
+    "an empty callout title": _block({"id": "c", "type": "callout", "title": "", "text": "x"}),
+    "an empty callout": _block({"id": "c", "type": "callout", "text": "  "}),
+    "an empty spot title": _block({"id": "s", "type": "spot", "title": ""}),
+    "an empty spot subtitle": _block({"id": "s", "type": "spot", "title": "x", "subtitle": ""}),
+    "an empty spot key": _block({"id": "s", "type": "spot", "title": "x", "key": " "}),
+    "an empty source fact": _block({"id": "s", "type": "sources", "sources": [["", "https://nba.com"]]}),
+    "a source URL without a host": _block({"id": "s", "type": "sources", "sources": [["f", "https:///x"]]}),
+    "a source URL with a query for a host": _block(
+        {"id": "s", "type": "sources", "sources": [["f", "https://?x"]]}
+    ),
+    "an empty item title in an items block": _block(
+        {"id": "i", "type": "items", "layout": "list", "items": [{"title": ""}]}
+    ),
+    "an empty tab title": _block(
+        {
+            "id": "g",
+            "type": "tabs",
+            "tabs": [{"title": "", "blocks": [paragraph("p")]}, {"title": "T", "blocks": [paragraph("q")]}],
+        }
+    ),
+    "an empty report title": block_args(paragraph("p"), title=""),
+    "an empty opening paragraph": block_args(paragraph("p"), opening=[""]),
+    "an empty footnote": block_args(paragraph("p"), footnote=" "),
+    "a lede of 1": _block({**paragraph("p"), "lede": 1}),
+    "a lede of 'true'": _block({**paragraph("p"), "lede": "true"}),
+    "an ordered of 0": _block({"id": "l", "type": "list", "items": ["x"], "ordered": 0}),
     "a tab group of one": _block(tab_group("g", [paragraph("p")])),
     "a tab group of six": _block(tab_group("g", *([paragraph(f"p{n}")] for n in range(6)))),
     "an empty tab": _block(tab_group("g", [], [paragraph("p")])),
@@ -1153,3 +1197,15 @@ async def test_the_description_says_when_to_use_blocks_and_when_tabs(server_for,
     report_schema = defs["Report"]
     assert {"tabs", "blocks"} <= set(report_schema["properties"])
     assert "required" not in report_schema or "tabs" not in report_schema["required"]
+
+
+async def test_text_may_hold_tabs_and_newlines_and_an_items_block_may_have_no_items(call, transport):
+    text = "- Usage\tup\n- Minutes down"
+    blocks = [{**paragraph("p"), "text": text, "lede": False}, {"id": "i", "type": "items", "layout": "rows"}]
+    result = await call("publish_report", block_args(*blocks))
+
+    assert result.structured_content["published"] is True, text_of(result)
+    assert transport.report_bodies()[0]["report"]["blocks"] == [
+        {"id": "p", "type": "paragraph", "text": text, "lede": False},
+        {"id": "i", "type": "items", "layout": "rows", "items": []},
+    ]
