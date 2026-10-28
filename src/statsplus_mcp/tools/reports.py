@@ -45,9 +45,22 @@ DESCRIPTION = (
     "CourtAI's own cards. Call it once, after you finish a report or brief the user wants as a page or a "
     "link to share, or when a skill says to publish. `report` is the writing, as plain text (links only "
     "as sources): a title, an optional date, up to 3 opening paragraphs, an optional skill and footnote, "
-    "and 1-5 tabs (layout 'tiles', 'rows' or 'list'), each with up to 60 items (a title, an optional "
-    "grade tag strong, lean, thin, pass or tipped, a subtitle, a key line, body paragraphs, [label, text] "
-    "bullets, a watch line, up to 8 card ids and up to 12 [fact, http(s) URL] sources). Every card must "
+    "and exactly one of `tabs` or `blocks`. Use `tabs` for a slate of graded spots: 1-5 tabs (layout "
+    "'tiles', 'rows' or 'list'), each with up to 60 items (a title, an optional grade tag strong, lean, "
+    "thin, pass or tipped, a subtitle, a key line, body paragraphs, [label, text] bullets, a watch line, "
+    "up to 8 card ids and up to 12 [fact, http(s) URL] sources). Use `blocks` for a single prop, an "
+    "argument with each card next to the sentence it supports, or prose: an ordered list of up to 120 "
+    "blocks, each {id, type, ...} with an id (a-z, 0-9, '-') unique in the report. Types: heading {text}, "
+    "paragraph {text, lede?} (lede marks the opening paragraph), list {items, ordered?}, callout {title?, "
+    "text, tone? 'warn' or 'plain'}, card {card: call id}, cards {cards: 2-3 call ids, shown in a row}, "
+    "spot {tag?, title, subtitle?, key?, cards?}, table {columns (1-6), rows (1-20, one cell per column)}, "
+    "items {layout, items} (a tab's items), sources {sources: [fact, URL] pairs}, and tabs {tabs: 2-5 of "
+    "{title, blocks}}, at the top level only, never inside another tabs block. Paragraph and callout text "
+    "may use **bold**, *italic* and lines starting '- ' for a bullet list; nothing else is formatted. "
+    "Example: {title, blocks: [{id: 'lede', type: 'paragraph', lede: true, text: 'Doncic is out; "
+    "**6.5 still sits below his role**.'}, {id: 'spot', type: 'spot', tag: 'lean', title: 'Austin "
+    "Reaves o6.5 AST'}, {id: 'split', type: 'card', card: 'lal-off-luka'}, {id: 'risks', type: "
+    "'callout', title: 'What loses it', text: '- A blowout costs him minutes.'}]}. Every card must "
     "be a call listed in `calls` (at most 48) as {id, tool, args}: the tool you called "
     "(query_game_logs, get_on_off, get_matchup, get_rotation with `game` and `date`, get_injuries) and "
     "the arguments you called it with. The server reruns every call as the user, and each rerun counts "
@@ -118,6 +131,119 @@ class Tab(_Strict):
     items: Annotated[list[Item], Field(max_length=60)] = []
 
 
+# A block document (crf04/statsplus#380): an ordered list of blocks, each with an id unique across the whole
+# document. Text marked "light formatting" may use **bold**, *italic* and lines starting "- ".
+BlockId = Annotated[str, Field(min_length=1, max_length=40, pattern=r"^[a-z0-9-]+$")]
+Grade = Literal["strong", "lean", "thin", "pass", "tipped"]
+MAX_BLOCKS = 120
+
+
+class Heading(_Strict):
+    id: BlockId
+    type: Literal["heading"]
+    text: Annotated[str, Field(max_length=120)]
+
+
+class Paragraph(_Strict):
+    id: BlockId
+    type: Literal["paragraph"]
+    text: Annotated[str, Field(max_length=1500, description="Light formatting.")]
+    lede: bool | None = None
+
+
+class ListBlock(_Strict):
+    id: BlockId
+    type: Literal["list"]
+    items: Annotated[list[Annotated[str, Field(max_length=300)]], Field(min_length=1, max_length=12)]
+    ordered: bool | None = None
+
+
+class Callout(_Strict):
+    id: BlockId
+    type: Literal["callout"]
+    title: Annotated[str | None, Field(max_length=40)] = None
+    text: Annotated[str, Field(max_length=1000, description="Light formatting.")]
+    tone: Literal["warn", "plain"] | None = None
+
+
+class CardBlock(_Strict):
+    id: BlockId
+    type: Literal["card"]
+    card: Annotated[CallId, Field(description="The id of a call in `calls`.")]
+
+
+class CardsBlock(_Strict):
+    id: BlockId
+    type: Literal["cards"]
+    cards: Annotated[
+        list[CallId], Field(min_length=2, max_length=3, description="A row of 2-3 call ids from `calls`.")
+    ]
+
+
+class Spot(_Strict):
+    id: BlockId
+    type: Literal["spot"]
+    tag: Grade | None = None
+    title: Annotated[str, Field(max_length=120)]
+    subtitle: Annotated[str | None, Field(max_length=240)] = None
+    key: Annotated[str | None, Field(max_length=240)] = None
+    cards: Annotated[list[CallId] | None, Field(max_length=8, description="Ids of calls in `calls`.")] = None
+
+
+class Table(_Strict):
+    id: BlockId
+    type: Literal["table"]
+    columns: Annotated[list[Annotated[str, Field(max_length=40)]], Field(min_length=1, max_length=6)]
+    rows: Annotated[
+        list[list[Annotated[str, Field(max_length=200)]]],
+        Field(min_length=1, max_length=20, description="Each row has one cell per column."),
+    ]
+
+
+class ItemsBlock(_Strict):
+    id: BlockId
+    type: Literal["items"]
+    layout: Literal["tiles", "rows", "list"]
+    items: Annotated[list[Item], Field(max_length=60)]
+
+
+class SourcesBlock(_Strict):
+    id: BlockId
+    type: Literal["sources"]
+    sources: Annotated[
+        list[tuple[Annotated[str, Field(max_length=200)], SourceUrl]],
+        Field(min_length=1, max_length=12, description="[fact, http(s) URL] pairs."),
+    ]
+
+
+class BlockTab(_Strict):
+    title: Annotated[str, Field(max_length=30)]
+    blocks: Annotated[list[Block], Field(min_length=1, max_length=60)]
+
+
+class TabsBlock(_Strict):
+    id: BlockId
+    type: Literal["tabs"]
+    tabs: Annotated[list[BlockTab], Field(min_length=2, max_length=5, description="Top level only.")]
+
+
+Block = Annotated[
+    Heading
+    | Paragraph
+    | ListBlock
+    | Callout
+    | CardBlock
+    | CardsBlock
+    | Spot
+    | Table
+    | ItemsBlock
+    | SourcesBlock
+    | TabsBlock,
+    Field(discriminator="type"),
+]
+BlockTab.model_rebuild()
+
+
 class Report(_Strict):
     title: Annotated[str, Field(max_length=120)]
     date: Annotated[
@@ -128,7 +254,17 @@ class Report(_Strict):
     opening: Annotated[list[Annotated[str, Field(max_length=600)]], Field(max_length=3)] = []
     skill: Skill | None = None
     footnote: Annotated[str | None, Field(max_length=300)] = None
-    tabs: Annotated[list[Tab], Field(min_length=1, max_length=5)]
+    tabs: Annotated[
+        list[Tab] | None, Field(min_length=1, max_length=5, description="A tab document; or send `blocks`.")
+    ] = None
+    blocks: Annotated[
+        list[Block] | None,
+        Field(
+            min_length=1,
+            max_length=MAX_BLOCKS,
+            description=f"A block document; or send `tabs`. At most {MAX_BLOCKS} blocks, counting those in tabs.",
+        ),
+    ] = None
 
 
 Calls = Annotated[
@@ -150,19 +286,57 @@ Prepare = Callable[[str, dict[str, Any]], Callable[[], Awaitable[ToolOutput]]]
 
 
 def request_problems(report: Report, calls: list[Call]) -> list[str]:
-    """What the models cannot check alone: unique call ids, and every card naming a listed call."""
+    """What the models cannot check alone: unique call ids, every card naming a listed call, and for a block
+    document unique block ids, no tabs inside tabs, the block count and each table row's width."""
 
     problems = [
         f"call id {i!r} is used more than once" for i, n in Counter(c.id for c in calls).items() if n > 1
     ]
+    if (report.tabs is None) == (report.blocks is None):
+        return [*problems, "a report has exactly one of `tabs` or `blocks`"]
     listed = {c.id for c in calls}
-    for t, tab in enumerate(report.tabs):
+
+    def unlisted(where: str, cards: list[str] | None) -> list[str]:
+        return [
+            f"{where} card {card!r} names no call in `calls`" for card in cards or [] if card not in listed
+        ]
+
+    for t, tab in enumerate(report.tabs or []):
         for i, item in enumerate(tab.items):
-            problems += [
-                f"tabs[{t}].items[{i}] card {card!r} names no call in `calls`"
-                for card in item.cards
-                if card not in listed
-            ]
+            problems += unlisted(f"tabs[{t}].items[{i}]", item.cards)
+
+    ids: list[str] = []
+
+    def walk(blocks: list[Any], where: str, in_tabs: bool) -> None:
+        nonlocal problems
+        for b, block in enumerate(blocks):
+            at = f"{where}[{b}]"
+            ids.append(block.id)
+            if isinstance(block, CardBlock):
+                problems += unlisted(at, [block.card])
+            elif isinstance(block, CardsBlock | Spot):
+                problems += unlisted(at, block.cards)
+            elif isinstance(block, ItemsBlock):
+                for i, item in enumerate(block.items):
+                    problems += unlisted(f"{at}.items[{i}]", item.cards)
+            elif isinstance(block, Table):
+                problems += [
+                    f"{at} table row {r} has {len(row)} cells for {len(block.columns)} columns"
+                    for r, row in enumerate(block.rows)
+                    if len(row) != len(block.columns)
+                ]
+            elif isinstance(block, TabsBlock):
+                if in_tabs:
+                    problems.append(
+                        f"{at} is a tabs block inside a tabs block; tabs go at the top level only"
+                    )
+                for t, tab in enumerate(block.tabs):
+                    walk(tab.blocks, f"{at}.tabs[{t}].blocks", True)
+
+    walk(report.blocks or [], "blocks", False)
+    problems += [f"block id {i!r} is used more than once" for i, n in Counter(ids).items() if n > 1]
+    if len(ids) > MAX_BLOCKS:
+        problems.append(f"the report has {len(ids)} blocks, counting those inside tabs; at most {MAX_BLOCKS}")
     return problems
 
 
@@ -173,8 +347,11 @@ def log_arguments(
 
     return {
         "title_chars": len(report.title),
-        "tabs": len(report.tabs),
-        "items": sum(len(tab.items) for tab in report.tabs),
+        **(
+            {"blocks": len(report.blocks)}
+            if report.blocks is not None
+            else {"tabs": len(report.tabs or []), "items": sum(len(tab.items) for tab in report.tabs or [])}
+        ),
         "calls": len(calls),
         "tools": dict(sorted(Counter(c.tool for c in calls).items())),
         "show_author": show_author,
