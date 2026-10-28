@@ -27,13 +27,18 @@ DABBLE = {
 }
 
 
+# The backend sends each unscored category both score windows, empty (crf04/statsplus-backend#637).
+UNSCORED_WINDOW = {"components": {}, "blend": None, "missing_inputs": []}
+
+
 def text_of(result) -> str:
     return result.content[0].text
 
 
 def matchup_with_dabble() -> FixtureTransport:
     """The scheduled DET @ CHA Matchup where Dabble also posts the four stats for Cade Cunningham, as the
-    backend sends them: in `lines`, `line_prices` and `posted_markets`, with no score and no book quote.
+    backend sends them: in `lines`, `line_prices` and `posted_markets`, each with empty score windows and no
+    book quote.
     PrizePicks also posts STL, which reads after them."""
 
     matchup = load("matchup-injuries-0022501151.json")
@@ -41,6 +46,7 @@ def matchup_with_dabble() -> FixtureTransport:
     for market, (line, over, under) in DABBLE.items():
         cade["lines"]["dabble"][market] = line
         cade["line_prices"]["dabble"][market] = {"over": over, "under": under}
+        cade["scores"][market] = {window: deepcopy(UNSCORED_WINDOW) for window in ("season", "last_15")}
     cade["lines"]["prizepicks"]["STL"] = 1.5
     cade["posted_markets"] = sorted({*cade["posted_markets"], *DABBLE, "STL"})
     transport = FixtureTransport()
@@ -76,6 +82,9 @@ async def test_matchup_quotes_the_dabble_line_and_prices_with_no_score(call, mar
     ]
     assert market not in [m["market"] for m in data["markets"]]
     assert f"Limit: Cade Cunningham has no {market} score in this Matchup." in text
+    assert not [
+        t for t in text.splitlines() if t.startswith(f"{market}: ") or t.startswith(f"  {market} driven")
+    ]
     lines = text.splitlines()
     at = lines.index(f"{market} posted lines, American odds as posted (providers):")
     assert lines[at + 1 : at + 2] == [quote]
@@ -90,6 +99,40 @@ async def test_matchup_without_market_lists_the_four_lines_beside_the_scored_one
     ]  # fmt: skip
     assert not {"FTA", "FTM", "FGM", "FG2M"} & {m["market"] for m in data["markets"]}
     assert missing_from_text(data, text) == []
+
+
+PTS_LINE = (
+    "PTS: Season +8% vs league (favourable). By Base: Shot types +5%, Shot zones +7%, Play types +12%, "
+    "Assist locations none, Traditional none."
+)
+
+
+async def test_points_score_is_unchanged_beside_the_unscored_categories(call):
+    plain = await call("get_matchup", {**GAME, **PLAYER, "market": "PTS"})
+    result = await call("get_matchup", {**GAME, **PLAYER, "market": "PTS"}, via=matchup_with_dabble())
+    data, text = result.structured_content, text_of(result)
+    assert data["markets"][0]["season"] == {
+        "value": 0.08,
+        "label": "+8% vs league (favourable)",
+        "thin": False,
+    }
+    assert data["markets"] == plain.structured_content["markets"]
+    assert PTS_LINE in text.splitlines()
+    assert "has no PTS score" not in text
+
+
+async def test_a_scored_market_missing_an_input_keeps_its_entry(call):
+    """Only a market whose windows are all empty is unscored; one with a missing input still reads as scored."""
+
+    transport = matchup_with_dabble()
+    cade = next(p for p in transport.matchups["0022501151"]["players"] if p["name"] == "Cade Cunningham")
+    cade["scores"]["FTA"]["season"]["missing_inputs"] = ["team_defense:shot_types"]
+    result = await call("get_matchup", {**GAME, **PLAYER, "market": "FTA"}, via=transport)
+    data, text = result.structured_content, text_of(result)
+    fta = next(m for m in data["markets"] if m["market"] == "FTA")
+    assert (fta["season"], fta["missing_inputs"]) == (None, ["opponent defense for Shot types"])
+    assert "has no FTA score" not in text
+    assert missing_from_text(asked_only(data), text) == []
 
 
 # Cade Cunningham's games, newest first as the backend sends them (the answer lists them oldest first). The fixture's free throws are the same every game, so these vary
