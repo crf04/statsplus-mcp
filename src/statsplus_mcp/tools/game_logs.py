@@ -142,12 +142,15 @@ MARKET_COLUMNS = {
     "FG3A": "FG3A",
     "FG2A": "FG2A",
     "FG2M": "FG2M",
+    "FGM": "FGM",
+    "FTA": "FTA",
+    "FTM": "FTM",
     "REB_CHANCES": "REB_CHANCES",
     "POTENTIAL_AST": "POTENTIAL_AST",
 }
 Market = Literal[
     "PTS", "REB", "AST", "3PM", "STL", "BLK", "TOV", "PRA", "PA", "PR", "RA", "STKS", "FGA", "FG3A", "FG2A",
-    "FG2M", "REB_CHANCES", "POTENTIAL_AST",
+    "FG2M", "FGM", "FTA", "FTM", "REB_CHANCES", "POTENTIAL_AST",
 ]  # fmt: skip
 # NBA.com player-tracking stats (crf04/statsplus#349): the backend serves null, never 0, for a game whose
 # tracking is not collected yet, so a null is "not tracked yet" and never counts as a game under a line.
