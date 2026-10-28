@@ -67,6 +67,7 @@ GATED_ENDPOINTS = frozenset(
         ("GET", "/games/matchup"),
         ("GET", "/games/game_logs"),
         ("GET", "/games/rotation"),
+        ("GET", "/games/board"),
         ("GET", "/matchups/unscheduled"),
         ("GET", "/players/season_stats"),
         ("GET", "/user/targets/resolve"),

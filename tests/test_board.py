@@ -474,3 +474,109 @@ async def test_an_unknown_market_returns_the_backends_400(board):
 
     assert result.is_error
     assert text_of(result) == "CourtAI returned an error (400 invalid_input): Unknown market 'XYZ'."
+
+
+# --- the backend's own body (crf04/statsplus-backend#641) -----------------------
+
+# A PTS body crf04/statsplus-backend#641 returned, unedited: 2026-01-15, GSW @ LAL live with a closing DraftKings
+# quote, BOS @ NYK scheduled, PrizePicks stale-served. The clock is 00:00 UTC on the 16th.
+BACKEND_NOW = datetime(2026, 1, 16, 0, 0, tzinfo=UTC)
+BACKEND_TABLES = [
+    "",
+    "## GSW @ LAL (6:30 PM ET; live, closing lines)",
+    "| player | team | PrizePicks | Dabble | DraftKings | FanDuel |",
+    "|---|---|---|---|---|---|",
+    "| Stephen Curry | GSW | — | 29.5 -122/-104 | 29.5 -115/-105 | — |",
+    "| LeBron James | LAL | — | 24.5 -115/-111 | — | — |",
+    "",
+    "## BOS @ NYK ({tip})",
+    "| player | team | PrizePicks | Dabble | DraftKings | FanDuel |",
+    "|---|---|---|---|---|---|",
+    "| ≠ Jayson Tatum (Questionable) | BOS | 28.5 | 27.5 -122/-104 | 27.5 -128/+100 | 28.5 -105/-115 |",
+    "| Jalen Brunson (Out) | NYK | 26.5 | 26.5 -120/-106 | — | — |",
+    "",
+    "Shown: 4 of 4 players (players 1-4). Omitted: 0 players. ≠ on 1 of the 4 shown. Last page: no cursor.",
+]
+
+
+def tables(tip: str) -> list[str]:
+    return [line.format(tip=tip) for line in BACKEND_TABLES]
+
+
+async def test_the_backends_own_pts_body_renders_as_posted(call):
+    transport = board_api({"PTS": load("board-2026-01-15-pts.json")})
+    result = await call(
+        "get_board", {"date": "2026-01-15", "market": "PTS"}, via=transport, clock=BACKEND_NOW.timestamp
+    )
+
+    assert lines_of(result) == [
+        "PTS board for 2026-01-15: 4 players in 2 games. Prices are American odds as posted.",
+        "Sources (status, age): PrizePicks stale-served, 20 min old; Dabble fresh, 2 min old; DraftKings fresh, "
+        "3 min old; FanDuel fresh, 6 min old.",
+        LEGEND,
+        *tables("7:30 PM ET"),
+        "Data as of: Dabble retrieved under 1 hour ago, DraftKings retrieved under 1 hour ago, FanDuel retrieved "
+        "under 1 hour ago.",
+        "Stale: PrizePicks (retrieved under 1 hour ago). State this once, in a closing line of any answer that "
+        "uses them.",
+    ]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_slate_whose_games_have_all_started_states_each_providers_closing_lines(call):
+    body = load("board-2026-01-15-pts.json")
+    body["games"][1]["status"] = "live"
+    for source in body["sources"]:
+        if source["kind"] == "provider":
+            source["status"] = "closing"
+    transport = board_api({"PTS": body})
+    result = await call(
+        "get_board", {"date": "2026-01-15", "market": "PTS"}, via=transport, clock=BACKEND_NOW.timestamp
+    )
+
+    assert lines_of(result) == [
+        "PTS board for 2026-01-15: 4 players in 2 games. Prices are American odds as posted.",
+        "Sources (status, age): PrizePicks closing lines, 20 min old; Dabble closing lines, 2 min old; "
+        "DraftKings fresh, 3 min old; FanDuel fresh, 6 min old.",
+        LEGEND,
+        *tables("7:30 PM ET; live, closing lines"),
+        "Data as of: PrizePicks closing lines, retrieved under 1 hour ago, Dabble closing lines, retrieved under 1 "
+        "hour ago, DraftKings retrieved under 1 hour ago, FanDuel retrieved under 1 hour ago.",
+    ]
+    assert [s["status"] for s in result.structured_content["sources"]] == [
+        "closing",
+        "closing",
+        "fresh",
+        "fresh",
+    ]
+    assert result.structured_content["data_age"]["state"] == "fresh"
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+# --- the `sources` filter narrows the backend's `sources` and counts -------------
+
+
+def dabble_only(body: dict[str, Any]) -> dict[str, Any]:
+    """The body as the backend answers `sources=dabble`: only Dabble's status, and only what Dabble posts."""
+
+    body["sources"] = [s for s in body["sources"] if s["source"] == "dabble"]
+    if "markets" in body:
+        body["markets"] = [{"market": "PTS", "players": 5, "sources": ["dabble"]}]
+    return body
+
+
+async def test_a_sources_filter_narrows_the_index_and_says_which_sources_it_shows(board):
+    transport = board_api({None: dabble_only(load(BODIES[None]))})
+    result = await board({"date": DATE, "sources": ["Dabble"]}, via=transport)
+
+    assert board_params(transport) == [{"date": DATE, "sources": "dabble"}]
+    assert lines_of(result) == [
+        "Board index for 2026-10-29: 2 games, 1 market with posted lines, showing only Dabble. Call get_board "
+        "with `market` for one market's lines and prices.",
+        "Games: BKN @ BOS (7:30 PM ET; live, closing lines), GSW @ LAL (10:00 PM ET).",
+        "Sources (status, age): Dabble fresh, 10 min old.",
+        "Markets (players with a line; sources posting it):",
+        "PTS: 5 players; Dabble.",
+        "Data as of: Dabble retrieved under 1 hour ago.",
+    ]
+    assert missing_from_text(result.structured_content, text_of(result)) == []

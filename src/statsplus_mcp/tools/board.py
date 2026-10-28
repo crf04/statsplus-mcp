@@ -37,9 +37,10 @@ DESCRIPTION = (
     "Eastern; omit for today), in one call: one table per game with a column per source posting that market "
     "(DFS providers such as PrizePicks, Underdog and Dabble, prediction markets, then sportsbooks), each cell "
     "'line over/under' in American odds as posted. Without `market` it lists the markets posted that day, with "
-    "each one's player count and sources. Each source's status (fresh, stale-served or missing) and age is "
-    "stated once. Filter with `game` ('GSW @ LAL'), `team` ('LAL' or 'Lakers'), `sources` (names such as "
-    "'Dabble', 'DraftKings') and `only='disagreements'` (players whose sources post different lines). About "
+    "each one's player count and sources. Each source's status (fresh, stale-served or missing, or closing "
+    "lines once every game it posts has started) and age is stated once. Filter with `game` ('GSW @ LAL'), "
+    "`team` ('LAL' or 'Lakers'), `sources` (names such as 'Dabble', 'DraftKings'; the index then counts only "
+    "their lines) and `only='disagreements'` (players whose sources post different lines). About "
     "60 players per page; pass the returned `cursor` for the next page. "
     "Cannot answer: picks, predictions or probabilities; which side or price is better, an implied "
     "probability, an edge, a consensus line or a median; several markets at once (call once per market); a "
@@ -54,8 +55,11 @@ PAGE_SIZE = 60
 Only = Literal["all", "disagreements"]
 EASTERN = ZoneInfo("America/New_York")
 SOURCE_NAMES = {**PROVIDER_NAMES, **BOOK_NAMES}
-# The as-of footer's source vocabulary (provenance.footer_lines): the board's `stale-served` is its `stale`.
-FOOTER_STATUS = {"fresh": "fresh", "stale-served": "stale", "missing": "missing"}
+# A provider's `closing` status: every game read has started, so its lines are the closing set (pool semantics).
+STATUS_WORDS = {"closing": "closing lines"}
+# The as-of footer's source vocabulary (provenance.footer_lines): the board's `stale-served` is its `stale`, and
+# `closing` is stated in words with its age, neither fresh nor stale.
+FOOTER_STATUS = {"fresh": "fresh", "stale-served": "stale", "missing": "missing", "closing": "closing lines"}
 LEGEND = (
     "Each cell: line over/under; — = no line, or no price on that side; a line alone = no per-pick price; "
     "≠ before a name = sources post different lines."
@@ -138,7 +142,7 @@ async def run(
     elif game:
         asked = Board(asked.date, asked.market, game, asked.team, asked.sources, asked.only)
     if not asked.market:
-        return await _index(read, asked, filtered=bool(game or team or sources or only != "all"), now=now)
+        return await _index(read, asked, filtered=bool(game or team or only != "all"), now=now)
     return await _market(read, asked, now)
 
 
@@ -188,7 +192,10 @@ def _invalid(message: str) -> ToolOutput:
 
 
 async def _index(read: Read, board: Board, *, filtered: bool, now: datetime) -> ToolOutput:
-    body = await read([("date", board.date)])
+    params = [("date", board.date)]
+    if board.sources:
+        params.append(("sources", ",".join(board.sources)))
+    body = await read(params)
     day = body.get("date") or board.date
     games = body.get("games") or []
     if not games:
@@ -202,16 +209,15 @@ async def _index(read: Read, board: Board, *, filtered: bool, now: datetime) -> 
         }
         for m in body.get("markets") or []
     ]
+    showing = f", showing only {_source_names(board)}" if board.sources else ""
     lines = [
-        f"Board index for {day}: {len(games)} games, {len(markets)} markets with posted lines. Call get_board "
-        "with `market` for one market's lines and prices.",
+        f"Board index for {day}: {_count(len(games), 'game')}, {_count(len(markets), 'market')} with posted "
+        f"lines{showing}. Call get_board with `market` for one market's lines and prices.",
         "Games: " + ", ".join(f"{g['label']} ({_tip(g)})" for g in games) + ".",
         _sources_line(columns),
     ]
     if filtered:
-        lines.append(
-            "`game`, `team`, `sources` and `only` apply to a market's table; this index is the whole slate."
-        )
+        lines.append("`game`, `team` and `only` apply to a market's table; this index is the whole slate.")
     if markets:
         lines.append("Markets (players with a line; sources posting it):")
         lines += [f"{m['market']}: {m['players']} players; {', '.join(m['sources'])}." for m in markets]
@@ -423,7 +429,7 @@ def _source_rows(body: dict[str, Any], now: datetime) -> list[dict[str, Any]]:
 
 def _source_text(source: dict[str, Any]) -> str:
     age = f", {source['age_minutes']} min old" if "age_minutes" in source else ""
-    return f"{source['source']} {source['status']}{age}"
+    return f"{source['source']} {STATUS_WORDS.get(source['status'], source['status'])}{age}"
 
 
 def _sources_line(columns: list[dict[str, Any]]) -> str:
@@ -436,13 +442,21 @@ def _filter_lines(board: Board, agreed: int) -> list[str]:
     parts = [f"game {board.game}"] if board.game else []
     parts += [f"team {board.team}"] if board.team else []
     if board.sources:
-        parts.append("sources " + ", ".join(SOURCE_NAMES[s] for s in board.sources))
+        parts.append(f"sources {_source_names(board)}")
     if board.only == "disagreements":
         parts.append(
             f"only players whose sources post different lines ({agreed} players whose sources post the same "
             "line left out)"
         )
     return [f"Filters: {'; '.join(parts)}."] if parts else []
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
+def _source_names(board: Board) -> str:
+    return ", ".join(SOURCE_NAMES[s] for s in board.sources)
 
 
 def _closing(
