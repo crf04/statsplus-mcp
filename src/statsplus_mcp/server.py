@@ -1189,6 +1189,13 @@ def build_server(
                 description="Show the author's public CourtAI handle on the page. Default: 'Built by a CourtAI user'."
             ),
         ] = False,
+        listed: Annotated[
+            bool,
+            Field(
+                description="List the report in CourtAI's public Research feed under the user's handle, "
+                "only when the user asks to share it publicly. Default: unlisted."
+            ),
+        ] = False,
     ) -> CallToolResult:
         # A write, per-user and uncached: every card call is rerun as this caller, each on the daily limit.
         async def work() -> ToolOutput:
@@ -1198,6 +1205,7 @@ def build_server(
                 report=report,
                 calls=calls,
                 show_author=show_author,
+                listed=listed,
                 prepare=prepare_rerun,
                 charge_day=lambda count: limiter.charge_day(uid, count),
                 card_of=card_of,
@@ -1211,7 +1219,8 @@ def build_server(
             None,
             tool="publish_report",
             limited=reports.limit_refusal,  # its own refusal shape, {published: false, limits}
-            arguments=reports.log_arguments(report, calls, show_author),  # counts only, never the text
+            # Counts only, never the text.
+            arguments=reports.log_arguments(report, calls, show_author, listed),
             work=work,
         )
 

@@ -82,9 +82,14 @@ def call_list(*tools: str) -> list[dict]:
     return [{"id": f"c{n}", "tool": tool, "args": CALLS[tool]} for n, tool in enumerate(tools, 1)]
 
 
-def publish_args(*tools: str, show_author: bool = False) -> dict:
+def publish_args(*tools: str, show_author: bool = False, **extra) -> dict:
     calls = call_list(*tools)
-    return {"report": report(*(c["id"] for c in calls)), "calls": calls, "show_author": show_author}
+    return {
+        "report": report(*(c["id"] for c in calls)),
+        "calls": calls,
+        "show_author": show_author,
+        **extra,
+    }
 
 
 def backend_reads(transport: FixtureTransport) -> list[tuple[str, str]]:
@@ -108,14 +113,20 @@ async def test_publish_posts_the_report_its_reruns_and_each_cards_html_and_retur
     result = await call("publish_report", arguments)
 
     assert not result.is_error, text_of(result)
-    assert result.structured_content == {"published": True, "id": "k3x9q2mtzr", "url": URL}
+    assert result.structured_content == {
+        "published": True,
+        "id": "k3x9q2mtzr",
+        "url": URL,
+        "listed": False,
+    }
     assert f"Published the CourtAI report k3x9q2mtzr: {URL}" in text_of(result)
     assert "Give the user this link" in text_of(result)
 
     [body] = transport.report_bodies()
-    assert set(body) == {"report", "calls", "cards", "show_author"}
+    assert set(body) == {"report", "calls", "cards", "show_author", "listed"}
     assert body["report"] == arguments["report"]  # every field the contract names, as given
     assert body["show_author"] is True
+    assert body["listed"] is False
     assert [(c["id"], c["tool"], c["card"]) for c in body["calls"]] == [
         ("c1", "query_game_logs", "game-logs"),
         ("c2", "get_on_off", "on-off"),
@@ -149,6 +160,7 @@ async def test_optional_report_fields_left_out_are_not_posted(call, transport):
             "calls": [],
             "cards": {},
             "show_author": False,
+            "listed": False,
         }
     ]
 
@@ -214,7 +226,12 @@ async def test_a_38_card_report_publishes_under_the_size_cap(call, transport):
     default_caps = RateLimiter(LimiterSettings(per_minute=20, per_day=300))
     result = await call("publish_report", {"report": document, "calls": calls}, limiter=default_caps)
 
-    assert result.structured_content == {"published": True, "id": "k3x9q2mtzr", "url": URL}
+    assert result.structured_content == {
+        "published": True,
+        "id": "k3x9q2mtzr",
+        "url": URL,
+        "listed": False,
+    }
     [request] = [r for r in transport.requests if r.url.path == "/api/user/reports"]
     body = json.loads(request.content)
     assert [c["id"] for c in body["calls"]] == [c["id"] for c in calls]
@@ -564,6 +581,79 @@ async def test_a_rerun_the_backend_refuses_names_the_call_and_posts_nothing(call
     assert waitlisted.report_bodies() == []
 
 
+# --- listing in the Research feed (crf04/statsplus#372) -----------------------------------
+
+
+async def test_a_report_is_posted_unlisted_unless_listed_is_asked_for(call, transport):
+    result = await call("publish_report", publish_args("get_injuries"))
+
+    [body] = transport.report_bodies()
+    assert body["listed"] is False
+    assert body["show_author"] is False
+    assert result.structured_content == {
+        "published": True,
+        "id": "k3x9q2mtzr",
+        "url": URL,
+        "listed": False,
+    }
+    assert "it is not listed anywhere" in text_of(result)
+
+
+async def test_a_listed_report_is_posted_listed_with_its_author_shown(call, transport):
+    result = await call("publish_report", publish_args("get_injuries", show_author=False, listed=True))
+
+    [body] = transport.report_bodies()
+    assert body["listed"] is True
+    assert body["show_author"] is True  # listing always shows the author, whatever show_author says
+    assert result.structured_content == {
+        "published": True,
+        "id": "k3x9q2mtzr",
+        "url": URL,
+        "listed": True,
+    }
+    assert text_of(result).splitlines()[1] == (
+        "Give the user this link. It is listed in CourtAI's public Research feed, "
+        "https://courtai.app/research, under the user's public handle; anyone can view it, signed in "
+        "or not, and its author can unlist it with the List toggle on the report page or delete it."
+    )
+
+
+def contract_refusal(status: int, body: dict) -> FixtureTransport:
+    """The backend's refusal in the #372 contract's own shape, `{"error": "<code>"}`."""
+
+    return FixtureTransport({"/user/reports": lambda request: httpx.Response(status, json=body)})
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        (
+            409,
+            {"error": "handle_required"},
+            "The report was not listed because the user's CourtAI account has no public handle yet. "
+            "The user sets one on courtai.app: open any of their report pages and use its List toggle, "
+            "which asks for a handle the first time. Or publish it unlisted (listed false) now and "
+            "list it from its report page later.",
+        ),
+        (
+            429,
+            {"error": "listed_limit"},
+            "The report was not listed because the user has reached CourtAI's listing limit, 5 reports "
+            "listed in any 24 hours. Publish it unlisted (listed false) now, and list it later with the "
+            "List toggle on its report page at courtai.app.",
+        ),
+    ],
+)
+async def test_a_listing_refusal_comes_back_as_data_that_says_what_to_do(call, status, body, expected):
+    result = await call(
+        "publish_report", publish_args("get_injuries", listed=True), via=contract_refusal(status, body)
+    )
+
+    assert not result.is_error, text_of(result)
+    assert result.structured_content == {"published": False, "limits": [expected]}
+    assert text_of(result).splitlines() == ["The report was not published; nothing was stored.", expected]
+
+
 # --- the backend's refusals ------------------------------------------------------------
 
 
@@ -647,15 +737,18 @@ async def test_the_call_log_records_counts_never_the_text(call, transport, capsy
         "calls": 2,
         "tools": {"get_injuries": 1, "get_on_off": 1},
         "show_author": False,
+        "listed": False,
     }
     assert "Injury brief" not in json.dumps(logged[0]) and "Ivey" not in json.dumps(logged[0])
 
 
-async def test_the_tool_takes_a_report_its_calls_and_show_author(server_for, transport):
+async def test_the_tool_takes_a_report_its_calls_show_author_and_listed(server_for, transport):
     tool = next(t for t in await server_for(transport).list_tools() if t.name == "publish_report")
     schema = tool.input_schema
-    assert set(schema["properties"]) == {"report", "calls", "show_author"}
+    assert set(schema["properties"]) == {"report", "calls", "show_author", "listed"}
     assert schema["required"] == ["report", "calls"]
+    assert schema["properties"]["listed"]["default"] is False
+    assert "unlisted unless the user asks to share it publicly" in tool.description
     assert schema["properties"]["calls"]["maxItems"] == 48
     call_tools = schema["$defs"]["Call"]["properties"]["tool"]["enum"]
     assert call_tools == [
