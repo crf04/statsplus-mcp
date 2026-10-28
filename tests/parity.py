@@ -65,6 +65,12 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "matched_games": (r"\b{v} matching the filters\b",),
     "team_games.min": (r"(?<![\d.]){v}(?:–\d+)? games per team\b",),
     "team_games.max": (r"(?:(?<![\d.])|\d–){v} games per team\b",),
+    "age_minutes": (r"(?<![\d.]){v} min old\b",),
+    "shown": (r"\bShown: {v} of \d+ players\b",),
+    "omitted": (r"\bOmitted: {v} players?\b",),
+    "disagreements": (r"≠ on {v} of the \d+ shown\b",),
+    "left_out": (r"(?<![\d.]){v} players? whose sources post the same line\b",),
+    "book_only_unnamed": (r"(?<![\d.]){v} players? with (?:a )?sportsbook lines? (?:isn't|aren't) shown\b",),
 }
 
 

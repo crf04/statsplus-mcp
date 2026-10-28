@@ -16,7 +16,7 @@ from mcp.server.auth.middleware.auth_context import auth_context_var
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.provider import AccessToken
 
-from fixture_api import NOW, TODAY, FixtureTransport
+from fixture_api import NOW, TODAY, FixtureTransport, load
 from statsplus_mcp.api import Settings, StatsPlusAPI
 from statsplus_mcp.ops.access import DEFAULT_ACCESS_TTL_SECONDS
 from statsplus_mcp.ops.cache import DEFAULT_TODAY_TTL_SECONDS, PAST_TTL_SECONDS, SharedCache
@@ -604,3 +604,37 @@ async def test_an_answer_read_beside_the_slate_expires_with_the_earlier_matchup_
     await backend.call("user-a", "get_matchup", DUREN)
 
     assert backend.paths().count(MATCHUP_PATH) == 3
+
+
+async def test_a_board_read_vouches_for_its_caller_so_their_next_page_is_not_probed():
+    backend = Backend()
+    backend.transport.overrides["/games/board"] = lambda request: (
+        gate(request) or httpx.Response(200, json=load("board-2026-10-29.json"))
+    )
+    first = await backend.call("user-a", "get_board", {"date": "2026-10-29"})
+    again = await backend.call("user-a", "get_board", {"date": "2026-10-29"})
+
+    assert not first.is_error and not again.is_error
+    assert backend.paths().count("/api/games/board") == 1  # the second call was a cache hit
+    assert PROBE_PATH not in backend.paths()  # A's own /games/board read vouched for A
+
+
+async def test_a_waitlisted_caller_is_not_served_a_board_another_caller_warmed_by_index_or_cursor():
+    from test_board import CURSOR, closing, full_slate
+
+    backend = Backend()
+    bodies = {None: load("board-2026-10-29.json"), "PTS": full_slate()}
+    backend.transport.overrides["/games/board"] = lambda request: (
+        gate(request) or httpx.Response(200, json=bodies[request.url.params.get("market")])
+    )
+    index = await backend.call("user-a", "get_board", {"date": "2026-10-29"})
+    first = await backend.call("user-a", "get_board", {"date": "2026-10-29", "market": "PTS"})
+    assert not index.is_error and not first.is_error
+    cursor = CURSOR.search(closing(first)).group(1)
+    reads = backend.paths().count("/api/games/board")
+
+    for arguments in ({"date": "2026-10-29"}, {"cursor": cursor}):
+        refused = await backend.call("user-b", "get_board", arguments)
+        assert refused.is_error
+        assert refused.content[0].text == WAIT_TEXT
+    assert backend.paths().count("/api/games/board") == reads  # nothing was fetched for B

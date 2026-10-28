@@ -1,0 +1,117 @@
+{
+  "date": "2026-10-29",
+  "season": "2026-27",
+  "games": [
+    {
+      "game_id": "0022600120",
+      "label": "BKN @ BOS",
+      "tip": "2026-10-29T23:30:00Z",
+      "status": "live",
+      "players": [
+        {
+          "player_id": 1641734,
+          "name": "Egor Dëmin",
+          "team": "BKN",
+          "injury_status": null,
+          "lines": {
+            "prizepicks": 2.5
+          },
+          "line_prices": {},
+          "book_lines": null
+        }
+      ]
+    },
+    {
+      "game_id": "0022600123",
+      "label": "GSW @ LAL",
+      "tip": "2026-10-30T02:00:00Z",
+      "status": "scheduled",
+      "players": [
+        {
+          "player_id": 201939,
+          "name": "Stephen Curry",
+          "team": "GSW",
+          "injury_status": null,
+          "lines": {
+            "prizepicks": 11.5,
+            "underdog": 11.5
+          },
+          "line_prices": {
+            "underdog": {
+              "over": 105,
+              "under": -135
+            }
+          },
+          "book_lines": null
+        },
+        {
+          "player_id": 1629029,
+          "name": "Luka Dončić",
+          "team": "LAL",
+          "injury_status": null,
+          "lines": {
+            "underdog": 9.5
+          },
+          "line_prices": {
+            "underdog": {
+              "over": -120,
+              "under": -110
+            }
+          },
+          "book_lines": null
+        }
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "source": "prizepicks",
+      "kind": "provider",
+      "status": "stale-served",
+      "retrieved_at": "2026-10-29T19:26:00Z"
+    },
+    {
+      "source": "underdog",
+      "kind": "provider",
+      "status": "fresh",
+      "retrieved_at": "2026-10-29T22:48:00Z"
+    },
+    {
+      "source": "dabble",
+      "kind": "provider",
+      "status": "fresh",
+      "retrieved_at": "2026-10-29T22:50:00Z"
+    },
+    {
+      "source": "polymarket",
+      "kind": "provider",
+      "status": "fresh",
+      "retrieved_at": "2026-10-29T22:45:00Z"
+    },
+    {
+      "source": "kalshi",
+      "kind": "provider",
+      "status": "missing",
+      "retrieved_at": null
+    },
+    {
+      "source": "novig",
+      "kind": "provider",
+      "status": "fresh",
+      "retrieved_at": "2026-10-29T22:59:00Z"
+    },
+    {
+      "source": "draftkings",
+      "kind": "sportsbook",
+      "status": "fresh",
+      "retrieved_at": "2026-10-29T22:58:00Z"
+    },
+    {
+      "source": "fanduel",
+      "kind": "sportsbook",
+      "status": "fresh",
+      "retrieved_at": "2026-10-29T22:59:00Z"
+    }
+  ],
+  "players_total": 3
+}

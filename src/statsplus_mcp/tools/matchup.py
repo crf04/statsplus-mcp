@@ -70,8 +70,9 @@ from statsplus_mcp.vocabulary import (
 )
 
 Market = Literal[
-    "PTS", "REB", "AST", "3PM", "PRA", "PA", "PR", "RA", "FGA", "FG2A", "FG3A", "STL", "BLK", "STKS", "TOV"
-]
+    "PTS", "REB", "AST", "3PM", "PRA", "PA", "PR", "RA", "FGA", "FGM", "FG2A", "FG2M", "FG3A", "FTA", "FTM",
+    "STL", "BLK", "STKS", "TOV",
+]  # fmt: skip
 
 _DESCRIPTION = (
     "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', and pass the Slate "
@@ -550,10 +551,11 @@ def _player_output(
     markets = []
     # Every market goes to the card, which switches between them; with `only_market` the text states
     # only that one (crf04/statsplus#143), so the answer stays short while the card stays whole.
-    if only_market and only_market not in (row.get("scores") or {}):
+    scored = {m: s for m, s in (row.get("scores") or {}).items() if not _unscored(s)}
+    if only_market and only_market not in scored:
         limits = [*limits, f"{row['name']} has no {only_market} score in this Matchup."]
-    for market in sorted((row.get("scores") or {}).keys(), key=market_sort_key):
-        scores = row["scores"][market]
+    for market in sorted(scored, key=market_sort_key):
+        scores = scored[market]
         season_window = scores.get("season") or {}
         season = season_score(season_window)
         last15 = season_score(scores.get("last_15") or {})
@@ -611,6 +613,21 @@ def _player_output(
     if injury and injury[1]:
         data["injury_report_stale"] = True
     return ToolOutput(data, _player_lines(data), reading=READING_PLAYER, card=True)
+
+
+def _unscored(scores: dict[str, Any] | None) -> bool:
+    """A category the Matchup does not score (FTA, FTM, FGM, FG2M; crf04/statsplus#370): the backend still sends
+    its Season and Last 15 windows, each with no components, no Blend and no missing inputs. The web app drops
+    it from the scores, so its posted lines stand alone. A scored market missing an input keeps its entry."""
+
+    windows = [(scores or {}).get(w) for w in ("season", "last_15")]
+    return all(
+        isinstance(w, dict)
+        and not w.get("components")
+        and w.get("blend") is None
+        and not w.get("missing_inputs")
+        for w in windows
+    )
 
 
 def _posted_lines(

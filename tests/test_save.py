@@ -204,6 +204,23 @@ async def test_save_target_sends_only_what_was_given(call, transport):
     assert creates(via, "/api/user/targets") == [{"opponent": "OKC", "qualifiers": [CORNER_3]}]
 
 
+async def test_save_target_takes_two_pointers_made_as_a_stat_column(call, transport):
+    via = saving("/user/targets", 201, SAVED_TARGET)
+
+    result = await call(
+        "save_target", {"opponent": "OKC", "qualifiers": [CORNER_3], "columns": ["FG2M"]}, via=via
+    )
+
+    assert not result.is_error
+    assert creates(via, "/api/user/targets") == [
+        {
+            "opponent": "OKC",
+            "qualifiers": [CORNER_3],
+            "stat_preferences": {"columns": ["FG2M"], "graded_by": "FG2M"},
+        }
+    ]
+
+
 async def test_save_target_and_the_backtest_build_the_same_draft(call, transport):
     arguments = {key: value for key, value in TARGET_ARGUMENTS.items() if key != "note"}
     save_via = saving("/user/targets", 201, SAVED_TARGET)

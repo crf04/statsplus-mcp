@@ -325,6 +325,8 @@ async def test_requested_columns_are_sent_and_read_the_labs_way(call, transport)
         ("PRA", "+0.5"),
         # FGA - 3PA: 12 and 13 against (1140 - 360) / 60 = 13.
         ("FG2A", "-0.5"),
+        # FGM - 3PM: 8 and 6 against (570 - 140) / 60 = 7.17 (crf04/statsplus#370).
+        ("FG2M", "-0.2"),
         # REB per 36: 8 and 6 over 34 minutes against 450 / 2040 x 36 = 7.94.
         ("REB/36", "-0.5"),
     ],
