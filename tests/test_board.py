@@ -1,0 +1,476 @@
+"""get_board (crf04/statsplus-mcp#179, crf04/statsplus#373), called as a client calls it, against `/api/games/board`
+fixtures built from the contract the lead pinned for #373 (the backend lands it in crf04/statsplus-backend#639).
+
+The fixture Slate is 2026-10-29: BKN @ BOS (live) and GSW @ LAL. PrizePicks is stale-served and Kalshi
+missing; Polymarket posts no PTS line, so it gets no column. The clock is 23:00 UTC that day.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+import pytest
+
+from fixture_api import FixtureTransport, load, strip_opening
+from parity import missing_from_text
+from statsplus_mcp.ops.cache import SharedCache
+from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
+
+pytestmark = pytest.mark.anyio
+
+DATE = "2026-10-29"
+NOW = datetime(2026, 10, 29, 23, 0, tzinfo=UTC)
+BODIES = {
+    None: "board-2026-10-29.json",
+    "PTS": "board-2026-10-29-pts.json",
+    "FG3A": "board-2026-10-29-fg3a.json",
+}
+SOURCES = (
+    "Sources (status, age): PrizePicks stale-served, 214 min old; Underdog fresh, 12 min old; Dabble fresh, "
+    "10 min old; Polymarket fresh, 15 min old; Kalshi missing; Novig fresh, 1 min old; DraftKings fresh, 2 min "
+    "old; FanDuel fresh, 1 min old."
+)
+LEGEND = (
+    "Each cell: line over/under; — = no line, or no price on that side; a line alone = no per-pick price; ≠ "
+    "before a name = sources post different lines."
+)
+FOOTER = [
+    "Data as of: Underdog retrieved under 1 hour ago, Dabble retrieved under 1 hour ago, Polymarket retrieved "
+    "under 1 hour ago, Novig retrieved under 1 hour ago, DraftKings retrieved under 1 hour ago, FanDuel "
+    "retrieved under 1 hour ago.",
+    "Stale: PrizePicks (retrieved 3 hours ago). State this once, in a closing line of any answer that uses them.",
+    "Unavailable: Kalshi.",
+]
+PTS_HEAD = "| player | team | PrizePicks | Underdog | Dabble | Novig | DraftKings | FanDuel |"
+PTS_RULE = "|---|---|---|---|---|---|---|---|"
+DEMIN = "| ≠ Egor Dëmin | BKN | 10.5 | 10.5 +110/-136 | 10.5 -122/-122 | — | 9.5 -119/-107 | 10.5 +106/-136 |"
+WILLIAMS = "| ≠ Robert Williams III (Out) | BOS | — | — | — | — | 6.5 +107/-137 | 5.5 -130/+102 |"
+DONCIC = "| ≠ Luka Dončić | LAL | 32.5 | — | 33.5 -122/-122 | — | 32.5 -114/-112 | — |"
+
+
+def text_of(result) -> str:
+    return result.content[0].text
+
+
+def lines_of(result) -> list[str]:
+    return strip_opening(text_of(result)).splitlines()
+
+
+def board_api(bodies: dict[str | None, Any] | None = None) -> FixtureTransport:
+    """`/games/board` by its `market` parameter, as the backend answers it; any other market is its 400."""
+
+    served = bodies or {market: load(name) for market, name in BODIES.items()}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        market = request.url.params.get("market")
+        if market not in served:
+            error = {"code": "invalid_input", "message": f"Unknown market '{market}'."}
+            return httpx.Response(400, json={"error": error})
+        return httpx.Response(200, json=served[market])
+
+    return FixtureTransport({"/games/board": handle})
+
+
+def board_params(transport: FixtureTransport) -> list[dict[str, str]]:
+    return [dict(r.url.params) for r in transport.requests if r.url.path == "/api/games/board"]
+
+
+@pytest.fixture
+def board(call):
+    async def run(arguments: dict[str, Any], via: FixtureTransport | None = None, **options: Any):
+        return await call("get_board", arguments, via=via or board_api(), clock=NOW.timestamp, **options)
+
+    return run
+
+
+# --- the index ---------------------------------------------------------------
+
+
+async def test_the_index_lists_each_market_with_its_players_and_sources_and_each_sources_age(board):
+    transport = board_api()
+    result = await board({"date": DATE}, via=transport)
+
+    assert lines_of(result) == [
+        "Board index for 2026-10-29: 2 games, 2 markets with posted lines. Call get_board with `market` for one "
+        "market's lines and prices.",
+        "Games: BKN @ BOS (7:30 PM ET; live, closing lines), GSW @ LAL (10:00 PM ET).",
+        SOURCES,
+        "Markets (players with a line; sources posting it):",
+        "PTS: 6 players; PrizePicks, Underdog, Dabble, Novig, DraftKings, FanDuel.",
+        "FG3A: 3 players; PrizePicks, Underdog.",
+        *FOOTER,
+    ]
+    assert board_params(transport) == [{"date": DATE}]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+# --- one market's table ------------------------------------------------------
+
+
+async def test_pts_is_one_table_per_game_with_a_column_per_posting_provider_then_book(board):
+    transport = board_api()
+    result = await board({"date": DATE, "market": "pts"}, via=transport)
+
+    assert lines_of(result) == [
+        "PTS board for 2026-10-29: 6 players in 2 games. Prices are American odds as posted.",
+        SOURCES,
+        LEGEND,
+        "",
+        "## BKN @ BOS (7:30 PM ET; live, closing lines)",
+        PTS_HEAD,
+        PTS_RULE,
+        DEMIN,
+        "| Michael Porter Jr. | BKN | — | 21.5 -112/-112 | 21.5 -120/+120 | — | 21.5 -125/-102 | 21.5 -122/— |",
+        "| Jayson Tatum (Questionable) | BOS | 25.5 | 25.5 -120/-103 | 25.5 -122/-122 | — | — | — |",
+        WILLIAMS,
+        "",
+        "## GSW @ LAL (10:00 PM ET)",
+        PTS_HEAD,
+        PTS_RULE,
+        "| Stephen Curry | GSW | 26.5 | 26.5 -115/-106 | 26.5 -122/-122 | 26.5 -102/-110 | 26.5 -110/-116 | "
+        "26.5 -113/-113 |",
+        DONCIC,
+        "",
+        "Shown: 6 of 6 players (players 1-6). Omitted: 0 players. ≠ on 3 of the 6 shown. Last page: no cursor.",
+        *FOOTER,
+    ]
+    assert board_params(transport) == [{"date": DATE, "market": "PTS"}]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_the_structured_content_is_counts_and_sources_never_rows(board):
+    result = await board({"date": DATE, "market": "PTS"})
+
+    data = {k: v for k, v in result.structured_content.items() if k not in ("data_as_of", "data_age")}
+    assert data == {
+        "date": DATE,
+        "market": "PTS",
+        "sources": [
+            {"source": "PrizePicks", "status": "stale-served", "age_minutes": 214},
+            {"source": "Underdog", "status": "fresh", "age_minutes": 12},
+            {"source": "Dabble", "status": "fresh", "age_minutes": 10},
+            {"source": "Polymarket", "status": "fresh", "age_minutes": 15},
+            {"source": "Kalshi", "status": "missing"},
+            {"source": "Novig", "status": "fresh", "age_minutes": 1},
+            {"source": "DraftKings", "status": "fresh", "age_minutes": 2},
+            {"source": "FanDuel", "status": "fresh", "age_minutes": 1},
+        ],
+        "players": 6,
+        "shown": 6,
+        "omitted": 0,
+        "disagreements": 3,
+        "cursor": None,
+    }
+
+
+async def test_a_market_only_providers_post_has_no_sportsbook_columns(board):
+    result = await board({"date": DATE, "market": "FG3A"})
+
+    lines = lines_of(result)
+    assert lines[4:7] == [
+        "## BKN @ BOS (7:30 PM ET; live, closing lines)",
+        "| player | team | PrizePicks | Underdog |",
+        "|---|---|---|---|",
+    ]
+    assert lines[7:13] == [
+        "| Egor Dëmin | BKN | 2.5 | — |",
+        "",
+        "## GSW @ LAL (10:00 PM ET)",
+        "| player | team | PrizePicks | Underdog |",
+        "|---|---|---|---|",
+        "| Stephen Curry | GSW | 11.5 | 11.5 +105/-135 |",
+    ]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_game_with_no_line_for_the_market_is_named(board):
+    body = load(BODIES["FG3A"])
+    body["games"].append(
+        {
+            "game_id": "0022600124",
+            "label": "DET @ CHA",
+            "tip": "2026-10-30T00:00:00Z",
+            "status": "scheduled",
+            "players": [],
+        }
+    )
+    result = await board({"date": DATE, "market": "FG3A"}, via=board_api({"FG3A": body}))
+
+    assert lines_of(result)[:4] == [
+        "FG3A board for 2026-10-29: 3 players in 3 games. Prices are American odds as posted.",
+        SOURCES,
+        LEGEND,
+        "No FG3A line posted: DET @ CHA.",
+    ]
+
+
+async def test_an_out_player_stays_on_the_board_labelled_out(board):
+    result = await board({"date": DATE, "market": "PTS", "team": "Celtics"})
+
+    assert WILLIAMS in lines_of(result)
+
+
+async def test_a_stale_served_source_is_stated_in_the_header_and_the_footer(board):
+    body = load(BODIES["PTS"])
+    dabble = next(s for s in body["sources"] if s["source"] == "dabble")
+    dabble.update(status="stale-served", retrieved_at="2026-10-29T17:00:00Z")
+    result = await board({"date": DATE, "market": "PTS"}, via=board_api({"PTS": body}))
+
+    lines = lines_of(result)
+    assert "; Dabble stale-served, 360 min old; " in lines[1]
+    assert lines[-2] == (
+        "Stale: PrizePicks (retrieved 3 hours ago), Dabble (retrieved 6 hours ago). State this once, in a "
+        "closing line of any answer that uses them."
+    )
+
+
+async def test_no_ids_reach_the_text_or_the_structured_content(board):
+    result = await board({"date": DATE, "market": "PTS", "game": "GSW @ LAL"})
+
+    rendered = text_of(result) + json.dumps(result.structured_content)
+    assert "0022600" not in rendered
+    for player_id in ("1641734", "1629008", "1628369", "1629057", "201939", "1629029"):
+        assert player_id not in rendered
+
+
+# --- filters -----------------------------------------------------------------
+
+
+async def test_game_team_and_sources_are_resolved_and_sent_to_the_backend(board):
+    transport = board_api()
+    result = await board(
+        {
+            "date": DATE,
+            "market": "PTS",
+            "game": "Warriors at Lakers",
+            "team": "Lakers",
+            "sources": ["draftkings", "Dabble"],
+        },
+        via=transport,
+    )
+
+    assert board_params(transport) == [
+        {"date": DATE},
+        {"date": DATE, "market": "PTS", "game": "0022600123", "team": "LAL", "sources": "dabble,draftkings"},
+    ]
+    assert lines_of(result)[1] == "Filters: game GSW @ LAL; team LAL; sources Dabble, DraftKings."
+
+
+async def test_a_game_not_on_the_slate_lists_the_slates_games(board):
+    result = await board({"date": DATE, "market": "PTS", "game": "DET @ CHA"})
+
+    assert lines_of(result) == [
+        '"DET @ CHA" does not name exactly one game on the 2026-10-29 slate. Games: BKN @ BOS, GSW @ LAL.'
+    ]
+
+
+async def test_an_unknown_source_or_team_is_an_invalid_argument(board):
+    source = await board({"date": DATE, "market": "PTS", "sources": ["Bovada"]})
+    team = await board({"date": DATE, "market": "PTS", "team": "Sonics"})
+
+    assert source.is_error and text_of(source) == (
+        '"Bovada" is not a source. Sources: PrizePicks, Underdog, Dabble, Polymarket, Kalshi, Novig, '
+        "DraftKings, FanDuel, BetMGM, Caesars, BetRivers, Fanatics."
+    )
+    assert (
+        team.is_error
+        and text_of(team) == '"Sonics" does not name one NBA team; pass a tricode such as "LAL".'
+    )
+
+
+async def test_only_disagreements_keeps_players_whose_sources_post_different_lines(board):
+    result = await board({"date": DATE, "market": "PTS", "only": "disagreements"})
+
+    lines = lines_of(result)
+    assert lines[:2] == [
+        "PTS board for 2026-10-29: 3 players in 2 games. Prices are American odds as posted.",
+        "Filters: only players whose sources post different lines (3 players whose sources post the same line "
+        "left out).",
+    ]
+    # Novig's only PTS line is Stephen Curry's, and his sources agree, so the column goes with him.
+    assert [line for line in lines if line.startswith("| ")] == [
+        "| player | team | PrizePicks | Underdog | Dabble | DraftKings | FanDuel |",
+        "| ≠ Egor Dëmin | BKN | 10.5 | 10.5 +110/-136 | 10.5 -122/-122 | 9.5 -119/-107 | 10.5 +106/-136 |",
+        "| ≠ Robert Williams III (Out) | BOS | — | — | — | 6.5 +107/-137 | 5.5 -130/+102 |",
+        "| player | team | PrizePicks | Underdog | Dabble | DraftKings | FanDuel |",
+        "| ≠ Luka Dončić | LAL | 32.5 | — | 33.5 -122/-122 | 32.5 -114/-112 | — |",
+    ]
+    assert result.structured_content["left_out"] == 3
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+# --- paging ------------------------------------------------------------------
+
+GAMES = [
+    ("ATL @ BOS", 16),
+    ("BKN @ CHA", 14),
+    ("CHI @ CLE", 15),
+    ("DAL @ DEN", 17),
+    ("DET @ GSW", 13),
+    ("HOU @ IND", 15),
+    ("LAC @ LAL", 15),
+    ("MEM @ MIA", 16),
+    ("MIL @ MIN", 14),
+    ("NOP @ NYK", 15),
+]
+PROVIDERS = ("prizepicks", "underdog", "dabble", "polymarket", "kalshi", "novig")
+BOOKS = ("draftkings", "fanduel", "betmgm", "williamhill_us", "betrivers", "fanatics")
+
+
+def full_slate() -> dict[str, Any]:
+    """150 players in 10 games, every provider and book posting; every third player's Dabble line is a point
+    higher, so sources post different lines for players 3, 6, 9, ..."""
+
+    games, number = [], 0
+    for index, (label, count) in enumerate(GAMES):
+        players = []
+        for slot in range(count):
+            number += 1
+            line = 10.5 + slot
+            players.append(
+                {
+                    "player_id": 1_600_000 + number,
+                    "name": f"Player {number:03d}",
+                    "team": label.split(" @ ")[slot % 2],
+                    "injury_status": None,
+                    "lines": {p: line + (1 if p == "dabble" and number % 3 == 0 else 0) for p in PROVIDERS},
+                    "line_prices": {p: {"over": -122, "under": +102} for p in PROVIDERS if p != "prizepicks"},
+                    "book_lines": {
+                        "as_of": "2026-10-29T22:59:00Z",
+                        "closing": False,
+                        "books": [
+                            {
+                                "book": b,
+                                "line": line,
+                                "over": -115,
+                                "under": -105,
+                                "updated_at": "2026-10-29T22:59:00Z",
+                            }
+                            for b in BOOKS
+                        ],
+                    },
+                }
+            )
+        games.append(
+            {
+                "game_id": f"00226002{index:02d}",
+                "label": label,
+                "tip": "2026-10-29T23:00:00Z",
+                "status": "scheduled",
+                "players": players,
+            }
+        )
+    sources = [
+        {
+            "source": s,
+            "kind": "provider" if s in PROVIDERS else "sportsbook",
+            "status": "fresh",
+            "retrieved_at": "2026-10-29T22:59:00Z",
+        }
+        for s in PROVIDERS + BOOKS
+    ]
+    return {"date": DATE, "season": "2026-27", "games": games, "sources": sources, "players_total": 150}
+
+
+def names(result) -> list[str]:
+    rows = [line for line in lines_of(result) if line.startswith("| ") and not line.startswith("| player")]
+    return [row.split(" | ")[0].removeprefix("| ").removeprefix("≠ ") for row in rows]
+
+
+def closing(result) -> str:
+    return next(line for line in lines_of(result) if line.startswith("Shown: "))
+
+
+CURSOR = re.compile(r'Next page: cursor "([A-Za-z0-9_-]+)"\.$')
+
+
+async def test_a_ten_game_slate_pages_by_cursor_with_no_player_lost_or_repeated(board):
+    transport = board_api({"PTS": full_slate()})
+    cache = SharedCache(clock=NOW.timestamp)
+    seen: list[str] = []
+    pages = []
+    arguments: dict[str, Any] = {"date": DATE, "market": "PTS"}
+    while True:
+        result = await board(arguments, via=transport, cache=cache)
+        assert not result.is_error, text_of(result)
+        assert len(text_of(result)) + len(json.dumps(result.structured_content)) < 150_000
+        assert missing_from_text(result.structured_content, text_of(result)) == []
+        pages.append(result)
+        seen += names(result)
+        found = CURSOR.search(closing(result))
+        if found is None:
+            break
+        arguments = {"cursor": found.group(1)}
+
+    assert seen == [f"Player {n:03d}" for n in range(1, 151)]
+    assert [len(names(page)) for page in pages] == [60, 60, 30]
+    assert CURSOR.sub("", closing(pages[0])) == (
+        "Shown: 60 of 150 players (players 1-60). Omitted: 90 players (90 on later pages, in DAL @ DEN, DET @ "
+        "GSW, HOU @ IND, LAC @ LAL, MEM @ MIA, MIL @ MIN, NOP @ NYK). ≠ on 20 of the 60 shown. "
+    )
+    assert CURSOR.sub("", closing(pages[1])) == (
+        "Shown: 60 of 150 players (players 61-120). Omitted: 90 players (60 on earlier pages; 30 on later pages, "
+        "in MEM @ MIA, MIL @ MIN, NOP @ NYK). ≠ on 20 of the 60 shown. "
+    )
+    assert closing(pages[2]) == (
+        "Shown: 30 of 150 players (players 121-150). Omitted: 120 players (120 on earlier pages). ≠ on 10 of the "
+        "30 shown. Last page: no cursor."
+    )
+    # Page 2 opens mid-game: DAL @ DEN's last two players, under a heading that says so.
+    assert "## DAL @ DEN (7:00 PM ET) continued" in lines_of(pages[1])
+    # The three pages read the board once.
+    assert board_params(transport) == [{"date": DATE, "market": "PTS"}]
+
+
+async def test_a_cursor_for_another_board_is_refused(board):
+    first = await board({"date": DATE, "market": "PTS"}, via=board_api({"PTS": full_slate()}))
+    cursor = CURSOR.search(closing(first)).group(1)
+
+    other = await board({"market": "REB", "cursor": cursor}, via=board_api({"PTS": full_slate()}))
+    assert other.is_error
+    assert text_of(other) == (
+        "This cursor pages the PTS board for 2026-10-29, not market REB; call again with only the cursor, or "
+        "without it to start over."
+    )
+    garbled = await board({"cursor": "not-a-cursor"})
+    assert garbled.is_error
+
+
+async def test_one_call_counts_once_against_the_limits_though_it_reads_the_board_twice(board):
+    limiter = RateLimiter(LimiterSettings(per_minute=1, per_day=100), clock=NOW.timestamp)
+    transport = board_api()
+    arguments = {"date": DATE, "market": "PTS", "game": "GSW @ LAL"}
+    first = await board(arguments, via=transport, limiter=limiter)
+    second = await board(arguments, via=transport, limiter=limiter)
+
+    assert not first.is_error
+    assert len(board_params(transport)) == 2
+    assert second.structured_content["limit_reached"]["window"] == "minute"
+
+
+# --- empty and errors --------------------------------------------------------
+
+
+async def test_an_empty_slate_says_so(board):
+    empty = {"date": DATE, "season": "2026-27", "games": [], "sources": [], "markets": []}
+    via = board_api({None: empty, "PTS": {**empty, "players_total": 0}})
+    index = await board({"date": DATE}, via=via)
+    pts = await board({"date": DATE, "market": "PTS"}, via=via)
+
+    assert lines_of(index) == ["The 2026-10-29 slate has 0 games; ask the user which date they mean."]
+    assert lines_of(pts) == [
+        "The 2026-10-29 slate has 0 games, so no PTS board; ask the user which date they mean."
+    ]
+    for result in (index, pts):
+        assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_an_unknown_market_returns_the_backends_400(board):
+    result = await board({"date": DATE, "market": "XYZ"})
+
+    assert result.is_error
+    assert text_of(result) == "CourtAI returned an error (400 invalid_input): Unknown market 'XYZ'."
