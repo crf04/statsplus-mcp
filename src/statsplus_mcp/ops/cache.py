@@ -28,6 +28,7 @@ caller is gated like an answer: a caller who did not read it is served it only o
 vouches for them. That is the Matchup, the `/players` list (optional authentication still refuses a
 waitlisted token) and a selected season's Slate; the default Slate is public. An answer built from
 shared payloads is held no longer than the first of them, so no answer outlives its TTL's data age.
+get_board's `/games/board` payloads (crf04/statsplus#373) are shared the same way, keyed on the whole query.
 """
 
 from __future__ import annotations
@@ -198,6 +199,18 @@ class SharedCache:
 
         key = ("/games/matchup", game_id, season)
         payload, fetched = await self._shared(key, lambda: api.matchup(game_id, season), date=date)
+        if not fetched:
+            await self._vouch(api)
+        return payload
+
+    async def board(
+        self, api: StatsPlusAPI, params: tuple[tuple[str, str], ...], *, date: str
+    ) -> dict[str, Any]:
+        """A `/games/board` payload (crf04/statsplus#373), held as long as an answer for `date` is, so get_board's
+        pages and every caller asking the same board within that time read it once. The backend builds it from
+        the query alone, never the caller."""
+
+        payload, fetched = await self._shared(("/games/board", params), lambda: api.board(params), date=date)
         if not fetched:
             await self._vouch(api)
         return payload

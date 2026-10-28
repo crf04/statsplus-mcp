@@ -199,6 +199,7 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
         "get_injury_scenarios",
         "get_rotation",
         "get_season_stats",
+        "get_board",
         "save_target",
         "save_filter_set",
         "publish_report",

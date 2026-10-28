@@ -1,4 +1,4 @@
-"""Builds the StatsPlus `MCPServer`: ten read tools, the create-only `save_target` and
+"""Builds the StatsPlus `MCPServer`: eleven read tools, the create-only `save_target` and
 `save_filter_set` (crf04/statsplus#255) and `publish_report` (crf04/statsplus#342), and the vocabulary
 resource.
 
@@ -9,8 +9,9 @@ SDK traps from crf04/statsplus#79:
   crf04/statsplus-mcp#2; get_targets and backtest_draft_target,
   crf04/statsplus#154; get_on_off, crf04/statsplus#229), before the `MCPServer(...)`
   call. `get_rotation` (crf04/statsplus#223) has a card for one game only (crf04/statsplus#233): its
-  player and team views stay text-only. `get_injury_scenarios` and `get_season_stats`
-  (crf04/statsplus#277) have no card and are added to the built server instead.
+  player and team views stay text-only. `get_injury_scenarios`, `get_season_stats`
+  (crf04/statsplus#277) and `get_board` (crf04/statsplus#373) have no card and are added to the built
+  server instead.
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
 """
@@ -55,6 +56,7 @@ from statsplus_mcp.resolve import valid_date
 from statsplus_mcp.results import ToolOutput, error_result, to_result
 from statsplus_mcp.tools import (
     backtest,
+    board,
     game_logs,
     injuries,
     injury_scenarios,
@@ -84,7 +86,9 @@ _INSTRUCTIONS = (
     "for games a player missed, query_game_logs `without`; for who benefits if a player on the day's injury "
     'report sits, get_injury_scenarios. For how a player did over a whole past season ("how did X do in 2023-24", '
     "2024-25, the last two seasons), call get_season_stats once per season; the current season's averages stay "
-    "with query_game_logs. "
+    "with query_game_logs. For every posted line in one market across a slate (a board scan: which "
+    "players each provider and sportsbook posts, at what line and price, and where sources post different "
+    "lines), call get_board once per market and page with its cursor, never get_matchup per player. "
     "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
     "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
     "mean. Limits come back as data: say them in the same sentence as the number. "
@@ -96,7 +100,7 @@ _INSTRUCTIONS = (
     "plays and sits branches: lead with the flagged spots grouped by game, give both shifts with their "
     "samples and season spans and 'beat X of N' against today's line, and state every limit in the same "
     "sentence as its number; facts about past games only, never that a player will go over. "
-    "get_matchup (with a player) and query_game_logs (for a posted line) list every provider's line with its "
+    "get_matchup (with a player), query_game_logs (for a posted line) and get_board list every provider's line with its "
     "Over and Under price and every sportsbook's line and prices; quote a price as posted, in American odds "
     "with its provider or book (a provider with no per-pick price, such as PrizePicks, has only its line), "
     "and never turn it into an implied probability, a 'value' or an 'edge', or relate it to a Matchup Score. "
@@ -1071,6 +1075,71 @@ def build_server(
             ctx, None, tool="get_season_stats", arguments={"player": player, "season": season}, work=work
         )
 
+    async def get_board(
+        ctx: Context,
+        date: DateArg = None,
+        market: Annotated[
+            str | None,
+            Field(
+                description="One market, e.g. 'PTS', 'REB', 'FG3A' or 'PRA'. Omit for the day's market index."
+            ),
+        ] = None,
+        game: Annotated[
+            str | None,
+            Field(description="Only this Slate game by its teams, e.g. 'GSW @ LAL' or 'Warriors at Lakers'."),
+        ] = None,
+        team: Annotated[
+            str | None, Field(description="Only this team's players, e.g. 'LAL' or 'Lakers'.")
+        ] = None,
+        sources: Annotated[
+            list[str] | None,
+            Field(
+                description="Only these sources' columns, e.g. ['Dabble', 'DraftKings']. Omit for every source."
+            ),
+        ] = None,
+        only: Annotated[
+            board.Only | None,
+            Field(
+                description="'disagreements' keeps only players whose sources post different lines; omit for all."
+            ),
+        ] = None,
+        cursor: Annotated[
+            str | None, Field(description="The cursor the previous page returned; omit for the first page.")
+        ] = None,
+    ) -> CallToolResult:
+        # The /games/board payload is shared (`cache.board`), so a scan's pages read it once; the answer is built
+        # per call, so each source's age is the call's own.
+        async def work() -> ToolOutput:
+            resolved_api = await api()
+            return await board.run(
+                lambda params: cache.board(resolved_api, tuple(params), date=dict(params)["date"]),
+                date,
+                eastern_today(clock),
+                market=market,
+                game=game,
+                team=team,
+                sources=sources,
+                only=only,
+                cursor=cursor,
+                now=datetime.fromtimestamp(clock(), tz=UTC),
+            )
+
+        return await call(
+            ctx,
+            date,
+            tool="get_board",
+            arguments={
+                "date": date,
+                "market": market,
+                "game": game,
+                "team": team,
+                "sources": sources,
+                "only": only,
+                "cursor": cursor,
+            },
+            work=work,
+        )
+
     async def get_injuries_output(*, date, team) -> ToolOutput:
         return await injuries.run(await api(), date or eastern_today(clock), team)
 
@@ -1284,6 +1353,13 @@ def build_server(
         description=season_stats.DESCRIPTION,
         annotations=READ_ONLY,
     )(get_season_stats)
+
+    server.tool(
+        name="get_board",
+        title="Posted-lines board",
+        description=board.DESCRIPTION,
+        annotations=READ_ONLY,
+    )(get_board)
 
     # The three creates have no card either; the only tools that are not read-only (crf04/statsplus#255,
     # crf04/statsplus#342).

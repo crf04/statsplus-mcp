@@ -9,7 +9,7 @@ Draft Target and writes nothing (crf04/statsplus#103), the two creates `/user/ta
 calls were rerun (`publish_report`, crf04/statsplus#342); nothing edits or deletes any of them. The two saved-Target Backtest reads
 (`/user/targets/backtests` and `/user/targets/<id>/backtest`) serve `get_targets` (crf04/statsplus#154).
 `/games/rotation` serves `get_rotation` (crf04/statsplus#223) and `/players/season_stats` serves
-`get_season_stats` (crf04/statsplus#277). A fifth POST, `/usage/mcp-tool-calls`, reports
+`get_season_stats` (crf04/statsplus#277), and `/games/board` serves `get_board` (crf04/statsplus#373). A fifth POST, `/usage/mcp-tool-calls`, reports
 one usage event per tool call (crf04/statsplus#261); it is best-effort and goes through `post_usage_event`
 only. Every request carries `X-CourtAI-Client: mcp`, so the backend counts it as MCP, not web, traffic.
 """
@@ -38,6 +38,7 @@ ALLOWED_ENDPOINTS = frozenset(
         ("GET", "/games/matchup"),
         ("GET", "/games/game_logs"),
         ("GET", "/games/rotation"),
+        ("GET", "/games/board"),
         ("GET", "/matchups/unscheduled"),
         ("GET", "/players"),
         ("GET", "/players/season_stats"),
@@ -66,6 +67,7 @@ GATED_ENDPOINTS = frozenset(
         ("GET", "/games/matchup"),
         ("GET", "/games/game_logs"),
         ("GET", "/games/rotation"),
+        ("GET", "/games/board"),
         ("GET", "/matchups/unscheduled"),
         ("GET", "/players/season_stats"),
         ("GET", "/user/targets/resolve"),
@@ -314,6 +316,11 @@ class StatsPlusAPI:
 
     async def rotation(self, params: Params) -> dict[str, Any]:
         return await self.get("/games/rotation", params)
+
+    async def board(self, params: Params) -> dict[str, Any]:
+        """Every posted line for one market across a Slate, or the Slate's market index (crf04/statsplus#373)."""
+
+        return await self.get("/games/board", params)
 
     async def players(self) -> list[str]:
         return await self.get("/players")
