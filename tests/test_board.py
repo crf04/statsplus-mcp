@@ -7,6 +7,7 @@ missing; Polymarket posts no PTS line, so it gets no column. The clock is 23:00 
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 from datetime import UTC, datetime
@@ -321,9 +322,9 @@ PROVIDERS = ("prizepicks", "underdog", "dabble", "polymarket", "kalshi", "novig"
 BOOKS = ("draftkings", "fanduel", "betmgm", "williamhill_us", "betrivers", "fanatics")
 
 
-def full_slate() -> dict[str, Any]:
-    """150 players in 10 games, every provider and book posting; every third player's Dabble line is a point
-    higher, so sources post different lines for players 3, 6, 9, ..."""
+def full_slate(differs: int | None = 3) -> dict[str, Any]:
+    """150 players in 10 games, every provider and book posting; every `differs`th player's Dabble line is a
+    point higher, so sources post different lines for players 3, 6, 9, ... (None: every source agrees)."""
 
     games, number = [], 0
     for index, (label, count) in enumerate(GAMES):
@@ -337,7 +338,10 @@ def full_slate() -> dict[str, Any]:
                     "name": f"Player {number:03d}",
                     "team": label.split(" @ ")[slot % 2],
                     "injury_status": None,
-                    "lines": {p: line + (1 if p == "dabble" and number % 3 == 0 else 0) for p in PROVIDERS},
+                    "lines": {
+                        p: line + (1 if p == "dabble" and differs and number % differs == 0 else 0)
+                        for p in PROVIDERS
+                    },
                     "line_prices": {p: {"over": -122, "under": +102} for p in PROVIDERS if p != "prizepicks"},
                     "book_lines": {
                         "as_of": "2026-10-29T22:59:00Z",
@@ -580,3 +584,184 @@ async def test_a_sources_filter_narrows_the_index_and_says_which_sources_it_show
         "Data as of: Dabble retrieved under 1 hour ago.",
     ]
     assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+# --- a cursor pages one board: refreshes, eviction, explicit filters, forged cursors -----------------------
+
+RESTART = (
+    "The PTS board for 2026-10-29 changed since this cursor's first page (lines or players were refreshed), so "
+    "its next page could skip or repeat players; call get_board again without `cursor` to start over."
+)
+INVALID_CURSOR = (
+    "`cursor` is not one get_board returned; call get_board again without `cursor` to start over."
+)
+
+
+def without_first_player(body: dict[str, Any]) -> dict[str, Any]:
+    body["games"][0]["players"].pop(0)
+    return body
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = NOW.timestamp()
+
+    def __call__(self) -> float:
+        return self.now
+
+
+async def page_one(call, transport, clock, cache, arguments=None):
+    result = await call(
+        "get_board", arguments or {"date": DATE, "market": "PTS"}, via=transport, clock=clock, cache=cache
+    )
+    assert not result.is_error, text_of(result)
+    return CURSOR.search(closing(result)).group(1)
+
+
+async def test_pages_after_a_refresh_read_the_held_board_so_no_player_is_skipped_or_repeated(call):
+    bodies = {"PTS": full_slate()}
+    transport, clock = board_api(bodies), Clock()
+    cache = SharedCache(clock=clock)
+    first = await call("get_board", {"date": DATE, "market": "PTS"}, via=transport, clock=clock, cache=cache)
+    bodies["PTS"] = without_first_player(full_slate())
+    clock.now += 240  # the shared payload (60 s) has expired; the held board (300 s after a page) has not
+    seen, result = names(first), first
+    while found := CURSOR.search(closing(result)):
+        result = await call("get_board", {"cursor": found.group(1)}, via=transport, clock=clock, cache=cache)
+        assert not result.is_error, text_of(result)
+        seen += names(result)
+
+    assert seen == [f"Player {n:03d}" for n in range(1, 151)]
+    assert len(board_params(transport)) == 1
+
+
+async def test_a_refresh_after_the_hold_lapses_asks_to_start_over(call):
+    bodies = {"PTS": full_slate()}
+    transport, clock = board_api(bodies), Clock()
+    cache = SharedCache(clock=clock)
+    cursor = await page_one(call, transport, clock, cache)
+    bodies["PTS"] = without_first_player(full_slate())
+    clock.now += 301
+
+    result = await call("get_board", {"cursor": cursor}, via=transport, clock=clock, cache=cache)
+
+    assert result.is_error
+    assert text_of(result) == RESTART
+
+
+async def test_an_evicted_board_that_changed_asks_to_start_over(call, monkeypatch):
+    monkeypatch.setattr("statsplus_mcp.ops.cache.MAX_BOARD_SNAPSHOTS", 1)
+    bodies = {"PTS": full_slate()}
+    transport, clock = board_api(bodies), Clock()
+    cache = SharedCache(clock=clock)
+    cursor = await page_one(call, transport, clock, cache)
+    await page_one(call, transport, clock, cache, {"date": DATE, "market": "PTS", "sources": ["Dabble"]})
+    bodies["PTS"] = without_first_player(full_slate())
+    clock.now += 61
+
+    result = await call("get_board", {"cursor": cursor}, via=transport, clock=clock, cache=cache)
+
+    assert result.is_error
+    assert text_of(result) == RESTART
+
+
+async def test_an_unchanged_board_pages_on_after_its_hold_lapses(call):
+    transport, clock = board_api({"PTS": full_slate()}), Clock()
+    cache = SharedCache(clock=clock)
+    cursor = await page_one(call, transport, clock, cache)
+    clock.now += 301
+
+    result = await call("get_board", {"cursor": cursor}, via=transport, clock=clock, cache=cache)
+
+    assert not result.is_error, text_of(result)
+    assert names(result)[0] == "Player 061"
+    assert len(board_params(transport)) == 2
+
+
+async def test_an_explicit_only_the_cursor_does_not_page_is_refused(board):
+    transport = board_api({"PTS": full_slate(differs=1)})
+    cache = SharedCache(clock=NOW.timestamp)
+    first = await board({"date": DATE, "market": "PTS", "only": "disagreements"}, via=transport, cache=cache)
+    cursor = CURSOR.search(closing(first)).group(1)
+
+    everyone = await board({"cursor": cursor, "only": "all"}, via=transport, cache=cache)
+    assert everyone.is_error
+    assert text_of(everyone) == (
+        "This cursor pages the PTS board for 2026-10-29, not only=all; call again with only the cursor, or "
+        "without it to start over."
+    )
+    for arguments in ({"cursor": cursor}, {"cursor": cursor, "only": "disagreements"}):
+        result = await board(arguments, via=transport, cache=cache)
+        assert not result.is_error, text_of(result)
+        assert names(result)[0] == "Player 061"
+
+
+async def test_no_disagreements_says_every_player_agrees_and_still_closes_with_the_counts(board):
+    result = await board(
+        {"date": DATE, "market": "PTS", "only": "disagreements"}, via=board_api({"PTS": full_slate(None)})
+    )
+
+    assert lines_of(result)[:2] + lines_of(result)[3:6] == [
+        "PTS board for 2026-10-29: 0 players in 10 games. Prices are American odds as posted.",
+        "Filters: only players whose sources post different lines (150 players whose sources post the same line "
+        "left out).",
+        "No player's sources post different PTS lines for these games and filters; each player with a PTS line "
+        "(150 in all) has the same line from every source posting it.",
+        "",
+        "Shown: 0 of 0 players. Omitted: 0 players. ≠ on 0 of the 0 shown. Last page: no cursor.",
+    ]
+    assert result.structured_content["left_out"] == 150
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+def recoded(cursor: str, field: int, value: Any) -> str:
+    raw = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+    if field >= 0:
+        raw[field] = value
+    return base64.urlsafe_b64encode(json.dumps(raw).encode()).decode().rstrip("=")
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        (0, 1),  # an older cursor version
+        (1, "2026-1-29"),  # date
+        (1, 20261029),
+        (2, ""),  # market
+        (2, "pts"),
+        (2, 7),
+        (3, 123),  # game
+        (4, "XYZ"),  # team
+        (4, 3),
+        (5, [123]),  # sources
+        (5, ["espnbet"]),
+        (5, ["dabble", "dabble"]),
+        (5, "dabble"),
+        (6, "some"),  # only
+        (7, True),  # offset
+        (7, -60),
+        (7, "60"),
+        (8, None),  # snapshot
+        (8, "abc"),
+        (8, "Z" * 16),
+    ],
+)
+async def test_a_cursor_with_any_field_get_board_never_writes_is_refused(board, field, value):
+    transport = board_api({"PTS": full_slate()})
+    cache = SharedCache(clock=NOW.timestamp)
+    first = await board({"date": DATE, "market": "PTS"}, via=transport, cache=cache)
+    cursor = CURSOR.search(closing(first)).group(1)
+    assert not (await board({"cursor": recoded(cursor, -1, None)}, via=transport, cache=cache)).is_error
+
+    result = await board({"cursor": recoded(cursor, field, value)}, via=transport, cache=cache)
+
+    assert result.is_error
+    assert text_of(result) == INVALID_CURSOR
+
+
+@pytest.mark.parametrize("raw", ["not-a-cursor", "e30", "WzEsMl0"])  # garbage, {}, [1,2]
+async def test_a_cursor_that_is_not_a_board_list_is_refused(board, raw):
+    result = await board({"cursor": raw})
+
+    assert result.is_error
+    assert text_of(result) == INVALID_CURSOR

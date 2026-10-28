@@ -29,6 +29,8 @@ vouches for them. That is the Matchup, the `/players` list (optional authenticat
 waitlisted token) and a selected season's Slate; the default Slate is public. An answer built from
 shared payloads is held no longer than the first of them, so no answer outlives its TTL's data age.
 get_board's `/games/board` payloads (crf04/statsplus#373) are shared the same way, keyed on the whole query.
+A board a cursor pages is also held by its fingerprint for BOARD_SNAPSHOT_SECONDS after each page, so the next
+page reads the very rows the last one did, however the shared payload has refreshed meanwhile.
 """
 
 from __future__ import annotations
@@ -59,6 +61,8 @@ DEFAULT_MAX_ENTRIES = 500  # generous for a Slate's ~15 games x (team + per-play
 # games and Slates read that hour.
 MAX_SHARED_READS = 40
 MAX_GAME_IDS = 2000
+BOARD_SNAPSHOT_SECONDS = 300.0
+MAX_BOARD_SNAPSHOTS = 20  # a full Slate's PTS board is about 150 players
 
 # When the first shared payload this tool call read expires. A one-element list for the same reason
 # as `access._AUTHORIZED`: the early Matchup read runs in a child task.
@@ -130,6 +134,7 @@ class SharedCache:
         self._payloads: OrderedDict[CacheKey, _Entry] = OrderedDict()
         self._fetches: dict[CacheKey, asyncio.Future[None]] = {}
         self._game_ids: OrderedDict[CacheKey, str] = OrderedDict()
+        self._board_snapshots: OrderedDict[CacheKey, _Entry] = OrderedDict()
         self._lock = threading.Lock()
         self.access = AccessMemo(clock=clock)
 
@@ -214,6 +219,27 @@ class SharedCache:
         if not fetched:
             await self._vouch(api)
         return payload
+
+    async def held_board(
+        self, api: StatsPlusAPI, params: tuple[tuple[str, str], ...], fingerprint: str
+    ) -> dict[str, Any] | None:
+        """The `/games/board` payload a cursor's pages read, while it is still held under its fingerprint."""
+
+        entry = self._get(self._board_snapshots, (params, fingerprint))
+        if entry is None:
+            return None
+        await self._vouch(api)
+        return entry.output
+
+    def hold_board(
+        self, params: tuple[tuple[str, str], ...], fingerprint: str, payload: dict[str, Any]
+    ) -> None:
+        with self._lock:
+            key = (params, fingerprint)
+            self._board_snapshots[key] = _Entry(payload, self._clock() + BOARD_SNAPSHOT_SECONDS)
+            self._board_snapshots.move_to_end(key)
+            while len(self._board_snapshots) > MAX_BOARD_SNAPSHOTS:
+                self._board_snapshots.popitem(last=False)
 
     async def _vouch(self, api: StatsPlusAPI) -> None:
         """Serve another call's read only to a caller the backend would have served it to."""

@@ -5,23 +5,25 @@ The backend's `/api/games/board` returns each game's players with that market's 
 per source posting the market, and pages the players. The pivoted table was the measured winner in the #373
 eval (as accurate as compact JSON at half its tokens). A price is a posted fact, quoted as American odds with
 its source: never an implied probability, a value, an edge, a consensus line or a median. Game and player ids
-never reach a result; the cursor carries the game's label, not its id.
+never reach a result; the cursor carries the game's label, not its id, and the fingerprint of the board its
+first page read, so a later page is that board's or a refusal, never a page of a board that has since changed.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from statsplus_mcp.api import Params
 from statsplus_mcp.provenance import merged
-from statsplus_mcp.resolve import normalize, resolve_game, resolve_team
+from statsplus_mcp.resolve import normalize, resolve_game, resolve_team, valid_date
 from statsplus_mcp.results import ToolOutput, read_from
 from statsplus_mcp.tools.line_prices import (
     BOOK_NAMES,
@@ -64,9 +66,21 @@ LEGEND = (
     "Each cell: line over/under; — = no line, or no price on that side; a line alone = no per-pick price; "
     "≠ before a name = sources post different lines."
 )
-CURSOR_VERSION = 1
+CURSOR_VERSION = 2
+FINGERPRINT_LENGTH = 16
+RESTART = "call get_board again without `cursor` to start over."
+INVALID_CURSOR = f"`cursor` is not one get_board returned; {RESTART}"
 
 Read = Callable[[Params], Awaitable[dict[str, Any]]]
+
+
+@dataclass(frozen=True)
+class Reads:
+    """The `/games/board` read, and the boards a cursor pages, held by fingerprint for a few minutes."""
+
+    read: Read
+    held: Callable[[Params, str], Awaitable[dict[str, Any] | None]]
+    hold: Callable[[Params, str, dict[str, Any]], None]
 
 
 @dataclass(frozen=True)
@@ -80,6 +94,7 @@ class Board:
     sources: tuple[str, ...] = ()  # backend source keys
     only: Only = "all"
     offset: int = 0
+    snapshot: str | None = None  # the fingerprint of the board the first page read
 
 
 def encode_cursor(board: Board) -> str:
@@ -93,6 +108,7 @@ def encode_cursor(board: Board) -> str:
             list(board.sources),
             board.only,
             board.offset,
+            board.snapshot,
         ],
         separators=(",", ":"),
     )
@@ -100,20 +116,48 @@ def encode_cursor(board: Board) -> str:
 
 
 def decode_cursor(cursor: str) -> Board | None:
+    """The board a cursor pages, or None for anything get_board did not return: every field is checked."""
+
     try:
         raw = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
-        version, date, market, game, team, sources, only, offset = raw
-        if version != CURSOR_VERSION or only not in ("all", "disagreements") or not isinstance(offset, int):
-            return None
-        if offset < 0:
-            return None
-        return Board(date, market, game, team, tuple(sources), only, offset)
-    except (ValueError, TypeError, binascii.Error):
+    except (ValueError, binascii.Error):
         return None
+    if not isinstance(raw, list) or len(raw) != 9:
+        return None
+    version, date, market, game, team, sources, only, offset, snapshot = raw
+    valid = (
+        version == CURSOR_VERSION
+        and isinstance(date, str)
+        and valid_date(date)
+        and isinstance(market, str)
+        and market != ""
+        and market == market.strip().upper()
+        and (game is None or (isinstance(game, str) and game != ""))
+        and (team is None or (isinstance(team, str) and resolve_team(team) == team))
+        and isinstance(sources, list)
+        and all(isinstance(s, str) and s in SOURCE_NAMES for s in sources)
+        and len(set(sources)) == len(sources)
+        and only in ("all", "disagreements")
+        and type(offset) is int
+        and offset > 0
+        and isinstance(snapshot, str)
+        and len(snapshot) == FINGERPRINT_LENGTH
+        and all(c in "0123456789abcdef" for c in snapshot)
+    )
+    if not valid:
+        return None
+    return Board(date, market, game, team, tuple(sources), only, offset, snapshot)
+
+
+def fingerprint(body: dict[str, Any]) -> str:
+    """The identity of one `/games/board` read: its games' rows and each source's status and retrieval time."""
+
+    raw = json.dumps([body.get("games"), body.get("sources")], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode()).hexdigest()[:FINGERPRINT_LENGTH]
 
 
 async def run(
-    read: Read,
+    reads: Reads,
     date: str | None,
     today: str,
     *,
@@ -121,18 +165,18 @@ async def run(
     game: str | None,
     team: str | None,
     sources: list[str] | None,
-    only: Only,
+    only: Only | None,
     cursor: str | None,
     now: datetime,
 ) -> ToolOutput:
-    asked = _asked(date or today, market, team, sources, only)
+    asked = _asked(date or today, market, team, sources, only or "all")
     if isinstance(asked, ToolOutput):
         return asked
     if cursor:
         held = decode_cursor(cursor)
         if held is None:
-            return _invalid("`cursor` is not one get_board returned; call again without it to start over.")
-        clash = _clash(asked, held, date, game)
+            return _invalid(INVALID_CURSOR)
+        clash = _clash(asked, held, date, game, only)
         if clash:
             return _invalid(
                 f"This cursor pages the {held.market} board for {held.date}, not {clash}; call again with only "
@@ -142,8 +186,10 @@ async def run(
     elif game:
         asked = Board(asked.date, asked.market, game, asked.team, asked.sources, asked.only)
     if not asked.market:
-        return await _index(read, asked, filtered=bool(game or team or only != "all"), now=now)
-    return await _market(read, asked, now)
+        return await _index(
+            reads.read, asked, filtered=bool(game or team or only == "disagreements"), now=now
+        )
+    return await _market(reads, asked, now)
 
 
 def _asked(
@@ -169,8 +215,9 @@ def _asked(
     )
 
 
-def _clash(asked: Board, held: Board, date: str | None, game: str | None) -> str | None:
-    """The first argument the call states that the cursor's board does not have."""
+def _clash(asked: Board, held: Board, date: str | None, game: str | None, only: Only | None) -> str | None:
+    """The first argument the call states that the cursor's board does not have; an omitted `only` is no claim,
+    an explicit `only="all"` is."""
 
     for name, given, kept in (
         ("date", date, held.date),
@@ -180,8 +227,8 @@ def _clash(asked: Board, held: Board, date: str | None, game: str | None) -> str
     ):
         if given and given != kept:
             return f"{name} {given if isinstance(given, str) else ', '.join(given)}"
-    if asked.only != "all" and asked.only != held.only:
-        return f"only={asked.only}"
+    if only is not None and only != held.only:
+        return f"only={only}"
     if game and game != held.game:
         return f"game {game}"
     return None
@@ -227,20 +274,27 @@ async def _index(read: Read, board: Board, *, filtered: bool, now: datetime) -> 
     return _finish(body, ToolOutput(data, lines, reading=READING))
 
 
-async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
+async def _market(reads: Reads, board: Board, now: datetime) -> ToolOutput:
     params: list[tuple[str, str]] = [("date", board.date), ("market", board.market)]
     if board.game:
-        index = await read([("date", board.date)])
+        index = await reads.read([("date", board.date)])
         found = _game_id(board.game, index)
         if isinstance(found, list):
             return _no_such_game(board.game, index.get("date") or board.date, found, index)
-        board = Board(board.date, board.market, found[1], board.team, board.sources, board.only, board.offset)
+        board = replace(board, game=found[1])
         params.append(("game", found[0]))
     if board.team:
         params.append(("team", board.team))
     if board.sources:
         params.append(("sources", ",".join(board.sources)))
-    body = await read(params)
+    body = await reads.held(params, board.snapshot) if board.snapshot else None
+    if body is None:
+        body = await reads.read(params)
+        if board.snapshot and fingerprint(body) != board.snapshot:
+            return _invalid(
+                f"The {board.market} board for {board.date} changed since this cursor's first page (lines or "
+                f"players were refreshed), so its next page could skip or repeat players; {RESTART}"
+            )
     day = body.get("date") or board.date
     games = body.get("games") or []
     if not games:
@@ -261,7 +315,15 @@ async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
     if board.only == "disagreements":
         data["left_out"] = agreed
     if not rows:
-        header.append(f"No source posts a {board.market} line for these games and filters.")
+        if agreed:
+            header.append(
+                f"No player's sources post different {board.market} lines for these games and filters; each player "
+                f"with a {board.market} line ({agreed} in all) has the same line from every source posting it."
+            )
+        else:
+            header.append(f"No source posts a {board.market} line for these games and filters.")
+        data |= {"shown": 0, "omitted": 0, "disagreements": 0, "cursor": None}
+        header += ["", _closing(0, 0, 0, [], 0, None)]
         return _finish(body, ToolOutput(data, header, reading=READING))
     if board.offset >= len(rows):
         return _invalid(
@@ -283,8 +345,11 @@ async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
             previous = game
         lines.append(_table_row(row, order))
     end = board.offset + len(page)
-    following = Board(board.date, board.market, board.game, board.team, board.sources, board.only, end)
-    next_cursor = encode_cursor(following) if end < len(rows) else None
+    next_cursor = None
+    if end < len(rows):
+        snapshot = board.snapshot or fingerprint(body)
+        reads.hold(params, snapshot, body)
+        next_cursor = encode_cursor(replace(board, offset=end, snapshot=snapshot))
     later = list(dict.fromkeys(game["label"] for game, _ in rows[end:]))
     disagreements = sum(row.differs for _, row in page)
     data |= {"shown": len(page), "omitted": len(rows) - len(page), "disagreements": disagreements}
@@ -470,10 +535,8 @@ def _closing(
     else:
         omitted = "Omitted: 0 players."
     page = f'Next page: cursor "{cursor}".' if cursor else "Last page: no cursor."
-    return (
-        f"Shown: {shown} of {total} players (players {offset + 1}-{offset + shown}). {omitted} "
-        f"≠ on {disagreements} of the {shown} shown. {page}"
-    )
+    span = f" (players {offset + 1}-{offset + shown})" if shown else ""
+    return f"Shown: {shown} of {total} players{span}. {omitted} ≠ on {disagreements} of the {shown} shown. {page}"
 
 
 def _finish(body: dict[str, Any], output: ToolOutput) -> ToolOutput:

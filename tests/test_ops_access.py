@@ -617,3 +617,24 @@ async def test_a_board_read_vouches_for_its_caller_so_their_next_page_is_not_pro
     assert not first.is_error and not again.is_error
     assert backend.paths().count("/api/games/board") == 1  # the second call was a cache hit
     assert PROBE_PATH not in backend.paths()  # A's own /games/board read vouched for A
+
+
+async def test_a_waitlisted_caller_is_not_served_a_board_or_a_held_page_another_caller_warmed():
+    from test_board import CURSOR, closing, full_slate
+
+    backend = Backend()
+    bodies = {None: load("board-2026-10-29.json"), "PTS": full_slate()}
+    backend.transport.overrides["/games/board"] = lambda request: (
+        gate(request) or httpx.Response(200, json=bodies[request.url.params.get("market")])
+    )
+    index = await backend.call("user-a", "get_board", {"date": "2026-10-29"})
+    first = await backend.call("user-a", "get_board", {"date": "2026-10-29", "market": "PTS"})
+    assert not index.is_error and not first.is_error
+    cursor = CURSOR.search(closing(first)).group(1)
+    reads = backend.paths().count("/api/games/board")
+
+    for arguments in ({"date": "2026-10-29"}, {"cursor": cursor}):
+        refused = await backend.call("user-b", "get_board", arguments)
+        assert refused.is_error
+        assert refused.content[0].text == WAIT_TEXT
+    assert backend.paths().count("/api/games/board") == reads  # nothing was fetched for B
