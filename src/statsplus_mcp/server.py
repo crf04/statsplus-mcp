@@ -1265,6 +1265,14 @@ def build_server(
                 "only when the user asks to share it publicly. Default: unlisted."
             ),
         ] = False,
+        notes: Annotated[
+            str | None,
+            Field(
+                description="The user's own notes, exactly as they wrote them, shown on the page as 'Notes "
+                "from' the author. Never draft, rewrite or summarise them; leave this out when the user "
+                "gives none. Plain text, at most 2,000 characters, no links."
+            ),
+        ] = None,
     ) -> CallToolResult:
         # A write, per-user and uncached: every card call is rerun as this caller, each on the daily limit.
         async def work() -> ToolOutput:
@@ -1275,6 +1283,7 @@ def build_server(
                 calls=calls,
                 show_author=show_author,
                 listed=listed,
+                notes=notes,
                 prepare=prepare_rerun,
                 charge_day=lambda count: limiter.charge_day(uid, count),
                 card_of=card_of,
@@ -1289,7 +1298,7 @@ def build_server(
             tool="publish_report",
             limited=reports.limit_refusal,  # its own refusal shape, {published: false, limits}
             # Counts only, never the text.
-            arguments=reports.log_arguments(report, calls, show_author, listed),
+            arguments=reports.log_arguments(report, calls, show_author, listed, notes),
             work=work,
         )
 
