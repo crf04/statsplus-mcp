@@ -70,8 +70,9 @@ from statsplus_mcp.vocabulary import (
 )
 
 Market = Literal[
-    "PTS", "REB", "AST", "3PM", "PRA", "PA", "PR", "RA", "FGA", "FG2A", "FG3A", "STL", "BLK", "STKS", "TOV"
-]
+    "PTS", "REB", "AST", "3PM", "PRA", "PA", "PR", "RA", "FGA", "FGM", "FG2A", "FG2M", "FG3A", "FTA", "FTM",
+    "STL", "BLK", "STKS", "TOV",
+]  # fmt: skip
 
 _DESCRIPTION = (
     "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', and pass the Slate "

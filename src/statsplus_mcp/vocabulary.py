@@ -292,7 +292,7 @@ QUALIFIER_SLICES: dict[str, tuple[str, ...]] = {
 # A Backtest's stat columns: a copy of the coordination repository's
 # docs/contracts/target-stat-catalogue.json, in its order.
 StatColumn = Literal[
-    "PTS", "REB", "AST", "3PM", "FG2A", "3PA", "FGM", "FGA", "FTM", "FTA", "STL", "BLK", "TOV", "OREB",
+    "PTS", "REB", "AST", "3PM", "FG2A", "FG2M", "3PA", "FGM", "FGA", "FTM", "FTA", "STL", "BLK", "TOV", "OREB",
     "DREB", "PF", "MIN", "PA", "PR", "RA", "PRA", "SB", "PTS/36", "REB/36", "AST/36", "3PM/36",
     "FG2A/36", "3PA/36", "FGA/36", "FTA/36", "STL/36", "BLK/36", "TOV/36", "PRA/36", "PR/36", "PA/36",
     "FG%", "3P%", "TS%", "PTS/FGA",
