@@ -70,6 +70,7 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "omitted": (r"\bOmitted: {v} players?\b",),
     "disagreements": (r"≠ on {v} of the \d+ shown\b",),
     "left_out": (r"(?<![\d.]){v} players? whose sources post the same line\b",),
+    "book_only_unnamed": (r"(?<![\d.]){v} players? with (?:a )?sportsbook lines? (?:isn't|aren't) shown\b",),
 }
 
 

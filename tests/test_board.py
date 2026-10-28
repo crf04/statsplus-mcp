@@ -772,7 +772,8 @@ async def test_no_disagreements_says_every_player_agrees_and_still_closes_with_t
 
 
 def recoded(cursor: str, field: int | tuple[int, int], value: Any) -> str:
-    """The cursor with one field, or one part of its last row's key (`(7, part)`), replaced."""
+    """The cursor with one field, or one part of its recorded game order or last row's key (`(7, i)`, `(8, part)`),
+    replaced."""
 
     raw = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
     if isinstance(field, tuple):
@@ -799,16 +800,26 @@ def recoded(cursor: str, field: int | tuple[int, int], value: Any) -> str:
         (5, ["dabble", "dabble"]),
         (5, "dabble"),
         (6, "some"),  # only
-        (7, None),  # the last row's key
-        (7, 60),
-        (7, ["2026-10-29T23:00:00Z", "DAL @ DEN", "DAL", "Player 060"]),
-        ((7, 0), None),  # its tip
-        ((7, 1), 7),  # its game label
-        ((7, 2), None),  # its team
-        ((7, 3), 60),  # its player name
-        ((7, 4), "1600060"),  # its player id
-        ((7, 4), True),
-        ((7, 4), 1600060.0),
+        (7, None),  # the recorded game order
+        (7, []),
+        (7, "0022600200"),
+        (7, ["0022600200"] * 10),
+        (7, [f"00226002{i:02d}" for i in range(31)]),
+        ((7, 3), 22600203),  # one recorded game id
+        ((7, 3), ""),
+        (8, None),  # the last row's key
+        (8, 60),
+        (8, [3, "DAL", "Player 060"]),
+        (8, ["2026-10-29T23:00:00Z", "DAL @ DEN", "DAL", "Player 060", 1600060]),  # a version-3 key
+        ((8, 0), 10),  # its game's place, past the recorded order
+        ((8, 0), -1),
+        ((8, 0), "3"),
+        ((8, 0), True),
+        ((8, 1), None),  # its team
+        ((8, 2), 60),  # its player name
+        ((8, 3), "1600060"),  # its player id
+        ((8, 3), True),
+        ((8, 3), 1600060.0),
     ],
 )
 async def test_a_cursor_with_any_field_get_board_never_writes_is_refused(board, field, value):
@@ -829,3 +840,171 @@ async def test_a_cursor_that_is_not_a_board_list_is_refused(board, raw):
 
     assert result.is_error
     assert text_of(result) == INVALID_CURSOR
+
+
+# --- the game order is fixed at page 1: tip corrections, games gone or new between pages --------------------------
+
+
+def retimed(body: dict[str, Any], tips: dict[str, str]) -> dict[str, Any]:
+    for game in body["games"]:
+        game["tip"] = tips.get(game["label"], game["tip"])
+    return body
+
+
+def extra_game(index: int, label: str, tip: str, first: int) -> dict[str, Any]:
+    away, home = label.split(" @ ")
+    return {
+        "game_id": f"00226003{index:02d}",
+        "label": label,
+        "tip": tip,
+        "status": "scheduled",
+        "players": [player(first, away), player(first + 1, away), player(first + 2, home)],
+    }
+
+
+async def pages_of(board, bodies: dict[str | None, Any], refreshes: list) -> list:
+    """Page the PTS board to its end, applying `refreshes[i]` to the board before page i + 2."""
+
+    transport = board_api(bodies)
+    results = [await board({"date": DATE, "market": "PTS"}, via=transport)]
+    while found := CURSOR.search(closing(results[-1])):
+        refresh = refreshes[len(results) - 1] if len(results) - 1 < len(refreshes) else None
+        if refresh:
+            bodies["PTS"] = refresh(bodies["PTS"])
+        results.append(await board({"cursor": found.group(1)}, via=transport))
+    for result in results:
+        assert not result.is_error, text_of(result)
+        assert missing_from_text(result.structured_content, text_of(result)) == []
+    return results
+
+
+async def test_a_shown_game_moved_later_between_pages_is_not_shown_again(board):
+    # ATL @ BOS, all of it on page 1, is corrected to the last tip of the night.
+    later = lambda body: retimed(body, {"ATL @ BOS": "2026-10-30T02:30:00Z"})  # noqa: E731
+    pages = await pages_of(board, {"PTS": full_slate()}, [later])
+
+    assert [n for page in pages for n in names(page)] == [f"Player {n:03d}" for n in range(1, 151)]
+    assert [len(names(page)) for page in pages] == [60, 60, 30]
+    assert closing(pages[2]) == (
+        "Shown: 30 of 150 players (players 121-150). Omitted: 120 players (120 before this page). ≠ on 10 of the "
+        "30 shown. Last page: no cursor."
+    )
+
+
+async def test_an_unseen_game_moved_earlier_between_pages_is_still_shown(board):
+    # NOP @ NYK, the last game and unseen on page 1, is corrected to the first tip of the night.
+    earlier = lambda body: retimed(body, {"NOP @ NYK": "2026-10-29T22:00:00Z"})  # noqa: E731
+    pages = await pages_of(board, {"PTS": full_slate()}, [earlier, earlier])
+
+    assert [n for page in pages for n in names(page)] == [f"Player {n:03d}" for n in range(1, 151)]
+    assert [line for line in lines_of(pages[2]) if line.startswith("## ")] == [
+        "## MEM @ MIA (7:00 PM ET) continued",
+        "## MIL @ MIN (7:00 PM ET)",
+        "## NOP @ NYK (6:00 PM ET)",
+    ]
+
+
+async def test_a_game_gone_between_pages_is_skipped_and_the_rest_page_on(board):
+    def without_dal_den(body: dict[str, Any]) -> dict[str, Any]:
+        body["games"] = [g for g in body["games"] if g["label"] != "DAL @ DEN"]
+        return body
+
+    # Page 1 ended inside DAL @ DEN (Player 060); its last two players go with it.
+    pages = await pages_of(board, {"PTS": full_slate()}, [without_dal_den])
+
+    assert [n for page in pages for n in names(page)] == [
+        f"Player {n:03d}" for n in range(1, 151) if n not in (61, 62)
+    ]
+    assert lines_of(pages[1])[4] == "## DET @ GSW (7:00 PM ET)"
+    assert CURSOR.sub("", closing(pages[1])) == (
+        "Shown: 60 of 133 players (players 46-105). Omitted: 73 players (45 before this page; 28 on later pages, "
+        "in MIL @ MIN, NOP @ NYK). ≠ on 20 of the 60 shown. "
+    )
+
+
+async def test_games_new_since_page_one_follow_the_recorded_games_in_the_order_they_were_first_read(board):
+    def add_orl_phi(body: dict[str, Any]) -> dict[str, Any]:
+        body["games"].insert(0, extra_game(0, "ORL @ PHI", "2026-10-29T22:00:00Z", 201))
+        return body
+
+    def add_por_sac(body: dict[str, Any]) -> dict[str, Any]:
+        # POR @ SAC now tips first and ORL @ PHI last; ORL @ PHI was placed on page 2, so it keeps its place.
+        body = retimed(add_orl_phi(full_slate()), {"ORL @ PHI": "2026-10-30T03:00:00Z"})
+        body["games"].insert(0, extra_game(1, "POR @ SAC", "2026-10-29T21:00:00Z", 301))
+        return body
+
+    pages = await pages_of(board, {"PTS": full_slate()}, [add_orl_phi, add_por_sac])
+
+    assert [n for page in pages for n in names(page)] == [f"Player {n:03d}" for n in range(1, 151)] + [
+        "Player 201",
+        "Player 202",
+        "Player 203",
+        "Player 301",
+        "Player 302",
+        "Player 303",
+    ]
+    assert [line for line in lines_of(pages[2]) if line.startswith("## ")] == [
+        "## MEM @ MIA (7:00 PM ET) continued",
+        "## MIL @ MIN (7:00 PM ET)",
+        "## NOP @ NYK (7:00 PM ET)",
+        "## ORL @ PHI (11:00 PM ET)",
+        "## POR @ SAC (5:00 PM ET)",
+    ]
+
+
+async def test_a_fifteen_game_cursor_stays_small(board):
+    body = full_slate()
+    body["games"] += [
+        extra_game(i, f"T{i:02d} @ H{i:02d}", "2026-10-30T01:00:00Z", 400 + 3 * i) for i in range(5)
+    ]
+    first = await board({"date": DATE, "market": "PTS"}, via=board_api({"PTS": body}))
+
+    assert len(CURSOR.search(closing(first)).group(1)) < 400
+
+
+# --- players a sportsbook quotes whom the catalog cannot name -------------------------------------------------
+
+UNNAMED = " 3 players with sportsbook lines aren't shown because CourtAI's player catalog can't name them."
+
+
+async def test_the_market_closing_line_says_how_many_book_only_players_the_catalog_cannot_name(board):
+    body = load(BODIES["PTS"]) | {"omitted": {"book_only_unnamed": 3}}
+    result = await board({"date": DATE, "market": "PTS"}, via=board_api({"PTS": body}))
+
+    assert closing(result) == (
+        "Shown: 6 of 6 players (players 1-6). Omitted: 0 players. ≠ on 3 of the 6 shown. 3 players with "
+        "sportsbook lines aren't shown because CourtAI's player catalog can't name them. Last page: no cursor."
+    )
+    assert result.structured_content["book_only_unnamed"] == 3
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+    one = await board(
+        {"date": DATE, "market": "PTS"}, via=board_api({"PTS": body | {"omitted": {"book_only_unnamed": 1}}})
+    )
+    assert closing(one).endswith(
+        "≠ on 3 of the 6 shown. 1 player with a sportsbook line isn't shown because CourtAI's player catalog "
+        "can't name them. Last page: no cursor."
+    )
+    none = await board(
+        {"date": DATE, "market": "PTS"}, via=board_api({"PTS": body | {"omitted": {"book_only_unnamed": 0}}})
+    )
+    assert closing(none) == (
+        "Shown: 6 of 6 players (players 1-6). Omitted: 0 players. ≠ on 3 of the 6 shown. Last page: no cursor."
+    )
+    assert "book_only_unnamed" not in none.structured_content
+
+
+async def test_the_index_says_per_market_how_many_book_only_players_the_catalog_cannot_name(board):
+    body = load(BODIES[None])
+    body["markets"][0]["book_only_unnamed"] = 3
+    body["markets"][1]["book_only_unnamed"] = 0
+    result = await board({"date": DATE}, via=board_api({None: body}))
+
+    assert lines_of(result)[4:6] == [
+        "PTS: 6 players; PrizePicks, Underdog, Dabble, Novig, DraftKings, FanDuel. 3 players with sportsbook lines "
+        "aren't shown because CourtAI's player catalog can't name them.",
+        "FG3A: 3 players; PrizePicks, Underdog.",
+    ]
+    assert result.structured_content["markets"][0]["book_only_unnamed"] == 3
+    assert "book_only_unnamed" not in result.structured_content["markets"][1]
+    assert missing_from_text(result.structured_content, text_of(result)) == []

@@ -5,9 +5,9 @@ The backend's `/api/games/board` returns each game's players with that market's 
 per source posting the market, and pages the players. The pivoted table was the measured winner in the #373
 eval (as accurate as compact JSON at half its tokens). A price is a posted fact, quoted as American odds with
 its source: never an implied probability, a value, an edge, a consensus line or a median. Game and player ids
-never reach the text; the cursor carries the game's label, not its id, and the key of the last row a page showed,
-so the next page starts after that row however the board refreshed in between. A player id is in that key only
-inside the opaque cursor.
+never reach the text. The opaque cursor carries the slate's game order as page 1 read it (game ids) and the key
+of the last row a page showed, so the next page starts after that row however the board's lines or tip times
+changed in between.
 """
 
 from __future__ import annotations
@@ -66,16 +66,19 @@ LEGEND = (
     "Each cell: line over/under; — = no line, or no price on that side; a line alone = no per-pick price; "
     "≠ before a name = sources post different lines."
 )
-CURSOR_VERSION = 3
+CURSOR_VERSION = 4
+# A slate has at most 15 games; the recorded order also keeps games that appeared after page 1.
+MAX_ORDER = 30
 INVALID_CURSOR = (
     "`cursor` is not one get_board returned; call get_board again without `cursor` to start over."
 )
 
 Read = Callable[[Params], Awaitable[dict[str, Any]]]
-# A row's place in the contract's order (crf04/statsplus#374 note 1): game tip, game label, team, player name,
-# player id. A page resumes after its last row's key, so a refresh between pages never skips or repeats a player
-# present on both reads.
-Key = tuple[str, str, str, str, int]
+# A row's place in the paging order: its game's position in the cursor's recorded game order, then team, player
+# name and player id (crf04/statsplus#373 contract update #2). The game order is fixed at page 1, so a tip-time
+# correction between pages moves no game, and a page resumes after its last row's key, so a refresh between pages
+# never skips or repeats a player present on both reads.
+Key = tuple[int, str, str, int]
 
 
 @dataclass(frozen=True)
@@ -88,6 +91,7 @@ class Board:
     team: str | None = None  # a tricode
     sources: tuple[str, ...] = ()  # backend source keys
     only: Only = "all"
+    order: tuple[str, ...] = ()  # game ids in paging order, recorded at page 1
     after: Key | None = None  # the last row the previous page showed
 
 
@@ -101,6 +105,7 @@ def encode_cursor(board: Board) -> str:
             board.team,
             list(board.sources),
             board.only,
+            list(board.order),
             board.after,
         ],
         separators=(",", ":"),
@@ -115,9 +120,9 @@ def decode_cursor(cursor: str) -> Board | None:
         raw = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
     except (ValueError, binascii.Error):
         return None
-    if not isinstance(raw, list) or len(raw) != 8:
+    if not isinstance(raw, list) or len(raw) != 9:
         return None
-    version, date, market, game, team, sources, only, after = raw
+    version, date, market, game, team, sources, only, order, after = raw
     valid = (
         version == CURSOR_VERSION
         and isinstance(date, str)
@@ -131,14 +136,20 @@ def decode_cursor(cursor: str) -> Board | None:
         and all(isinstance(s, str) and s in SOURCE_NAMES for s in sources)
         and len(set(sources)) == len(sources)
         and only in ("all", "disagreements")
+        and isinstance(order, list)
+        and 0 < len(order) <= MAX_ORDER
+        and all(isinstance(g, str) and g != "" for g in order)
+        and len(set(order)) == len(order)
         and isinstance(after, list)
-        and len(after) == 5
-        and all(isinstance(part, str) for part in after[:4])
-        and type(after[4]) is int
+        and len(after) == 4
+        and type(after[0]) is int
+        and 0 <= after[0] < len(order)
+        and all(isinstance(part, str) for part in after[1:3])
+        and type(after[3]) is int
     )
     if not valid:
         return None
-    return Board(date, market, game, team, tuple(sources), only, tuple(after))
+    return Board(date, market, game, team, tuple(sources), only, tuple(order), tuple(after))
 
 
 async def run(
@@ -237,6 +248,7 @@ async def _index(read: Read, board: Board, *, filtered: bool, now: datetime) -> 
             "players": m["players"],
             "sources": [SOURCE_NAMES.get(s, s) for s in sorted(m.get("sources") or [], key=_source_rank)],
         }
+        | _unnamed(m.get("book_only_unnamed"))
         for m in body.get("markets") or []
     ]
     showing = f", showing only {_source_names(board)}" if board.sources else ""
@@ -250,7 +262,10 @@ async def _index(read: Read, board: Board, *, filtered: bool, now: datetime) -> 
         lines.append("`game`, `team` and `only` apply to a market's table; this index is the whole slate.")
     if markets:
         lines.append("Markets (players with a line; sources posting it):")
-        lines += [f"{m['market']}: {m['players']} players; {', '.join(m['sources'])}." for m in markets]
+        lines += [
+            f"{m['market']}: {m['players']} players; {', '.join(m['sources'])}.{_unnamed_text(m)}"
+            for m in markets
+        ]
     else:
         lines.append(f"No source posts a line for {day} yet.")
     data = {"date": day, "games": len(games), "markets": markets, "sources": columns}
@@ -276,8 +291,14 @@ async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
     if not games:
         return _no_games(body, day, market=board.market)
     columns = _source_rows(body, now)
+    board = replace(board, order=_order(board.order, games))
+    place = {game_id: i for i, game_id in enumerate(board.order)}
     rows = sorted(
-        ((game, _row(game, player, board.market)) for game in games for player in game.get("players") or []),
+        (
+            (game, _row(place[_game_key(game)], game, player, board.market))
+            for game in games
+            for player in game.get("players") or []
+        ),
         key=lambda pair: pair[1].key,
     )
     agreed = 0
@@ -291,6 +312,7 @@ async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
         _sources_line(columns),
     ]
     data: dict[str, Any] = {"date": day, "market": board.market, "sources": columns, "players": len(rows)}
+    data |= _unnamed((body.get("omitted") or {}).get("book_only_unnamed"))
     if board.only == "disagreements":
         data["left_out"] = agreed
     if not rows:
@@ -302,7 +324,7 @@ async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
         else:
             header.append(f"No source posts a {board.market} line for these games and filters.")
         data |= {"shown": 0, "omitted": 0, "disagreements": 0, "cursor": None}
-        header += ["", _closing(0, 0, 0, [], 0, None)]
+        header += ["", _closing(0, 0, 0, [], 0, None, _unnamed_text(data))]
         return _finish(body, ToolOutput(data, header, reading=READING))
     start = 0
     if board.after is not None:
@@ -327,8 +349,27 @@ async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
     disagreements = sum(row.differs for _, row in page)
     data |= {"shown": len(page), "omitted": len(rows) - len(page), "disagreements": disagreements}
     data["cursor"] = next_cursor
-    lines += ["", _closing(start, len(page), len(rows), later, disagreements, next_cursor)]
+    lines += [
+        "",
+        _closing(start, len(page), len(rows), later, disagreements, next_cursor, _unnamed_text(data)),
+    ]
     return _finish(body, ToolOutput(data, lines, reading=READING))
+
+
+def _game_key(game: dict[str, Any]) -> str:
+    return str(game.get("game_id") or game.get("label") or "")
+
+
+def _order(recorded: tuple[str, ...], games: list[dict[str, Any]]) -> tuple[str, ...]:
+    """The paging order: the games page 1 recorded, in that order, then each game new since, in the contract's
+    order (tip, then label) as of the page that first reads it. A cursor carries the extended order on, so a later
+    tip change moves no game a page has already placed. A recorded game that has gone stays, holding no rows."""
+
+    new = sorted(
+        (g for g in games if _game_key(g) not in recorded),
+        key=lambda g: (str(g.get("tip") or ""), str(g.get("label") or ""), _game_key(g)),
+    )
+    return recorded + tuple(dict.fromkeys(_game_key(g) for g in new))
 
 
 def _game_id(label: str, index: dict[str, Any]) -> tuple[str, str] | list[str]:
@@ -375,7 +416,7 @@ class Row:
         return len({entry["line"] for entries in self.cells.values() for entry in entries}) > 1
 
 
-def _row(game: dict[str, Any], player: dict[str, Any], market: str) -> Row:
+def _row(place: int, game: dict[str, Any], player: dict[str, Any], market: str) -> Row:
     """One player's entries by column: providers through `provider_entries`, books through `book_entries`,
     the shapes get_matchup reads, so a cell and get_matchup's posted lines are the same numbers. A player outside
     the Player Pool has book entries only, so every provider column reads —."""
@@ -395,13 +436,7 @@ def _row(game: dict[str, Any], player: dict[str, Any], market: str) -> Row:
     name, team = str(player.get("name") or "unnamed player"), str(player.get("team") or "")
     player_id = player.get("player_id")
     return Row(
-        (
-            str(game.get("tip") or ""),
-            str(game.get("label") or ""),
-            team,
-            name,
-            player_id if type(player_id) is int else 0,
-        ),
+        (place, team, name, player_id if type(player_id) is int else 0),
         name,
         team,
         status if isinstance(status, str) and status else None,
@@ -509,7 +544,13 @@ def _source_names(board: Board) -> str:
 
 
 def _closing(
-    before: int, shown: int, total: int, later: list[str], disagreements: int, cursor: str | None
+    before: int,
+    shown: int,
+    total: int,
+    later: list[str],
+    disagreements: int,
+    cursor: str | None,
+    unnamed: str = "",
 ) -> str:
     after = total - before - shown
     if before or after:
@@ -520,7 +561,29 @@ def _closing(
         omitted = "Omitted: 0 players."
     page = f'Next page: cursor "{cursor}".' if cursor else "Last page: no cursor."
     span = f" (players {before + 1}-{before + shown})" if shown else ""
-    return f"Shown: {shown} of {total} players{span}. {omitted} ≠ on {disagreements} of the {shown} shown. {page}"
+    return (
+        f"Shown: {shown} of {total} players{span}. {omitted} ≠ on {disagreements} of the {shown} shown.{unnamed} "
+        f"{page}"
+    )
+
+
+def _unnamed(count: Any) -> dict[str, int]:
+    """The backend's count of players a sportsbook quotes whom the athlete catalog cannot name; kept only when
+    some are left out, since those players are never rows."""
+
+    return {"book_only_unnamed": count} if type(count) is int and count > 0 else {}
+
+
+def _unnamed_text(data: dict[str, Any]) -> str:
+    count = data.get("book_only_unnamed")
+    if not count:
+        return ""
+    who = (
+        "1 player with a sportsbook line isn't"
+        if count == 1
+        else f"{count} players with sportsbook lines aren't"
+    )
+    return f" {who} shown because CourtAI's player catalog can't name them."
 
 
 def _finish(body: dict[str, Any], output: ToolOutput) -> ToolOutput:
