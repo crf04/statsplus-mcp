@@ -18,7 +18,7 @@ from mcp.server.auth.provider import AccessToken
 
 from fixture_api import NOW, TODAY, FixtureTransport, load
 from statsplus_mcp.api import Settings, StatsPlusAPI
-from statsplus_mcp.ops.access import DEFAULT_ACCESS_TTL_SECONDS
+from statsplus_mcp.ops.access import DEFAULT_ACCESS_TTL_SECONDS, AccessMemo, waitlisted
 from statsplus_mcp.ops.cache import DEFAULT_TODAY_TTL_SECONDS, PAST_TTL_SECONDS, SharedCache
 from statsplus_mcp.ops.limits import caller_uid
 from statsplus_mcp.server import build_server
@@ -332,6 +332,98 @@ async def test_a_waitlist_a_tool_answers_around_still_ends_the_accounts_admissio
     assert not on_off.is_error
     assert (cached.is_error, cached.content[0].text) == (True, WAIT_TEXT)
     assert backend.paths()[start:] == [PROBE_PATH]
+
+
+async def test_a_publish_whose_sibling_rerun_meets_the_waitlist_does_not_admit_the_account():
+    """The Matchup rerun's account check answers 200 just before the injuries rerun meets the waitlist, and
+    reaches the memo after it (review round 3 of crf04/statsplus-mcp#195)."""
+
+    from test_reports import publish_args
+
+    backend = Backend()
+    backend.transport.overrides["/injuries"] = gate
+    await backend.call("user-a", "get_matchup", CADE)
+    handle = backend.transport.handle_async_request
+    checked = asyncio.Event()
+
+    async def the_check_answers_before_the_waitlist_lands(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/injuries":
+            await checked.wait()
+            WAITLISTED.add("user-d")
+        response = await handle(request)
+        if request.url.path == PROBE_PATH:
+            checked.set()
+            await _until(lambda: waitlisted() is not None)
+        return response
+
+    backend.transport.handle_async_request = the_check_answers_before_the_waitlist_lands
+    try:
+        report = await backend.call("user-d", "publish_report", publish_args("get_injuries", "get_matchup"))
+        backend.transport.handle_async_request = handle
+        start = len(backend.paths())
+        cached = await backend.call("user-d", "get_matchup", CADE)
+    finally:
+        WAITLISTED.discard("user-d")
+
+    assert (report.is_error, report.content[0].text) == (
+        False,
+        "The report was not published; nothing was stored.\n"
+        "Call c1 (get_injuries) failed when rerun: CourtAI returned an error (403 waitlisted): "
+        "The beta is full right now. You're on the waitlist and we'll let you in soon.",
+    )
+    assert (cached.is_error, cached.content[0].text) == (True, WAIT_TEXT)
+    assert backend.paths()[start:] == [PROBE_PATH]
+
+
+@pytest.mark.parametrize("code", ["forbidden", "not_author"])
+async def test_a_403_other_than_the_waitlist_keeps_the_accounts_admission(code):
+    backend = Backend()
+    await backend.call("user-a", "get_matchup", CADE)
+    backend.transport.overrides["/injuries"] = lambda request: httpx.Response(
+        403, json={"error": {"code": code, "message": "No."}}
+    )
+    refused = await backend.call("user-a", "get_injuries", {"date": DATE})
+    start = len(backend.paths())
+
+    cached = await backend.call("user-a", "get_matchup", CADE)
+
+    assert (refused.is_error, refused.content[0].text) == (
+        True,
+        f"CourtAI returned an error (403 {code}): No.",
+    )
+    assert not cached.is_error and "Cade Cunningham" in cached.content[0].text
+    assert backend.paths()[start:] == []
+
+
+async def test_an_account_let_in_after_the_waitlist_is_admitted_again():
+    backend = Backend()
+    await backend.call("user-a", "get_matchup", CADE)
+    WAITLISTED.add("user-d")
+    try:
+        refused = await backend.call("user-d", "get_matchup", CADE)
+    finally:
+        WAITLISTED.discard("user-d")
+    admitted = await backend.call("user-d", "get_matchup", CADE)
+    start = len(backend.paths())
+
+    again = await backend.call("user-d", "get_matchup", CADE)
+
+    assert (refused.is_error, refused.content[0].text) == (True, WAIT_TEXT)
+    assert (admitted.is_error, again.is_error) == (False, False)
+    assert backend.paths()[start:] == []
+
+
+def test_a_revocation_dropped_to_bound_the_memo_still_refuses_older_requests():
+    memo = AccessMemo(clock=NOW.timestamp)
+    began = memo.stamp("user-d")
+    with patch("statsplus_mcp.ops.access.MAX_UIDS", 1):
+        memo.revoke("user-d")
+        memo.revoke("user-e")  # drops user-d's revocation
+        memo.grant(began)
+        refused = memo.allowed("user-d")
+        memo.grant(memo.stamp("user-d"))
+
+    assert (refused, memo.allowed("user-d")) == (False, True)
 
 
 def _noon_eastern(date: str) -> float:

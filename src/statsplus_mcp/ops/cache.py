@@ -50,7 +50,7 @@ from zoneinfo import ZoneInfo
 
 from statsplus_mcp.api import NEXT_GAME_DAY, StatsPlusAPI
 from statsplus_mcp.envutil import env_float, env_int
-from statsplus_mcp.ops.access import AccessMemo
+from statsplus_mcp.ops.access import AccessMemo, request_stamp
 from statsplus_mcp.ops.limits import caller_uid
 from statsplus_mcp.results import ToolOutput
 
@@ -232,7 +232,7 @@ class SharedCache:
         uid = caller_uid()
         if not self.access.allowed(uid):
             await api.confirm_access()
-            self.access.grant(uid)
+            self.access.grant(request_stamp())
 
     async def _shared(
         self, key: CacheKey, read: Callable[[], Awaitable[Any]], *, date: str | None, source: bool = True

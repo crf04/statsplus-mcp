@@ -31,7 +31,7 @@ from starlette.routing import request_response
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.filter_set import Unconvertible, query_game_logs_args
-from statsplus_mcp.ops.access import AccessMemo, waitlisted, watch_account
+from statsplus_mcp.ops.access import AccessMemo, request_stamp, waitlisted, watch_account
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
 from statsplus_mcp.ops.caller import WebCaller, acting_as
 from statsplus_mcp.ops.limits import LimitDecision, RateLimiter, limit_reached_output
@@ -164,7 +164,7 @@ def add_routes(
 
         if not access.allowed(caller.uid):
             await caller.api.confirm_access()
-            access.grant(caller.uid)
+            access.grant(request_stamp())
 
     async def preview(body: Any, caller: WebCaller, logged: dict[str, Any]) -> Response:
         try:
@@ -256,7 +256,7 @@ def add_routes(
             caller = WebCaller(uid, web.api_for(token))
             started = time.perf_counter()
             reset_backend_calls()
-            watch_account(lambda: access.revoke(uid))
+            watch_account(access, uid)
             logged: dict[str, Any] = {}
             try:
                 with acting_as(caller):

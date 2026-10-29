@@ -48,7 +48,7 @@ from statsplus_mcp.api import (
     StatsPlusAPI,
 )
 from statsplus_mcp.auth_local import AuthError, FirebaseTokenProvider
-from statsplus_mcp.ops.access import was_authorized, watch_account
+from statsplus_mcp.ops.access import request_stamp, was_authorized, watch_account
 from statsplus_mcp.ops.cache import CacheKey, SharedCache, eastern_today, normalize_key_text, reset_sources
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
 from statsplus_mcp.ops.caller import web_caller
@@ -488,7 +488,7 @@ def build_server(
         uid = caller_uid()
         started = time.perf_counter()
         reset_backend_calls()
-        watch_account(lambda: cache.access.revoke(uid))
+        watch_account(cache.access, uid)
         reset_sources()
 
         def log(*, response_size: int, cache_hit: bool, outcome: str, asks_choice: bool = False) -> None:
@@ -524,7 +524,7 @@ def build_server(
                 # the backend lets in (a waitlisted caller gets what the cold path gives them).
                 if not cache.access.allowed(uid):
                     await (await api()).confirm_access()
-                    cache.access.grant(uid)
+                    cache.access.grant(request_stamp())
                 cache_hit = True
                 output = hit
             else:
@@ -560,7 +560,7 @@ def build_server(
             if output.error:
                 outcome = "error"
             if was_authorized():
-                cache.access.grant(uid)
+                cache.access.grant(request_stamp())
 
         if output is None:
             result = error_result(error_text or "CourtAI error.")
@@ -1133,7 +1133,7 @@ def build_server(
             # shared-cache hit does in `call`.
             if season_rows.get(season.strip()) is not None and not cache.access.allowed(uid):
                 await resolved_api.confirm_access()
-                cache.access.grant(uid)
+                cache.access.grant(request_stamp())
             return await season_stats.run(resolved_api, player, season, season_rows)
 
         return await call(

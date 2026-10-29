@@ -12,7 +12,12 @@ context carries the caller's standing, which `StatsPlusAPI` marks: `note_authori
 who just had a fresh answer is not asked again. A waitlisted or rate-limited answer is never
 memoised. A waitlisted one forgets the uid the moment `StatsPlusAPI` receives it (`note_waitlisted`),
 whatever the tool then does with the error: several tools answer around a failed read, so a check
-after the tool runs would miss it. In process, like the cache: per replica.
+after the tool runs would miss it.
+
+A success can reach the memo after a waitlist refusal it began before: one in another request for the
+uid, or in a sibling read of the same request. So a grant carries the `Stamp` its request took when it
+began, and the memo drops a grant from a request that began before the uid's latest revocation. In
+process, like the cache: per replica.
 """
 
 from __future__ import annotations
@@ -34,11 +39,20 @@ DEFAULT_ACCESS_TTL_SECONDS = 300.0  # a change of the account's standing reaches
 MAX_UIDS = 10_000
 
 
+@dataclass(frozen=True)
+class Stamp:
+    """A request for `uid`, begun after `revocations` revocations in its memo. Made by `AccessMemo.stamp`."""
+
+    uid: str
+    revocations: int
+
+
 @dataclass
 class _Standing:
     """What the backend said of the caller's account during one request."""
 
-    revoke: Callable[[], None]  # forgets the caller's uid in the memo
+    memo: AccessMemo
+    stamp: Stamp
     authorized: bool = False  # a gated endpoint answered 2xx
     waitlisted: APIError | None = None  # the first waitlist refusal
 
@@ -48,11 +62,19 @@ class _Standing:
 _STANDING: ContextVar[_Standing | None] = ContextVar("statsplus_mcp_standing", default=None)
 
 
-def watch_account(revoke: Callable[[], None]) -> None:
-    """Start a request with nothing heard of the caller's account; `revoke` forgets its uid. Called once
-    per tool dispatch or web request."""
+def watch_account(memo: AccessMemo, uid: str) -> None:
+    """Start a request for `uid` with nothing heard of its account. Called once per tool dispatch or web
+    request, before any backend call."""
 
-    _STANDING.set(_Standing(revoke))
+    _STANDING.set(_Standing(memo, memo.stamp(uid)))
+
+
+def request_stamp() -> Stamp:
+    """The current request's `Stamp`, for `AccessMemo.grant`."""
+
+    if (standing := _STANDING.get()) is None:
+        raise RuntimeError("No request is watching the caller's account.")
+    return standing.stamp
 
 
 def note_authorized() -> None:
@@ -67,14 +89,14 @@ def note_waitlisted(error: APIError) -> None:
 
     if (standing := _STANDING.get()) is not None:
         standing.waitlisted = standing.waitlisted or error
-        standing.revoke()
+        standing.memo.revoke(standing.stamp.uid)
 
 
 def was_authorized() -> bool:
-    """A gated endpoint let the caller in during this request and none refused them as waitlisted."""
+    """A gated endpoint let the caller in during this request."""
 
     standing = _STANDING.get()
-    return standing is not None and standing.authorized and standing.waitlisted is None
+    return standing is not None and standing.authorized
 
 
 def waitlisted() -> APIError | None:
@@ -93,6 +115,9 @@ class AccessMemo:
         )
         self._clock = clock
         self._expires: OrderedDict[str, float] = OrderedDict()
+        self._revocations = 0
+        self._revoked: OrderedDict[str, int] = OrderedDict()  # uid -> `_revocations` at its latest
+        self._forgotten = 0  # the latest revocation dropped from `_revoked` to bound it
         self._lock = threading.Lock()
 
     def allowed(self, uid: str) -> bool:
@@ -105,13 +130,27 @@ class AccessMemo:
                 return False
             return True
 
-    def grant(self, uid: str) -> None:
+    def stamp(self, uid: str) -> Stamp:
         with self._lock:
-            self._expires[uid] = self._clock() + self._ttl
-            self._expires.move_to_end(uid)
+            return Stamp(uid, self._revocations)
+
+    def grant(self, stamp: Stamp) -> None:
+        """Admit the uid, unless it was revoked after `stamp`'s request began: that request's success
+        predates the refusal."""
+
+        with self._lock:
+            if max(self._forgotten, self._revoked.get(stamp.uid, 0)) > stamp.revocations:
+                return
+            self._expires[stamp.uid] = self._clock() + self._ttl
+            self._expires.move_to_end(stamp.uid)
             while len(self._expires) > MAX_UIDS:
                 self._expires.popitem(last=False)
 
     def revoke(self, uid: str) -> None:
         with self._lock:
             self._expires.pop(uid, None)
+            self._revocations += 1
+            self._revoked[uid] = self._revocations
+            self._revoked.move_to_end(uid)
+            while len(self._revoked) > MAX_UIDS:
+                _, self._forgotten = self._revoked.popitem(last=False)
