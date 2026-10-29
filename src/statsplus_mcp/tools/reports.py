@@ -382,10 +382,30 @@ def log_arguments(
     }
 
 
-@dataclass
-class _Rerun:
-    output: ToolOutput | None = None
-    failure: str | None = None
+@dataclass(frozen=True)
+class Refusal:
+    """Why a card call cannot be a card: `code` for a program (the web routes), `message` in words (the
+    publish_report text). `details` carries what the code needs, e.g. a `needs_choice` call's choices."""
+
+    call: str  # the call's id
+    code: str  # invalid_input, call_failed, needs_choice, no_card, unavailable
+    message: str
+    details: dict[str, Any] | None = None
+    backend: APIError | None = None  # the backend's refusal that failed the call
+
+
+@dataclass(frozen=True)
+class CardCalls:
+    """What reruns a card call and draws its card, shared by publish_report and the web routes."""
+
+    prepare: Prepare
+    card_of: Mapping[str, str]
+    card_html: Mapping[str, str]
+    now: Callable[[], datetime]
+    data_age: bool = True
+
+
+Rerun = Callable[[], Awaitable[ToolOutput]]
 
 
 def _not_published(limits: list[str]) -> ToolOutput:
@@ -401,23 +421,151 @@ def limit_refusal(decision: LimitDecision) -> ToolOutput:
     return _not_published([limit_reached_output(decision).text])
 
 
-def _call_failure(call: Call, output: ToolOutput, card_of: Mapping[str, str]) -> str | None:
+def day_limit_words(count: int, decision: LimitDecision) -> str:
+    return (
+        f"Its {count} card calls would pass your daily limit of {decision.limit} CourtAI calls; "
+        f"try again in {decision.retry_after_seconds}s, or publish fewer cards."
+    )
+
+
+def _card_refusal(call: Call, output: ToolOutput, card_of: Mapping[str, str]) -> Refusal | None:
+    named = f"Call {call.id} ({call.tool})"
     if output.error:
-        return f"Call {call.id} ({call.tool}) failed when rerun: {output.text}"
+        return Refusal(call.id, "call_failed", f"{named} failed when rerun: {output.text}")
     if "needs_choice" in output.data:
+        choices = output.data["needs_choice"]
         names = ", ".join(
             f"{c.get('name')}" + (f" ({c['team']})" if c.get("team") else "")
             if isinstance(c, dict)
             else str(c)
-            for c in output.data["needs_choice"]
+            for c in choices
         )
-        return f"Call {call.id} ({call.tool}) needs a choice when rerun ({names}); name one in its args."
+        return Refusal(
+            call.id,
+            "needs_choice",
+            f"{named} needs a choice when rerun ({names}); name one in its args.",
+            {"choices": choices},
+        )
+    # A report keeps its cards forever; one frozen in an outage would say "unavailable" for good.
+    if output.unavailable == "all":
+        return Refusal(
+            call.id,
+            "unavailable",
+            f"{named} is unavailable right now, so its card would show no data; try again later or drop it.",
+        )
     if not output.card or call.tool not in card_of:
-        return f"Call {call.id} ({call.tool}) draws no card with these args, so it cannot be a report card."
-    if output.data.get("status") == "unavailable":
-        # A report keeps its cards forever; one frozen in an outage would say "unavailable" for good.
-        return f"Call {call.id} ({call.tool}) is unavailable right now, so its card would show no data; try again later or drop it."
+        return Refusal(
+            call.id, "no_card", f"{named} draws no card with these args, so it cannot be a report card."
+        )
     return None
+
+
+def _unpublishable(call: Call, output: ToolOutput) -> Refusal | None:
+    """Why a card that draws cannot be published as it is: part of its data is unavailable right now."""
+
+    if output.unavailable is None:
+        return None
+    return Refusal(
+        call.id,
+        "unavailable",
+        f"Call {call.id} ({call.tool}) is partly unavailable right now, so its card would show the missing part "
+        "as unavailable for good; try again later or drop it.",
+    )
+
+
+def prepare_calls(calls: list[Call], prepare: Prepare) -> tuple[list[Rerun], list[Refusal]]:
+    """Every call's rerun, its arguments checked as its tool checks them, and a refusal for each call they
+    fail: all before any is metered or run."""
+
+    works: list[Rerun] = []
+    invalid: list[Refusal] = []
+    for call in calls:
+        try:
+            works.append(prepare(call.tool, call.args))
+        except InvalidArguments as error:
+            invalid.append(
+                Refusal(call.id, "invalid_input", f"Call {call.id} ({call.tool}) has invalid args: {error}")
+            )
+    return works, invalid
+
+
+async def run_calls(
+    calls: list[Call], works: list[Rerun], cards: CardCalls, *, preview: bool = False
+) -> tuple[list[dict[str, Any]], list[Refusal]]:
+    """Rerun every call as the caller: the entry a report posts for each call that draws its card (its
+    `structuredContent`, card `_meta` and card name), and a refusal for each that does not, in call order.
+    A partly unavailable card is refused too, unless this is a `preview`: its entry then carries the refusal
+    a publish would meet as `unpublishable`."""
+
+    gate = asyncio.Semaphore(RERUN_CONCURRENCY)
+
+    async def rerun(work: Rerun) -> ToolOutput | APIError:
+        async with gate:
+            try:
+                return await work()
+            except APIError as error:
+                return error
+
+    done = await asyncio.gather(*(rerun(w) for w in works))
+    now = cards.now()
+    refusals: list[Refusal] = []
+    posted: list[dict[str, Any]] = []
+    for call, output in zip(calls, done, strict=True):
+        if isinstance(output, APIError):
+            failed = f"CourtAI returned an error ({output.status} {output.code}): {output.message}"
+            refusals.append(
+                Refusal(
+                    call.id,
+                    "call_failed",
+                    f"Call {call.id} ({call.tool}) failed when rerun: {failed}",
+                    backend=output,
+                )
+            )
+            continue
+        if (refusal := _card_refusal(call, output, cards.card_of)) is not None:
+            refusals.append(refusal)
+            continue
+        unpublishable = _unpublishable(call, output)
+        if unpublishable is not None and not preview:
+            refusals.append(unpublishable)
+            continue
+        result = to_result(output, structured=True, now=now, data_age=cards.data_age)
+        entry: dict[str, Any] = {
+            "id": call.id,
+            "tool": call.tool,
+            "args": call.args,
+            "structured": result.structured_content,
+            "card": cards.card_of[call.tool],
+        }
+        if result.meta:
+            entry["meta"] = result.meta
+        if unpublishable is not None:
+            entry["unpublishable"] = unpublishable
+        posted.append(entry)
+    return posted, refusals
+
+
+def report_body(
+    report: Report,
+    posted: list[dict[str, Any]],
+    card_html: Mapping[str, str],
+    *,
+    show_author: bool,
+    listed: bool,
+    notes: str | None = None,
+) -> dict[str, Any]:
+    """The `POST /user/reports` body: the report, each rerun call and the HTML of each distinct card."""
+
+    body = {
+        "report": report.model_dump(mode="json", exclude_none=True),
+        "calls": posted,
+        "cards": {card: card_html[card] for card in dict.fromkeys(e["card"] for e in posted)},
+        "show_author": show_author or listed,  # a listed report always shows its author
+        "listed": listed,
+    }
+    if notes is not None:
+        body["notes"] = notes  # the user's words, unchanged
+    return body
 
 
 def _backend_refusal(error: APIError) -> str:
@@ -472,83 +620,27 @@ async def run(
     show_author: bool,
     listed: bool = False,
     notes: str | None = None,
-    prepare: Prepare,
+    cards: CardCalls,
     charge_day: Callable[[int], LimitDecision],
-    card_of: Mapping[str, str],
-    card_html: Mapping[str, str],
-    now: datetime,
-    data_age: bool = True,
 ) -> ToolOutput:
     if problems := request_problems(report, calls):
         return ToolOutput(
             {"error": "report"}, ["publish_report refused: " + "; ".join(problems) + "."], error=True
         )
-
-    # Every call's arguments are checked before any is metered or run.
-    works: list[Callable[[], Awaitable[ToolOutput]]] = []
-    invalid: list[str] = []
-    for call in calls:
-        try:
-            works.append(prepare(call.tool, call.args))
-        except InvalidArguments as error:
-            invalid.append(f"Call {call.id} ({call.tool}) has invalid args: {error}")
+    works, invalid = prepare_calls(calls, cards.prepare)
     if invalid:
-        return _not_published(invalid)
+        return _not_published([r.message for r in invalid])
 
     # Each rerun counts against the caller's daily limit (the publish itself took one per-minute call), all
     # or none: when the day's remainder cannot cover every call, none runs.
     if calls and not (decision := charge_day(len(calls))).allowed:
-        return _not_published(
-            [
-                f"Its {len(calls)} card calls would pass your daily limit of {decision.limit} CourtAI calls; "
-                f"try again in {decision.retry_after_seconds}s, or publish fewer cards."
-            ]
-        )
+        return _not_published([day_limit_words(len(calls), decision)])
 
-    gate = asyncio.Semaphore(RERUN_CONCURRENCY)
+    posted, refused = await run_calls(calls, works, cards)
+    if refused:
+        return _not_published([r.message for r in refused])
 
-    async def rerun(work: Callable[[], Awaitable[ToolOutput]]) -> _Rerun:
-        async with gate:
-            try:
-                return _Rerun(output=await work())
-            except APIError as error:
-                return _Rerun(
-                    failure=f"CourtAI returned an error ({error.status} {error.code}): {error.message}"
-                )
-
-    reruns = await asyncio.gather(*(rerun(w) for w in works))
-    failures: list[str] = []
-    posted: list[dict[str, Any]] = []
-    for call, done in zip(calls, reruns, strict=True):
-        if done.output is None:
-            failures.append(f"Call {call.id} ({call.tool}) failed when rerun: {done.failure}")
-            continue
-        if (failure := _call_failure(call, done.output, card_of)) is not None:
-            failures.append(failure)
-            continue
-        result = to_result(done.output, structured=True, now=now, data_age=data_age)
-        entry: dict[str, Any] = {
-            "id": call.id,
-            "tool": call.tool,
-            "args": call.args,
-            "structured": result.structured_content,
-            "card": card_of[call.tool],
-        }
-        if result.meta:
-            entry["meta"] = result.meta
-        posted.append(entry)
-    if failures:
-        return _not_published(failures)
-
-    body = {
-        "report": report.model_dump(mode="json", exclude_none=True),
-        "calls": posted,
-        "cards": {card: card_html[card] for card in dict.fromkeys(e["card"] for e in posted)},
-        "show_author": show_author or listed,  # a listed report always shows its author
-        "listed": listed,
-    }
-    if notes is not None:
-        body["notes"] = notes  # the user's words, unchanged
+    body = report_body(report, posted, cards.card_html, show_author=show_author, listed=listed, notes=notes)
     try:
         created = await api.create_report(body)
     except APIError as error:

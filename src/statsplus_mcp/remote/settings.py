@@ -16,9 +16,15 @@ from statsplus_mcp.envutil import required as _env_required
 from statsplus_mcp.remote.crypto import ENV_VAR as ENCRYPTION_KEY_ENV_VAR
 from statsplus_mcp.remote.crypto import load_encryption_key
 
+WEB_ORIGINS = ("https://courtai.app", "https://www.courtai.app", "https://staging.courtai.app")
+
 
 def _required(name: str) -> str:
     return _env_required(name, ConfigurationError)
+
+
+def _origins(value: str) -> tuple[str, ...]:
+    return tuple(url.strip() for url in value.split(",") if url.strip())
 
 
 @dataclass(frozen=True)
@@ -35,6 +41,9 @@ class RemoteSettings:
     # mcp.courtai.app on 2026-10-17). Connectors added from one keep sending it as their
     # resource indicator, and grants made there are stored with it; both count as this server.
     legacy_issuer_urls: tuple[str, ...] = ()
+    # The web app origins the Report Builder routes admit (crf04/statsplus#382): production (courtai.app
+    # redirects to www) and staging, unless STATSPLUS_WEB_ORIGINS lists others (e.g. a local frontend).
+    web_origins: tuple[str, ...] = WEB_ORIGINS
 
     @property
     def resource_url(self) -> str:
@@ -53,11 +62,8 @@ class RemoteSettings:
             database_url=_required("DATABASE_URL"),
             encryption_key=load_encryption_key(),
             issuer_url=_required("STATSPLUS_ISSUER_URL"),
-            legacy_issuer_urls=tuple(
-                url.strip()
-                for url in os.environ.get("STATSPLUS_LEGACY_ISSUER_URLS", "").split(",")
-                if url.strip()
-            ),
+            legacy_issuer_urls=_origins(os.environ.get("STATSPLUS_LEGACY_ISSUER_URLS", "")),
+            web_origins=_origins(os.environ.get("STATSPLUS_WEB_ORIGINS", "")) or WEB_ORIGINS,
             send_date_to=_flag("STATSPLUS_GAME_LOGS_DATE_TO"),
             sheet_filters=_flag("STATSPLUS_SHEET_FILTERS"),
         )

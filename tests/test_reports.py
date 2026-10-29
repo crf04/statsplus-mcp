@@ -10,8 +10,9 @@ import pytest
 from mcp import Client
 
 from conftest import APPS
-from fixture_api import NOW, FixtureTransport, make_api
+from fixture_api import NOW, FixtureTransport, load, make_api
 from parity import missing_from_text
+from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.ops.limits import LimitDecision, LimiterSettings, RateLimiter
 from statsplus_mcp.results import ToolOutput
 from statsplus_mcp.tools import reports
@@ -320,11 +321,13 @@ async def test_card_meta_is_posted_with_its_call(transport):
         report=reports.Report.model_validate(report("c1")),
         calls=calls,
         show_author=False,
-        prepare=prepare,
+        cards=reports.CardCalls(
+            prepare=prepare,
+            card_of={"get_injuries": "injuries"},
+            card_html={"injuries": "<html></html>"},
+            now=lambda: NOW,
+        ),
         charge_day=lambda count: LimitDecision(True),
-        card_of={"get_injuries": "injuries"},
-        card_html={"injuries": "<html></html>"},
-        now=NOW,
     )
 
     assert output.data["published"] is True
@@ -333,31 +336,39 @@ async def test_card_meta_is_posted_with_its_call(transport):
     assert posted["structured"] == {"games": 1}
 
 
-async def test_a_card_whose_data_is_unavailable_refuses_the_publish(transport):
-    def prepare(tool, args):
-        async def work():
-            return ToolOutput({"status": "unavailable", "players": []}, ["unavailable"], card=True)
+def on_off_unavailable(*, comparison_only: bool) -> dict:
+    """PBPStats unreachable with no cached copy, for the comparison state only or for every split."""
 
-        return work
+    def respond(request: httpx.Request) -> httpx.Response | None:
+        if comparison_only and not request.url.params.get_list("on[]"):
+            return None
+        split = load("on-off-den-jokic-off.json") | {
+            "status": "unavailable",
+            "cached_at": None,
+            "players": [],
+        }
+        return httpx.Response(200, json=split)
 
-    output = await reports.run(
-        make_api(transport),
-        report=reports.Report.model_validate(report("c1")),
-        calls=[reports.Call(id="c1", tool="get_on_off", args={"team": "ORL", "off": ["Paolo Banchero"]})],
-        show_author=False,
-        prepare=prepare,
-        charge_day=lambda count: LimitDecision(True),
-        card_of={"get_on_off": "on-off"},
-        card_html={"on-off": "<html></html>"},
-        now=NOW,
-    )
+    return {"/on_off": respond}
 
-    assert output.data == {
-        "published": False,
-        "limits": [
-            "Call c1 (get_on_off) is unavailable right now, so its card would show no data; try again later or drop it."
-        ],
-    }
+
+@pytest.mark.parametrize(
+    ("comparison_only", "words"),
+    [
+        (False, "is unavailable right now, so its card would show no data; try again later or drop it."),
+        (
+            True,
+            "is partly unavailable right now, so its card would show the missing part as unavailable for good; "
+            "try again later or drop it.",
+        ),
+    ],
+    ids=["every split", "its comparison"],
+)
+async def test_a_card_whose_data_is_unavailable_refuses_the_publish(call, comparison_only, words):
+    transport = FixtureTransport(on_off_unavailable(comparison_only=comparison_only))
+    result = await call("publish_report", publish_args("get_matchup", "get_on_off"), via=transport)
+
+    assert result.structured_content == {"published": False, "limits": [f"Call c2 (get_on_off) {words}"]}
     assert transport.report_bodies() == []
 
 
@@ -575,20 +586,31 @@ async def test_every_failing_call_is_named(call, transport):
     assert [limit.split(" ")[1] for limit in result.structured_content["limits"]] == ["team", "game"]
 
 
-async def test_a_rerun_the_backend_refuses_names_the_call_and_posts_nothing(call):
+async def test_a_rerun_refused_as_waitlisted_names_the_call_posts_nothing_and_ends_cached_reads(call):
+    """crf04/statsplus-mcp#196: the waitlist forgets the account's admission, so the shared cache serves it
+    nothing more."""
+
+    cache = SharedCache(clock=NOW.timestamp)
+    body = {"error": {"code": "waitlisted", "message": "You are on the waitlist."}}
     waitlisted = FixtureTransport(
-        {
-            "/injuries": lambda request: httpx.Response(
-                403, json={"error": {"code": "waitlisted", "message": "You are on the waitlist."}}
-            )
-        }
+        {path: lambda request: httpx.Response(403, json=body) for path in ("/injuries", "/user/profile")}
     )
-    result = await call("publish_report", publish_args("get_injuries"), via=waitlisted)
+    warm = await call("get_matchup", CALLS["get_matchup"], cache=cache)
+    result = await call("publish_report", publish_args("get_injuries"), via=waitlisted, cache=cache)
+    start = len(waitlisted.requests)
+    cached = await call("get_matchup", CALLS["get_matchup"], via=waitlisted, cache=cache)
+
+    assert not warm.is_error
     assert result.structured_content["limits"] == [
         "Call c1 (get_injuries) failed when rerun: CourtAI returned an error (403 waitlisted): "
         "You are on the waitlist."
     ]
     assert waitlisted.report_bodies() == []
+    assert (cached.is_error, text_of(cached)) == (
+        True,
+        "Your CourtAI account is on the beta waitlist: You are on the waitlist.",
+    )
+    assert [r.url.path for r in waitlisted.requests[start:]] == ["/api/user/profile"]
 
 
 # --- listing in the Research feed (crf04/statsplus#372) -----------------------------------

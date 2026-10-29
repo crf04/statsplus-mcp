@@ -86,7 +86,7 @@ async def run(api: StatsPlusAPI, date: str, team: str | None) -> ToolOutput:
         )
         data = {"date": date, "team": tricode, "injuries": [], "unavailable": error.code, "limits": [limit]}
         scope = f"{date} injury report" + (f" for {tricode}" if tricode else "")
-        return ToolOutput(data, [f"{scope}: unavailable.", *limit_lines([limit])], degraded=True)
+        return ToolOutput(data, [f"{scope}: unavailable.", *limit_lines([limit])], unavailable="all")
 
     rows = body.get("injuries") or []
     injuries = _by_team_then_minutes([_entry(row) for row in rows])

@@ -10,13 +10,21 @@ players on the floor instead, or, with only `on` players, those players off it. 
 comparison minutes, usage and per-36 rates, matched by id here; the card shows the change between them
 (display arithmetic), the server never computes it. Raw totals are not passed on: a total only restates
 minutes x rate.
+
+The backend spaces its PBPStats calls one slot apart and refuses a read that finds the slot taken, with the
+same `unavailable` answer an outage gets. Two uncached reads sent together therefore lose one side, so a
+side that comes back unavailable while the other may still answer fresh is read once more one slot after
+its refusal, alongside the other read and inside the time the two reads already had. That answer counts
+only when the other side ends fresh. In a genuine one-sided outage that costs one extra read.
 """
 
 from __future__ import annotations
 
 import asyncio
+import time
+from collections.abc import Awaitable, Callable
 from difflib import get_close_matches
-from typing import Any
+from typing import Any, Literal
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import (
@@ -32,6 +40,9 @@ from statsplus_mcp.tools.backtest import SEASONS
 
 MAX_ON = 5
 MAX_OFF = 15
+# The backend's on_off_min_interval_seconds default (ON_OFF_MIN_INTERVAL_SECONDS, statsplus-backend
+# app/config/settings.py): how long one PBPStats call holds the slot. The answer does not carry it.
+SLOT_SECONDS = 2.0
 DESCRIPTION = (
     "Use for how teammates produce while players are on or off the floor, e.g. 'how does Harris score when "
     "Cade sits?'. A team's on/off-floor splits from PBPStats for one season: every teammate with minutes "
@@ -76,7 +87,14 @@ def _names(names: list[str] | None) -> list[str]:
 
 
 async def run(
-    api: StatsPlusAPI, *, team: str, on: list[str] | None, off: list[str] | None, season: str | None
+    api: StatsPlusAPI,
+    *,
+    team: str,
+    on: list[str] | None,
+    off: list[str] | None,
+    season: str | None,
+    now: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> ToolOutput:
     tricode = resolve_team(team)
     if tricode is None:
@@ -114,18 +132,105 @@ async def run(
                 shown[side].append(found.player.name)
     if set(ids["on"]) & set(ids["off"]):
         return _error("A player cannot be both on and off the floor.")
-    # Both reads run at once; the asked split's error is raised as soon as it arrives, as when they ran in
-    # turn, so a stalled comparison is cancelled rather than waited for.
-    asked = asyncio.create_task(api.on_off(tricode, roster_season, ids["on"], ids["off"]))
-    comparison = asyncio.create_task(_compare(api, tricode, roster_season, ids, shown))
-    try:
-        body = await asked
-    except BaseException:
-        comparison.cancel()
-        await asyncio.wait([comparison])
-        raise
-    compare = await comparison
+    lineup, names = _flipped(ids), _flipped(shown)  # None together: too many on the floor
+
+    def read_asked() -> Awaitable[dict[str, Any]]:
+        return api.on_off(tricode, roster_season, ids["on"], ids["off"])
+
+    def read_comparison() -> Awaitable[dict[str, Any]]:
+        return api.on_off(tricode, roster_season, lineup["on"], lineup["off"])
+
+    body, other = await _read_both(
+        (read_asked(), _compare(read_comparison) if lineup else _no_comparison()),
+        (read_asked, read_comparison),
+        now() + api.settings.timeout_seconds,
+        now,
+        sleep,
+    )
+    compare = {"names": names, "body": other}
     return read_from(body, _output(body, tricode, roster_season, shown, compare))
+
+
+async def _no_comparison() -> None:
+    return None
+
+
+async def _compare(read: Callable[[], Awaitable[dict[str, Any]]]) -> dict[str, Any] | None:
+    """The comparison state's response: never a tool failure (crf04/statsplus#229 AC3), so any backend
+    error, an account refusal included, leaves the asked state's answer standing as None."""
+
+    try:
+        return await read()
+    except APIError:
+        return None
+
+
+async def _read_both(
+    first: tuple[Awaitable[dict[str, Any]], Awaitable[dict[str, Any] | None]],
+    reads: tuple[Callable[[], Awaitable[dict[str, Any]]], Callable[[], Awaitable[dict[str, Any]]]],
+    deadline: float,
+    now: Callable[[], float],
+    sleep: Callable[[float], Awaitable[None]],
+) -> list[Any]:
+    """The asked and comparison answers, read at once. A side that comes back unavailable while the other
+    is still out or fresh may be the busy slot's refusal, so it is read once more one slot later, alongside
+    the other read; that answer replaces the refusal only when the other side ends fresh. The asked split's
+    error is raised as soon as it arrives, so a stalled comparison is cancelled rather than waited for."""
+
+    tasks = [asyncio.create_task(read) for read in first]
+    again: dict[int, asyncio.Task[dict[str, Any]]] = {}
+    try:
+        pending = set(tasks)
+        while pending:
+            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            for side, task in enumerate(tasks):
+                sibling = tasks[1 - side]
+                if (
+                    task in done
+                    and _unavailable(task.result())
+                    and (not sibling.done() or _fresh(sibling.result()))
+                ):
+                    again[side] = asyncio.create_task(
+                        _read_again(reads[side], task.result(), deadline, now, sleep)
+                    )
+        answers = [task.result() for task in tasks]
+        for side, retry in again.items():
+            if _fresh(answers[1 - side]):
+                answers[side] = await retry
+        return answers
+    finally:
+        for task in (*tasks, *again.values()):
+            task.cancel()
+        await asyncio.gather(*tasks, *again.values(), return_exceptions=True)
+
+
+def _unavailable(body: dict[str, Any] | None) -> bool:
+    return body is not None and body.get("status") == "unavailable"
+
+
+def _fresh(body: dict[str, Any] | None) -> bool:
+    """Whether PBPStats answered this read: neither unavailable nor a stale copy. Both unavailable, or a
+    stale sibling, is an outage rather than a busy slot."""
+
+    return body is not None and body.get("status") != "unavailable" and not body.get("stale")
+
+
+async def _read_again(
+    read: Callable[[], Awaitable[dict[str, Any]]],
+    body: dict[str, Any],
+    deadline: float,
+    now: Callable[[], float],
+    sleep: Callable[[float], Awaitable[None]],
+) -> dict[str, Any]:
+    """`read` once more after the slot frees, or `body` when that would not finish before `deadline`."""
+
+    if now() + SLOT_SECONDS >= deadline:
+        return body
+    await sleep(SLOT_SECONDS)
+    try:
+        return await asyncio.wait_for(read(), deadline - now())
+    except (APIError, TimeoutError):
+        return body
 
 
 def _flipped(ids: dict[str, list[Any]]) -> dict[str, list[Any]] | None:
@@ -136,27 +241,6 @@ def _flipped(ids: dict[str, list[Any]]) -> dict[str, list[Any]] | None:
         on = [*ids["on"], *ids["off"]]
         return {"on": on, "off": []} if len(on) <= MAX_ON else None
     return {"on": [], "off": list(ids["on"])}
-
-
-async def _compare(
-    api: StatsPlusAPI,
-    tricode: str,
-    season: str,
-    ids: dict[str, list[int]],
-    shown: dict[str, list[str]],
-) -> dict[str, Any]:
-    """The comparison state's request and response: never a tool failure (crf04/statsplus#229 AC3), so
-    any backend error, an account refusal included, leaves the asked state's answer standing. `body`
-    None = no comparison (`names` None: too many on the floor) or a failed read (`reason` "error")."""
-
-    lineup = _flipped(ids)
-    names = _flipped(shown)
-    if lineup is None or names is None:
-        return {"names": None, "body": None, "reason": "too_many_on"}
-    try:
-        return {"names": names, "body": await api.on_off(tricode, season, lineup["on"], lineup["off"])}
-    except APIError:
-        return {"names": names, "body": None, "reason": "error"}
 
 
 def _not_on_roster(name: str, tricode: str, season: str, roster: list[str]) -> ToolOutput:
@@ -264,7 +348,12 @@ def _output(
         "players": players,
         "limits": limits,
     }
-    return ToolOutput(data, _lines(data), reading=READING, card=True)
+    unavailable: Literal["part", "all"] | None = None
+    if status == "unavailable":
+        unavailable = "all"
+    elif against is not None and against["status"] == "unavailable":
+        unavailable = "part"
+    return ToolOutput(data, _lines(data), reading=READING, card=True, unavailable=unavailable)
 
 
 def _lineup(on: list[str], off: list[str]) -> str:
