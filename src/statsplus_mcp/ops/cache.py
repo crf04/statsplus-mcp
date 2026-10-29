@@ -31,8 +31,8 @@ shared payloads is held no longer than the first of them, so no answer outlives 
 get_board's `/games/board` payloads (crf04/statsplus#373) are shared the same way, keyed on the whole query.
 The `/games/seasons` list (crf04/statsplus#348) is shared too, held as briefly as a today answer. It only
 picks the season a request names and never reaches an answer, so it is served without the access memo
-and does not shorten an answer's TTL: a new default season reaches today's answers within a minute and
-a past date's held answer within its hour.
+and does not shorten an answer's TTL. An answer is keyed on the default season it read instead, so a new
+default reaches every answer, a past date's included, within a minute.
 """
 
 from __future__ import annotations

@@ -19,6 +19,7 @@ import pytest
 import test_omitted_season_golden as golden
 from fixture_api import FixtureTransport, load, selection_api, strip_opening
 from parity import missing_from_text
+from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.season_choice import page_default
 from test_save import saved_response
 from test_selected_season import NEXT_SEASON, read, serving
@@ -140,6 +141,79 @@ def test_the_default_is_the_newest_offered_season_up_to_the_ceiling_when_newer_t
     seasons, ceiling, expected
 ):
     assert page_default(seasons, ceiling) == expected
+
+
+def _offered_with(**changes) -> dict:
+    """The documented list with 2026-27 offered, its 2026-27 choice changed by `changes` (None drops a key)."""
+
+    seasons = load("seasons-next-offered.json")
+    choice = seasons["choices"][0]
+    for key, value in changes.items():
+        if value is None:
+            del choice[key]
+        else:
+            choice[key] = value
+    return seasons
+
+
+def _family(**changes) -> dict:
+    return {"game_logs": {"served_season": "2026-27", "state": "serving", **changes}}
+
+
+@pytest.mark.parametrize(
+    "seasons",
+    [
+        {key: value for key, value in load("seasons-next-offered.json").items() if key != "seasons"},
+        {**load("seasons-next-offered.json"), "seasons": ["2025-26", "next"]},
+        {**load("seasons-next-offered.json"), "seasons": "2025-26"},
+        _offered_with(mode=None),
+        _offered_with(mode="candidate"),
+        _offered_with(families=None),
+        _offered_with(families=[]),
+        _offered_with(families=_family(state="ready")),
+        _offered_with(families=_family(served_season=None)),
+        _offered_with(families=_family(state="unavailable")),
+        _offered_with(families=_family(reason="not_a_reason")),
+        _offered_with(families={"game_logs": "serving"}),
+        _offered_with(team_games={"min": 4, "max": 2}),
+        _offered_with(team_games={"min": -1, "max": 2}),
+        _offered_with(team_games={"min": True, "max": 2}),
+        _offered_with(team_games=[2, 4]),
+        {**load("seasons-next-offered.json"), "choices": [*load("seasons-next-offered.json")["choices"]] * 2},
+    ],
+    ids=[
+        "no-seasons",
+        "seasons-not-a-season",
+        "seasons-not-a-list",
+        "no-mode",
+        "unknown-mode",
+        "no-families",
+        "families-not-a-record",
+        "unknown-family-state",
+        "serving-family-without-season",
+        "unavailable-family-with-season",
+        "unknown-family-reason",
+        "family-not-a-record",
+        "team-games-min-over-max",
+        "team-games-negative",
+        "team-games-boolean",
+        "team-games-not-a-record",
+        "duplicate-choices",
+    ],
+)
+def test_a_list_the_web_app_decoder_refuses_names_no_season(seasons):
+    # The web app's /seasons decoder (statsplus-frontend src/seasonsApi.js) refuses each of these, so its
+    # pages read the Published Season; the documented list it accepts names 2026-27.
+    assert page_default(load("seasons-next-offered.json"), "2026-27") == "2026-27"
+    assert page_default(seasons, "2026-27") is None
+
+
+def test_a_list_the_web_app_decoder_accepts_names_its_default():
+    unavailable = _offered_with(
+        families=_family(served_season=None, state="unavailable", reason="upstream_missing"), team_games=None
+    )
+
+    assert page_default(unavailable, "2026-27") == "2026-27"
 
 
 # --- AC1: with 2026-27 offered, an unseasoned call reads it as CourtAI's default ---------------------------
@@ -314,6 +388,143 @@ async def test_a_failed_seasons_read_answers_every_tool_exactly_as_the_golden(ca
     )
 
     assert await golden.answers(call) == json.loads(golden.GOLDEN.read_text())
+
+
+# --- a no-date read that falls forward into the next season reads that day's default --------------------
+
+SEPTEMBER_30 = datetime(2026, 9, 30, 16, 0, tzinfo=UTC)
+IN_SEPTEMBER = {"clock": SEPTEMBER_30.timestamp, "today": SEPTEMBER_30.date()}
+
+
+def opening_night() -> FixtureTransport:
+    """`selection_api`'s Slate and Matchups on 2026-10-20, opening night: its games are 2026-27's
+    (`00226...`), and a no-date read on 2026-09-30, a day with no games, falls forward to it."""
+
+    selected = selection_api()
+
+    def moved(respond):
+        def handle(request: httpx.Request) -> httpx.Response:
+            body = json.loads(respond(request).content.decode().replace("00225", "00226"))
+            if request.url.path == "/api/games/slate":
+                body["slate_date"] = "2026-10-20"
+                body["fallback"] = None if "date" in request.url.params else "next_game_day"
+            return httpx.Response(200, json=body)
+
+        return handle
+
+    overrides = {"/games/slate": moved(selected.overrides["/games/slate"])}
+    for game_id in ("0022501151", "0022501152"):
+        overrides[f"/games/matchup?game_id={game_id.replace('00225', '00226')}"] = moved(
+            selected.overrides[f"/games/matchup?game_id={game_id}"]
+        )
+    return offering(FixtureTransport(overrides))
+
+
+def urls_sent(transport: FixtureTransport) -> list[str]:
+    return [str(r.url).removeprefix("https://statsplus.test/api") for r in transport.requests]
+
+
+async def test_a_no_date_slate_that_falls_forward_into_2026_27_reads_it_again_on_2026_27(call):
+    via = opening_night()
+
+    result = await call("get_slate", {}, via=via, **IN_SEPTEMBER)
+
+    assert not result.is_error, text_of(result)
+    # As the web app's Slate page: today's default finds the day, that day's default reads it.
+    assert urls_sent(via) == [
+        "/games/seasons",
+        "/games/slate?fallback=next_game_day",
+        "/games/slate?date=2026-10-20&season=2026-27",
+        "/games/matchup?game_id=0022601151&season=2026-27",
+        "/games/matchup?game_id=0022601152&season=2026-27",
+    ]
+    data = result.structured_content
+    assert (data["date"], data["fallback"]) == ("2026-10-20", "next_game_day")
+    assert data["season_choice"]["words"] == [DEFAULT, *TRAILING_LINES]
+
+
+async def test_a_no_date_matchup_that_falls_forward_into_2026_27_reads_its_game_on_2026_27(call):
+    via = opening_night()
+
+    result = await call(
+        "get_matchup", {"game": "DET @ CHA", "player": "Cade Cunningham"}, via=via, **IN_SEPTEMBER
+    )
+
+    assert not result.is_error, text_of(result)
+    assert urls_sent(via) == [
+        "/games/seasons",
+        "/games/slate?fallback=next_game_day",
+        "/games/matchup?game_id=0022601151&season=2026-27",
+    ]
+    assert result.structured_content["season_choice"]["words"] == [DEFAULT, *TRAILING_LINES]
+    assert DEFAULT in text_of(result).splitlines()
+
+
+# --- a held answer is keyed on the season it read --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [("get_slate", {"date": "2026-10-27"}), ("get_matchup", {**NEXT_GAME, "date": "2026-10-27"})],
+)
+async def test_a_held_past_date_answer_gives_way_once_2026_27_is_offered(call, tool, args):
+    now = [OCTOBER_NOW.timestamp()]
+    clock = lambda: now[0]  # noqa: E731
+    cache = SharedCache(clock=clock)
+    via = offering(selection_api(), "seasons.json")
+
+    async def ask():
+        result = await call(tool, args, via=via, cache=cache, clock=clock, today=OCTOBER)
+        assert not result.is_error, text_of(result)
+        return result.structured_content
+
+    before = await ask()
+    offering(via)
+    now[0] += 61  # past the /games/seasons hold, well inside the past date's hour
+    after = await ask()
+    now[0] += 1
+    sent = len(via.requests)
+    held = await ask()
+
+    assert "season_choice" not in before
+    assert after["season_choice"]["words"] == [DEFAULT, *TRAILING_LINES]
+    # The 2026-27 answer is held for the rest of the past date's hour, as the published one was.
+    assert held == after
+    assert via.requests[sent:] == []
+
+
+# --- a season CourtAI does not offer says how to read the published one ----------------------------------
+
+
+async def test_an_unoffered_season_names_the_published_one_to_read_while_2026_27_is_the_default(call):
+    via = offering(logs_by_season())
+    respond = via.overrides["/games/game_logs"]
+    refused = {
+        "error": {
+            "code": "season_unavailable",
+            "message": "That season is not available.",
+            "details": {"selected_season": "2027-28", "published_season": "2025-26"},
+        }
+    }
+    via.overrides["/games/game_logs"] = lambda request: (
+        httpx.Response(503, json=refused)
+        if request.url.params.get("season_filter") == "2027-28"
+        else respond(request)
+    )
+
+    refusal = await call(
+        "query_game_logs", {"player": "Cade Cunningham", "season": "2027-28"}, via=via, **IN_OCTOBER
+    )
+    advised = await call(
+        "query_game_logs", {"player": "Cade Cunningham", "season": "2025-26"}, via=via, **IN_OCTOBER
+    )
+
+    assert refusal.is_error
+    assert text_of(refusal) == (
+        "Season 2027-28 is not available in CourtAI yet, so there is no 2027-28 answer, and none from another "
+        "season in its place. CourtAI's published season is 2025-26; ask again with `season` '2025-26' to read it."
+    )
+    assert advised.structured_content["applied"]["season"] == "2025-26"
 
 
 # --- naming 2025-26 is still a choice -------------------------------------------------------------------

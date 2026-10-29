@@ -568,7 +568,7 @@ async def run(
     line: float | None = None,
     line_date: str | None = None,
     now: Callable[[], float] = time.time,
-    read_default: season_choice.DefaultSeason = season_choice.read_published,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> ToolOutput:
     if line is not None and not (math.isfinite(line) and 0 <= line <= MAX_LINE):
         return _error(f"line must be a finite number from 0 to {MAX_LINE}, got {line!r}.", "line")
@@ -595,7 +595,7 @@ async def run(
     plan = plan_with(default_season=None)
     if isinstance(plan, ToolOutput):
         return plan
-    if (default_season := await read_default()) is not None and plan.season_value is None:
+    if (default_season := await defaults.for_date(None)) is not None and plan.season_value is None:
         plan = plan_with(default_season=default_season)
         assert not isinstance(plan, ToolOutput)
     params, filters, stat_filters, season_value = (

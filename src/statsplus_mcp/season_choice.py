@@ -18,18 +18,45 @@ from typing import Any
 from statsplus_mcp.api import APIError
 from statsplus_mcp.provenance import _stream_groups, chosen_words, raw_block
 from statsplus_mcp.tools.matchup_reading import TRAILING_FAMILIES, trailing_of
+from statsplus_mcp.vocabulary import season_for_date
 
 SEASON = re.compile(r"\d{4}-\d{2}")
 
-# Reads CourtAI's default season for one call when it is not the Published Season, else None; a tool
-# awaits it only once its inputs are valid, so a refused input never reaches the backend.
-DefaultSeason = Callable[[], Awaitable[str | None]]
+# The values statsplus-frontend `src/seasonsApi.js` accepts in a `/games/seasons` choice.
+_CHOICE_MODES = ("published", "retained", "unpublished")
+_FAMILY_STATES = ("serving", "trailing", "unavailable")
+_FAMILY_REASONS = ("window_not_ready", "season_not_composed", "readiness_not_met", "upstream_missing")
+
+_UNREAD = object()
 
 
-async def read_published() -> None:
-    """The Published Season as the default: the request names no season."""
+class DefaultSeasons:
+    """CourtAI's default season for one tool call, when it is not the Published Season, else None
+    (crf04/statsplus#348). `/games/seasons` is read at most once, so a call's cache key and its answer
+    name the same season; a failed read names none, as before. A tool asks only once its inputs are
+    valid, so a refused input never reaches the backend."""
 
-    return None
+    def __init__(self, read: Callable[[], Awaitable[Any]] | None, today: str) -> None:
+        self._read = read
+        self._today = today
+        self._seasons: Any = _UNREAD
+
+    async def for_date(self, date: str | None) -> str | None:
+        """The season a web page about `date` (today when None) reads with none named: the newest offered
+        season not after `date`'s (`page_default`)."""
+
+        if self._read is None:
+            return None
+        if self._seasons is _UNREAD:
+            try:
+                self._seasons = await self._read()
+            except APIError:
+                self._seasons = None
+        return page_default(self._seasons, season_for_date(date or self._today))
+
+
+# The Published Season as the default: the request names no season.
+PUBLISHED = DefaultSeasons(None, today="")
 
 
 def page_default(seasons: Any, ceiling: str) -> str | None:
@@ -38,16 +65,71 @@ def page_default(seasons: Any, ceiling: str) -> str | None:
     after `ceiling`, if it is newer than the Published Season (`default_season`). None otherwise, and for
     a list the web app's decoder would refuse, so the request names no season, as before."""
 
-    if not isinstance(seasons, dict):
-        return None
-    choices, published = seasons.get("choices"), seasons.get("default_season")
-    if not isinstance(choices, list) or not (published is None or isinstance(published, str)):
-        return None
-    offered = [choice.get("season") if isinstance(choice, dict) else None for choice in choices]
-    if not all(isinstance(season, str) and SEASON.fullmatch(season) for season in offered):
-        return None
-    newest = max((season for season in offered if season <= ceiling), default=None)
+    offered = _offered(seasons)
+    newest = max((season for season in offered or () if season <= ceiling), default=None)
+    published = seasons.get("default_season") if offered else None
     return newest if newest and (published is None or newest > published) else None
+
+
+def _offered(seasons: Any) -> list[str] | None:
+    """The seasons a `/games/seasons` list offers in `choices`, decoded as statsplus-frontend
+    `src/seasonsApi.js` decodes them: [] from a backend that predates `choices`, None for a list the web
+    app refuses, which its pages read as the Published Season."""
+
+    if not (
+        isinstance(seasons, dict)
+        and isinstance(seasons.get("seasons"), list)
+        and all(_is_season(season) for season in seasons["seasons"])
+        and (seasons.get("default_season") is None or isinstance(seasons["default_season"], str))
+    ):
+        return None
+    if "choices" not in seasons:
+        return []
+    choices = seasons["choices"]
+    if not (isinstance(choices, list) and all(_is_choice(choice) for choice in choices)):
+        return None
+    offered = [choice["season"] for choice in choices]
+    return offered if len(set(offered)) == len(offered) else None
+
+
+def _is_choice(choice: Any) -> bool:
+    if not (
+        isinstance(choice, dict)
+        and _is_season(choice.get("season"))
+        and choice.get("mode") in _CHOICE_MODES
+        and isinstance(choice.get("families"), dict)
+        and all(_is_family(family) for family in choice["families"].values())
+    ):
+        return False
+    if "team_games" not in choice:
+        return True
+    games = choice["team_games"]
+    return (
+        isinstance(games, dict)
+        and _is_count(games.get("min"))
+        and _is_count(games.get("max"))
+        and games["min"] <= games["max"]
+    )
+
+
+def _is_family(family: Any) -> bool:
+    """A family serves no season exactly when it is unavailable."""
+
+    if not (isinstance(family, dict) and family.get("state") in _FAMILY_STATES):
+        return False
+    if family["state"] == "unavailable":
+        served = "served_season" in family and family["served_season"] is None
+    else:
+        served = _is_season(family.get("served_season"))
+    return served and ("reason" not in family or family["reason"] in _FAMILY_REASONS)
+
+
+def _is_season(value: Any) -> bool:
+    return isinstance(value, str) and SEASON.fullmatch(value) is not None
+
+
+def _is_count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def context_of(body: dict[str, Any] | None, default_season: str | None = None) -> dict[str, str] | None:
@@ -152,7 +234,7 @@ def unavailable_text(error: APIError) -> str | None:
     if error.code != "season_unavailable" or not selected:
         return None
     default = (
-        f" CourtAI's published season is {published}; ask again without `season` to read it."
+        f" CourtAI's published season is {published}; ask again with `season` '{published}' to read it."
         if published
         else ""
     )

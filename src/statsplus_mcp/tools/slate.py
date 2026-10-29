@@ -120,16 +120,21 @@ async def run(
     *,
     sheet_filters: bool = False,
     season: str | None = None,
-    read_default: season_choice.DefaultSeason = season_choice.read_published,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> ToolOutput:
-    """`read_default` reads CourtAI's default season for the date when it is not the Published Season
-    (crf04/statsplus#348): read when no `season` is named."""
+    """With no `season` named, the Slate reads CourtAI's default season for its date (`defaults`,
+    crf04/statsplus#348)."""
 
-    default_season = await read_default()
-    season = season or default_season
-    slate = await api.slate(date, follow_next_game_day=True, season=season)
+    default_season = await defaults.for_date(date)
+    slate = await api.slate(date, follow_next_game_day=True, season=season or default_season)
     slate_date = slate.get("slate_date") or date
     fallback = slate.get("fallback") if date is None else None
+    if fallback and (moved := await defaults.for_date(slate_date)) != default_season:
+        # The next game day is in another season: read it on that day's default, as the web app does.
+        default_season = moved
+        if not season:
+            slate = await api.slate(slate_date, season=moved)
+    season = season or default_season
     games = slate.get("games") or []
     matchups = await _fetch_matchups(api, games, season)
 

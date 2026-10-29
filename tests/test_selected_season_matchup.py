@@ -218,7 +218,7 @@ async def test_a_season_courtai_does_not_offer_is_said_and_not_answered_from_ano
     assert result.is_error
     assert text_of(result) == (
         "Season 2026-27 is not available in CourtAI yet, so there is no 2026-27 answer, and none from another "
-        "season in its place. CourtAI's published season is 2025-26; ask again without `season` to read it."
+        "season in its place. CourtAI's published season is 2025-26; ask again with `season` '2025-26' to read it."
     )
     assert [p for p, _ in sent(via)] == ["/games/seasons", path]
 

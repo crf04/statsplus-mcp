@@ -139,11 +139,10 @@ async def run(
     sheet_filters: bool = False,
     market: str | None = None,
     season: str | None = None,
-    read_default: season_choice.DefaultSeason = season_choice.read_published,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> ToolOutput:
-    """`read_default` reads CourtAI's default season for the game's date when it is not the Published
-    Season (crf04/statsplus#348): read when no `season` is named. An Unscheduled Matchup reads the
-    Published Season, as the web app's does."""
+    """With no `season` named, a Slate game reads CourtAI's default season for its day (`defaults`,
+    crf04/statsplus#348). An Unscheduled Matchup reads the Published Season, as the web app's does."""
 
     if game is None and date is None and opponent:
         return await _unscheduled(api, cache, player, team, opponent, sheet_filters, market, season)
@@ -155,8 +154,9 @@ async def run(
             "`date` for an Unscheduled Matchup."
         )
         return ToolOutput({}, [message], error=True)
-    default_season = await read_default()
-    season = season or default_season
+    named = season
+    default_season = await defaults.for_date(date)
+    season = named or default_season
     guess = cache.game_id(date, season, game)
     early = asyncio.create_task(cache.matchup(api, guess, season, date=date)) if guess else None
     if early is not None:
@@ -168,7 +168,8 @@ async def run(
             early.cancel()
         raise
     slate_date = slate.get("slate_date") or date
-    note = fallback_note(slate.get("fallback") if date is None else None, slate_date)
+    fallback = slate.get("fallback") if date is None else None
+    note = fallback_note(fallback, slate_date)
     games = slate.get("games") or []
     match = resolve_game(game, games)
     if match.game is None:
@@ -189,6 +190,11 @@ async def run(
 
     game_id = str(match.game["game_id"])
     cache.remember_game_id(date, season, game, game_id)
+    if fallback and (moved := await defaults.for_date(slate_date)) != default_season:
+        # The next game day is in another season: its game reads that day's default, as the web app does.
+        default_season = moved
+        if not named:
+            season, guess = moved, None
     if early is not None and guess == game_id:
         matchup = await early
     else:

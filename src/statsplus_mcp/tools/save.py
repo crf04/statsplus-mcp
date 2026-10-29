@@ -196,9 +196,9 @@ async def save_filter_set(
     to_date: str | None = None,
     sheet_filters: bool = False,
     today: Callable[[], Date] = Date.today,
-    read_default: season_choice.DefaultSeason = season_choice.read_published,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> ToolOutput:
-    """`read_default` reads CourtAI's default season when it is not the Published Season
+    """`defaults` reads CourtAI's default season when it is not the Published Season
     (crf04/statsplus#348), which finds the player when no `season` is named; the set does not store it,
     as the web app saves none for its default."""
 
@@ -234,7 +234,7 @@ async def save_filter_set(
     merged = game_logs.merge_stat_ranges(stats)
     if isinstance(merged, str):
         return _not_saved(merged)
-    if (default_season := await read_default()) is not None and plan.season_value is None:
+    if (default_season := await defaults.for_date(None)) is not None and plan.season_value is None:
         plan = plan_with(default_season=default_season)
         assert not isinstance(plan, ToolOutput)
     stat_params, stat_filters = merged

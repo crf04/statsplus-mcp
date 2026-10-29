@@ -69,7 +69,7 @@ from statsplus_mcp.tools import (
     slate,
     targets,
 )
-from statsplus_mcp.vocabulary import RANK_SCALE, StatColumn, season_for_date, vocabulary_markdown
+from statsplus_mcp.vocabulary import RANK_SCALE, StatColumn, vocabulary_markdown
 
 logger = logging.getLogger(__name__)
 
@@ -418,15 +418,26 @@ def build_server(
         result = api_factory()
         return await result if inspect.isawaitable(result) else result
 
-    async def default_season(resolved_api: StatsPlusAPI, date: str) -> str | None:
-        """CourtAI's default season not after `date`'s, when it is not the Published Season: the season the
-        matching web page reads with none named (crf04/statsplus#348). A failed `/games/seasons` read gives
-        None, so the call names no season, as before."""
+    def api_per_call() -> Callable[[], Awaitable[StatsPlusAPI]]:
+        """One tool call's `StatsPlusAPI`, resolved at most once, so its cache key and its work share it."""
 
-        try:
-            return season_choice.page_default(await cache.seasons(resolved_api), season_for_date(date))
-        except APIError:
-            return None
+        resolved: list[StatsPlusAPI] = []
+
+        async def get() -> StatsPlusAPI:
+            if not resolved:
+                resolved.append(await api())
+            return resolved[0]
+
+        return get
+
+    def defaults(today: str, call_api: Callable[[], Awaitable[StatsPlusAPI]]) -> season_choice.DefaultSeasons:
+        """One call's reader of CourtAI's default season (crf04/statsplus#348), `today` being the day a
+        page with no date is about."""
+
+        async def read() -> Any:
+            return await cache.seasons(await call_api())
+
+        return season_choice.DefaultSeasons(read, today)
 
     usage_tasks: set[asyncio.Task[None]] = set()  # strong references: a bare task can be collected mid-flight
 
@@ -453,15 +464,16 @@ def build_server(
         tool: str,
         arguments: dict[str, Any],
         work: Callable[[], Awaitable[ToolOutput]],
-        cache_key: CacheKey | None = None,
+        cache_key: Callable[[], Awaitable[CacheKey]] | None = None,
         limited: Callable[[LimitDecision], ToolOutput] = limit_reached_output,
     ) -> CallToolResult:
         """Tool dispatch: limits -> cache -> run -> log (crf04/statsplus-mcp#4). `cache_key` is set
-        only for the two shared-cache tools (get_slate, get_matchup); get_targets and
-        query_game_logs are per-user and always run. A capped call never reaches `work()` or the
-        backend. Exactly one log line is written per call — including an invalid date and an
-        unexpected exception, which is logged with outcome=error and then re-raised unchanged, so
-        a bug still surfaces as it did before logging was added."""
+        only for the two shared-cache tools (get_slate, get_matchup), and read after the limits, since
+        it names the default season the call reads; get_targets and query_game_logs are per-user and
+        always run. A capped call never reaches `work()` or the backend. Exactly one log line is
+        written per call — including an invalid date and an unexpected exception, which is logged
+        with outcome=error and then re-raised unchanged, so a bug still surfaces as it did before
+        logging was added."""
 
         uid = caller_uid()
         started = time.perf_counter()
@@ -497,7 +509,7 @@ def build_server(
             if not decision.allowed:
                 outcome = "limit"
                 output = limited(decision)
-            elif cache_key is not None and (hit := cache.get(cache_key)) is not None:
+            elif (key := cache_key and await cache_key()) is not None and (hit := cache.get(key)) is not None:
                 # The cache is shared, the backend's answer is not: serve a hit only to an account
                 # the backend lets in (a waitlisted caller gets what the cold path gives them).
                 if not cache.access.allowed(uid):
@@ -510,8 +522,8 @@ def build_server(
                 # A result degraded by a transient backend problem (O1) must not be cached: the
                 # next call might not hit the same problem, and caching it (a past date, forever)
                 # would keep serving the degraded answer long after the backend recovered.
-                if cache_key is not None and not output.error and not output.degraded:
-                    cache.set(cache_key, output, date=date)
+                if key is not None and not output.error and not output.degraded:
+                    cache.set(key, output, date=date)
         except (ConfigurationError, *auth_errors) as error:
             outcome = "error"
             error_text = auth_error_text(error)
@@ -563,36 +575,41 @@ def build_server(
     async def get_slate(
         ctx: Context, date: SlateDateArg = None, season: EvidenceSeason = None
     ) -> CallToolResult:
+        call_api = api_per_call()
+        read = defaults(cache.resolve_date(None), call_api)
+
         async def work() -> ToolOutput:
-            resolved_api = await api()
             return await slate.run(
-                resolved_api,
-                date,
-                sheet_filters=sheet_filters,
-                season=season,
-                read_default=functools.partial(default_season, resolved_api, cache.resolve_date(date)),
+                await call_api(), date, sheet_filters=sheet_filters, season=season, defaults=read
             )
+
+        async def key() -> CacheKey:
+            # A no-date read follows the backend's next-game-day fallback, which moves with the ET
+            # day: key it on today's ET date plus the mode, apart from an explicit date's key. A chosen
+            # season is its own answer, past dates' hour included (crf04/statsplus#330), and so is each
+            # default season (crf04/statsplus#348).
+            seasons = (season, await read.for_date(date))
+            if date:
+                return ("get_slate", cache.resolve_date(date), *seasons)
+            return ("get_slate", cache.resolve_date(date), *seasons, NEXT_GAME_DAY)
 
         return await call(
             ctx,
             date,
             tool="get_slate",
             arguments={"date": date, "season": season},
-            # A no-date read follows the backend's next-game-day fallback, which moves with the ET
-            # day: key it on today's ET date plus the mode, apart from an explicit date's key. A chosen
-            # season is its own answer, past dates' hour included (crf04/statsplus#330).
-            cache_key=("get_slate", cache.resolve_date(date), season)
-            if date
-            else ("get_slate", cache.resolve_date(date), season, NEXT_GAME_DAY),
+            cache_key=key,
             work=work,
         )
 
     # Each tool a report card can name (crf04/statsplus#342) maps its validated arguments to its run() in
     # one `*_output` function, shared by the tool and by publish_report's rerun of the same call.
-    async def get_matchup_output(*, game, date, player, opponent, team, market, season) -> ToolOutput:
-        resolved_api = await api()
+    async def get_matchup_output(
+        *, game, date, player, opponent, team, market, season, call_api=None, read=None
+    ) -> ToolOutput:
+        call_api = call_api or api_per_call()
         return await matchup.run(
-            resolved_api,
+            await call_api(),
             game,
             date,
             player,
@@ -602,7 +619,7 @@ def build_server(
             sheet_filters=sheet_filters,
             market=market,
             season=season,
-            read_default=functools.partial(default_season, resolved_api, cache.resolve_date(date)),
+            defaults=read or defaults(cache.resolve_date(None), call_api),
         )
 
     async def get_matchup(
@@ -645,6 +662,13 @@ def build_server(
         ] = None,
         season: EvidenceSeason = None,
     ) -> CallToolResult:
+        call_api = api_per_call()
+        read = defaults(cache.resolve_date(None), call_api)
+        unscheduled = game is None and date is None and bool(opponent)
+        # A Slate game's run reads the default; an Unscheduled Matchup reads the Published Season, and a
+        # call naming no game is refused before any read.
+        reads_default = not unscheduled and bool(game or team or opponent)
+
         async def work() -> ToolOutput:
             return await get_matchup_output(
                 game=game,
@@ -654,6 +678,24 @@ def build_server(
                 team=team,
                 market=market,
                 season=season,
+                call_api=call_api,
+                read=read,
+            )
+
+        async def key() -> CacheKey:
+            return (
+                "get_matchup",
+                cache.resolve_date(date),
+                # A no-date read of a Slate game follows the next game day (an Unscheduled Matchup
+                # reads no Slate), so it is keyed apart from an explicit date, as get_slate is.
+                NEXT_GAME_DAY if date is None and not unscheduled else None,
+                normalize_key_text(game),
+                normalize_key_text(player),
+                normalize_key_text(opponent),
+                normalize_key_text(team),
+                market if player else None,  # the team view ignores it, so it must not split the cache
+                season,
+                await read.for_date(date) if reads_default else None,
             )
 
         return await call(
@@ -669,24 +711,13 @@ def build_server(
                 "market": market,
                 "season": season,
             },
-            cache_key=(
-                "get_matchup",
-                cache.resolve_date(date),
-                # A no-date read of a Slate game follows the next game day (an Unscheduled Matchup
-                # reads no Slate), so it is keyed apart from an explicit date, as get_slate is.
-                NEXT_GAME_DAY if date is None and not (game is None and opponent) else None,
-                normalize_key_text(game),
-                normalize_key_text(player),
-                normalize_key_text(opponent),
-                normalize_key_text(team),
-                market if player else None,  # the team view ignores it, so it must not split the cache
-                season,
-            ),
+            cache_key=key,
             work=work,
         )
 
     async def query_game_logs_output(**arguments: Any) -> ToolOutput:
-        resolved_api = await api()
+        call_api = api_per_call()
+        resolved_api = await call_api()
         return await game_logs.run(
             resolved_api,
             **arguments,
@@ -695,7 +726,7 @@ def build_server(
             today=today,
             now=clock,
             # The Log Workspace's default: the newest offered season not after today's.
-            read_default=functools.partial(default_season, resolved_api, today().isoformat()),
+            defaults=defaults(today().isoformat(), call_api),
         )
 
     async def query_game_logs(
@@ -922,9 +953,9 @@ def build_server(
     ) -> CallToolResult:
         # A write, per-user and uncached: the one create of a Saved Filter Set, only when the user asks.
         async def work() -> ToolOutput:
-            resolved_api = await api()
+            call_api = api_per_call()
             return await save.save_filter_set(
-                resolved_api,
+                await call_api(),
                 name=name,
                 player=player,
                 vs=vs,
@@ -940,7 +971,7 @@ def build_server(
                 to_date=to_date,
                 sheet_filters=sheet_filters,
                 today=today,
-                read_default=functools.partial(default_season, resolved_api, today().isoformat()),
+                defaults=defaults(today().isoformat(), call_api),
             )
 
         return await call(
