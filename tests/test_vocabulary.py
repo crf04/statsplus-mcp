@@ -7,11 +7,15 @@ import pytest
 from statsplus_mcp import vocabulary as v
 
 # The backend's SUPPORTED_TEAM_FILTERS (statsplus-backend app/models/catalogs.py at c57c4fa).
+BARE_PLAY_TYPES = {
+    *("Transition", "Isolation", "PRBallHandler", "PRRollMan", "OffRebound", "Spotup", "Cut", "Handoff"),
+    *("OffScreen", "Misc", "Postup"),
+}
 BACKEND_TEAM_FILTERS = {
     *("OPP_PTS", "OPP_REB", "OPP_AST", "OPP_STOCKS", "OPP_FTA", "OPP_TOV", "OPP_BLK", "OPP_STL"),
     *("OPP_FG3M", "OPP_FG3A", "C&S 3s", "C&S PTS", "C&S 3A", "PU 2s", "PU 3s", "PU PTS", "Less Than 10 ft"),
-    *("Transition", "Isolation", "PRBallHandler", "PRRollMan", "OffRebound", "Spotup", "Cut", "Handoff"),
-    *("OffScreen", "Misc", "Postup", "TwoPtAssists", "ThreePtAssists", "Arc3Assists", "Corner3Assists"),
+    *BARE_PLAY_TYPES,
+    *("TwoPtAssists", "ThreePtAssists", "Arc3Assists", "Corner3Assists"),
     *("AtRimAssists", "ShortMidRangeAssists", "LongMidRangeAssists"),
 }
 
@@ -45,7 +49,11 @@ def test_matchup_rank_passes_the_backend_rank_through_with_30_allowing_the_most(
 
 
 def test_filter_enum_covers_exactly_the_backend_team_filters():
-    assert {f.token for f in v.OPPONENT_FILTERS} == BACKEND_TEAM_FILTERS
+    # The bare play-type tokens rank points per possession; play types rank their points rows instead
+    # (crf04/statsplus#318), the web app's `sheet:play_types:<Key>:PTS`.
+    assert {f.token for f in v.OPPONENT_FILTERS} == (BACKEND_TEAM_FILTERS - BARE_PLAY_TYPES) | {
+        f"sheet:play_types:{key}:PTS" for key in BARE_PLAY_TYPES
+    }
     assert set(typing.get_args(v.FilterLabel)) == set(v.FILTER_BY_LABEL)
     assert len(v.FILTER_BY_LABEL) == len(v.OPPONENT_FILTERS) + 15
 
@@ -79,6 +87,7 @@ def test_every_matchup_row_maps_to_a_real_filter_label():
         # The :PTS rows (crf04/statsplus#315) are the combined 2*FG2M + 3*FG3M per 48 the points filters rank.
         ("shot_types", "Catch and Shoot", "PTS", "Shot type: Catch & shoot points"),
         ("shot_types", "Pullups", "PTS", "Shot type: Pull-up points"),
+        ("play_types", "PRBallHandler", "PTS", "Play type: PnR ball handler"),
     ],
 )
 def test_a_filter_is_exact_only_when_it_ranks_the_rows_own_metric(base, slice_key, stat, label):
@@ -91,9 +100,10 @@ def test_a_filter_is_exact_only_when_it_ranks_the_rows_own_metric(base, slice_ke
         (
             "play_types",
             "PRBallHandler",
-            "PTS",
+            "POSS",
             "Play type: PnR ball handler",
-            "PnR ball handler filter ranks points per possession; the Matchup ranked points allowed per 48",
+            "PnR ball handler filter ranks PnR ball handler points allowed per 48; "
+            "the Matchup ranked possessions allowed per 48",
         ),
         (
             "shot_types",
@@ -170,15 +180,24 @@ def test_a_shot_type_points_row_chains_to_its_points_filter_or_its_sheet_row():
 def test_chaining_uses_the_exact_sheet_row_when_row_filters_are_on():
     assert v.chain_filter("play_types", "PRBallHandler:PTS", sheet_filters=True) == {
         "row": "sheet:play_types:PRBallHandler:PTS",
+        "filter": "Play type: PnR ball handler",
         "filter_match": "exact",
     }
     assert v.chain_filter("shot_zones", "Restricted Area:FGM", sheet_filters=True)["row"] == (
         "sheet:shot_zones:Restricted Area:FGM"
     )
-    off = v.chain_filter("play_types", "PRBallHandler:PTS", sheet_filters=False)
+    off = v.chain_filter("shot_zones", "Restricted Area:FGM", sheet_filters=False)
     assert off["filter_match"] == "nearest" and "row" not in off
-    assert v.chain_text(off).startswith("nearest filter: Play type: PnR ball handler (")
+    assert v.chain_text(off).startswith("nearest filter: Shot type: Less Than 10 ft (")
     assert "game-log filter" not in v.chain_text(off)
+
+
+def test_a_play_type_points_row_chains_to_its_points_filter_with_row_filters_off():
+    assert v.chain_filter("play_types", "Transition:PTS", sheet_filters=False) == {
+        "filter": "Play type: Transition",
+        "filter_match": "exact",
+    }
+    assert v.FILTER_BY_LABEL["Play type: Transition"].token == "sheet:play_types:Transition:PTS"
 
 
 @pytest.mark.parametrize(
@@ -248,9 +267,9 @@ def test_vocabulary_resource_without_row_filters_marks_nearest_filters():
     text = v.vocabulary_markdown(sheet_filters=False)
     assert v.RANK_SCALE in text
     assert (
-        "| Play types | PnR ball handler points allowed per 48 | Play type: PnR ball handler | nearest: PnR ball"
-        " handler filter ranks points per possession; the Matchup ranked points allowed per 48 |"
+        "| Play types | PnR ball handler points allowed per 48 | Play type: PnR ball handler | exact |"
     ) in text
+    assert "per possession" not in text
     assert "| Traditional | rebounds allowed per 48 | Traditional: Rebounds allowed | exact |" in text
     assert "Restricted area -> Shot type: Less Than 10 ft" in text
     assert "sheet:<base>" not in text

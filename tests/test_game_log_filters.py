@@ -45,12 +45,12 @@ VS = {"filter": "Play type: PnR ball handler", "ranks": [1, 8]}
                 ("player_name", "Cade Cunningham"),
                 ("game_filter", "10"),
                 ("date_to", "2026-04-09"),
-                ("teams_against[]", "PRBallHandler"),
+                ("teams_against[]", "sheet:play_types:PRBallHandler:PTS"),
                 ("rank_filter[]", "23,30"),
                 ("line_date", "2026-04-10"),
             ],
             b"player_name=Cade+Cunningham&game_filter=10&date_to=2026-04-09"
-            b"&teams_against%5B%5D=PRBallHandler&rank_filter%5B%5D=23%2C30&line_date=2026-04-10",
+            b"&teams_against%5B%5D=sheet%3Aplay_types%3APRBallHandler%3APTS&rank_filter%5B%5D=23%2C30&line_date=2026-04-10",
         ),
     ],
 )
