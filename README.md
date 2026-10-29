@@ -101,8 +101,9 @@ fact a card shows is also stated in the tool's text, so a non-Apps client reads 
 exception is the Targets and Backtest cards' per-game record (each player-game's value and margin), which
 travels only in the result's `_meta["courtai/record"]` to an MCP Apps client: the text states every summary
 figure and points to `query_game_logs` for game rows. Those two cards load Barlow Condensed from Google
-Fonts for their tricodes and declare its origins in the resource's `_meta.ui.csp.resourceDomains`; a host
-that refuses them falls back to `Arial Narrow`. See
+Fonts for their tricodes, and the Game-log card loads Barlow and Barlow Condensed for its text
+(crf04/statsplus#384); each declares the origins in the resource's `_meta.ui.csp.resourceDomains`, and a
+host that refuses them falls back to a system face. See
 [AGENTS.md#cards](AGENTS.md#cards) for how the cards are built and verified.
 
 The server instructions say how to shape an answer (crf04/statsplus#143), and `get_slate`, `get_matchup` and

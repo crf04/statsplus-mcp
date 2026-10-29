@@ -4,70 +4,104 @@
 <meta charset="utf-8">
 <meta name="color-scheme" content="light dark">
 <title>CourtAI Game-log card</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap">
 <style>
 /*SHARED_CSS*/
-  /* The web app's game-log view (ChartComponent + MetricsDashboardRow +
-     PerformanceAverages): metrics for the charted stat, the applied filter,
-     one bar per game against a dashed amber line, then the other stats. */
-  .metrics { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 12px; border: 1px solid var(--line); border-radius: var(--border-radius-md, 8px); overflow: hidden; }
-  .metric { padding: 9px 12px; position: relative; }
+  /* The web app's game-log view (MetricsDashboardRow + ChartComponent + PerformanceAverages), prototype F of
+     crf04/statsplus#384: the filters in words, the posted lines grouped by line, metrics for the charted stat,
+     one bar per game against a dashed gold line, then the other stats. */
+  :root { --gold: #a8730f; --surface: var(--color-background-primary, #faf9f5); }
+  :root[data-theme="dark"] { --gold: #e0a43a; --surface: var(--color-background-primary, #262624); }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --gold: #e0a43a; --surface: var(--color-background-primary, #262624); }
+  }
+  body { font-family: "Barlow", var(--font-sans, system-ui, -apple-system, sans-serif); }
+  .label { font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
+
+  .head { align-items: flex-start; flex-wrap: nowrap; gap: 10px; }
+  .who { display: flex; gap: 10px; align-items: center; min-width: 0; }
+  .avatar { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid var(--gold); color: var(--gold); display: grid; place-items: center; font: 700 13px "Barlow Condensed", var(--font-sans, sans-serif); letter-spacing: 0.03em; }
+  .head .title { font: 700 18px/1.1 "Barlow Condensed", var(--font-sans, sans-serif); text-transform: uppercase; letter-spacing: 0.02em; overflow-wrap: anywhere; }
+  .head .sub { font-size: 11.5px; margin-top: 2px; }
+
+  /* Each applied filter is its own labelled chip; the count of games it keeps sits on the right. */
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 12px; padding: 8px 10px; border-radius: 8px; background: var(--tint); }
+  .filters .label { margin-right: 3px; }
+  .filter { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; min-width: 0; font-size: 12px; color: var(--muted); padding: 2px 8px; border: 1px solid var(--gold); border-radius: 6px; background: var(--surface); }
+  .filter b { color: var(--fg); font-weight: 600; }
+  .filter .k { font-size: 9.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); }
+  .filter.none { border-color: var(--line-strong); }
+  .teams { flex-basis: 100%; font: 10px var(--mono); color: var(--faint); letter-spacing: 0.03em; }
+  .count { margin-left: auto; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .count b { font-family: var(--mono); color: var(--fg); }
+
+  /* The posted lines (crf04/statsplus#274), one chip per line value with its best Over and Under. */
+  .posted { margin-top: 12px; font: 500 10.5px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+  .posted .label { font-family: "Barlow", var(--font-sans, sans-serif); margin-right: 3px; }
+  .groups { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+  .grp, .src { font: inherit; color: var(--fg); background: none; cursor: pointer; border: 1px solid var(--line-strong); border-radius: 6px; white-space: nowrap; }
+  .grp { display: inline-flex; align-items: baseline; gap: 5px; padding: 3px 9px; font-size: 11.5px; max-width: 100%; }
+  .grp > b { font: 700 12px var(--mono); }
+  .grp.on { border-color: var(--gold); background: rgba(201, 138, 40, 0.1); }
+  .grp.on b { color: var(--gold); }
+  .grp.open { border-style: dashed; }
+  .src-name { font-size: 10px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .best { font: 10.5px var(--mono); color: var(--faint); padding-left: 6px; border-left: 1px solid var(--line-strong); }
+  .best b { font-weight: 600; color: var(--muted); margin-left: 1px; }
+  .caret { font-size: 8px; color: var(--faint); }
+  .ticker { display: flex; gap: 4px; margin-top: 6px; overflow-x: auto; }
+  .src { flex: none; padding: 2px 7px; font-size: 11px; }
+  .src.on { border-color: var(--gold); background: rgba(201, 138, 40, 0.1); }
+  .px { font: 10.5px var(--mono); color: var(--faint); }
+  .px .top { color: var(--gold); font-weight: 700; }
+  .hint { font-size: 10px; color: var(--faint); margin-top: 3px; }
+
+  .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; container-type: inline-size; }
+  .metric { position: relative; padding: 11px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .metric + .metric { border-left: 1px solid var(--line); }
-  .metric .k { font-size: 10.5px; font-weight: var(--font-weight-semibold, 600); letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
-  .metric .v { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 21px; font-weight: 700; color: var(--amber); line-height: 1.25; }
-  .metric .from { font-size: 11.5px; color: var(--muted); }
-  .metric .from b { font-family: var(--mono); font-weight: 500; }
-  .metric .chg { position: absolute; top: 8px; right: 9px; font-family: var(--mono); font-size: 10.5px; font-weight: 600; border-radius: 999px; padding: 0 6px; line-height: 17px; }
-  .chg.up { background: rgba(var(--up-rgb), 0.16); }
-  .chg.down { background: rgba(var(--down-rgb), 0.16); }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-  .chip { font-size: 11.5px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); }
-  .chip.main { border-color: var(--amber); color: var(--fg); }
-  .chip b { font-weight: var(--font-weight-semibold, 600); }
-  .chart { margin-top: 4px; }
+  .metric .k { font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
+  .metric .v { font: 700 22px/1.15 var(--mono); color: var(--gold); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .metric .from { font-size: 12px; color: var(--muted); }
+  .corner { position: absolute; top: 10px; right: 10px; }
+  .recent { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+  .recent b { font-family: var(--mono); font-weight: 500; }
+  .chg { padding: 0 6px; border-radius: 999px; font: 10.5px var(--mono); color: var(--muted); background: var(--tint); }
+  .chg.up { background: rgba(var(--up-rgb), 0.14); }
+  .chg.down { background: rgba(var(--down-rgb), 0.14); }
+  @container (max-width: 440px) {
+    .metric { padding: 9px 8px; }
+    .metric .v { font-size: 17px; }
+    .metric .from { font-size: 11px; }
+    .corner { position: static; }
+  }
+
+  .chart { position: relative; margin-top: 8px; }
   .chart svg { display: block; width: 100%; overflow: visible; }
   .chart text { font-family: var(--mono); font-size: 9.5px; fill: var(--faint); }
   .chart .grid { stroke: var(--line); stroke-width: 1; }
-  .chart .over { fill: rgba(var(--up-rgb), 0.8); }
-  .chart .under { fill: rgba(var(--down-rgb), 0.72); }
-  .chart .line { stroke: var(--amber); stroke-width: 1.5; stroke-dasharray: 6 4; }
-  /* Today's (or the named day's) posted line is one solid line, unlike a line the user named. */
-  .chart.solid .line { stroke-dasharray: none; }
-  .legend .dash.solid { border-top-style: solid; }
+  .chart .over { fill: rgba(var(--up-rgb), 0.72); }
+  .chart .under { fill: rgba(var(--down-rgb), 0.68); }
+  .chart .line { stroke: var(--gold); stroke-width: 1.5; stroke-dasharray: 5 4; }
   /* Games counted against their own closing line: a tick across each bar (dashed where the game fell back to the season average). */
-  .chart .tick { stroke: var(--amber); stroke-width: 2.5; }
+  .chart .tick { stroke: var(--gold); stroke-width: 2.5; }
   .chart .tick.avg { stroke-width: 1.5; stroke-dasharray: 4 3; }
+  .tag { position: absolute; max-width: calc(100% - 40px); overflow: hidden; text-overflow: ellipsis; font: 600 10px var(--mono); color: var(--gold); background: var(--surface); border: 1px solid var(--gold); border-radius: 4px; padding: 2px 6px; white-space: nowrap; pointer-events: none; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 11px; color: var(--muted); }
-  .legend i { display: inline-block; vertical-align: middle; margin-right: 5px; }
-  .legend .dash { width: 18px; border-top: 2px dashed var(--amber); }
-  .legend .tick { width: 18px; border-top: 2.5px solid var(--amber); }
-  .legend .sw { width: 10px; height: 10px; border-radius: 2px; }
-  .legend b { font-family: var(--mono); color: var(--amber); font-weight: 600; }
-  .others { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
-  .other { background: var(--tint); border-radius: 6px; padding: 6px 10px; display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
-  .other .k { font-size: 11px; font-weight: var(--font-weight-semibold, 600); color: var(--muted); letter-spacing: 0.04em; }
-  .other .vs { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
-  .other .vs b { font-weight: 700; }
-  .other .vs span { color: var(--faint); font-size: 11px; }
+  .legend i { display: inline-block; vertical-align: middle; margin-right: 5px; width: 18px; }
+  .legend .dash { border-top: 2px dashed var(--gold); }
+  .legend .tick { border-top: 2.5px solid var(--gold); }
+  .legend b { font-family: var(--mono); color: var(--gold); font-weight: 600; }
+
+  .others { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+  .other { display: flex; align-items: baseline; gap: 6px; padding: 5px 9px; border-radius: 6px; background: var(--tint); font-size: 12.5px; min-width: 0; }
+  .other .k { font-size: 10.5px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-right: auto; white-space: nowrap; }
+  .other b { font-family: var(--mono); }
+  .other i { font: normal 11px var(--mono); color: var(--faint); }
   .others-note { margin-top: 4px; font-size: 10.5px; color: var(--faint); }
-  @media (max-width: 460px) {
-    .metric { padding: 8px 8px; }
-    .metric .v { font-size: 17px; }
-    .metric .chg { position: static; display: inline-block; margin-top: 3px; }
-    .other { flex-direction: column; align-items: flex-start; gap: 0; padding: 5px 8px; }
+  @media (max-width: 420px) {
     .others { gap: 4px; }
-    .other .vs { font-size: 11px; }
-    .other .vs .arrow { display: none; }
-  }
-  /* The posted line's sources (crf04/statsplus#274): one chip per provider and book, the chosen one drawn and counted. */
-  .sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-  .src { font: inherit; font-size: 11.5px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line-strong); background: none; color: var(--muted); cursor: pointer; white-space: nowrap; }
-  .src b { font-family: var(--mono); font-weight: 600; color: var(--fg); }
-  .src .px { font-size: 11px; font-variant-numeric: tabular-nums; }
-  .src.on { border-color: var(--amber); color: var(--fg); background: var(--tint); box-shadow: inset 0 0 0 1px var(--amber); }
-  /* At phone width the chips stay one row that scrolls sideways, not a column of eight. */
-  @media (max-width: 460px) {
-    .sources { flex-wrap: nowrap; overflow-x: auto; }
-    .src { flex-shrink: 0; }
+    .other { flex-direction: column; gap: 0; padding: 4px 8px; }
+    .other .k { margin: 0; }
   }
   /* An identity warning (a namesake, or a closest match) stays beside the title: the stats may not be the requested player's. */
   .identity { margin: 4px 0 0; color: var(--fg); font-size: var(--font-text-xs-size, 12px); }
@@ -78,71 +112,136 @@
 <div id="root" class="empty">Loading game logs…</div>
 <script>
   const fmt = (v) => (v === null || v === undefined ? "n/a" : (typeof v === "number" ? v.toFixed(1) : String(v)));
-  const fmtChg = (c) => c === null || c === undefined ? "" : `<span class="chg ${c >= 0 ? "up" : "down"}"><span class="${c >= 0 ? "up" : "down"}">${c >= 0 ? "↑" : "↓"} ${Math.abs(c).toFixed(1)}%</span></span>`;
+  // The server rounds a change to one decimal, so ±0% is exactly a change of 0.0 (never green or red).
+  const fmtChg = (c) => {
+    if (c === null || c === undefined) return "";
+    if (Math.abs(c) < 0.05) return '<span class="chg">±0%</span>';
+    return `<span class="chg ${c > 0 ? "up" : "down"}"><span class="${c > 0 ? "up" : "down"}">${c > 0 ? "+" : "−"}${Math.abs(c).toFixed(1)}%</span></span>`;
+  };
+  // An American price as posted: +102, -118.
+  const odds = (p) => (p == null ? "–" : `${p > 0 ? "+" : ""}${p}`);
+  const initials = (n) => n.split(/\s+/).map((w) => w[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
+
+  // 2026-03-07 → 3/7/26, 3/7 and Sat, Mar 7.
+  const thru = (iso) => { const [y, m, d] = iso.split("-").map(Number); return `${m}/${d}/${String(y).slice(2)}`; };
+  const md = (iso) => { const [, m, d] = iso.split("-").map(Number); return `${m}/${d}`; };
+  const gameDay = (iso) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    const wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+    return `${wd}, ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1]} ${d}`;
+  };
+
+  // A date label is 5 characters at most ("12/31"), about 29 px of 9.5 px monospace.
+  const LABEL_GAP = 34;
+  // The games whose date is labelled, newest first: walking back from the newest game, each label at least
+  // LABEL_GAP from the last one kept (after the edge clamp), so no two labels overlap.
+  function dateLabels(xs, lo, hi) {
+    const out = [];
+    for (let i = xs.length - 1; i >= 0; i--) {
+      const x = Math.min(hi, Math.max(lo, xs[i]));
+      if (!out.length || out[out.length - 1].x - x >= LABEL_GAP) out.push({ i, x });
+    }
+    return out;
+  }
+
+  const lineOf = (g, line) => (g.closing_line ? g.closing_line.value : line);
 
   // `line` is the one line every game is counted against; a game with a closing_line is counted against that.
-  function chart(games, stat, line, el) {
+  function chart(games, stat, line, tag, el) {
     const { day, esc } = window.sp;
-    const lineOf = (g) => (g.closing_line ? g.closing_line.value : line);
     const perGame = games.some((g) => g.closing_line);
-    const W = Math.max(280, el.clientWidth || 600), H = 150, L = 26, B = 22, T = 8;
+    const W = Math.max(260, el.clientWidth || 600), H = 190, L = 28, B = 20, T = 10;
     const vals = games.map((g) => g[stat]).filter((v) => v != null);
-    const top = Math.max(...games.map((g) => lineOf(g) || 0), ...vals, 1);
+    const top = Math.max(...games.map((g) => lineOf(g, line) || 0), ...vals, 1);
     let step = top > 20 ? 10 : 5;
     while (top * 1.08 / step > 40) step *= 2; // a bad line can never mean thousands of ticks
     const ymax = Math.ceil((top * 1.08) / step) * step;
     const y = (v) => T + (H - T - B) * (1 - v / ymax);
-    const slot = (W - L) / games.length, bw = Math.min(28, slot * 0.66);
-    const every = slot < 30 ? 2 : 1;
+    const slot = (W - L) / games.length, bw = Math.min(44, Math.max(2, slot * 0.72));
+    const left = (i) => L + slot * i + (slot - bw) / 2;
     let s = "";
-    for (let t = 0; t <= ymax && t <= 100000; t += step) s += `<line class="grid" x1="${L}" x2="${W}" y1="${y(t)}" y2="${y(t)}"/><text x="${L - 5}" y="${y(t) + 3}" text-anchor="end">${t}</text>`;
+    for (let t = 0; t <= ymax && t <= 100000; t += step) s += `<line class="grid" x1="${L}" x2="${W}" y1="${y(t)}" y2="${y(t)}"/><text x="${L - 6}" y="${y(t) + 3}" text-anchor="end">${t}</text>`;
     games.forEach((g, i) => {
-      const x = L + slot * i + (slot - bw) / 2, v = g[stat] ?? 0;
+      const x = left(i), v = g[stat] ?? 0, base = y(0), h = base - y(v), r = Math.min(6, bw / 4);
       const rank = g.opp_rank != null ? `rank ${g.opp_rank}` : "rank not reported";
       const own = g.closing_line ? `, ${esc(g.closing_line.book)} closing line ${g.closing_line.value}` : "";
-      s += `<rect class="${v > (lineOf(g) || 0) ? "over" : "under"}" x="${x.toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(y(0) - y(v)).toFixed(1)}" rx="3"><title>${day(g.date)} ${g.home ? "vs" : "@"} ${g.opp} (${rank}): ${fmt(g[stat])} ${stat}, ${fmt(g.MIN)} MIN${own}</title></rect>`;
-      if (i % every === (games.length - 1) % every) {
-        const [, mo, dd] = g.date.split("-").map(Number);
-        s += `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle">${mo}/${dd}</text>`;
-      }
+      // Rounded at the top only, as the web app's bars are.
+      const d = h > r
+        ? `M${x.toFixed(1)},${base.toFixed(1)}V${(y(v) + r).toFixed(1)}Q${x.toFixed(1)},${y(v).toFixed(1)} ${(x + r).toFixed(1)},${y(v).toFixed(1)}H${(x + bw - r).toFixed(1)}Q${(x + bw).toFixed(1)},${y(v).toFixed(1)} ${(x + bw).toFixed(1)},${(y(v) + r).toFixed(1)}V${base.toFixed(1)}Z`
+        : `M${x.toFixed(1)},${base.toFixed(1)}V${y(v).toFixed(1)}H${(x + bw).toFixed(1)}V${base.toFixed(1)}Z`;
+      s += `<path class="${v > (lineOf(g, line) || 0) ? "over" : "under"}" d="${d}"><title>${day(g.date)} ${g.home ? "vs" : "@"} ${esc(g.opp)} (${rank}): ${fmt(g[stat])} ${stat}, ${fmt(g.MIN)} MIN${own}</title></path>`;
     });
+    for (const { i, x } of dateLabels(games.map((_, i) => left(i) + bw / 2), L + 16, W - 16)) {
+      s += `<text class="day" x="${x.toFixed(1)}" y="${H - 4}" text-anchor="middle">${md(games[i].date)}</text>`;
+    }
+    let label = "";
     if (perGame) {
       games.forEach((g, i) => {
-        const lv = lineOf(g);
+        const lv = lineOf(g, line);
         if (lv == null) return;
-        const x = L + slot * i + (slot - bw) / 2;
+        const x = left(i);
         s += `<line class="tick${g.closing_line ? "" : " avg"}" x1="${(x - 3).toFixed(1)}" x2="${(x + bw + 3).toFixed(1)}" y1="${y(lv)}" y2="${y(lv)}"/>`;
       });
-    } else if (line != null) s += `<line class="line" x1="${L}" x2="${W}" y1="${y(line)}" y2="${y(line)}"/>`;
-    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${stat} by game against the chart line">${s}</svg>`;
+    } else if (line != null) {
+      s += `<line class="line" x1="${L}" x2="${W}" y1="${y(line)}" y2="${y(line)}"/>`;
+      // The tag sits just above the line, or just below it when the line is near the top.
+      if (tag) label = `<div class="tag" style="left:${L + 6}px;top:${(y(line) > 26 ? y(line) - 22 : y(line) + 4).toFixed(1)}px">${tag}</div>`;
+    }
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${stat} by game against the chart line">${s}</svg>${label}`;
   }
 
-  // 2026-03-07 → 3/7/26
-  const thru = (iso) => { const [y, m, d] = iso.split("-").map(Number); return `${m}/${d}/${String(y).slice(2)}`; };
-
-  const LINE_SOURCE_LABEL = { season_average: "Season avg", posted_line: "Line", user: "Your line", closing: "Closing line" };
-  const lineSourceLabel = (source) => LINE_SOURCE_LABEL[source] || source.replace(/_/g, " ");
-
-  // The legend's line entries. Games counted against closing lines get a tick per book list and, for any that fell back, the season average they used.
-  function legendLine(d, line, provider) {
+  // What the chart's one line is called on it: the source and game of a posted line, a named line as given.
+  function lineTag(d, view) {
     const { esc } = window.sp;
-    const label = esc(lineSourceLabel(d.line.source));
-    if (d.line.source === "posted_line") {
-      const game = [d.line.matchup, d.line.game_date].find(Boolean);
-      const parts = [`${esc(d.line.label || "Today's line")} <b>${fmt(line)}</b>`, provider, game].filter(Boolean).map((x, i) => (i === 0 ? x : esc(x)));
-      return `<span><i class="dash solid"></i>${parts.join(" · ")}</span>`;
-    }
-    if (d.line.source !== "closing") {
-      return `<span><i class="dash"></i>${label} <b>${d.line.source === "user" ? String(line) : fmt(line)}</b></span>`;
-    }
+    if (d.line.source === "posted_line") return `${esc(view.provider || "")} ${view.line}${d.line.matchup ? ` · ${esc(d.line.matchup)}` : ""}`;
+    if (d.line.source === "user") return `Your line ${String(view.line)}`;
+    if (d.line.source === "season_average") return `Season avg ${fmt(view.line)}`;
+    return "";
+  }
+
+  // Games counted against closing lines: a tick per book list and, for any that fell back, the season average they used.
+  function closingLegend(d, line) {
+    const { esc } = window.sp;
+    if (d.line.source !== "closing") return "";
     const n = d.line.season_average_games;
-    const avg = n ? `<span><i class="dash"></i>${esc(lineSourceLabel("season_average"))} <b>${fmt(line)}</b> · ${n} ${n === 1 ? "game" : "games"}</span>` : "";
-    return `<span><i class="tick"></i>${label} <b>${d.line.books.map(esc).join(", ")}</b></span>${avg}`;
+    const avg = n ? `<span><i class="dash"></i>Season avg <b>${fmt(line)}</b> · ${n} ${n === 1 ? "game" : "games"}</span>` : "";
+    return `<div class="legend"><span><i class="tick"></i>Closing line <b>${d.line.books.map(esc).join(", ")}</b></span>${avg}</div>`;
   }
 
   function filterLabel(f) {
     if (f.filter) return f.filter.split(/:\s*/)[1] || f.filter;
     return f.metric;
+  }
+
+  // A rank range in plain words, on the 1-30 scale where 30 allows the most.
+  function rankWords([lo, hi]) {
+    const k = hi - lo + 1, teams = k === 1 ? "1 team that allows" : `${k} teams that allow`;
+    if (hi === 30 && lo > 1) return `${teams} the most`;
+    if (lo === 1 && hi < 30) return `${teams} the fewest`;
+    return `ranked ${lo}–${hi} of 30`;
+  }
+
+  // The Filters box: one labelled chip per applied filter, and how many of the season's games they keep.
+  function filtersBox(d) {
+    const { esc } = window.sp;
+    const a = d.applied, n = (d.games || []).length, of = d.season_averages && d.season_averages.games;
+    // The matched teams he faced: under the one rank filter, or on a line of their own under several.
+    const teams = (cls) => (a.teams_matched.length ? `<span class="${cls}">${a.teams_matched.map(esc).join(" ")}</span>` : "");
+    const chip = (k, v, extra = "") => `<span class="filter"><span class="k">${k}</span><b>${esc(v)}</b>${extra}</span>`;
+    const teammate = (t) => t.name || `closest match to "${t.closest_match_to}"`;
+    const chips = a.filters.map((f) => chip("Opp. defense", filterLabel(f), `<span>${rankWords(f.ranks)}</span>${a.filters.length === 1 ? teams("teams") : ""}`));
+    if (a.filters.length > 1) chips.push(teams("teams all"));
+    if (a.last_n) chips.push(chip("Last", `${a.last_n} games`));
+    if (a.location) chips.push(chip("Where", a.location.value === "home" ? "Home" : "Away"));
+    if (a.minutes) chips.push(chip("Minutes", `${a.minutes.low}–${a.minutes.high}`));
+    if (a.opponent) chips.push(chip("Opponent", a.opponent.tricode));
+    (a.with || []).forEach((t) => chips.push(chip("With", teammate(t))));
+    (a.without || []).forEach((t) => chips.push(chip("Without", teammate(t))));
+    (a.stats || []).forEach((s) => chips.push(chip("Stat", s.words)));
+    if (a.from_date) chips.push(chip("From", thru(a.from_date.date)));
+    if (!chips.length) chips.push('<span class="filter none"><b>All games</b></span>');
+    const count = of != null ? `<b>${n}</b> of ${of} games` : `<b>${n}</b> ${n === 1 ? "game" : "games"}`;
+    return `<div class="filters"><span class="label">Filters</span>${chips.join("")}<span class="count">${count} · ${esc(a.season)}${a.through ? ` thru ${thru(a.through)}` : ""}</span></div>`;
   }
 
   // The one line the chart counts games against: the season average the games without a closing line use, when games are counted against closing lines.
@@ -188,98 +287,123 @@
     return { sources, selected: chosen, line: s.line, provider: s.key, display: { ...d.display, line: s.line, ...overCounts(d.games || [], d.chart_stat, s.line) } };
   }
 
-  function sourceChips(view) {
+  // The sources grouped by the line they post, most sources first (ties in posting order), each source keeping its index.
+  function lineGroups(sources) {
+    const groups = [];
+    sources.forEach((s, i) => {
+      let g = groups.find((x) => x.line === s.line);
+      if (!g) groups.push((g = { line: s.line, sources: [] }));
+      g.sources.push({ ...s, i });
+    });
+    return groups.sort((a, b) => b.sources.length - a.sources.length);
+  }
+  // The highest American price on one side among a group's sources, or null when none prices that side.
+  const bestPrice = (sources, side) => sources.reduce((best, s) => (s[side] != null && (best == null || s[side] > best) ? s[side] : best), null);
+
+  // One chip per line value with its best Over and Under; the open chip's sources in one scrolling row.
+  function postedLines(d, view, openLine) {
     const { esc } = window.sp;
-    if (!view.sources.length) return "";
-    const price = (s) => s.over == null && s.under == null ? ""
-      : ` <span class="px">${[s.over != null ? `O ${s.over > 0 ? "+" : ""}${s.over}` : "", s.under != null ? `U ${s.under > 0 ? "+" : ""}${s.under}` : ""].filter(Boolean).join(" / ")}</span>`;
-    const chips = view.sources.map((s, i) =>
-      `<button type="button" class="src${i === view.selected ? " on" : ""}" data-source="${i}" aria-pressed="${i === view.selected}">${esc(s.key)} <b>${s.line}</b>${price(s)}</button>`
-    ).join("");
-    return `<div class="sources" role="group" aria-label="Posted lines, American odds as posted">${chips}</div>`;
+    if (d.line.source !== "posted_line") return "";
+    const game = [d.line.matchup ? esc(d.line.matchup) : "", d.line.game_date ? gameDay(d.line.game_date) : ""].filter(Boolean).join(" · ");
+    const head = `<div class="posted"><span class="label">Posted lines</span> ${game}</div>`;
+    if (!view.sources.length) return head;
+    const groups = lineGroups(view.sources);
+    const chips = groups.map((g) => {
+      const bo = bestPrice(g.sources, "over"), bu = bestPrice(g.sources, "under");
+      const best = bo == null && bu == null ? "no prices"
+        : [bo != null ? `o<b>${odds(bo)}</b>` : "", bu != null ? `u<b>${odds(bu)}</b>` : ""].filter(Boolean).join(" ");
+      const who = g.sources.length === 1 ? esc(g.sources[0].key) : `${g.sources.length} sources`;
+      const open = g.line === openLine;
+      return `<button type="button" class="grp${g.line === view.line ? " on" : ""}${open ? " open" : ""}" data-group="${g.line}" aria-expanded="${open}"><b>${g.line}</b> <span class="src-name">${who}</span><span class="best">${best}</span><span class="caret">${open ? "▴" : "▾"}</span></button>`;
+    }).join("");
+    const open = groups.find((g) => g.line === openLine);
+    let row = "";
+    if (open) {
+      const bo = bestPrice(open.sources, "over"), bu = bestPrice(open.sources, "under");
+      const side = (p, best) => `<span${p != null && p === best ? ' class="top"' : ""}>${odds(p)}</span>`;
+      const srcs = open.sources.map((s) => `<button type="button" class="src${s.i === view.selected ? " on" : ""}" data-source="${s.i}" aria-pressed="${s.i === view.selected}"><span class="src-name">${esc(s.key)}</span> `
+        + (s.over == null && s.under == null ? '<span class="px">no price</span>' : `<span class="px">o${side(s.over, bo)} u${side(s.under, bu)}</span>`)
+        + "</button>").join("");
+      row = `<div class="ticker" role="group" aria-label="Sources posting ${open.line}">${srcs}</div><div class="hint">Best price per side in gold. Tap a source to count its line. American odds as posted.</div>`;
+    }
+    return `${head}<div class="groups" role="group" aria-label="Posted lines by line, best American odds as posted">${chips}</div>${row}`;
   }
 
-  let last = null, chosen = null;
+  // "L5 4/5 · L10 8/10", each window named by its own game count; one tally when both windows hold every game.
+  function recent(l5, l10) {
+    const tally = (t) => `L${t.split("/")[1]} <b>${t}</b>`;
+    if (!l5) return "";
+    return l10 && l10 !== l5 ? `${tally(l5)} · ${tally(l10)}` : tally(l5);
+  }
+
+  let last = null, chosen = null, openLine = null;
   window.chooseLineSource = (i) => { chosen = i; window.renderCard(last); };
+  const drawChart = (d, el) => { const view = lineView(d, chosen); chart(d.games, d.chart_stat, view.line, lineTag(d, view), el); };
   window.renderCard = function (d) {
-    const { esc, day } = window.sp;
+    const { esc } = window.sp;
     const root = document.getElementById("root");
     if (!d || !d.applied) { root.className = "empty"; root.innerHTML = `No game-log data.${window.sp.asOf(d)}`; return; }
-    if (d !== last) chosen = null;
+    if (d !== last) { chosen = null; openLine = null; }
     last = d;
     root.onclick = (e) => {
-      const chip = e.target.closest && e.target.closest("[data-source]");
-      if (!chip) return;
-      // Redrawing rebuilds the chip row; keep it scrolled where it was so the chosen chip stays in view at phone width.
-      const x = chip.parentNode.scrollLeft;
-      window.chooseLineSource(Number(chip.dataset.source));
-      root.querySelector(".sources").scrollLeft = x;
+      const t = e.target.closest && e.target.closest("[data-source],[data-group]");
+      if (!t) return;
+      if (t.dataset.group != null) {
+        const line = Number(t.dataset.group);
+        openLine = openLine === line ? null : line;
+        window.renderCard(last);
+        return;
+      }
+      // Redrawing rebuilds the source row; keep it scrolled where it was so the chosen source stays in view.
+      const x = t.parentNode.scrollLeft;
+      window.chooseLineSource(Number(t.dataset.source));
+      const row = root.querySelector(".ticker");
+      if (row) row.scrollLeft = x;
     };
     root.className = "card";
-    const a = d.applied, stat = d.chart_stat;
+    const stat = d.chart_stat;
     const avg = d.averages, season = d.season_averages, disp = d.display;
     const games = d.games || [], n = games.length;
-    const name = d.player.name || `closest match to "${esc(d.player.closest_match_to)}"`;
-
-    const filterChips = (a.filters.length ? a.filters : [null]).map((f) => f
-      ? `<span class="chip main"><b>${esc(filterLabel(f))}</b> · ranked ${f.ranks[0]}–${f.ranks[1]}</span>`
-      : '<span class="chip main">All games</span>'
-    ).join("");
-    const otherWords = [a.minutes, a.location, a.opponent, ...(a.with || []), ...(a.without || [])]
-      .filter(Boolean).map((f) => f.words);
-    const otherChips = otherWords.map((w) => `<span class="chip main">${esc(w)}</span>`).join("");
-    const chips = `<div class="chips">
-        ${a.filters.length || !otherWords.length ? filterChips : ""}${otherChips}
-        <span class="chip">${esc(a.season)}${a.through ? ` · thru ${thru(a.through)}` : ""}</span>
-      </div>`;
+    const name = d.player.name || `closest match to "${d.player.closest_match_to}"`;
     const header = `
       <div class="head">
-        <div class="title">${esc(name)} <span class="sub">${esc(stat)} game logs</span></div>
+        <div class="who"><span class="avatar">${esc(initials(d.player.name || d.player.closest_match_to || ""))}</span><div><div class="title">${esc(name)}</div><div class="sub">${esc(stat)} game logs${d.player.team ? ` · ${esc(d.player.team)}` : ""}</div></div></div>
         <div class="brand">CourtAI</div>
-      </div>${d.player.identity_warning ? `<p class="identity">${esc(d.player.identity_warning)}</p>` : ""}${window.sp.seasonChoice(d)}`;
+      </div>${d.player.identity_warning ? `<p class="identity">${esc(d.player.identity_warning)}</p>` : ""}${window.sp.seasonChoice(d)}
+      ${filtersBox(d)}`;
     if (!n) {
       const seasonLine = season
         ? `His season: ${[stat, ...d.markets.filter((k) => k !== stat), "MIN"].map((k) => `${k} ${fmt(season[k])}`).join(" · ")}.`
         : "";
-      root.innerHTML = `${header}${chips}
+      root.innerHTML = `${header}
         <p class="sub" style="margin:12px 0 0">No games match. ${seasonLine}</p>
         ${window.sp.asOf(d)}`;
       return;
     }
     const view = lineView(d, chosen);
-    const raw = avg ? avg[stat] : null;
-    const sraw = season ? season[stat] : null;
     const p36 = disp ? disp.per36[stat] : null;
     const sp36 = disp ? disp.season_per36[stat] : null;
-    const line = view.line, counts = view.display;
-    const over = counts ? counts.over_line : null;
-    const overL5 = counts ? counts.over_line_last5 : null;
-    const overL10 = counts ? counts.over_line_last10 : null;
-    const overPct = counts ? counts.over_line_pct : null;
+    const line = view.line, counts = view.display || {};
     const others = disp
       ? [...d.markets.filter((k) => k !== stat), "MIN"].map((k) => {
-          const isMin = k === "MIN";
           const o = disp.others[k];
           const cls = o.direction === "up" ? "up" : o.direction === "down" ? "down" : "";
-          const arrow = o.direction === "up" ? "↗" : o.direction === "down" ? "↘" : "→";
-          return `<div class="other"><span class="k">${k}${isMin ? "" : " /36"}</span><span class="vs"><b class="${cls}">${fmt(o.current)}</b> <span>vs</span> ${fmt(o.season)} <span class="arrow ${cls}">${arrow}</span></span></div>`;
+          return `<div class="other"><span class="k">${k}${k === "MIN" ? "" : " /36"}</span><b class="${cls}">${fmt(o.current)}</b><i>${fmt(o.season)}</i></div>`;
         }).join("")
       : "";
     root.innerHTML = `${header}
+      ${postedLines(d, view, openLine)}
       <div class="metrics">
-        <div class="metric"><div class="k">Raw</div><div class="v">${fmt(raw)}</div><div class="from">from <b>${fmt(sraw)}</b></div>${fmtChg(disp ? disp.raw_change_pct : null)}</div>
-        <div class="metric"><div class="k">Per 36</div><div class="v">${fmt(p36)}</div><div class="from">from <b>${fmt(sp36)}</b></div>${fmtChg(disp ? disp.per36_change_pct : null)}</div>
-        <div class="metric"><div class="k">${d.line.source === "season_average" ? "Over avg" : "Over line"}</div><div class="v">${over || "n/a"}</div><div class="from">${overPct != null ? fmt(overPct) + "%" : "n/a"} · ${overL5 ? `L<b>${overL5}</b>` : "L5 n/a"}${overL10 === overL5 && overL5 ? "" : ` · ${overL10 ? `L<b>${overL10}</b>` : "L10 n/a"}`}</div></div>
+        <div class="metric"><div class="k">${esc(stat)} avg</div><div class="v">${fmt(avg ? avg[stat] : null)}</div><div class="from">from <b>${fmt(season ? season[stat] : null)}</b></div><span class="corner">${fmtChg(disp ? disp.raw_change_pct : null)}</span></div>
+        <div class="metric"><div class="k">Per-36</div><div class="v">${fmt(p36)}</div><div class="from">from <b>${fmt(sp36)}</b></div><span class="corner">${fmtChg(disp ? disp.per36_change_pct : null)}</span></div>
+        <div class="metric"><div class="k">${d.line.source === "season_average" ? "Over avg" : "Hit rate"}</div><div class="v">${counts.over_line || "n/a"}</div><div class="from">${counts.over_line_pct != null ? fmt(counts.over_line_pct) + "%" : "n/a"}</div><span class="corner recent">${recent(counts.over_line_last5, counts.over_line_last10)}</span></div>
       </div>
-      ${chips}
-      ${sourceChips(view)}
-      <div class="legend">${legendLine(d, line, view.provider)}<span><i class="sw" style="background:rgba(var(--up-rgb),.8)"></i>over</span><span><i class="sw" style="background:rgba(var(--down-rgb),.72)"></i>under</span></div>
-      <div class="chart${d.line.source === "posted_line" ? " solid" : ""}" id="chart"></div>
+      ${closingLegend(d, line)}
+      <div class="chart" id="chart"></div>
       ${d.line.split_note ? `<div class="others-note split-note">${esc(d.line.split_note)}</div>` : ""}
-      ${others ? `<div class="others">${others}</div>` : ""}
-      <div class="others-note">Filtered vs season, per 36 minutes (MIN per game). Teams: ${a.teams_matched.length ? a.teams_matched.map(esc).join(", ") : "none reported"}.</div>
+      ${others ? `<div class="others">${others}</div><div class="others-note">Filtered vs season, per 36 minutes (MIN per game).</div>` : ""}
       ${window.sp.asOf(d)}`;
-    chart(games, stat, line, document.getElementById("chart"));
+    drawChart(d, document.getElementById("chart"));
   };
   // Redraw the chart when the host resizes the card's width.
   let lastW = 0;
@@ -287,7 +411,7 @@
     const el = document.getElementById("chart");
     if (last && el && last.games && last.games.length && el.clientWidth !== lastW) {
       lastW = el.clientWidth;
-      chart(last.games, last.chart_stat, lineView(last, chosen).line, el);
+      drawChart(last, el);
     }
   }).observe(document.body);
 </script>
