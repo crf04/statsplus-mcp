@@ -424,6 +424,16 @@ OVER_LIMIT = {
     "a call id outside [a-z0-9-] that its card names": _replace_item(
         _over("calls.0.id", "Bane_PTS"), cards=["Bane_PTS"]
     ),
+    "an empty item title": _replace_item(VALID, title=""),
+    "a blank item body paragraph": _replace_item(VALID, body=["  "]),
+    "an empty bullet label": _replace_item(VALID, bullets=[["", "b"]]),
+    "an empty watch": _replace_item(VALID, watch=""),
+    "a control character in a subtitle": _replace_item(VALID, subtitle="a\x00b"),
+    "an empty tab title": _over("report.tabs.0.title", ""),
+    "a source URL without a host": _replace_item(VALID, sources=[["fact", "https:///x"]]),
+    "a skill link with a control character": _over(
+        "report.skill", {"name": "x", "url": "https://courtai.app/a\x01"}
+    ),
     "a tool that cannot be a card call": _over("calls.0.tool", "get_slate"),
     "a save tool": _over("calls.0.tool", "save_target"),
     "get_injury_scenarios, which draws no card": _over("calls.0.tool", "get_injury_scenarios"),
@@ -841,3 +851,361 @@ async def test_the_tool_takes_a_report_its_calls_show_author_and_listed(server_f
         "get_injuries",
     ]
     assert "give it to the user" in tool.description
+
+
+# --- block documents (crf04/statsplus#380) ---------------------------------------------------
+
+# The prototype's Reaves report as a block document, its cards drawn by fixture-backed calls.
+BLOCK_CALLS = [
+    {"id": "lal-off-luka", "tool": "get_on_off", "args": CALLS["get_on_off"]},
+    {"id": "reaves-ast-wo-luka", "tool": "query_game_logs", "args": CALLS["query_game_logs"]},
+    {"id": "reaves-potast-2627", "tool": "get_injuries", "args": {"date": DATE}},
+    {"id": "reaves-matchup-ast", "tool": "get_matchup", "args": CALLS["get_matchup"]},
+]
+REAVES = {
+    "title": "Austin Reaves assists without Dončić",
+    "date": DATE,
+    "blocks": [
+        {
+            "id": "lede",
+            "type": "paragraph",
+            "lede": True,
+            "text": "Dončić is out tonight. **At 6.5 it does; 7.5 needs his full role.**",
+        },
+        {
+            "id": "spot",
+            "type": "spot",
+            "tag": "lean",
+            "title": "Austin Reaves o6.5 AST",
+            "subtitle": "FanDuel −140 · LAL @ LAC, 10:30 PM ET",
+            "key": "8.0 AST in 10 games without Dončić (7/10 over 6.5)",
+        },
+        {"id": "off-luka", "type": "card", "card": "lal-off-luka"},
+        {"id": "usage", "type": "paragraph", "text": "His usage rose to **34.5%** with *Dončić* off."},
+        {"id": "wo-luka", "type": "card", "card": "reaves-ast-wo-luka"},
+        {"id": "this-season", "type": "heading", "text": "This season, already"},
+        {"id": "row", "type": "cards", "cards": ["reaves-potast-2627", "reaves-matchup-ast"]},
+        {
+            "id": "risks",
+            "type": "callout",
+            "title": "What loses it",
+            "text": "- A blowout costs him minutes.\n- LAC allow the 8th-fewest rim assists.",
+        },
+        {"id": "market-head", "type": "heading", "text": "The market"},
+        {
+            "id": "market",
+            "type": "table",
+            "columns": ["Line", "Prices (4:40 PM ET)"],
+            "rows": [["Over 6.5", "FanDuel −140"], ["Over 7.5", "DraftKings +107"]],
+        },
+        {"id": "check", "type": "callout", "tone": "plain", "text": "Lines move; check the book."},
+        {"id": "reads", "type": "list", "ordered": True, "items": ["Usage", "Minutes"]},
+        {"id": "src", "type": "sources", "sources": [["Dončić out", "https://www.nba.com/injuries"]]},
+    ],
+}
+
+
+def block_args(*blocks: dict, calls: list[dict] | None = None, **report_fields) -> dict:
+    return {
+        "report": {"title": "Reaves", "blocks": list(blocks), **report_fields},
+        "calls": [{"id": "c1", "tool": "get_injuries", "args": {"date": DATE}}] if calls is None else calls,
+    }
+
+
+def paragraph(block_id: str) -> dict:
+    return {"id": block_id, "type": "paragraph", "text": "x"}
+
+
+def tab_group(block_id: str, *tabs: list[dict]) -> dict:
+    return {
+        "id": block_id,
+        "type": "tabs",
+        "tabs": [{"title": f"T{n}", "blocks": blocks} for n, blocks in enumerate(tabs)],
+    }
+
+
+async def test_a_block_document_publishes_with_every_block_posted_as_given(call, transport):
+    result = await call("publish_report", {"report": REAVES, "calls": BLOCK_CALLS})
+
+    assert result.structured_content == {"published": True, "id": "k3x9q2mtzr", "url": URL, "listed": False}
+    [body] = transport.report_bodies()
+    assert body["report"] == {**REAVES, "opening": []}  # no `tabs`, and nothing added to a block
+    assert [(c["id"], c["card"]) for c in body["calls"]] == [
+        ("lal-off-luka", "on-off"),
+        ("reaves-ast-wo-luka", "game-logs"),
+        ("reaves-potast-2627", "injuries"),
+        ("reaves-matchup-ast", "matchup"),
+    ]
+    assert set(body["cards"]) == {"on-off", "game-logs", "injuries", "matchup"}
+
+
+async def test_a_tab_group_of_blocks_with_items_publishes(call, transport):
+    item = {"title": "Cade Cunningham points", "tag": "lean", "cards": ["c1"]}
+    group = tab_group(
+        "group",
+        [{"id": "slate", "type": "items", "layout": "rows", "items": [item]}],
+        [{"id": "why", "type": "spot", "title": "Why", "cards": ["c1"]}, paragraph("note")],
+    )
+    arguments = block_args(paragraph("lede"), group)
+    result = await call("publish_report", arguments)
+
+    assert result.structured_content["published"] is True, text_of(result)
+    posted = transport.report_bodies()[0]["report"]["blocks"][1]
+    assert posted["tabs"][0]["blocks"][0]["items"] == [
+        {
+            "title": "Cade Cunningham points",
+            "tag": "lean",
+            "body": [],
+            "bullets": [],
+            "cards": ["c1"],
+            "sources": [],
+        }
+    ]
+    assert posted["tabs"][1]["blocks"] == [
+        {"id": "why", "type": "spot", "title": "Why", "cards": ["c1"]},
+        {"id": "note", "type": "paragraph", "text": "x"},
+    ]
+
+
+BLOCK_PROBLEMS = {
+    "both tabs and blocks": (
+        block_args(paragraph("p"), tabs=[{"title": "T", "layout": "list"}]),
+        ["a report has exactly one of `tabs` or `blocks`"],
+    ),
+    "neither tabs nor blocks": (
+        {"report": {"title": "x"}, "calls": []},
+        ["a report has exactly one of `tabs` or `blocks`"],
+    ),
+    "a block id used twice across tabs": (
+        block_args(paragraph("p"), tab_group("g", [paragraph("p")], [paragraph("q")])),
+        ["block id 'p' is used more than once"],
+    ),
+    "a card naming no call": (
+        block_args({"id": "k", "type": "card", "card": "c9"}),
+        ["blocks[0] card 'c9' names no call in `calls`"],
+    ),
+    "a row card naming no call": (
+        block_args({"id": "k", "type": "cards", "cards": ["c1", "c9"]}),
+        ["blocks[0] card 'c9' names no call in `calls`"],
+    ),
+    "a spot card in a tab naming no call": (
+        block_args(
+            tab_group("g", [paragraph("p")], [{"id": "s", "type": "spot", "title": "S", "cards": ["c9"]}])
+        ),
+        ["blocks[0].tabs[1].blocks[0] card 'c9' names no call in `calls`"],
+    ),
+    "an item card naming no call": (
+        block_args(
+            {"id": "i", "type": "items", "layout": "list", "items": [{"title": "x", "cards": ["c9"]}]}
+        ),
+        ["blocks[0].items[0] card 'c9' names no call in `calls`"],
+    ),
+    "tabs inside tabs": (
+        block_args(tab_group("g", [tab_group("h", [paragraph("p")], [paragraph("q")])], [paragraph("r")])),
+        ["blocks[0].tabs[0].blocks[0] is a tabs block inside a tabs block; tabs go at the top level only"],
+    ),
+    "a table row narrower and one wider than its columns": (
+        block_args(
+            {"id": "t", "type": "table", "columns": ["A", "B"], "rows": [["1", "2"], ["1"], ["1", "2", "3"]]}
+        ),
+        [
+            "blocks[0] table row 1 has 1 cells for 2 columns",
+            "blocks[0] table row 2 has 3 cells for 2 columns",
+        ],
+    ),
+    "121 blocks counting those inside tabs": (
+        block_args(
+            tab_group("g", [paragraph(f"a{n}") for n in range(60)], [paragraph(f"b{n}") for n in range(60)])
+        ),
+        ["the report has 121 blocks, counting those inside tabs; at most 120"],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(BLOCK_PROBLEMS))
+async def test_a_malformed_block_document_is_refused_naming_each_problem(call, transport, case):
+    arguments, problems = BLOCK_PROBLEMS[case]
+    result = await call("publish_report", arguments)
+
+    assert result.is_error
+    assert text_of(result) == "publish_report refused: " + "; ".join(problems) + "."
+    assert transport.requests == []
+
+
+def _block(block: dict) -> dict:
+    return block_args(block)
+
+
+BLOCK_OVER_LIMIT = {
+    "an unknown block type": _block({"id": "k", "type": "video", "url": "https://x.com"}),
+    "an unknown block key": _block({**paragraph("p"), "html": "<b>x</b>"}),
+    "a block without an id": _block({"type": "heading", "text": "x"}),
+    "a block id with capitals": _block({**paragraph("p"), "id": "Lede"}),
+    "a block id over 40": _block(paragraph("x" * 41)),
+    "a heading over 120": _block({"id": "h", "type": "heading", "text": "x" * 121}),
+    "a paragraph over 1500": _block({**paragraph("p"), "text": "x" * 1501}),
+    "an empty list": _block({"id": "l", "type": "list", "items": []}),
+    "a list of 13": _block({"id": "l", "type": "list", "items": ["x"] * 13}),
+    "a list item over 300": _block({"id": "l", "type": "list", "items": ["x" * 301]}),
+    "a callout title over 40": _block({"id": "c", "type": "callout", "title": "x" * 41, "text": "x"}),
+    "a callout over 1000": _block({"id": "c", "type": "callout", "text": "x" * 1001}),
+    "an unknown callout tone": _block({"id": "c", "type": "callout", "text": "x", "tone": "loud"}),
+    "a row of one card": _block({"id": "k", "type": "cards", "cards": ["c1"]}),
+    "a row of four cards": _block({"id": "k", "type": "cards", "cards": ["c1"] * 4}),
+    "a spot with nine cards": _block({"id": "s", "type": "spot", "title": "x", "cards": ["c1"] * 9}),
+    "an unknown spot grade": _block({"id": "s", "type": "spot", "title": "x", "tag": "smash"}),
+    "seven table columns": _block({"id": "t", "type": "table", "columns": ["a"] * 7, "rows": [["a"] * 7]}),
+    "21 table rows": _block({"id": "t", "type": "table", "columns": ["a"], "rows": [["a"]] * 21}),
+    "a table cell over 200": _block({"id": "t", "type": "table", "columns": ["a"], "rows": [["x" * 201]]}),
+    "61 items": _block({"id": "i", "type": "items", "layout": "list", "items": [{"title": "x"}] * 61}),
+    "no sources": _block({"id": "s", "type": "sources", "sources": []}),
+    "a javascript source": _block({"id": "s", "type": "sources", "sources": [["f", "javascript:alert(1)"]]}),
+    "an empty block id": _block({**paragraph("p"), "id": ""}),
+    "a lede that is not a bool": _block({**paragraph("p"), "lede": "maybe"}),
+    "an ordered that is not a bool": _block({"id": "l", "type": "list", "items": ["x"], "ordered": [1]}),
+    "a spot title over 120": _block({"id": "s", "type": "spot", "title": "x" * 121}),
+    "a spot subtitle over 240": _block({"id": "s", "type": "spot", "title": "x", "subtitle": "x" * 241}),
+    "a spot key over 240": _block({"id": "s", "type": "spot", "title": "x", "key": "x" * 241}),
+    "no table columns": _block({"id": "t", "type": "table", "columns": [], "rows": [[]]}),
+    "no table rows": _block({"id": "t", "type": "table", "columns": ["a"], "rows": []}),
+    "a column over 40": _block({"id": "t", "type": "table", "columns": ["x" * 41], "rows": [["a"]]}),
+    "an unknown items layout": _block({"id": "i", "type": "items", "layout": "grid", "items": []}),
+    "13 sources": _block({"id": "s", "type": "sources", "sources": [["f", "https://nba.com"]] * 13}),
+    "a source fact over 200": _block(
+        {"id": "s", "type": "sources", "sources": [["x" * 201, "https://nba.com"]]}
+    ),
+    "a source URL over 500": _block(
+        {"id": "s", "type": "sources", "sources": [["f", "https://nba.com/" + "x" * 485]]}
+    ),
+    # The backend's text rule (crf04/statsplus-backend#646): never blank, no control characters.
+    "an empty table cell": _block({"id": "t", "type": "table", "columns": ["a"], "rows": [[""]]}),
+    "a blank column": _block({"id": "t", "type": "table", "columns": [" "], "rows": [["a"]]}),
+    "an empty heading": _block({"id": "h", "type": "heading", "text": ""}),
+    "a blank paragraph": _block({**paragraph("p"), "text": " \n\t"}),
+    "a paragraph with a control character": _block({**paragraph("p"), "text": "a\x07b"}),
+    "a paragraph with a carriage return": _block({**paragraph("p"), "text": "a\r\nb"}),
+    "an empty list item": _block({"id": "l", "type": "list", "items": ["a", ""]}),
+    "an empty callout title": _block({"id": "c", "type": "callout", "title": "", "text": "x"}),
+    "an empty callout": _block({"id": "c", "type": "callout", "text": "  "}),
+    "an empty spot title": _block({"id": "s", "type": "spot", "title": ""}),
+    "an empty spot subtitle": _block({"id": "s", "type": "spot", "title": "x", "subtitle": ""}),
+    "an empty spot key": _block({"id": "s", "type": "spot", "title": "x", "key": " "}),
+    "an empty source fact": _block({"id": "s", "type": "sources", "sources": [["", "https://nba.com"]]}),
+    "a source URL without a host": _block({"id": "s", "type": "sources", "sources": [["f", "https:///x"]]}),
+    "a source URL with a query for a host": _block(
+        {"id": "s", "type": "sources", "sources": [["f", "https://?x"]]}
+    ),
+    "an empty item title in an items block": _block(
+        {"id": "i", "type": "items", "layout": "list", "items": [{"title": ""}]}
+    ),
+    "an empty tab title": _block(
+        {
+            "id": "g",
+            "type": "tabs",
+            "tabs": [{"title": "", "blocks": [paragraph("p")]}, {"title": "T", "blocks": [paragraph("q")]}],
+        }
+    ),
+    "an empty report title": block_args(paragraph("p"), title=""),
+    "an empty opening paragraph": block_args(paragraph("p"), opening=[""]),
+    "an empty footnote": block_args(paragraph("p"), footnote=" "),
+    "a lede of 1": _block({**paragraph("p"), "lede": 1}),
+    "a lede of 'true'": _block({**paragraph("p"), "lede": "true"}),
+    "an ordered of 0": _block({"id": "l", "type": "list", "items": ["x"], "ordered": 0}),
+    "a tab group of one": _block(tab_group("g", [paragraph("p")])),
+    "a tab group of six": _block(tab_group("g", *([paragraph(f"p{n}")] for n in range(6)))),
+    "an empty tab": _block(tab_group("g", [], [paragraph("p")])),
+    "a tab of 61 blocks": _block(tab_group("g", [paragraph(f"p{n}") for n in range(61)], [paragraph("q")])),
+    "a tab title over 30": _block({**tab_group("g", [paragraph("p")], [paragraph("q")])}),
+    "no blocks": block_args(),
+    "121 top-level blocks": block_args(*(paragraph(f"p{n}") for n in range(121))),
+}
+BLOCK_OVER_LIMIT["a tab title over 30"]["report"]["blocks"][0]["tabs"][0]["title"] = "x" * 31
+
+
+@pytest.mark.parametrize("case", list(BLOCK_OVER_LIMIT))
+async def test_a_block_over_its_limit_is_refused_before_any_rerun_or_post(call, transport, case):
+    result = await call("publish_report", BLOCK_OVER_LIMIT[case])
+    assert result.is_error
+    assert transport.requests == []
+
+
+async def test_a_block_document_exactly_at_every_limit_publishes(call, transport):
+    item = {"title": "x" * 120, "cards": ["c1"] * 8}
+    first_tab = [
+        {"id": "h", "type": "heading", "text": "x" * 120},
+        {"id": "p", "type": "paragraph", "text": "x" * 1500, "lede": True},
+        {"id": "l", "type": "list", "items": ["x" * 300] * 12, "ordered": False},
+        {"id": "c", "type": "callout", "title": "x" * 40, "text": "x" * 1000, "tone": "warn"},
+        {"id": "k", "type": "card", "card": "c1"},
+        {"id": "r", "type": "cards", "cards": ["c1", "c1", "c1"]},
+        {
+            "id": "s",
+            "type": "spot",
+            "tag": "tipped",
+            "title": "x" * 120,
+            "subtitle": "x" * 240,
+            "key": "x" * 240,
+            "cards": ["c1"] * 8,
+        },
+        {"id": "t", "type": "table", "columns": ["x" * 40] * 6, "rows": [["x" * 200] * 6] * 20},
+        {"id": "i", "type": "items", "layout": "tiles", "items": [item] * 60},
+        {"id": "src", "type": "sources", "sources": [["x" * 200, "http://nba.com/" + "x" * 485]] * 12},
+    ] + [paragraph(f"a{n}") for n in range(50)]
+    group = {
+        "id": "g" * 40,
+        "type": "tabs",
+        "tabs": [{"title": "x" * 30, "blocks": first_tab}]
+        + [{"title": "x", "blocks": [paragraph(f"t{t}-{n}") for n in range(14)]} for t in range(4)],
+    }
+    assert 1 + len(first_tab) + 4 * 14 == 117
+    blocks = [group, paragraph("z1"), paragraph("z2"), paragraph("z3")]  # 120 counting those in tabs
+    result = await call("publish_report", block_args(*blocks, opening=["x" * 600] * 3, footnote="x" * 300))
+
+    assert result.structured_content["published"] is True, text_of(result)
+
+
+async def test_the_call_log_counts_a_block_documents_blocks_never_its_text(call, transport, capsys):
+    await call("publish_report", {"report": REAVES, "calls": BLOCK_CALLS})
+
+    logged = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    assert logged[0]["arguments"] == {
+        "title_chars": 36,
+        "blocks": 13,
+        "calls": 4,
+        "tools": {"get_injuries": 1, "get_matchup": 1, "get_on_off": 1, "query_game_logs": 1},
+        "show_author": False,
+        "listed": False,
+        "notes_chars": 0,
+    }
+    assert "Reaves" not in json.dumps(logged[0]["arguments"])
+
+
+async def test_the_description_says_when_to_use_blocks_and_when_tabs(server_for, transport):
+    tool = next(t for t in await server_for(transport).list_tools() if t.name == "publish_report")
+    assert "exactly one of `tabs` or `blocks`" in tool.description
+    assert "Use `tabs` for a slate of graded spots" in tool.description
+    assert (
+        "Use `blocks` for a single prop, an argument with each card next to the sentence it supports, "
+        "or prose" in tool.description
+    )
+    assert "never inside another tabs block" in tool.description
+    defs = tool.input_schema["$defs"]
+    [blocks] = [s for s in defs["Report"]["properties"]["blocks"]["anyOf"] if s.get("type") == "array"]
+    assert sorted(blocks["items"]["discriminator"]["mapping"]) == [
+        "callout", "card", "cards", "heading", "items", "list", "paragraph", "sources", "spot", "table", "tabs",
+    ]  # fmt: skip
+    report_schema = defs["Report"]
+    assert {"tabs", "blocks"} <= set(report_schema["properties"])
+    assert "required" not in report_schema or "tabs" not in report_schema["required"]
+
+
+async def test_text_may_hold_tabs_and_newlines_and_an_items_block_may_have_no_items(call, transport):
+    text = "- Usage\tup\n- Minutes down"
+    blocks = [{**paragraph("p"), "text": text, "lede": False}, {"id": "i", "type": "items", "layout": "rows"}]
+    result = await call("publish_report", block_args(*blocks))
+
+    assert result.structured_content["published"] is True, text_of(result)
+    assert transport.report_bodies()[0]["report"]["blocks"] == [
+        {"id": "p", "type": "paragraph", "text": text, "lede": False},
+        {"id": "i", "type": "items", "layout": "rows", "items": []},
+    ]
