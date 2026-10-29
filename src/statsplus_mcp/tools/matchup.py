@@ -139,7 +139,11 @@ async def run(
     sheet_filters: bool = False,
     market: str | None = None,
     season: str | None = None,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> ToolOutput:
+    """With no `season` named, a Slate game reads CourtAI's default season for its day (`defaults`,
+    crf04/statsplus#348). An Unscheduled Matchup reads the Published Season, as the web app's does."""
+
     if game is None and date is None and opponent:
         return await _unscheduled(api, cache, player, team, opponent, sheet_filters, market, season)
     if game is None:
@@ -150,6 +154,9 @@ async def run(
             "`date` for an Unscheduled Matchup."
         )
         return ToolOutput({}, [message], error=True)
+    named = season
+    default_season = await defaults.for_date(date)
+    season = named or default_season
     guess = cache.game_id(date, season, game)
     early = asyncio.create_task(cache.matchup(api, guess, season, date=date)) if guess else None
     if early is not None:
@@ -161,7 +168,8 @@ async def run(
             early.cancel()
         raise
     slate_date = slate.get("slate_date") or date
-    note = fallback_note(slate.get("fallback") if date is None else None, slate_date)
+    fallback = slate.get("fallback") if date is None else None
+    note = fallback_note(fallback, slate_date)
     games = slate.get("games") or []
     match = resolve_game(game, games)
     if match.game is None:
@@ -178,10 +186,15 @@ async def run(
             lines.append(RETRY_UNSCHEDULED)
         if early is not None:
             early.cancel()
-        return read_from(slate, ToolOutput(data, [*note, *lines]))
+        return read_from(slate, ToolOutput(data, [*note, *lines]), default_season)
 
     game_id = str(match.game["game_id"])
     cache.remember_game_id(date, season, game, game_id)
+    if fallback and (moved := await defaults.for_date(slate_date)) != default_season:
+        # The next game day is in another season: its game reads that day's default, as the web app does.
+        default_season = moved
+        if not named:
+            season, guess = moved, None
     if early is not None and guess == game_id:
         matchup = await early
     else:
@@ -189,14 +202,14 @@ async def run(
             early.cancel()
         matchup = await cache.matchup(api, game_id, season, date=slate_date)
     header = {"label": game_label(match.game), "date": slate_date}
-    limits = matchup_limits(matchup, season_note=season_choice.departing(matchup) is None)
+    limits = matchup_limits(matchup, season_note=season_choice.departing(matchup, default_season) is None)
     if player:
         state = (match.game.get("status") or {}).get("state")
         output = _for_player(matchup, header, player, limits, sheet_filters, state, market)
     else:
         output = _for_game(matchup, {"game": header}, limits, sheet_filters)
     output.lines[:0] = note
-    return read_from(matchup, output)
+    return read_from(matchup, output, default_season)
 
 
 # --- Unscheduled Matchup -------------------------------------------------------

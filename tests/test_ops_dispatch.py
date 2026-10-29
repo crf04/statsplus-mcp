@@ -337,7 +337,7 @@ async def test_an_unexpected_exception_is_logged_and_still_propagates_unchanged(
     assert len(lines) == 1
     record = json.loads(lines[0])
     assert record["outcome"] == "error"
-    assert record["backend_calls"] == 1
+    assert record["backend_calls"] == 2  # the /games/seasons read, then the Slate that raised
 
 
 # --- O6: test gaps named by the review -----------------------------------------
@@ -416,9 +416,9 @@ async def test_concurrent_tool_calls_do_not_leak_backend_call_counts_into_each_o
     assert len(lines) == 2
     for line in lines:
         record = json.loads(line)
-        # get_matchup makes exactly two backend calls (slate, then matchup) per call; not more,
-        # which is what a leaked context would add from the concurrent sibling call.
-        assert record["backend_calls"] == 2
+        # get_matchup makes exactly three backend calls (seasons, slate, then matchup) per call; not
+        # more, which is what a leaked context would add from the concurrent sibling call.
+        assert record["backend_calls"] == 3
 
 
 def _request_aware_slate(request):

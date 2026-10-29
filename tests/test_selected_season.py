@@ -141,7 +141,7 @@ async def test_an_unoffered_season_is_said_in_words_and_never_answered_from_anot
     assert result.is_error
     assert text_of(result) == (
         "Season 2026-27 is not available in CourtAI yet, so there is no 2026-27 answer, and none from another "
-        "season in its place. CourtAI's published season is 2025-26; ask again without `season` to read it."
+        "season in its place. CourtAI's published season is 2025-26; ask again with `season` '2025-26' to read it."
     )
     assert [r.get("season_filter") for r in game_log_requests(via)] == ["2026-27"]
 

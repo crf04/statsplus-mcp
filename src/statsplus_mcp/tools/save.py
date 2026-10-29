@@ -9,6 +9,7 @@ backend's limits (a duplicate, a cap, invalid input) come back as data, never as
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable
 from datetime import date as Date
 from typing import Any
@@ -44,9 +45,10 @@ FILTER_SET_DESCRIPTION = (
     "in the web app's Log Workspace. Call it only when the user asks to save; one Filter Set per call; it "
     "never edits or deletes anything. `name` (1-100 characters, unique in the account) is required, with "
     "the same `player`, `season`, `last_n`, `from_date`, `to_date`, `vs`, `minutes`, `location`, "
-    "`opponent`, `stats`, `with` and `without` as query_game_logs. CourtAI's default season is still "
-    "2025-26; `season` '2026-27' can be chosen explicitly, and the answer then says so; a season CourtAI "
-    "does not offer yet is an error and nothing is saved. A Filter Set stores filters only, never the "
+    "`opponent`, `stats`, `with` and `without` as query_game_logs. With no `season` the player is found in "
+    "CourtAI's default season, as query_game_logs reads it, and the set names no season, so the web app opens "
+    "it on its own default; a named `season` is saved and the answer says so; a season CourtAI does not offer "
+    "yet is an error and nothing is saved. A Filter Set stores filters only, never the "
     "charted market, a line, a line date or a Slate date: if the user asked to keep one, say the set cannot "
     "and save only when they agree (query_game_logs' link opens logs on a market and line). It never "
     "applies the Slate-day cutoff, so the set is timeless. A player or "
@@ -194,14 +196,20 @@ async def save_filter_set(
     to_date: str | None = None,
     sheet_filters: bool = False,
     today: Callable[[], Date] = Date.today,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> ToolOutput:
+    """`defaults` reads CourtAI's default season when it is not the Published Season
+    (crf04/statsplus#348), which finds the player when no `season` is named; the set does not store it,
+    as the web app saves none for its default."""
+
     name = name.strip()
     if not 1 <= len(name) <= MAX_NAME:
         return ToolOutput(
             {"error": "name"}, [f"name must be 1 to {MAX_NAME} characters, got {len(name)}."], error=True
         )
     # No `date`, `line_date` or market: the Slate-day cutoff and a line day never reach a saved set.
-    plan = game_logs._plan(
+    plan_with = functools.partial(
+        game_logs._plan,
         vs=vs,
         last_n=last_n,
         season=season,
@@ -220,11 +228,15 @@ async def save_filter_set(
         to_date=to_date,
         line_date=None,
     )
+    plan = plan_with(default_season=None)
     if isinstance(plan, ToolOutput):
         return plan
     merged = game_logs.merge_stat_ranges(stats)
     if isinstance(merged, str):
         return _not_saved(merged)
+    if (default_season := await defaults.for_date(None)) is not None and plan.season_value is None:
+        plan = plan_with(default_season=default_season)
+        assert not isinstance(plan, ToolOutput)
     stat_params, stat_filters = merged
     params = game_logs.one_range_per_stat(plan.params, stat_params)
     teammates = [*plan.with_names, *plan.without_names]
@@ -238,7 +250,8 @@ async def save_filter_set(
         return game_logs._teammate_not_found(missing, found.players or [])
     # A name the backend could not resolve never gets here (`_fetch` answered it), so /players never gates
     # a save, and a valid player with no games that season is a valid, empty Filter Set.
-    filter_set = game_logs.filter_set_params(found, params)
+    stored_params = params if season else [p for p in params if p[0] != "season_filter"]
+    filter_set = game_logs.filter_set_params(found, stored_params)
     query_string = canonical_query_string(filter_set)
     try:
         saved = await api.create_saved_filter_set(name, query_string)
@@ -251,10 +264,10 @@ async def save_filter_set(
         for n in names
     ]
     words = _filter_words(
-        found.name or found.query, plan, stat_filters, teammate_filters, minutes, location, last_n
+        found.name or found.query, plan, season, stat_filters, teammate_filters, minutes, location, last_n
     )
     url = log_workspace_url(filter_set)
-    choice = season_choice.for_selection(found.body)
+    choice = season_choice.for_selection(found.body, default_season)
     data = {
         "saved": True,
         "saved_filter_set": {"name": stored.get("name") or name},
@@ -286,6 +299,7 @@ async def save_filter_set(
 def _filter_words(
     player: str,
     plan: game_logs._Plan,
+    season: str | None,
     stat_filters: list[dict[str, Any]],
     teammates: list[dict[str, Any]],
     minutes: list[int] | None,
@@ -295,8 +309,8 @@ def _filter_words(
     """The saved filters in the words `query_game_logs` states them in."""
 
     words = [f"{player}'s game logs"]
-    if plan.season_value:
-        words.append(f"season {plan.season_value}")
+    if season:
+        words.append(f"season {season}")
     words += [f["words"] for f in plan.filters]
     if minutes is not None:
         words.append(game_logs.minutes_words(minutes))

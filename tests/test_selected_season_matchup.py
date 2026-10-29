@@ -59,10 +59,14 @@ def season_lines(html: str) -> list[str]:
 @pytest.mark.parametrize(
     ("tool", "args", "paths"),
     [
-        ("get_slate", {"date": DATE}, ["/games/slate", "/games/matchup", "/games/matchup"]),
-        ("get_slate", {}, ["/games/slate", "/games/matchup", "/games/matchup"]),
-        ("get_matchup", PLAYER, ["/games/slate", "/games/matchup"]),
-        ("get_matchup", {"game": "DET @ CHA", "date": DATE}, ["/games/slate", "/games/matchup"]),
+        ("get_slate", {"date": DATE}, ["/games/seasons", "/games/slate", "/games/matchup", "/games/matchup"]),
+        ("get_slate", {}, ["/games/seasons", "/games/slate", "/games/matchup", "/games/matchup"]),
+        ("get_matchup", PLAYER, ["/games/seasons", "/games/slate", "/games/matchup"]),
+        (
+            "get_matchup",
+            {"game": "DET @ CHA", "date": DATE},
+            ["/games/seasons", "/games/slate", "/games/matchup"],
+        ),
         ("get_matchup", UNSCHEDULED, ["/players", "/matchups/unscheduled"]),
     ],
 )
@@ -71,7 +75,7 @@ async def test_the_chosen_season_reaches_every_request_and_an_omitted_one_none(c
     await call(tool, {**args, "season": "2026-27"}, via=with_season)
     await call(tool, args, via=without)
 
-    by_path = {"/players": None}
+    by_path = {"/players": None, "/games/seasons": None}
     assert [(p, q.get("season")) for p, q in sent(with_season)] == [
         (p, by_path.get(p, "2026-27")) for p in paths
     ]
@@ -214,9 +218,9 @@ async def test_a_season_courtai_does_not_offer_is_said_and_not_answered_from_ano
     assert result.is_error
     assert text_of(result) == (
         "Season 2026-27 is not available in CourtAI yet, so there is no 2026-27 answer, and none from another "
-        "season in its place. CourtAI's published season is 2025-26; ask again without `season` to read it."
+        "season in its place. CourtAI's published season is 2025-26; ask again with `season` '2025-26' to read it."
     )
-    assert [p for p, _ in sent(via)] == [path]
+    assert [p for p, _ in sent(via)] == ["/games/seasons", path]
 
 
 async def test_an_unoffered_season_on_a_matchup_is_refused_in_words(call):
@@ -340,6 +344,7 @@ async def test_a_report_card_rerun_keeps_its_chosen_season(call):
 
     assert result.structured_content["published"] is True, text_of(result)
     assert [(p, q.get("season")) for p, q in sent(transport) if p != "/user/reports"] == [
+        ("/games/seasons", None),
         ("/games/slate", "2026-27"),
         ("/games/matchup", "2026-27"),
     ]

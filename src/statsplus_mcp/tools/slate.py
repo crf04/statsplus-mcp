@@ -115,11 +115,26 @@ async def _fetch_matchups(
 
 
 async def run(
-    api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = False, season: str | None = None
+    api: StatsPlusAPI,
+    date: str | None,
+    *,
+    sheet_filters: bool = False,
+    season: str | None = None,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> ToolOutput:
-    slate = await api.slate(date, follow_next_game_day=True, season=season)
+    """With no `season` named, the Slate reads CourtAI's default season for its date (`defaults`,
+    crf04/statsplus#348)."""
+
+    default_season = await defaults.for_date(date)
+    slate = await api.slate(date, follow_next_game_day=True, season=season or default_season)
     slate_date = slate.get("slate_date") or date
     fallback = slate.get("fallback") if date is None else None
+    if fallback and (moved := await defaults.for_date(slate_date)) != default_season:
+        # The next game day is in another season: read it on that day's default, as the web app does.
+        default_season = moved
+        if not season:
+            slate = await api.slate(slate_date, season=moved)
+    season = season or default_season
     games = slate.get("games") or []
     matchups = await _fetch_matchups(api, games, season)
 
@@ -190,7 +205,7 @@ async def run(
     # Slate's own list (crf04/statsplus-backend#552), else, from a backend before it, its Matchups'.
     listed = trailing_of(slate) if "trailing" in slate else merge_trailing(trailing)
     # A chosen season states each trailing input with its sample in `season_choice` instead.
-    if (choice := season_choice.for_selection(slate)) is not None:
+    if (choice := season_choice.for_selection(slate, default_season)) is not None:
         data["season_choice"] = choice
     elif note := trailing_note(listed, answer):
         data["season_note"] = note
@@ -205,7 +220,7 @@ async def run(
         degraded=degraded,
         provenance=raw_block(slate),
         as_of=merged(reads),
-        season_context=season_choice.context_of(slate),
+        season_context=season_choice.context_of(slate, default_season),
         reading=READING,
         card=True,
     )

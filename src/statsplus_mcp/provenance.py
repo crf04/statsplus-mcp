@@ -250,13 +250,21 @@ def _retrieved(source: dict[str, Any], now: datetime) -> str:
     return f"retrieved {_age_words((now - at).total_seconds())} ago"
 
 
-def chosen_words(context: dict[str, str]) -> str:
-    """A Selected Season other than the default, in words (crf04/statsplus#330)."""
+def chosen_words(context: dict[str, str]) -> str | None:
+    """The answer's season in words (crf04/statsplus#330): one chosen in place of CourtAI's default, or the
+    default when it is not the Published Season (`default_season`, crf04/statsplus#348). None for the
+    Published Season read as the default."""
 
-    return (
-        f"Season {context['selected_season']} was chosen; CourtAI's default season is still "
-        f"{context['published_season']}."
-    )
+    selected, published = context["selected_season"], context["published_season"]
+    default = context.get("default_season", published)
+    if selected == default:
+        return (
+            None
+            if selected == published
+            else f"Season {selected} is CourtAI's default season; {published} is still its published season."
+        )
+    still = "still " if default == published else ""
+    return f"Season {selected} was chosen; CourtAI's default season is {still}{default}."
 
 
 def footer_lines(
@@ -265,8 +273,8 @@ def footer_lines(
     """The as-of footer for a provenance block: one line when everything is fresh; a `Stale:` line
     naming each stale group with its age, and an `Unavailable:` line, when needed. None (an older
     backend) or a block that names nothing gives no footer. Under a Selected Season (`season_context`)
-    a stream is labelled with its season when it is not the selected one, and a selection other than
-    the default season opens the footer with `chosen_words`."""
+    a stream is labelled with its season when it is not the selected one, and a season `chosen_words`
+    names opens the footer."""
 
     return _footer(block, now, season_context)[0]
 
@@ -342,8 +350,8 @@ def _footer(
         lines.append(f"Unavailable: {', '.join(unavailable)}.")
     if not lines:
         return [], None
-    if season_context and season_context["selected_season"] != season_context["published_season"]:
-        lines.insert(0, chosen_words(season_context))
+    if season_context and (words := chosen_words(season_context)) is not None:
+        lines.insert(0, words)
     dates = [date for date, _ in as_of if _iso_date(date)]
     if not dates:
         retrieved = [

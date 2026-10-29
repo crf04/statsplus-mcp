@@ -454,6 +454,7 @@ async def test_a_game_resolved_before_reads_its_matchup_beside_the_slate():
     assert _answer(both) == _answer(cold)
     assert sorted(p for p in arrived if p != "/api/usage/mcp-tool-calls") == [
         MATCHUP_PATH,
+        "/api/games/seasons",
         "/api/games/slate",
     ]
 

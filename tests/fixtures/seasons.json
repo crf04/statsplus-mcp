@@ -1,0 +1,8 @@
+{
+  "seasons": ["2025-26", "2024-25"],
+  "default_season": "2025-26",
+  "choices": [
+    {"season": "2025-26", "mode": "published", "families": {"game_logs": {"served_season": "2025-26", "state": "serving"}}},
+    {"season": "2024-25", "mode": "retained", "families": {"game_logs": {"served_season": "2024-25", "state": "serving"}}}
+  ]
+}

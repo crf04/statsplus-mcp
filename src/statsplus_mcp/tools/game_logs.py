@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import math
 import re
 import time
@@ -83,10 +84,11 @@ _DESCRIPTION = (
     "market REB or AST each game and both averages also carry that stat's chances (REB_CHANCES, POTENTIAL_AST) "
     "and its conversion (REB_CONV_PCT = REB / REB_CHANCES, AST_CONV_PCT = AST / POTENTIAL_AST; null when "
     "untracked; averages use a ratio of sums), which are also `stats` filters on a 0-1 scale like FG_PCT. `last_n` keeps his last N games; "
-    "`season` is 'YYYY-YY' (default: the season CourtAI has published, or the date's own season when that is an earlier one). "
-    "CourtAI's default season is still 2025-26; 2026-27 can be chosen explicitly, and the answer then says it was chosen, "
-    "that the default is still 2025-26, his 2026-27 sample, and each input read from another season with its season "
-    "and games. A season CourtAI does not offer yet is an error, never another season's numbers. `market` picks the charted "
+    "`season` is 'YYYY-YY' (default: CourtAI's default season, as the web app's Log Workspace reads it, the newest season "
+    "CourtAI offers up to today's, or the date's own season when that is an earlier one). The answer says when its season "
+    "is CourtAI's default but not yet its published season, or was chosen in place of the default, with his sample in it "
+    "and each input read from another season with its season and games. A season CourtAI does not offer yet is an error, "
+    "never another season's numbers. `market` picks the charted "
     "stat (default PTS); `line` (0 to 1000) is the number to count that stat's games over (a game exactly on it is not "
     "over; omit it and, when he has a line for that stat in the line day's game, every game is counted over "
     "that one line, named with its provider and game. `line_date` (YYYY-MM-DD) is that line day (default: the Slate `date`, else today, moving to his next game when he does not play today): pass it when the question is "
@@ -363,10 +365,12 @@ def _plan(
     from_date: str | None,
     to_date: str | None,
     line_date: str | None,
+    default_season: str | None,
 ) -> _Plan | ToolOutput:
     """Validate the inputs and map them to the backend's game-log parameters: the one mapping shared by
     `query_game_logs` and `save_filter_set`, which passes no `date` or `line_date`, so the Slate cutoff
-    and the line day never apply to a saved set."""
+    and the line day never apply to a saved set. `default_season` is CourtAI's default season when it is
+    not the Published Season (crf04/statsplus#348), asked for when neither `season` nor `date` names one."""
 
     if season is not None and not SEASON_PATTERN.match(season):
         return _error(f"season must look like 2025-26, got {season!r}.", "season")
@@ -422,7 +426,7 @@ def _plan(
     if shared:
         return _error("A teammate cannot be in both `with` and `without`.", "without")
 
-    season_value = season or _dated_season(date, today())
+    season_value = season or _dated_season(date, today()) or default_season
     params: list[tuple[str, str]] = []
     if season_value:
         params.append(("season_filter", season_value))
@@ -564,10 +568,12 @@ async def run(
     line: float | None = None,
     line_date: str | None = None,
     now: Callable[[], float] = time.time,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> ToolOutput:
     if line is not None and not (math.isfinite(line) and 0 <= line <= MAX_LINE):
         return _error(f"line must be a finite number from 0 to {MAX_LINE}, got {line!r}.", "line")
-    plan = _plan(
+    plan_with = functools.partial(
+        _plan,
         vs=vs,
         last_n=last_n,
         season=season,
@@ -586,8 +592,12 @@ async def run(
         to_date=to_date,
         line_date=line_date,
     )
+    plan = plan_with(default_season=None)
     if isinstance(plan, ToolOutput):
         return plan
+    if (default_season := await defaults.for_date(None)) is not None and plan.season_value is None:
+        plan = plan_with(default_season=default_season)
+        assert not isinstance(plan, ToolOutput)
     params, filters, stat_filters, season_value = (
         plan.params,
         plan.filters,
@@ -796,7 +806,8 @@ async def run(
         data["url_limits"] = url_limits
     if found.suggestions:
         data["suggestions"] = found.suggestions
-    if (choice := season_choice.for_game_logs(body, body.get("season_game_count"), len(games))) is not None:
+    choice = season_choice.for_game_logs(body, body.get("season_game_count"), len(games), default_season)
+    if choice is not None:
         data["season_choice"] = choice
     if line is not None:
         reading = READING_LINE
@@ -804,7 +815,7 @@ async def run(
         reading = READING_POSTED_WITHOUT if "split_note" in line_data else READING_POSTED
     else:
         reading = READING if closing is None else READING_CLOSING
-    return read_from(body, ToolOutput(data, _lines(data), reading=reading, card=True))
+    return read_from(body, ToolOutput(data, _lines(data), reading=reading, card=True), default_season)
 
 
 def _url_limits(chart: str, line: float | None, line_day: Date | None) -> list[str]:

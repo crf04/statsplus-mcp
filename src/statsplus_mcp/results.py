@@ -43,8 +43,9 @@ class ToolOutput:
     # provenance.merged for an answer read from several responses). Both are kept on the output, so
     # a cached entry keeps the provenance it was built from.
     as_of: dict[str, Any] | None = None
-    # The backend's `season_context` under an explicit season (crf04/statsplus#330), or None: the footer
-    # labels streams against the selected season and says when it is not the default one.
+    # The backend's `season_context` under a season named on the request (crf04/statsplus#330), with
+    # CourtAI's default season when it is not the Published Season, or None: the footer labels streams
+    # against the selected season and says which season the answer read (`provenance.chosen_words`).
     season_context: dict[str, str] | None = None
     # The `Reading:` line that opens the text (crf04/statsplus#143): set only on an answer, never on an
     # error or a needs_choice. Kept apart from `lines` so the cache stores no per-call text.
@@ -101,15 +102,18 @@ def error_result(message: str) -> CallToolResult:
     return CallToolResult(content=[TextContent(type="text", text=message)], is_error=True)
 
 
-def read_from(body: dict[str, Any] | None, output: ToolOutput) -> ToolOutput:
-    """The answer, carrying the provenance of the one /api response it was read from."""
+def read_from(
+    body: dict[str, Any] | None, output: ToolOutput, default_season: str | None = None
+) -> ToolOutput:
+    """The answer, carrying the provenance of the one /api response it was read from. `default_season`
+    is CourtAI's default season for the read when it is not the Published Season (crf04/statsplus#348)."""
 
     output.provenance = raw_block(body)
     output.as_of = block_of(body)
-    output.season_context = context_of(body)
+    output.season_context = context_of(body, default_season)
     # A tool that states its own season choice (game logs) sets it first; every other answer states
     # the generic one in its text, never only in the footer.
-    if "season_choice" not in output.data and (choice := for_selection(body)) is not None:
+    if "season_choice" not in output.data and (choice := for_selection(body, default_season)) is not None:
         output.data["season_choice"] = choice
         output.lines[1:1] = choice["words"]
     return output
