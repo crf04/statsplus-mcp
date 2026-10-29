@@ -54,6 +54,7 @@ from statsplus_mcp.vocabulary import (
     season_for_date,
     split_row_key,
 )
+from statsplus_mcp.web_app import SELF_FILTER_PREFIX, line_type, link_line, log_workspace_url
 
 _DESCRIPTION = (
     "Use for any question about how a player has played recently or whether he went over a number, "
@@ -99,6 +100,9 @@ _DESCRIPTION = (
     "price as posted (American odds, with its provider or book); never as a probability, value or edge, and "
     "never against a Matchup Score. A named `line` is still the line counted; the posted prices are listed "
     "beside it. "
+    "Every answer ends with a Log Workspace link, https://courtai.app/?<filters>, that opens the same "
+    "filters in the web app on the charted stat and a named `line`; offer it when the user wants to see or "
+    "share the logs, with any limit stated beside it (a line day or a stat the web app cannot chart). "
     "Cannot answer: picks, predictions or probabilities; sportsbook lines for any other game or market; opponent "
     "ranks as of a past date (ranks are whole-season as of today); each game's opponent rank."
 )
@@ -501,6 +505,41 @@ def _plan(
     )
 
 
+def merge_stat_ranges(
+    stats: list[StatFilter] | None,
+) -> tuple[list[tuple[str, str]], list[dict[str, Any]]] | str:
+    """One `self_filters[...]` range per backend column. The backend applies repeated ranges for a column
+    together, but the web app reads one range per column, so a repeat becomes the intersection (the
+    games both describe); an empty intersection is a sentence to return instead."""
+
+    groups: dict[str, list[StatFilter]] = {}
+    for item in stats or []:
+        groups.setdefault(STAT_COLUMNS[item.stat], []).append(item)
+    params: list[tuple[str, str]] = []
+    entries: list[dict[str, Any]] = []
+    for items in groups.values():
+        item = items[0]
+        if len(items) > 1:
+            low = max(OPEN_MIN if i.min is None else i.min for i in items)
+            high = min(OPEN_MAX if i.max is None else i.max for i in items)
+            if low > high:
+                asked = " and ".join(_stat_entry(i)[1]["words"] for i in items)
+                return f"No game can satisfy {asked} together, so nothing was saved."
+            item = StatFilter(stat=item.stat, min=low, max=high)
+        param, entry = _stat_entry(item)
+        params.append(param)
+        entries.append(entry)
+    return params, entries
+
+
+def one_range_per_stat(
+    params: list[tuple[str, str]], stat_params: list[tuple[str, str]]
+) -> list[tuple[str, str]]:
+    """`params` with its `self_filters[...]` ranges replaced by `merge_stat_ranges`' ones."""
+
+    return [p for p in params if not p[0].startswith(SELF_FILTER_PREFIX)] + stat_params
+
+
 async def run(
     api: StatsPlusAPI,
     *,
@@ -743,6 +782,17 @@ async def run(
     }
     if companions:
         data["companions"] = companions
+    if not isinstance(merged := merge_stat_ranges(stats), str):
+        link_params = filter_set_params(found, one_range_per_stat(params, merged[0]))
+        url_limits = _url_limits(chart, line, line_day)
+        if not any(key == "season_filter" for key, _ in link_params):
+            # The web app opens on its own default season, which need not be the one served here.
+            if (served := _served_season(body)) is not None:
+                link_params.append(("season_filter", served))
+            else:
+                url_limits.append("The link names no season, so it opens on the web app's default season.")
+        data["url"] = log_workspace_url(link_params, line_type=line_type(chart), line=line)
+        data["url_limits"] = url_limits
     if found.suggestions:
         data["suggestions"] = found.suggestions
     if (choice := season_choice.for_game_logs(body, body.get("season_game_count"), len(games))) is not None:
@@ -754,6 +804,28 @@ async def run(
     else:
         reading = READING if closing is None else READING_CLOSING
     return read_from(body, ToolOutput(data, _lines(data), reading=reading, card=True))
+
+
+def _url_limits(chart: str, line: float | None, line_day: Date | None) -> list[str]:
+    """What the answer applies that its Log Workspace link cannot carry."""
+
+    if line_type(chart) is None:
+        return [
+            f"The web app cannot chart {chart}, so the link opens on PTS with the web app's default line."
+        ]
+    if line is not None:
+        if link_line(line) is None:
+            return [
+                f"The link cannot carry the line {_line_text(line)} (it takes above 0, up to 999.99 with 2 "
+                "decimals), so it opens on the web app's default line."
+            ]
+        return []
+    if line_day is not None:
+        return [
+            f"The link cannot carry the line day {line_day.isoformat()}, so it opens on the web app's default "
+            "line."
+        ]
+    return []
 
 
 def _dated_season(date: str | None, today: Date) -> str | None:
@@ -820,6 +892,21 @@ class _Found:
     limits: list[str] = field(default_factory=list)
     suggestions: list[str] = field(default_factory=list)
     players: list[str] | None = None  # the /players names, None when they could not be read
+
+
+def filter_set_params(found: _Found, params: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """The read's filters as the web app replays them in a Filter Set or a Log Workspace link.
+
+    The backend resolves `player_name` itself and deterministically (an exact name in its whole athlete
+    catalog, else the closest at 0.8), so the name the read just resolved resolves the same way when the
+    web app replays it; /players, the current season's Diet players, is not the authority. A teammate
+    name /players lists exactly is written in its listed form."""
+
+    exact = {normalize(n): n for n in found.players or []}
+    return [("player_name", found.name or found.query)] + [
+        (key, exact.get(normalize(value), value) if key in ("players_on[]", "players_off[]") else value)
+        for key, value in params
+    ]
 
 
 def _suggestions(name: str, names: list[str]) -> list[str]:
@@ -1485,4 +1572,13 @@ def _lines(d: dict[str, Any]) -> list[str]:
         if g.get("closing_line"):
             game += f", closing line {_line_text(g['closing_line']['value'])} ({g['closing_line']['book']})"
         lines.append(game)
+    if "url" in d:
+        lines.append(
+            " ".join(
+                [
+                    f"Log Workspace link (share it to open these game logs in the CourtAI web app): {d['url']}",
+                    *d["url_limits"],
+                ]
+            )
+        )
     return lines + limit_lines(d["limits"])

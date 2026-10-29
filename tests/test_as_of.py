@@ -79,7 +79,15 @@ async def test_an_older_backend_without_a_block_gets_no_footer(call):
     assert "Data as of" not in text_of(without)
     assert "provenance" not in without.structured_content
     assert "data_as_of" not in without.structured_content
-    named = text_of(with_block).replace("game logs, 2025-26,", "game logs, current season,")
+    named = (
+        text_of(with_block)
+        .replace("game logs, 2025-26,", "game logs, current season,")
+        .replace("&season_filter=2025-26", "")
+        .replace(
+            "default line.\nLimit",
+            "default line. The link names no season, so it opens on the web app's default season.\nLimit",
+        )
+    )
     assert named.splitlines()[:-1] == text_of(without).splitlines()
 
 
