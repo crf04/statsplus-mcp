@@ -169,7 +169,7 @@
       const d = h > r
         ? `M${x.toFixed(1)},${base.toFixed(1)}V${(y(v) + r).toFixed(1)}Q${x.toFixed(1)},${y(v).toFixed(1)} ${(x + r).toFixed(1)},${y(v).toFixed(1)}H${(x + bw - r).toFixed(1)}Q${(x + bw).toFixed(1)},${y(v).toFixed(1)} ${(x + bw).toFixed(1)},${(y(v) + r).toFixed(1)}V${base.toFixed(1)}Z`
         : `M${x.toFixed(1)},${base.toFixed(1)}V${y(v).toFixed(1)}H${(x + bw).toFixed(1)}V${base.toFixed(1)}Z`;
-      s += `<path class="${v > (lineOf(g, line) || 0) ? "over" : "under"}" d="${d}"><title>${day(g.date)} ${g.home ? "vs" : "@"} ${g.opp} (${rank}): ${fmt(g[stat])} ${stat}, ${fmt(g.MIN)} MIN${own}</title></path>`;
+      s += `<path class="${v > (lineOf(g, line) || 0) ? "over" : "under"}" d="${d}"><title>${day(g.date)} ${g.home ? "vs" : "@"} ${esc(g.opp)} (${rank}): ${fmt(g[stat])} ${stat}, ${fmt(g.MIN)} MIN${own}</title></path>`;
     });
     for (const { i, x } of dateLabels(games.map((_, i) => left(i) + bw / 2), L + 16, W - 16)) {
       s += `<text class="day" x="${x.toFixed(1)}" y="${H - 4}" text-anchor="middle">${md(games[i].date)}</text>`;

@@ -581,3 +581,20 @@ def test_the_card_rounds_a_chosen_percentage_as_the_server_does():
         43.8,
     )
     assert {key: pct for key, pct in card.items() if pct != server[key]} == {}
+
+
+@needs_node
+async def test_the_card_escapes_every_provider_and_opponent_it_draws(call):
+    structured = (await call("query_game_logs", PLAYER, via=split())).structured_content
+    hostile = "<i>D&amp</i>"
+    shown = "&lt;i&gt;D&amp;amp&lt;/i&gt;"
+    line = structured["line"]
+    prices = line["prices"]
+    providers = [{**p, "provider": hostile} if p["provider"] == line["provider"] else p for p in prices["providers"]]
+    games = [{**structured["games"][0], "opp": "</title><img src=x>"}, *structured["games"][1:]]
+    hostile_card = {**structured, "games": games, "line": {**line, "provider": hostile, "prices": {**prices, "providers": providers}}}
+    chart = chart_of(hostile_card)
+    assert f">{shown} 29.5 · DET vs CHA</div>" in chart
+    assert "&lt;/title&gt;&lt;img src=x&gt;" in chart and "<img" not in chart
+    opened = click(hostile_card, {"group": "29.5"})
+    assert shown in opened and "<i>D" not in opened

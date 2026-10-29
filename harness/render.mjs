@@ -234,7 +234,8 @@ for (const j of jobs) {
     if (heights.some((h) => h > 26)) errors.push(`${where("groups")}: a line chip wraps (${heights.map(Math.round).join(", ")} px tall)`);
     const on = await frame.locator(".grp.on > b").innerText();
     if (on !== String(j.structured.line.value)) errors.push(`${where("groups")}: chip ${on} starts counted, expected ${j.structured.line.value}`);
-    await groups.first().click();
+    const counted = frame.locator(".grp.on");
+    await counted.click();
     const size = [...providers, ...books].filter((s) => s.line === Number(on)).length;
     if ((await frame.locator(".ticker .src").count()) !== size) errors.push(`${where("open")}: ${await frame.locator(".ticker .src").count()} sources, expected ${size}`);
     const chosen = await frame.locator(".ticker .src.on").innerText().catch(() => "");
@@ -242,8 +243,8 @@ for (const j of jobs) {
     await overflow("open");
     await page.waitForTimeout(100);
     await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-open.png`, import.meta.url).pathname });
-    await groups.first().click();
-    await frame.locator(".grp").last().click();
+    await counted.click();
+    await frame.locator(".grp:not(.on)").last().click();
     await frame.locator(".ticker .src").last().click();
     const over = await frame.locator(".metric .v").nth(2).innerText();
     if (over !== "5/11") errors.push(`${where("chosen")}: Hit rate ${over}, expected 5/11`);
