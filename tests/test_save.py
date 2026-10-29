@@ -326,6 +326,27 @@ async def test_save_filter_set_never_sends_the_slate_cutoff_even_when_it_is_enab
     ]
 
 
+async def test_save_filter_set_saves_a_play_type_as_its_points_filter(call, transport):
+    query = (
+        "player_name=Cade+Cunningham&teams_against%5B%5D=sheet%3Aplay_types%3ATransition%3APTS"
+        "&rank_filter%5B%5D=1%2C8"
+    )
+    via = saving(
+        "/user/saved-filter-sets",
+        201,
+        {"success": True, "saved_filter_set": {"id": 9, "name": "Transition", "query_string": query}},
+    )
+    arguments = {
+        "name": "Transition",
+        "player": "Cade Cunningham",
+        "vs": [{"filter": "Play type: Transition", "ranks": [23, 30]}],
+    }
+
+    await call("save_filter_set", arguments, via=via)
+
+    assert creates(via, "/api/user/saved-filter-sets") == [{"name": "Transition", "query_string": query}]
+
+
 @pytest.mark.parametrize(
     ("status", "code", "message", "sentence"),
     [

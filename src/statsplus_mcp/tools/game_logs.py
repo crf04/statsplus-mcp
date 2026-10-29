@@ -42,8 +42,8 @@ from statsplus_mcp.vocabulary import (
     FILTER_BY_LABEL,
     RANK_SCALE,
     RANK_TEAMS,
+    SHEET_LABEL_FILTERS,
     SHEET_LABEL_WORDS,
-    SHEET_PREFIX,
     FilterLabel,
     describe_ranks,
     describe_row_ranks,
@@ -115,8 +115,9 @@ CHAIN_SHEET = (
 )
 CHAIN_NEAREST = (
     "To chain from get_matchup or get_slate, pass the driver's `filter`. A driver marked `nearest` ranks a "
-    "different metric than the Matchup row (for example, play types rank points per possession, not points "
-    "allowed per 48), so a team's rank here can differ from its Matchup rank: say so. "
+    "different metric than the Matchup row (for example, a shot-zone driver ranks a nearby shot-type or 3PT "
+    "filter), so a team's "
+    "rank here can differ from its Matchup rank: say so. "
     f"{SHEET_LABEL_WORDS[0].upper()}{SHEET_LABEL_WORDS[1:]} need Defense Sheet row filters, which this server "
     "has off, so a shot-zone driver carries a nearest filter."
 )
@@ -390,7 +391,7 @@ def _plan(
     if start and end and start > end:
         return _error("from_date must not be after to_date.", "from_date")
     if not sheet_filters and any(
-        item.row or FILTER_BY_LABEL[item.filter].token.startswith(SHEET_PREFIX)  # type: ignore[index]
+        item.row or FILTER_BY_LABEL[item.filter] in SHEET_LABEL_FILTERS  # type: ignore[index]
         for item in vs or []
     ):
         return _error(
