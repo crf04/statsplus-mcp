@@ -22,6 +22,8 @@ from remote.test_app_tool_calls import ISSUER, _firebase_handler, _sign_in_and_g
 from remote.test_firebase import PROJECT_ID, _jwk, _token, keypair  # noqa: F401
 from remote.test_web_cards import PREVIEW, WEB
 from remote.test_web_cards import remote_server as web_server
+from statsplus_mcp.api import APIError, Settings, StatsPlusAPI
+from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.remote.app import build_remote_server
 from statsplus_mcp.remote.clients import InMemoryClientStore
 from statsplus_mcp.remote.firebase import StaticJWKS
@@ -137,3 +139,46 @@ async def test_an_assistants_tool_call_still_gives_up_on_the_slow_reread_at_twen
     assert transport.reads == [("off", 0.0), ("on", 0.0), ("on", 2.0)]
     assert "compared with Nikola Jokić on the floor (status unavailable)" in result.content[0].text
     assert seconds == pytest.approx(20.0, abs=0.5)
+
+
+class SlowSeasons(httpx.AsyncBaseTransport):
+    """`/games/seasons` answering 30 s after each request."""
+
+    def __init__(self) -> None:
+        self.reads = 0
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        self.reads += 1
+        await asyncio.sleep(30)
+        return httpx.Response(200, json={"seasons": []})
+
+
+class Token:
+    async def token(self) -> str:
+        return "id-token"
+
+    def invalidate(self, token: str) -> None:
+        pass
+
+
+@pytest.mark.parametrize(("budget", "outcome"), [(20.0, "refused at 20 s"), (45.0, "answered at 29 s")])
+async def test_a_call_waiting_on_a_web_routes_shared_read_keeps_its_own_budget(budget, outcome):
+    transport = SlowSeasons()
+    web = StatsPlusAPI(Settings(base_url="https://statsplus.test", timeout_seconds=45.0), Token(), transport)
+    waiter = StatsPlusAPI(
+        Settings(base_url="https://statsplus.test", timeout_seconds=budget), Token(), transport
+    )
+    cache = SharedCache()
+    loop = asyncio.get_running_loop()
+    leader = asyncio.create_task(cache.seasons(web))
+    await asyncio.sleep(1)
+    start = loop.time()
+    try:
+        await cache.seasons(waiter)
+        got = f"answered at {loop.time() - start:.0f} s"
+    except APIError as error:
+        got = f"refused at {loop.time() - start:.0f} s" if error.code == "network_error" else repr(error)
+
+    assert got == outcome
+    assert await leader == {"seasons": []}
+    assert transport.reads == 1

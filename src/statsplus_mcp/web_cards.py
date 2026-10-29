@@ -46,7 +46,8 @@ PREVIEW_MAX_BYTES = 32 * 1024  # one call's args or Filter Set
 PUBLISH_MAX_BYTES = 2 * 1024 * 1024
 # A route's budget for each backend read and for get_on_off's re-read, in place of an assistant's 20 s
 # (crf04/statsplus-mcp#198): a 15 s PBPStats read, the 2 s slot and a 15 s re-read fit, under the web app's
-# 60 s preview timeout. A publish reruns its calls at once, so it fits the web app's 180 s too.
+# 60 s preview timeout. A publish reruns its calls six at a time, so at worst about 32 s per six on/off Cards
+# whose comparison is re-read: up to 30 such Cards fit the web app's 180 s publish timeout.
 TIMEOUT_SECONDS = 45.0
 
 
