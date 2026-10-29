@@ -48,7 +48,7 @@ from statsplus_mcp.api import (
     StatsPlusAPI,
 )
 from statsplus_mcp.auth_local import AuthError, FirebaseTokenProvider
-from statsplus_mcp.ops.access import reset_authorized, was_authorized
+from statsplus_mcp.ops.access import was_authorized, watch_account
 from statsplus_mcp.ops.cache import CacheKey, SharedCache, eastern_today, normalize_key_text, reset_sources
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
 from statsplus_mcp.ops.caller import web_caller
@@ -276,7 +276,9 @@ LogVs = Annotated[
         "on a readable `filter` label, or on a Defense Sheet `row` when a Matchup driver carries one."
     ),
 ]
-LogLastN = Annotated[int | None, Field(ge=1, le=82, description="Keep only his last N games.")]
+LogLastN = Annotated[
+    int | None, Field(ge=1, le=game_logs.MAX_LAST_N, description="Keep only his last N games.")
+]
 LogSeason = Annotated[
     str | None,
     Field(
@@ -486,7 +488,7 @@ def build_server(
         uid = caller_uid()
         started = time.perf_counter()
         reset_backend_calls()
-        reset_authorized()
+        watch_account(lambda: cache.access.revoke(uid))
         reset_sources()
 
         def log(*, response_size: int, cache_hit: bool, outcome: str, asks_choice: bool = False) -> None:
@@ -540,8 +542,6 @@ def build_server(
             error_text = str(error)
         except APIError as error:
             outcome = "error"
-            if error.code == "waitlisted":
-                cache.access.revoke(uid)
             error_text = f"CourtAI returned an error ({error.status} {error.code}): {error.message}"
             if (selected := season_choice.unavailable_text(error)) is not None:
                 error_text = selected

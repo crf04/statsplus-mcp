@@ -29,7 +29,7 @@ from typing import Any, Protocol
 import httpx
 
 from statsplus_mcp.envutil import flag
-from statsplus_mcp.ops.access import note_authorized
+from statsplus_mcp.ops.access import note_authorized, note_waitlisted
 from statsplus_mcp.ops.call_log import note_backend_call
 
 logger = logging.getLogger(__name__)
@@ -233,7 +233,10 @@ class StatsPlusAPI:
             self.tokens.invalidate(token)
             _, response = await self._send(method, path, params, body)
         if response.status_code >= 400:
-            raise _api_error(response)
+            error = _api_error(response)
+            if error.code == "waitlisted":
+                note_waitlisted(error)
+            raise error
         if endpoint_gated(method, path):
             note_authorized()
         try:

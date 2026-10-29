@@ -12,6 +12,7 @@ from mcp import Client
 from conftest import APPS
 from fixture_api import NOW, FixtureTransport, make_api
 from parity import missing_from_text
+from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.ops.limits import LimitDecision, LimiterSettings, RateLimiter
 from statsplus_mcp.results import ToolOutput
 from statsplus_mcp.tools import reports
@@ -579,20 +580,31 @@ async def test_every_failing_call_is_named(call, transport):
     assert [limit.split(" ")[1] for limit in result.structured_content["limits"]] == ["team", "game"]
 
 
-async def test_a_rerun_the_backend_refuses_names_the_call_and_posts_nothing(call):
+async def test_a_rerun_refused_as_waitlisted_names_the_call_posts_nothing_and_ends_cached_reads(call):
+    """crf04/statsplus-mcp#196: the waitlist forgets the account's admission, so the shared cache serves it
+    nothing more."""
+
+    cache = SharedCache(clock=NOW.timestamp)
+    body = {"error": {"code": "waitlisted", "message": "You are on the waitlist."}}
     waitlisted = FixtureTransport(
-        {
-            "/injuries": lambda request: httpx.Response(
-                403, json={"error": {"code": "waitlisted", "message": "You are on the waitlist."}}
-            )
-        }
+        {path: lambda request: httpx.Response(403, json=body) for path in ("/injuries", "/user/profile")}
     )
-    result = await call("publish_report", publish_args("get_injuries"), via=waitlisted)
+    warm = await call("get_matchup", CALLS["get_matchup"], cache=cache)
+    result = await call("publish_report", publish_args("get_injuries"), via=waitlisted, cache=cache)
+    start = len(waitlisted.requests)
+    cached = await call("get_matchup", CALLS["get_matchup"], via=waitlisted, cache=cache)
+
+    assert not warm.is_error
     assert result.structured_content["limits"] == [
         "Call c1 (get_injuries) failed when rerun: CourtAI returned an error (403 waitlisted): "
         "You are on the waitlist."
     ]
     assert waitlisted.report_bodies() == []
+    assert (cached.is_error, text_of(cached)) == (
+        True,
+        "Your CourtAI account is on the beta waitlist: You are on the waitlist.",
+    )
+    assert [r.url.path for r in waitlisted.requests[start:]] == ["/api/user/profile"]
 
 
 # --- listing in the Research feed (crf04/statsplus#372) -----------------------------------

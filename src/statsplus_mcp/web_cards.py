@@ -7,9 +7,9 @@ as `Authorization: Bearer`. It is verified then (a missing or invalid one gets 4
 is passed next (a waitlisted account gets the backend's 403), and every tool call then runs as that user,
 through the same code an MCP call runs (`ops.caller`): their token on every backend request, their uid on the
 limits. A preview counts one call against the per-minute and daily limits; a publish charges each rerun to the
-daily limit, as `publish_report` does. The backend's waitlist, met anywhere in a request, forgets the uid's
-admission as the MCP dispatch does, so the shared cache serves them nothing more. Each request writes one
-call-log line, as a tool call does.
+daily limit, as `publish_report` does. The backend's waitlist, met by any backend request (`ops.access`), forgets
+the uid's admission at once, so the shared cache serves them nothing more, and the request answers 403
+`waitlisted` whatever else it would have answered. Each request writes one call-log line, as a tool call does.
 
 CORS admits only the web app's origins (`WebAccess.origins`), and only on these two routes.
 """
@@ -31,7 +31,7 @@ from starlette.routing import request_response
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.filter_set import Unconvertible, query_game_logs_args
-from statsplus_mcp.ops.access import AccessMemo
+from statsplus_mcp.ops.access import AccessMemo, waitlisted, watch_account
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
 from statsplus_mcp.ops.caller import WebCaller, acting_as
 from statsplus_mcp.ops.limits import LimitDecision, RateLimiter, limit_reached_output
@@ -114,7 +114,8 @@ def _rate_limited(decision: LimitDecision, message: str) -> JSONResponse:
 
 
 def _account_refusal(refused: list[reports.Refusal]) -> APIError | None:
-    """A rerun the backend refused for the account (its waitlist or rate limit) refuses the request as it did."""
+    """A rerun the backend refused for the account (its rate limit; its waitlist outranks it, in `route`)
+    refuses the request as it did."""
 
     return next((r.backend for r in refused if r.backend is not None and r.backend.refuses_the_account), None)
 
@@ -255,16 +256,18 @@ def add_routes(
             caller = WebCaller(uid, web.api_for(token))
             started = time.perf_counter()
             reset_backend_calls()
+            watch_account(lambda: access.revoke(uid))
             logged: dict[str, Any] = {}
             try:
                 with acting_as(caller):
                     response = await handle(body, caller, logged)
             except APIError as error:
-                if error.code == "waitlisted":
-                    access.revoke(uid)
                 response = _backend_error(error)
             finally:
                 await caller.api.aclose()
+            # The waitlist outranks any other answer, wherever a tool caught it.
+            if (refusal := waitlisted()) is not None:
+                response = _backend_error(refusal)
             log_call(
                 tool=name,
                 uid=uid,

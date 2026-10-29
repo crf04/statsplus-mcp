@@ -23,9 +23,19 @@ import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from statsplus_mcp.tools.game_logs import MARKET_COLUMNS, STAT_COLUMNS
+from statsplus_mcp.tools.game_logs import (
+    MARKET_COLUMNS,
+    MAX_LAST_N,
+    MAX_LINE,
+    MAX_MINUTES,
+    OPEN_MAX,
+    STAT_COLUMNS,
+)
 from statsplus_mcp.vocabulary import FILTER_BY_TOKEN, RANK_TEAMS, parse_sheet_reference
 from statsplus_mcp.web_app import SELF_FILTER_PREFIX, market_of
+
+# Longer than any rank the web app writes ("-5", "21,30"); int() refuses a string of over 4,300 digits.
+MAX_RANK_CHARS = 20
 
 
 class Unconvertible(ValueError):
@@ -40,20 +50,24 @@ def _text(field: str, value: Any) -> str:
     return value.strip()
 
 
-def _number(field: str, value: Any) -> int | float:
+def _number(field: str, value: Any, limit: int) -> int | float:
+    """A finite number within `limit` either side of 0. An integer's size is checked before float(), which
+    overflows on a huge one; a string of digits too long for a float reads as infinite."""
+
+    refused = Unconvertible(field, f"{field} must be a number from -{limit} to {limit}, got {value!r}.")
+    if isinstance(value, bool) or (isinstance(value, int) and abs(value) > limit):
+        raise refused
     try:
-        if isinstance(value, bool):
-            raise ValueError
         number = float(value)
-        if not math.isfinite(number):
-            raise ValueError
     except (TypeError, ValueError):
-        raise Unconvertible(field, f"{field} must be a number, got {value!r}.") from None
+        raise refused from None
+    if not math.isfinite(number) or abs(number) > limit:
+        raise refused
     return int(number) if number.is_integer() else number
 
 
-def _whole(field: str, value: Any) -> int:
-    number = _number(field, value)
+def _whole(field: str, value: Any, limit: int) -> int:
+    number = _number(field, value, limit)
     if not isinstance(number, int):
         raise Unconvertible(field, f"{field} must be a whole number, got {value!r}.")
     return number
@@ -67,7 +81,7 @@ def _pair(field: str, value: Any, parse: Callable[[str, Any], Any]) -> list[Any]
 
 
 def _minutes(field: str, value: Any) -> list[int]:
-    return _pair(field, value, _whole)
+    return _pair(field, value, lambda field, part: _whole(field, part, MAX_MINUTES))
 
 
 def _location(field: str, value: Any) -> str | None:
@@ -94,9 +108,9 @@ def _names(field: str, value: Any) -> list[str]:
 SCALARS: dict[str, tuple[str, Callable[[str, Any], Any]]] = {
     "player_name": ("player", _text),
     "line_type": ("market", _market),
-    "line": ("line", _number),
+    "line": ("line", lambda field, value: _number(field, value, MAX_LINE)),
     "season_filter": ("season", _text),
-    "game_filter": ("last_n", _whole),
+    "game_filter": ("last_n", lambda field, value: _whole(field, value, MAX_LAST_N)),
     "date_filter": ("from_date", _text),
     "date_to": ("to_date", _text),
     "minutes_filter": ("minutes", _minutes),
@@ -121,6 +135,8 @@ def _positions(rank: Any) -> tuple[int, int]:
     """A `rank_filter[]` entry's positions within 1-30, as the web app reads it (`parseRank`, `rankRangeOf`)."""
 
     text = re.sub(r"\s+", "", str(rank)) if isinstance(rank, int | str) and not isinstance(rank, bool) else ""
+    if len(text) > MAX_RANK_CHARS:
+        raise Unconvertible(RANKS, f"{RANKS} entry {rank!r} is not a rank the web app writes.")
     if _SIGNED.fullmatch(text) and (n := int(text)) != 0:
         return (1, min(n, RANK_TEAMS)) if n > 0 else (max(1, RANK_TEAMS + n + 1), RANK_TEAMS)
     if (
@@ -159,7 +175,7 @@ def _stat(key: str, value: Any) -> dict[str, Any]:
     stat = STAT_OF_COLUMN.get(key[len(SELF_FILTER_PREFIX) : -1]) if key.endswith("]") else None
     if stat is None:
         raise Unconvertible(key, f"{key} is not a stat a game-log Card can filter on.")
-    low, high = _pair(key, value, _number)
+    low, high = _pair(key, value, lambda field, part: _number(field, part, OPEN_MAX))
     return {"stat": stat, "min": low, "max": high}
 
 

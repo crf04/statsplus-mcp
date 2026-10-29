@@ -310,6 +310,30 @@ async def test_a_waitlisted_caller_is_not_served_a_matchup_payload_another_calle
     assert backend.paths().count(MATCHUP_PATH) == 1
 
 
+async def test_a_waitlist_a_tool_answers_around_still_ends_the_accounts_admission():
+    """get_on_off answers around its comparison read (crf04/statsplus#229 AC3); the waitlist that read met
+    must still stop the cache serving the account."""
+
+    def comparison(request: httpx.Request) -> httpx.Response | None:
+        if request.url.params.get_list("on[]") == ["203999"]:
+            WAITLISTED.add("user-d")
+        return gate(request)
+
+    backend = Backend()
+    backend.transport.overrides["/on_off"] = comparison
+    await backend.call("user-d", "get_matchup", CADE)
+    try:
+        on_off = await backend.call("user-d", "get_on_off", {"team": "Nuggets", "off": ["Nikola Jokic"]})
+        start = len(backend.paths())
+        cached = await backend.call("user-d", "get_matchup", CADE)
+    finally:
+        WAITLISTED.discard("user-d")
+
+    assert not on_off.is_error
+    assert (cached.is_error, cached.content[0].text) == (True, WAIT_TEXT)
+    assert backend.paths()[start:] == [PROBE_PATH]
+
+
 def _noon_eastern(date: str) -> float:
     return datetime.fromisoformat(f"{date}T12:00:00-04:00").timestamp()
 

@@ -65,7 +65,7 @@ MAX_SHARED_READS = 40
 MAX_GAME_IDS = 2000
 
 # When the first shared payload this tool call read expires. A one-element list for the same reason
-# as `access._AUTHORIZED`: the early Matchup read runs in a child task.
+# as `access._STANDING`: the early Matchup read runs in a child task.
 _SOURCES_EXPIRE: ContextVar[list[float] | None] = ContextVar("statsplus_mcp_sources_expire", default=None)
 
 

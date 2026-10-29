@@ -243,6 +243,7 @@ TEAMMATE_BASIS = (
     "A teammate counts when he appeared in the game for his team (game-level, not on-court lineups)."
 )
 MIN_MINUTES, MAX_MINUTES = 0, 48
+MAX_LAST_N = 82  # a regular season's games
 Location = Literal["home", "away"]
 # A plain array with min/max items, not a tuple (see RankRange).
 MinutesRange = Annotated[

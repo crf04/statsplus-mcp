@@ -4,6 +4,7 @@ Report with Cards as the signed-in user, against the fixture backend."""
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from copy import deepcopy
 
 import httpx
@@ -228,6 +229,75 @@ async def test_the_waitlist_met_anywhere_ends_the_accounts_admission_to_cached_c
     async with web(transport) as client:
         warm = await client.post(PREVIEW, json=matchup, headers=signed_in())
         transport.waitlisted = True
+        refused = await client.post(path, json=body, headers=signed_in())
+        start = len(transport.requests)
+        cached = await client.post(PREVIEW, json=matchup, headers=signed_in())
+
+    assert warm.status_code == 200
+    assert (refused.status_code, refused.json()) == (403, WAITLISTED)
+    assert (cached.status_code, cached.json()) == (403, WAITLISTED)
+    assert [r.url.path for r in transport.requests[start:]] == ["/api/user/profile"]
+
+
+RATE_LIMITED = {"error": {"code": "rate_limited", "message": "Slow down."}}
+
+
+class WaitlistedMidRequest(FixtureTransport):
+    """The fixture backend until `waitlist_at` names a request; from it on, the account is waitlisted.
+    `/injuries` answers its rate limit meanwhile when `rate_limit_injuries` is set."""
+
+    waitlist_at: Callable[[httpx.Request], bool] = staticmethod(lambda request: False)
+    rate_limit_injuries = False
+    waitlisted = False
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        self.waitlisted = self.waitlisted or self.waitlist_at(request)
+        if self.rate_limit_injuries and request.url.path == "/api/injuries":
+            self.requests.append(request)
+            return httpx.Response(429, json=RATE_LIMITED, headers={"Retry-After": "3"})
+        if self.waitlisted:
+            self.requests.append(request)
+            return httpx.Response(403, json=WAITLISTED)
+        return await super().handle_async_request(request)
+
+
+def is_path(path: str) -> Callable[[httpx.Request], bool]:
+    return lambda request: request.url.path == path
+
+
+def is_on_off_comparison(request: httpx.Request) -> bool:
+    """get_on_off's second read, Jokić on the floor, which the tool answers around when it fails."""
+
+    return request.url.path == "/api/on_off" and request.url.params.get_list("on[]") == ["203999"]
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "waitlist_at", "rate_limit_injuries"),
+    [
+        pytest.param(
+            PUBLISH,
+            publish_body("get_injuries", "get_on_off", "get_injuries"),
+            is_path("/api/on_off"),
+            True,
+            id="a rerun after another the backend rate limited",
+        ),
+        pytest.param(
+            PREVIEW,
+            {"tool": "get_on_off", "args": CALLS["get_on_off"]},
+            is_on_off_comparison,
+            False,
+            id="a read the tool answers around",
+        ),
+    ],
+)
+async def test_the_waitlist_outranks_any_other_answer_and_ends_the_accounts_admission(
+    web, signed_in, path, body, waitlist_at, rate_limit_injuries
+):
+    transport = WaitlistedMidRequest()
+    matchup = {"tool": "get_matchup", "args": CALLS["get_matchup"]}
+    async with web(transport) as client:
+        warm = await client.post(PREVIEW, json=matchup, headers=signed_in())
+        transport.waitlist_at, transport.rate_limit_injuries = waitlist_at, rate_limit_injuries
         refused = await client.post(path, json=body, headers=signed_in())
         start = len(transport.requests)
         cached = await client.post(PREVIEW, json=matchup, headers=signed_in())
@@ -585,6 +655,52 @@ async def test_a_filter_set_value_of_the_wrong_type_is_invalid_naming_its_field(
         "message": f"location_filter must be Home, Away or Both, got {location!r}.",
         "details": {"field": "location_filter"},
     }
+    assert transport.requests == []
+
+
+HUGE = "9" * 5000
+
+
+@pytest.mark.parametrize(
+    ("filter_set", "field"),
+    [
+        ({"line": 10**400}, "line"),
+        ({"line": 1e300}, "line"),
+        ({"line": HUGE}, "line"),
+        ({"game_filter": 10**400}, "game_filter"),
+        ({"game_filter": 1e300}, "game_filter"),
+        ({"game_filter": HUGE}, "game_filter"),
+        ({"minutes_filter": f"0,{HUGE}"}, "minutes_filter"),
+        ({"self_filters[PTS]": f"0,{HUGE}"}, "self_filters[PTS]"),
+        ({"self_filters[PTS]": "0,1e300"}, "self_filters[PTS]"),
+        ({"teams_against[]": ["OPP_PTS"], "rank_filter[]": [10**400]}, "rank_filter[]"),
+        ({"teams_against[]": ["OPP_PTS"], "rank_filter[]": [HUGE]}, "rank_filter[]"),
+        ({"teams_against[]": ["OPP_PTS"], "rank_filter[]": [f"1,{HUGE}"]}, "rank_filter[]"),
+    ],
+    ids=[
+        "line integer",
+        "line float",
+        "line digits",
+        "last N integer",
+        "last N float",
+        "last N digits",
+        "minutes digits",
+        "stat digits",
+        "stat float",
+        "rank integer",
+        "rank digits",
+        "rank range digits",
+    ],
+)
+async def test_a_huge_number_in_a_filter_set_is_invalid_naming_its_field(web, signed_in, filter_set, field):
+    transport = FixtureTransport()
+    body = {"tool": "query_game_logs", "filter_set": {"player_name": "Cade Cunningham", **filter_set}}
+    async with web(transport) as client:
+        response = await client.post(PREVIEW, json=body, headers=signed_in())
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_input"
+    assert response.json()["error"]["details"] == {"field": field}
     assert transport.requests == []
 
 
