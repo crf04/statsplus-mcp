@@ -45,6 +45,23 @@ async def test_a_whole_line_is_written_as_the_web_app_shows_it(call):
     assert url == f"{CADE}&line_type=REB&line=8"
 
 
+async def test_a_line_is_never_rounded_onto_another_threshold(call):
+    url, limits, _ = await link(call, {"season": "2025-26", "market": "AST", "line": 7.999999})
+
+    assert url == f"{CADE}&line_type=AST"
+    assert limits == [
+        "The link cannot carry the line 7.999999 (it takes above 0, up to 999.99 with 2 decimals), so it "
+        "opens on the web app's default line."
+    ]
+
+
+async def test_an_omitted_season_the_answer_cannot_name_is_said(call):
+    url, limits, _ = await link(call, {"market": "AST", "line": 8.5})
+
+    assert url == "https://courtai.app/?player_name=Cade+Cunningham&line_type=AST&line=8.5"
+    assert limits == ["The link names no season, so it opens on the web app's default season."]
+
+
 async def test_3pm_is_charted_as_the_web_apps_fg3m(call):
     url, _, _ = await link(call, {"season": "2025-26", "market": "3PM", "line": 2.5})
 
@@ -114,7 +131,11 @@ async def test_the_link_carries_every_filter_and_the_slate_cutoff_in_the_web_app
 
 
 async def test_an_error_or_a_choice_carries_no_link(call):
-    for arguments in ({"player": "Cade Cunningham", "line": -1}, {"player": "Ball"}):
+    for arguments in (
+        {"player": "Cade Cunningham", "line": -1},
+        {"player": "Cade Cunningham", "from_date": "2026-03-01", "to_date": "2026-02-01"},
+        {"player": "Ball"},
+    ):
         result = await call("query_game_logs", arguments)
 
         assert "url" not in (result.structured_content or {})

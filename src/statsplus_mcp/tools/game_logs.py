@@ -783,12 +783,16 @@ async def run(
     if companions:
         data["companions"] = companions
     if not isinstance(merged := merge_stat_ranges(stats), str):
-        data["url"] = log_workspace_url(
-            filter_set_params(found, one_range_per_stat(params, merged[0])),
-            line_type=line_type(chart),
-            line=line,
-        )
-        data["url_limits"] = _url_limits(chart, line, line_day)
+        link_params = filter_set_params(found, one_range_per_stat(params, merged[0]))
+        url_limits = _url_limits(chart, line, line_day)
+        if not any(key == "season_filter" for key, _ in link_params):
+            # The web app opens on its own default season, which need not be the one served here.
+            if (served := _served_season(body)) is not None:
+                link_params.append(("season_filter", served))
+            else:
+                url_limits.append("The link names no season, so it opens on the web app's default season.")
+        data["url"] = log_workspace_url(link_params, line_type=line_type(chart), line=line)
+        data["url_limits"] = url_limits
     if found.suggestions:
         data["suggestions"] = found.suggestions
     if (choice := season_choice.for_game_logs(body, body.get("season_game_count"), len(games))) is not None:

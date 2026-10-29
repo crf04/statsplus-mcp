@@ -53,8 +53,8 @@ def link_line(value: float) -> str | None:
     """A line as the link carries it, written as the web app shows it (`24.50` is `24.5`, `30.0` is
     `30`), or None when `parseLine` would refuse it."""
 
-    text = f"{value:g}"
-    return text if _LINE_PATTERN.match(text) and value > 0 else None
+    text = f"{value:.2f}".rstrip("0").rstrip(".")
+    return text if float(text) == value and _LINE_PATTERN.match(text) and value > 0 else None
 
 
 def _encode(text: str) -> str:
