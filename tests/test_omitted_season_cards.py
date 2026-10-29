@@ -3,7 +3,7 @@ crf04/statsplus#330.
 
 Each card renders the omitted-season answers pinned in `golden/omitted-season.json`.
 `golden/omitted-season-cards.json` holds that HTML, recorded from origin/main's cards before they showed a
-season choice. Regenerate it only for an intended change to an omitted-season card:
+season choice; its Game-log entries were rerecorded for that card's new look (crf04/statsplus#384). Regenerate it only for an intended change to an omitted-season card:
 `STATSPLUS_UPDATE_GOLDEN=1 .venv/bin/python -m pytest tests/test_omitted_season_cards.py`.
 """
 

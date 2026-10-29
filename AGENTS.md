@@ -163,10 +163,11 @@ without a player stays text-only, by design, and so do `get_rotation`'s player a
 - The cards are self-contained: no CDN and no dependency beyond
   `cards/shared.css` and `cards/bridge.js` (and `record.css`/`record.js` for
   the Targets and Backtest cards), all inlined at serve time
-  (`server.build_card`). The one network read is the Targets and Backtest
-  cards' Barlow Condensed stylesheet from Google Fonts, declared in their
-  resource's `_meta.ui.csp.resourceDomains` (`server.FONT_CSP`); without it
-  the tricodes fall back to `Arial Narrow`.
+  (`server.build_card`). The one network read is a Google Fonts stylesheet: Barlow
+  Condensed for the Targets and Backtest cards' tricodes, Barlow and Barlow
+  Condensed for the Game-log card (crf04/statsplus#384), declared in each
+  resource's `_meta.ui.csp.resourceDomains` (`server.FONT_CSP`,
+  `server.FONT_CARDS`); without it they fall back to a system face.
 - A card renders defensively: a Matchup driver's `vs_league` or `diet_share`
   can be null, a Slate entry's `driver` can be null, and a game-log's
   `averages` / `season_averages` / `display` can be null (no games matched).
@@ -176,10 +177,13 @@ without a player stays text-only, by design, and so do `get_rotation`'s player a
   values must match the tool text exactly (crf04/statsplus#91's "no computed
   statistics" amendment), and a second computation path could drift from it.
   The one exception is the posted line's source picker (crf04/statsplus#274):
-  when `line.source` is `posted_line`, a chip per provider and book in
-  `line.prices` starts on the source the server names, and choosing another
-  recounts games over its line in the card with the server's rule (strictly
-  greater, a missing stat counts as 0), as the web app does in the browser.
+  when `line.source` is `posted_line`, the providers and books in
+  `line.prices` are grouped into one chip per line value showing the group's
+  best (highest) Over and Under price as posted (crf04/statsplus#384); a chip
+  opens its sources, the card starts on the source the server names, and
+  choosing another recounts games over its line in the card with the server's
+  rule (strictly greater, a missing stat counts as 0), as the web app does in
+  the browser.
   The text and structured data stay on the default line and state how many
   sources post it (`line.posted_by` of `line.source_count`).
 - `harness/` renders the served cards through the official host-side

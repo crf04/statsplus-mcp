@@ -206,34 +206,58 @@ for (const j of jobs) {
       errors.push(`${j.file}: expected ${bases.length} strips / ${slices} segments, got ${strips} / ${segments}`);
     }
   }
-  // The game-log legend derives its label from display.line.source (LINE_SOURCE_LABEL in game-logs.html)
-  // rather than a hard-coded string.
-  if (j.card === "game-logs" && j.structured && j.structured.line) {
-    const label = { season_average: "Season avg", posted_line: j.structured.line.label, user: "Your line", closing: "Closing line" }[j.structured.line.source] || j.structured.line.source;
-    const legend = await frame.locator(".legend").first().innerText().catch(() => "");
-    if (j.structured.games && j.structured.games.length && !legend.includes(label)) {
-      errors.push(`${j.file}: legend missing line-source label "${label}" (got "${legend}")`);
+  // crf04/statsplus#384: the chart's one line is tagged with what it is (a posted line's source and value, a
+  // named line as given, the season average); closing lines keep a legend naming their books instead.
+  if (j.card === "game-logs" && j.structured && j.structured.line && j.structured.games && j.structured.games.length) {
+    const l = j.structured.line;
+    if (l.source === "closing") {
+      const legend = await frame.locator(".legend").first().innerText().catch(() => "");
+      if (!legend.includes("Closing line")) errors.push(`${j.file}: legend "${legend}" does not name the closing lines`);
+    } else {
+      const want = { posted_line: `${l.provider} ${l.value}`, user: `Your line ${l.value}`, season_average: "Season avg" }[l.source];
+      const tag = await frame.locator(".chart .tag").innerText().catch(() => "");
+      if (!want || !tag.startsWith(want)) errors.push(`${j.file}: line tag "${tag}", expected it to start "${want}"`);
     }
   }
-  // crf04/statsplus#274: a chip per posted-line source; choosing the last one redraws and recounts.
+  // crf04/statsplus#274 and #384: one chip per posted line value, each one line tall; a chip opens its sources
+  // in one row, and choosing the last line's source redraws and recounts.
   if (j.card === "game-logs" && j.structured && j.structured.line && j.structured.line.posted_by != null) {
     const where = (step) => `${j.file} [${step}]`;
-    const chips = frame.locator(".src");
-    const n = await chips.count();
-    if (n !== j.structured.line.source_count) errors.push(`${where("sources")}: ${n} chips, expected ${j.structured.line.source_count}`);
-    const on = await frame.locator(".src.on").innerText();
-    if (!on.startsWith(j.structured.line.provider)) errors.push(`${where("sources")}: chip "${on}" starts chosen, expected ${j.structured.line.provider}`);
-    await chips.last().click();
+    const overflow = async (step) => {
+      if (await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) errors.push(`${where(step)}: horizontal overflow`);
+    };
+    const { providers, books } = j.structured.line.prices;
+    const lines = [...new Set([...providers, ...books].map((s) => s.line))];
+    const groups = frame.locator(".grp");
+    if ((await groups.count()) !== lines.length) errors.push(`${where("groups")}: ${await groups.count()} chips, expected ${lines.length}`);
+    const heights = await frame.evaluate(() => [...document.querySelectorAll(".grp")].map((e) => e.getBoundingClientRect().height));
+    if (heights.some((h) => h > 26)) errors.push(`${where("groups")}: a line chip wraps (${heights.map(Math.round).join(", ")} px tall)`);
+    const on = await frame.locator(".grp.on > b").innerText();
+    if (on !== String(j.structured.line.value)) errors.push(`${where("groups")}: chip ${on} starts counted, expected ${j.structured.line.value}`);
+    await groups.first().click();
+    const size = [...providers, ...books].filter((s) => s.line === Number(on)).length;
+    if ((await frame.locator(".ticker .src").count()) !== size) errors.push(`${where("open")}: ${await frame.locator(".ticker .src").count()} sources, expected ${size}`);
+    const chosen = await frame.locator(".ticker .src.on").innerText().catch(() => "");
+    if (!chosen.toLowerCase().startsWith(j.structured.line.provider.toLowerCase())) errors.push(`${where("open")}: source "${chosen}" starts chosen, expected ${j.structured.line.provider}`);
+    await overflow("open");
+    await page.waitForTimeout(100);
+    await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-open.png`, import.meta.url).pathname });
+    await groups.first().click();
+    await frame.locator(".grp").last().click();
+    await frame.locator(".ticker .src").last().click();
     const over = await frame.locator(".metric .v").nth(2).innerText();
-    if (over !== "5/11") errors.push(`${where("chosen")}: Over line ${over}, expected 5/11`);
+    if (over !== "5/11") errors.push(`${where("chosen")}: Hit rate ${over}, expected 5/11`);
     const shown = await frame.evaluate(() => {
-      const row = document.querySelector(".sources").getBoundingClientRect(), on = document.querySelector(".src.on").getBoundingClientRect();
+      const row = document.querySelector(".ticker").getBoundingClientRect(), on = document.querySelector(".ticker .src.on").getBoundingClientRect();
       return on.left >= row.left - 0.5 && on.right <= row.right + 0.5;
     });
-    if (!shown) errors.push(`${where("chosen")}: the chosen chip is scrolled out of its row`);
-    if (await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) errors.push(`${where("chosen")}: horizontal overflow`);
+    if (!shown) errors.push(`${where("chosen")}: the chosen source is scrolled out of its row`);
+    await overflow("chosen");
+    await page.waitForTimeout(100);
     await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-chosen.png`, import.meta.url).pathname });
-    await frame.locator(".src", { hasText: j.structured.line.provider }).first().click();
+    await frame.locator(".grp").first().click();
+    await frame.locator(".ticker .src", { hasText: j.structured.line.provider }).first().click();
+    await frame.locator(".grp").first().click();
   }
   // crf04/statsplus#155: the card ends with one data-age line, a closed <details> whose summary is the
   // server's `data_age` (oldest date, fresh/stale) and whose body is the tool text's footer lines
