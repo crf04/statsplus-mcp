@@ -137,3 +137,55 @@ def test_a_filter_a_card_cannot_use_is_refused_naming_its_field(filter_set, fiel
     with pytest.raises(Unconvertible) as refused:
         query_game_logs_args(filter_set)
     assert refused.value.field == field
+
+
+# Values of the wrong JSON type for each Filter Set parameter, as a client other than the web app could send.
+WRONG_TYPES = {
+    "player_name": [7, True, {}, ["Cade Cunningham"]],
+    "line_type": [7, True, {}, ["PTS"]],
+    "line": [True, {}, [24.5], "many", "NaN", "Infinity"],
+    "season_filter": [2025, True, {}, ["2025-26"]],
+    "game_filter": [True, {}, [10], "ten", 2.5],
+    "date_filter": [20260102, True, {}, ["2026-01-02"]],
+    "date_to": [20260301, True, {}, ["2026-03-01"]],
+    "minutes_filter": [24, True, {}, [24, 40], "a,b"],
+    "location_filter": [{}, ["Home"], True, 1],
+    "opponent_tricode": [7, True, {}, ["OKC"]],
+    "players_on[]": ["Jalen Duren", True, {}, [7], [["Jalen Duren"]]],
+    "players_off[]": ["Jaden Ivey", True, {}, [{}], [None]],
+    "self_filters[PTS]": [20, True, {}, [20, 40], "20,forty"],
+}
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [(field, value) for field, values in WRONG_TYPES.items() for value in values],
+    ids=[f"{field}={value!r}" for field, values in WRONG_TYPES.items() for value in values],
+)
+def test_a_value_of_the_wrong_type_is_refused_naming_its_field(field, value):
+    with pytest.raises(Unconvertible) as refused:
+        query_game_logs_args({"player_name": "Cade Cunningham", field: value})
+    assert refused.value.field == field
+
+
+@pytest.mark.parametrize(
+    ("teams", "ranks", "field"),
+    [
+        ({}, [], "rank_filter[]"),
+        ("OPP_PTS", [8], "rank_filter[]"),
+        (True, [8], "rank_filter[]"),
+        (["OPP_PTS"], {}, "rank_filter[]"),
+        (["OPP_PTS"], "8", "rank_filter[]"),
+        ([7], [8], "teams_against[]"),
+        ([{}], [8], "teams_against[]"),
+        ([["OPP_PTS"]], [8], "teams_against[]"),
+        (["OPP_PTS"], [{}], "rank_filter[]"),
+        (["OPP_PTS"], [[8]], "rank_filter[]"),
+        (["OPP_PTS"], [True], "rank_filter[]"),
+        (["OPP_PTS"], [1.5], "rank_filter[]"),
+    ],
+)
+def test_a_team_filter_of_the_wrong_type_is_refused_naming_its_field(teams, ranks, field):
+    with pytest.raises(Unconvertible) as refused:
+        query_game_logs_args({"teams_against[]": teams, "rank_filter[]": ranks})
+    assert refused.value.field == field

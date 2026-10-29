@@ -3,11 +3,13 @@ Report with Cards as the signed-in user, against the fixture backend."""
 
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 
 import httpx
 import pytest
 from cryptography.fernet import Fernet
+from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
 from fixture_api import NOW, TODAY, FixtureTransport, load
@@ -37,36 +39,49 @@ BLOCKS = [
 ]
 
 
+def remote_server(
+    public_key,
+    transport: FixtureTransport,
+    *,
+    limiter: RateLimiter | None = None,
+    web_origins: tuple[str, ...] | None = (WEB, LOCAL),  # None: the settings' defaults
+) -> MCPServer:
+    settings = RemoteSettings(
+        api_base_url="https://statsplus.test",
+        firebase_api_key="web-api-key",
+        firebase_project_id=PROJECT_ID,
+        database_url="postgresql://unused",
+        encryption_key=Fernet.generate_key(),
+        issuer_url=ISSUER,
+        sheet_filters=True,
+        **({} if web_origins is None else {"web_origins": web_origins}),
+    )
+    return build_remote_server(
+        settings=settings,
+        grant_store=(grants := InMemoryGrantStore()),
+        client_store=InMemoryClientStore(),
+        issued_token_store=InMemoryIssuedTokenStore(grants),
+        jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
+        api_transport=transport,
+        limiter=limiter or RateLimiter(LimiterSettings(per_minute=100, per_day=100), clock=NOW.timestamp),
+        today=lambda: TODAY,
+        clock=NOW.timestamp,
+    )
+
+
+def client_for(server: MCPServer) -> httpx.AsyncClient:
+    app = server.streamable_http_app(
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False)
+    )
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ISSUER)
+
+
 @pytest.fixture
 def web(keypair):  # noqa: F811 (the fixture imported above)
     _, public_key = keypair
 
-    def build(transport: FixtureTransport, *, limiter: RateLimiter | None = None) -> httpx.AsyncClient:
-        settings = RemoteSettings(
-            api_base_url="https://statsplus.test",
-            firebase_api_key="web-api-key",
-            firebase_project_id=PROJECT_ID,
-            database_url="postgresql://unused",
-            encryption_key=Fernet.generate_key(),
-            issuer_url=ISSUER,
-            sheet_filters=True,
-            web_origins=(WEB, LOCAL),
-        )
-        server = build_remote_server(
-            settings=settings,
-            grant_store=(grants := InMemoryGrantStore()),
-            client_store=InMemoryClientStore(),
-            issued_token_store=InMemoryIssuedTokenStore(grants),
-            jwks=StaticJWKS({"key-1": _jwk("key-1", public_key)}),
-            api_transport=transport,
-            limiter=limiter or RateLimiter(LimiterSettings(per_minute=100, per_day=100), clock=NOW.timestamp),
-            today=lambda: TODAY,
-            clock=NOW.timestamp,
-        )
-        app = server.streamable_http_app(
-            transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False)
-        )
-        return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ISSUER)
+    def build(transport: FixtureTransport, **options) -> httpx.AsyncClient:
+        return client_for(remote_server(public_key, transport, **options))
 
     return build
 
@@ -175,6 +190,54 @@ async def test_a_waitlisted_account_gets_the_backends_refusal_and_nothing_runs(w
     assert limits.charge_day("uid-a", 3).allowed  # nothing was charged
 
 
+WAITLISTED = {"error": {"code": "waitlisted", "message": "You are on the waitlist."}}
+
+
+class Waitlisting(FixtureTransport):
+    """The fixture backend, until `waitlisted` is set: then the waitlist's 403 to every request."""
+
+    waitlisted = False
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if not self.waitlisted:
+            return await super().handle_async_request(request)
+        self.requests.append(request)
+        return httpx.Response(403, json=WAITLISTED)
+
+
+NO_CARDS = {
+    "report": {"title": "Notes", "blocks": [{"id": "p", "type": "paragraph", "text": "Words."}]},
+    "calls": [],
+}
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        (PREVIEW, {"tool": "get_injuries", "args": {}}),
+        (PUBLISH, publish_body("get_injuries", "get_injuries", "get_injuries")),
+        (PUBLISH, NO_CARDS),
+    ],
+    ids=["a preview's call", "a publish's rerun", "the publish itself"],
+)
+async def test_the_waitlist_met_anywhere_ends_the_accounts_admission_to_cached_cards(
+    web, signed_in, path, body
+):
+    transport = Waitlisting()
+    matchup = {"tool": "get_matchup", "args": CALLS["get_matchup"]}
+    async with web(transport) as client:
+        warm = await client.post(PREVIEW, json=matchup, headers=signed_in())
+        transport.waitlisted = True
+        refused = await client.post(path, json=body, headers=signed_in())
+        start = len(transport.requests)
+        cached = await client.post(PREVIEW, json=matchup, headers=signed_in())
+
+    assert warm.status_code == 200
+    assert (refused.status_code, refused.json()) == (403, WAITLISTED)
+    assert (cached.status_code, cached.json()) == (403, WAITLISTED)
+    assert [r.url.path for r in transport.requests[start:]] == ["/api/user/profile"]
+
+
 async def test_every_backend_request_carries_the_callers_own_token(web, keypair):  # noqa: F811
     private_key, _ = keypair
     token = _token(private_key, "key-1", uid="uid-a")
@@ -188,6 +251,158 @@ async def test_every_backend_request_carries_the_callers_own_token(web, keypair)
 
     assert response.status_code == 200
     assert {r.headers["Authorization"] for r in transport.requests} == {f"Bearer {token}"}
+
+
+async def test_a_call_after_a_web_request_does_not_run_as_its_user(keypair, signed_in):  # noqa: F811
+    _, public_key = keypair
+    transport = FixtureTransport()
+    server = remote_server(public_key, transport)
+    async with client_for(server) as client:
+        previewed = await client.post(PREVIEW, json={"tool": "get_injuries", "args": {}}, headers=signed_in())
+    start = len(transport.requests)
+    result = await server.call_tool("get_injuries", {})
+
+    assert previewed.status_code == 200
+    assert result.is_error
+    assert result.content[0].text == (
+        "CourtAI sign-in is required or was revoked: No signed-in CourtAI grant for this request."
+    )
+    assert transport.requests[start:] == []
+
+
+async def test_each_request_writes_one_call_log_line_as_a_tool_call_does(web, signed_in, capsys):
+    async with web(FixtureTransport(), limiter=limiter(per_minute=1)) as client:
+        for _ in range(2):
+            await client.post(
+                PREVIEW, json={"tool": "get_injuries", "args": {"date": DATE}}, headers=signed_in()
+            )
+        await client.post(PUBLISH, json=NO_CARDS, headers=signed_in("uid-b"))
+        await client.post(
+            PREVIEW, json={"tool": "get_injuries", "args": {"date": "April 10"}}, headers=signed_in()
+        )
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [
+        (
+            line["tool"],
+            line["uid"],
+            line["arguments"],
+            line["backend_calls"],
+            line["cache_hit"],
+            line["outcome"],
+        )
+        for line in lines
+    ] == [
+        ("web_preview", "c1b41cff14418523", {"tool": "get_injuries", "args": {"date": DATE}}, 2, False, "ok"),
+        (
+            "web_preview",
+            "c1b41cff14418523",
+            {"tool": "get_injuries", "args": {"date": DATE}},
+            0,
+            False,
+            "limit",
+        ),
+        (
+            "web_publish",
+            "482010b2fa2049d7",
+            {
+                "title_chars": 5,
+                "blocks": 1,
+                "calls": 0,
+                "tools": {},
+                "show_author": False,
+                "listed": False,
+                "notes_chars": 0,
+            },
+            2,
+            False,
+            "ok",
+        ),
+        (
+            "web_preview",
+            "c1b41cff14418523",
+            {"tool": "get_injuries", "args": {"date": "April 10"}},
+            0,
+            False,
+            "error",
+        ),
+    ]
+    assert all(line["latency_ms"] >= 0 and line["response_size"] > 0 for line in lines)
+
+
+# --- request bodies -------------------------------------------------------------------------
+
+
+def chunks(body: bytes, count: int, pulled: list[int]):
+    size = len(body) // count + 1
+
+    async def stream():
+        for start in range(0, len(body), size):
+            pulled.append(start)
+            yield body[start : start + size]
+
+    return stream()
+
+
+@pytest.mark.parametrize(("path", "cap"), [(PREVIEW, 32 * 1024), (PUBLISH, 2 * 1024 * 1024)])
+@pytest.mark.parametrize("streamed", [False, True], ids=["one chunk", "streamed"])
+async def test_a_body_over_its_routes_cap_is_refused_before_sign_in_or_reading_it_all(
+    web, path, cap, streamed
+):
+    body = b'{"padding": "' + b"x" * (4 * cap) + b'"}'
+    pulled: list[int] = []
+    transport = FixtureTransport()
+    async with web(transport) as client:
+        response = await client.post(
+            path,
+            content=chunks(body, 16, pulled) if streamed else body,
+            headers={"Content-Type": "application/json", "Origin": WEB},
+        )
+
+    assert response.status_code == 413
+    assert response.json() == {
+        "error": {
+            "code": "payload_too_large",
+            "message": f"The request body is over {cap} bytes.",
+            "details": {"max_bytes": cap},
+        }
+    }
+    assert response.headers["access-control-allow-origin"] == WEB
+    if streamed:
+        assert len(pulled) < 16
+    assert transport.requests == []
+
+
+async def test_a_publish_past_the_previews_cap_is_read(web, signed_in):
+    paragraphs = [{"id": f"p{n}", "type": "paragraph", "text": "word " * 300} for n in range(30)]
+    body = {"report": {"title": "Long notes", "blocks": paragraphs}, "calls": []}
+    async with web(FixtureTransport()) as client:
+        response = await client.post(PUBLISH, json=body, headers=signed_in())
+
+    assert len(json.dumps(body)) > 32 * 1024
+    assert response.status_code == 201, response.text
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"tool": "query_game_logs", "args": {"player": "Cade Cunningham", "line": NaN}}',
+        '{"tool": "query_game_logs", "args": {"player": "Cade Cunningham", "line": Infinity}}',
+        "[" * 16000 + "]" * 16000,
+        "not json",
+    ],
+    ids=["NaN", "Infinity", "nested past the parser's depth", "not json"],
+)
+async def test_a_body_that_is_not_json_is_invalid(web, signed_in, content):
+    transport = FixtureTransport()
+    async with web(transport) as client:
+        response = await client.post(PREVIEW, content=content, headers=signed_in())
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "error": {"code": "invalid_input", "message": "The request body must be JSON."}
+    }
+    assert transport.requests == []
 
 
 # --- CORS -----------------------------------------------------------------------------------
@@ -211,6 +426,24 @@ async def test_a_preflight_from_a_web_origin_is_answered_without_a_token(web, pa
     assert "POST" in response.headers["access-control-allow-methods"]
     allowed = {h.strip().lower() for h in response.headers["access-control-allow-headers"].split(",")}
     assert {"authorization", "content-type"} <= allowed
+
+
+@pytest.mark.parametrize(
+    "origin", ["https://courtai.app", "https://www.courtai.app", "https://staging.courtai.app"]
+)
+async def test_the_web_apps_own_origins_are_admitted_by_default(web, origin):
+    async with web(FixtureTransport(), web_origins=None) as client:
+        response = await client.options(
+            PREVIEW,
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization, content-type",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == origin
 
 
 async def test_a_preflight_from_any_other_origin_is_refused(web):
@@ -333,6 +566,25 @@ async def test_a_filter_set_filter_a_card_cannot_use_is_refused_naming_its_field
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "invalid_input"
     assert response.json()["error"]["details"] == {"field": field}
+    assert transport.requests == []
+
+
+@pytest.mark.parametrize("location", [{}, ["Home"]], ids=["object", "list"])
+async def test_a_filter_set_value_of_the_wrong_type_is_invalid_naming_its_field(web, signed_in, location):
+    transport = FixtureTransport()
+    body = {
+        "tool": "query_game_logs",
+        "filter_set": {"player_name": "Cade Cunningham", "location_filter": location},
+    }
+    async with web(transport) as client:
+        response = await client.post(PREVIEW, json=body, headers=signed_in())
+
+    assert response.status_code == 400
+    assert response.json()["error"] == {
+        "code": "invalid_input",
+        "message": f"location_filter must be Home, Away or Both, got {location!r}.",
+        "details": {"field": "location_filter"},
+    }
     assert transport.requests == []
 
 

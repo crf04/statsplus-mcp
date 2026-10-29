@@ -18,6 +18,7 @@ not write is refused, naming the field. The args are then checked as the tool ch
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -44,6 +45,8 @@ def _number(field: str, value: Any) -> int | float:
         if isinstance(value, bool):
             raise ValueError
         number = float(value)
+        if not math.isfinite(number):
+            raise ValueError
     except (TypeError, ValueError):
         raise Unconvertible(field, f"{field} must be a number, got {value!r}.") from None
     return int(number) if number.is_integer() else number
@@ -69,7 +72,7 @@ def _minutes(field: str, value: Any) -> list[int]:
 
 def _location(field: str, value: Any) -> str | None:
     locations = {"Home": "home", "Away": "away", "Both": None}
-    if value not in locations:
+    if not isinstance(value, str) or value not in locations:
         raise Unconvertible(field, f"{field} must be Home, Away or Both, got {value!r}.")
     return locations[value]
 
@@ -145,7 +148,8 @@ def _opponent(token: Any) -> dict[str, str]:
 
 
 def _vs(teams: Any, ranks: Any) -> list[dict[str, Any]]:
-    teams, ranks = teams or [], ranks or []
+    teams = [] if _empty(teams) else teams
+    ranks = [] if _empty(ranks) else ranks
     if not isinstance(teams, list) or not isinstance(ranks, list) or len(teams) != len(ranks):
         raise Unconvertible(RANKS, f"{TEAMS} and {RANKS} must be lists of the same length.")
     return [{**_opponent(token), "ranks": mirror(rank)} for token, rank in zip(teams, ranks, strict=True)]

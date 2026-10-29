@@ -261,7 +261,7 @@ Beyond those:
 | `DATABASE_URL` | Yes | The MCP's **own** Postgres (`migrations/*.sql`: grants, DCR clients, and issued access tokens and codes), not the backend's database. A standard `postgresql://` DSN. |
 | `STATSPLUS_ISSUER_URL` | Yes | This server's own public HTTPS URL, e.g. `https://mcp.courtai.app` (no path). The connector URL viewers add is `<this>/mcp`; the login page is `<this>/login`. |
 | `STATSPLUS_LEGACY_ISSUER_URLS` | No | Comma-separated earlier public URLs of this server (no path), e.g. `https://statsplus-mcp-production.up.railway.app`. Connectors added from one keep working: sign-ins and grants for `<that>/mcp` are treated as `<STATSPLUS_ISSUER_URL>/mcp`. |
-| `STATSPLUS_WEB_ORIGINS` | No | Comma-separated web app origins the Report Builder routes admit over CORS, e.g. `http://localhost:3000` for a local frontend. Default: `https://courtai.app,https://staging.courtai.app`. Setting it replaces the default. |
+| `STATSPLUS_WEB_ORIGINS` | No | Comma-separated web app origins the Report Builder routes admit over CORS, e.g. `http://localhost:3000` for a local frontend. Default: `https://courtai.app,https://www.courtai.app,https://staging.courtai.app`. Setting it replaces the default. |
 
 ### Report Builder routes
 
@@ -270,7 +270,10 @@ The web app's Report Builder (crf04/statsplus#382) previews and publishes Cards 
 `docs/contracts/report-builder-cards.md`. Each takes the browser's Firebase ID token as
 `Authorization: Bearer`, verified the same way as the login page's, and calls the backend with it. A
 preview counts one call against the user's per-minute and daily limits; a publish charges each card's rerun
-to the daily limit, as `publish_report` does, and posts with `origin: builder`. CORS admits only
+to the daily limit, as `publish_report` does, and posts with `origin: builder`. A preview body over 32 KiB
+or a publish body over 2 MiB (the backend's own report cap) gets `413 payload_too_large` before sign-in is
+checked. The backend's waitlist, met anywhere in a request, ends that user's cached admission, as it does
+for an MCP call. Each request writes one call-log line, as `web_preview` or `web_publish`. CORS admits only
 `STATSPLUS_WEB_ORIGINS`.
 
 No Firebase Admin service account is used or needed: ID tokens are verified

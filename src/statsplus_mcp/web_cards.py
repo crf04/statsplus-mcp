@@ -2,17 +2,22 @@
 Cards through this server, as the signed-in user. ADR 0006 in crf04/statsplus says why Cards are drawn only
 here; crf04/statsplus `docs/contracts/report-builder-cards.md` is the contract.
 
-Both routes take the browser's Firebase ID token as `Authorization: Bearer`. It is verified first (a missing
-or invalid one gets 401), the backend's account gate is passed next (a waitlisted account gets the backend's
-403), and every tool call then runs as that user, through the same code an MCP call runs (`ops.caller`):
-their token on every backend request, their uid on the limits. A preview counts one call against the
-per-minute and daily limits; a publish charges each rerun to the daily limit, as `publish_report` does.
+A body over its route's cap gets 413 before it is read whole. Both routes take the browser's Firebase ID token
+as `Authorization: Bearer`. It is verified then (a missing or invalid one gets 401), the backend's account gate
+is passed next (a waitlisted account gets the backend's 403), and every tool call then runs as that user,
+through the same code an MCP call runs (`ops.caller`): their token on every backend request, their uid on the
+limits. A preview counts one call against the per-minute and daily limits; a publish charges each rerun to the
+daily limit, as `publish_report` does. The backend's waitlist, met anywhere in a request, forgets the uid's
+admission as the MCP dispatch does, so the shared cache serves them nothing more. Each request writes one
+call-log line, as a tool call does.
 
 CORS admits only the web app's origins (`WebAccess.origins`), and only on these two routes.
 """
 
 from __future__ import annotations
 
+import json
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -27,12 +32,17 @@ from starlette.routing import request_response
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.filter_set import Unconvertible, query_game_logs_args
 from statsplus_mcp.ops.access import AccessMemo
+from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
 from statsplus_mcp.ops.caller import WebCaller, acting_as
 from statsplus_mcp.ops.limits import LimitDecision, RateLimiter, limit_reached_output
 from statsplus_mcp.tools import reports
 
 PREVIEW_PATH = "/web/cards/preview"
 PUBLISH_PATH = "/web/reports"
+PREVIEW_MAX_BYTES = 32 * 1024  # one call's args or Filter Set
+# statsplus-backend `REPORT_MAX_REQUEST_BYTES`: the report posted holds this request's report and every card's
+# data and HTML besides, so a larger request could never be stored.
+PUBLISH_MAX_BYTES = 2 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -103,6 +113,33 @@ def _rate_limited(decision: LimitDecision, message: str) -> JSONResponse:
     return _error(429, "rate_limited", message, details, retry_after=decision.retry_after_seconds)
 
 
+def _account_refusal(refused: list[reports.Refusal]) -> APIError | None:
+    """A rerun the backend refused for the account (its waitlist or rate limit) refuses the request as it did."""
+
+    return next((r.backend for r in refused if r.backend is not None and r.backend.refuses_the_account), None)
+
+
+def _outcome(status: int) -> str:
+    return "ok" if status < 400 else "limit" if status == 429 else "error"
+
+
+async def _bounded_body(request: Request, cap: int) -> bytes | None:
+    """The whole body, or None as soon as it passes `cap`."""
+
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > cap:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _reject_constant(name: str) -> None:
+    raise ValueError(f"{name} is not JSON")
+
+
 def _backend_error(error: APIError) -> JSONResponse:
     """The backend's own refusal, passed through with its status and code; a failure to answer is a 502."""
 
@@ -121,18 +158,14 @@ def add_routes(
     limiter: RateLimiter,
     access: AccessMemo,
 ) -> None:
-    async def admitted(caller: WebCaller) -> JSONResponse | None:
+    async def admit(caller: WebCaller) -> None:
         """The backend's account gate (signed in, not waitlisted), remembered per uid as a shared-cache hit's."""
 
         if not access.allowed(caller.uid):
-            try:
-                await caller.api.confirm_access()
-            except APIError as error:
-                return _backend_error(error)
+            await caller.api.confirm_access()
             access.grant(caller.uid)
-        return None
 
-    async def preview(body: Any, caller: WebCaller) -> Response:
+    async def preview(body: Any, caller: WebCaller, logged: dict[str, Any]) -> Response:
         try:
             asked = PreviewRequest.model_validate(body)
             args = asked.args if asked.filter_set is None else query_game_logs_args(asked.filter_set)
@@ -140,15 +173,17 @@ def add_routes(
             return _invalid(_validation_words(error))
         except Unconvertible as error:
             return _invalid(str(error), {"field": error.field})
+        logged.update(tool=asked.tool, args=args)
         call = reports.Call(id="preview", tool=asked.tool, args=args)
         works, invalid = reports.prepare_calls([call], cards.prepare)
         if invalid:
             return _refused(invalid[0], name_call=False)
-        if (refusal := await admitted(caller)) is not None:
-            return refusal
+        await admit(caller)
         if not (decision := limiter.allow(caller.uid)).allowed:
             return _rate_limited(decision, limit_reached_output(decision).text)
         posted, refused = await reports.run_calls([call], works, cards)
+        if (gate := _account_refusal(refused)) is not None:
+            raise gate
         if refused:
             return _refused(refused[0], name_call=False)
         [entry] = posted
@@ -162,36 +197,47 @@ def add_routes(
             }
         )
 
-    async def publish(body: Any, caller: WebCaller) -> Response:
+    async def publish(body: Any, caller: WebCaller, logged: dict[str, Any]) -> Response:
         try:
             asked = PublishRequest.model_validate(body)
         except ValidationError as error:
             return _invalid(_validation_words(error))
+        logged.update(reports.log_arguments(asked.report, asked.calls, asked.show_author, asked.listed))
         if problems := reports.request_problems(asked.report, asked.calls):
             return _invalid("; ".join(problems) + ".", {"problems": problems})
         works, invalid = reports.prepare_calls(asked.calls, cards.prepare)
         if invalid:
             return _refused(invalid[0], name_call=True)
-        if (refusal := await admitted(caller)) is not None:
-            return refusal
+        await admit(caller)
         count = len(asked.calls)
         if count and not (decision := limiter.charge_day(caller.uid, count)).allowed:
             return _rate_limited(decision, reports.day_limit_words(count, decision))
         posted, refused = await reports.run_calls(asked.calls, works, cards)
+        if (gate := _account_refusal(refused)) is not None:
+            raise gate
         if refused:
             return _refused(refused[0], name_call=True)
         report = reports.report_body(
             asked.report, posted, cards.card_html, show_author=asked.show_author, listed=asked.listed
         )
-        try:
-            created = await caller.api.create_report({**report, "origin": "builder"})
-        except APIError as error:
-            return _backend_error(error)
+        created = await caller.api.create_report({**report, "origin": "builder"})
         stored = created.get("report") or {}
         return JSONResponse({"report": {"id": stored.get("id"), "url": stored.get("url")}}, status_code=201)
 
-    def route(path: str, handle: Callable[[Any, WebCaller], Awaitable[Response]]) -> None:
+    def route(
+        path: str,
+        name: str,
+        max_bytes: int,
+        handle: Callable[[Any, WebCaller, dict[str, Any]], Awaitable[Response]],
+    ) -> None:
         async def endpoint(request: Request) -> Response:
+            if (raw := await _bounded_body(request, max_bytes)) is None:
+                return _error(
+                    413,
+                    "payload_too_large",
+                    f"The request body is over {max_bytes} bytes.",
+                    {"max_bytes": max_bytes},
+                )
             scheme, _, token = request.headers.get("authorization", "").partition(" ")
             token = token.strip()
             if scheme.lower() != "bearer" or not token:
@@ -203,15 +249,32 @@ def add_routes(
                     401, "unauthorized", "The Firebase ID token could not be verified; sign in again."
                 )
             try:
-                body = await request.json()
-            except ValueError:
+                body = json.loads(raw, parse_constant=_reject_constant)
+            except (ValueError, RecursionError):
                 return _invalid("The request body must be JSON.")
             caller = WebCaller(uid, web.api_for(token))
+            started = time.perf_counter()
+            reset_backend_calls()
+            logged: dict[str, Any] = {}
             try:
                 with acting_as(caller):
-                    return await handle(body, caller)
+                    response = await handle(body, caller, logged)
+            except APIError as error:
+                if error.code == "waitlisted":
+                    access.revoke(uid)
+                response = _backend_error(error)
             finally:
                 await caller.api.aclose()
+            log_call(
+                tool=name,
+                uid=uid,
+                arguments=logged,
+                latency_ms=(time.perf_counter() - started) * 1000,
+                response_size=len(response.body),
+                cache_hit=False,
+                outcome=_outcome(response.status_code),
+            )
+            return response
 
         app = CORSMiddleware(
             request_response(endpoint),
@@ -223,5 +286,5 @@ def add_routes(
         )
         server.custom_route(path, methods=["POST", "OPTIONS"])(app)
 
-    route(PREVIEW_PATH, preview)
-    route(PUBLISH_PATH, publish)
+    route(PREVIEW_PATH, "web_preview", PREVIEW_MAX_BYTES, preview)
+    route(PUBLISH_PATH, "web_publish", PUBLISH_MAX_BYTES, publish)

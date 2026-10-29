@@ -391,6 +391,7 @@ class Refusal:
     code: str  # invalid_input, call_failed, needs_choice, no_card, unavailable
     message: str
     details: dict[str, Any] | None = None
+    backend: APIError | None = None  # the backend's refusal that failed the call
 
 
 @dataclass(frozen=True)
@@ -483,21 +484,27 @@ async def run_calls(
 
     gate = asyncio.Semaphore(RERUN_CONCURRENCY)
 
-    async def rerun(work: Rerun) -> ToolOutput | str:
+    async def rerun(work: Rerun) -> ToolOutput | APIError:
         async with gate:
             try:
                 return await work()
             except APIError as error:
-                return f"CourtAI returned an error ({error.status} {error.code}): {error.message}"
+                return error
 
     done = await asyncio.gather(*(rerun(w) for w in works))
     now = cards.now()
     refusals: list[Refusal] = []
     posted: list[dict[str, Any]] = []
     for call, output in zip(calls, done, strict=True):
-        if isinstance(output, str):
+        if isinstance(output, APIError):
+            failed = f"CourtAI returned an error ({output.status} {output.code}): {output.message}"
             refusals.append(
-                Refusal(call.id, "call_failed", f"Call {call.id} ({call.tool}) failed when rerun: {output}")
+                Refusal(
+                    call.id,
+                    "call_failed",
+                    f"Call {call.id} ({call.tool}) failed when rerun: {failed}",
+                    backend=output,
+                )
             )
             continue
         if (refusal := _card_refusal(call, output, cards.card_of)) is not None:
