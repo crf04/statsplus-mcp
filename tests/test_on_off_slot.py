@@ -279,3 +279,19 @@ async def test_a_reread_still_out_at_twenty_seconds_leaves_the_partly_unavailabl
     assert result.unavailable == "part"
     assert transport.reads == [("off", 0.0), ("on", 0.0), ("on", 2.0)]
     assert arrived == 20.0
+
+
+async def test_cancelling_the_tool_while_a_reread_is_out_cancels_both_reads_and_leaves_no_task():
+    transport = Splits([(0.0, HANG)], [UNAVAILABLE, (0.0, HANG)])
+    loop = asyncio.get_running_loop()
+    before = asyncio.all_tasks()
+    call = asyncio.ensure_future(get_jokic_off(transport))
+
+    await asyncio.sleep(3.0)
+    call.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await call
+
+    assert transport.reads == [("off", 0.0), ("on", 0.0), ("on", 2.0)]
+    assert loop.time() == 3.0
+    assert asyncio.all_tasks() - before == set()
