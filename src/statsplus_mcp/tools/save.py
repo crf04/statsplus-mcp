@@ -12,7 +12,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import date as Date
 from typing import Any
-from urllib.parse import quote_plus
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
@@ -20,8 +19,8 @@ from statsplus_mcp.resolve import normalize
 from statsplus_mcp.results import ToolOutput, limit_lines
 from statsplus_mcp.tools import backtest, game_logs
 from statsplus_mcp.tools.targets import qualifier_display, qualifier_text
+from statsplus_mcp.web_app import WEB_APP, canonical_query_string, log_workspace_url
 
-WEB_APP = "https://courtai.app"
 MAX_NOTE = 280
 MAX_NAME = 100
 
@@ -47,9 +46,10 @@ FILTER_SET_DESCRIPTION = (
     "the same `player`, `season`, `last_n`, `from_date`, `to_date`, `vs`, `minutes`, `location`, "
     "`opponent`, `stats`, `with` and `without` as query_game_logs. CourtAI's default season is still "
     "2025-26; `season` '2026-27' can be chosen explicitly, and the answer then says so; a season CourtAI "
-    "does not offer yet is an error and nothing is saved. A Filter Set cannot hold the charted "
-    "market, a line, a line date or a Slate date: if the user asked for one, say what it cannot keep and "
-    "save only when they agree. It never applies the Slate-day cutoff, so the set is timeless. A player or "
+    "does not offer yet is an error and nothing is saved. A Filter Set stores filters only, never the "
+    "charted market, a line, a line date or a Slate date: if the user asked to keep one, say the set cannot "
+    "and save only when they agree (query_game_logs' link opens logs on a market and line). It never "
+    "applies the Slate-day cutoff, so the set is timeless. A player or "
     "teammate name that is ambiguous returns `needs_choice`; one that is only a close match is saved as "
     "typed and said so. Repeated ranges on one stat are saved as their intersection. Returns the name, the filters in words and a link, https://courtai.app/?<filters>: "
     "open it in the Log Workspace (there is no link for one set). Say so when a Filter Set by that name "
@@ -175,73 +175,6 @@ def _target_lines(data: dict[str, Any]) -> list[str]:
 # save_filter_set
 # ---------------------------------------------------------------------------
 
-# The web app's canonical order (statsplus-frontend src/filterUtils.js `filterSetToSearchParams`): these
-# scalars, then each repeated parameter in turn, then the `self_filters[...]` keys sorted. A parameter
-# outside it is dropped. `date_to` follows `date_filter` (crf04/statsplus-frontend#265).
-SCALAR_ORDER = (
-    "player_name",
-    "season_filter",
-    "minutes_filter",
-    "date_filter",
-    "date_to",
-    "location_filter",
-    "game_filter",
-    "opponent_tricode",
-    "playstyle_RTG_min",
-    "playstyle_RTG_max",
-)
-REPEATED_ORDER = ("players_on[]", "players_off[]", "teams_against[]", "rank_filter[]")
-SELF_FILTER_PREFIX = "self_filters["
-
-
-def _encode(text: str) -> str:
-    """One query component as the web app's `URLSearchParams` writes it: a space is `+`, `*-._` stay and
-    every other byte, `~` included, is percent-encoded in upper-case hex."""
-
-    return quote_plus(text, safe="*").replace("~", "%7E")
-
-
-def canonical_query_string(params: list[tuple[str, str]]) -> str:
-    """The Filter Set's query string, as the web app writes it for the same parameters."""
-
-    pairs: list[tuple[str, str]] = []
-    for name in SCALAR_ORDER:
-        values = [value for key, value in params if key == name]
-        if values:
-            pairs.append((name, values[-1]))  # a scalar is `set`: the last value wins
-    for name in REPEATED_ORDER:
-        pairs += [(name, value) for key, value in params if key == name]
-    own = {key: value for key, value in params if key.startswith(SELF_FILTER_PREFIX)}
-    pairs += sorted(own.items())
-    return "&".join(f"{_encode(key)}={_encode(value)}" for key, value in pairs)
-
-
-def _merge_stat_ranges(
-    stats: list[game_logs.StatFilter] | None,
-) -> tuple[list[tuple[str, str]], list[dict[str, Any]]] | str:
-    """One `self_filters[...]` range per backend column. The backend applies repeated ranges for a column
-    together, but the web app reads one range per column, so a repeat is saved as the intersection (the
-    games both describe); an empty intersection is a sentence to return instead of saving."""
-
-    groups: dict[str, list[game_logs.StatFilter]] = {}
-    for item in stats or []:
-        groups.setdefault(game_logs.STAT_COLUMNS[item.stat], []).append(item)
-    params: list[tuple[str, str]] = []
-    entries: list[dict[str, Any]] = []
-    for items in groups.values():
-        item = items[0]
-        if len(items) > 1:
-            low = max(game_logs.OPEN_MIN if i.min is None else i.min for i in items)
-            high = min(game_logs.OPEN_MAX if i.max is None else i.max for i in items)
-            if low > high:
-                asked = " and ".join(game_logs._stat_entry(i)[1]["words"] for i in items)
-                return f"No game can satisfy {asked} together, so nothing was saved."
-            item = game_logs.StatFilter(stat=item.stat, min=low, max=high)
-        param, entry = game_logs._stat_entry(item)
-        params.append(param)
-        entries.append(entry)
-    return params, entries
-
 
 async def save_filter_set(
     api: StatsPlusAPI,
@@ -289,11 +222,11 @@ async def save_filter_set(
     )
     if isinstance(plan, ToolOutput):
         return plan
-    merged = _merge_stat_ranges(stats)
+    merged = game_logs.merge_stat_ranges(stats)
     if isinstance(merged, str):
         return _not_saved(merged)
     stat_params, stat_filters = merged
-    params = [p for p in plan.params if not p[0].startswith(SELF_FILTER_PREFIX)] + stat_params
+    params = game_logs.one_range_per_stat(plan.params, stat_params)
     teammates = [*plan.with_names, *plan.without_names]
     found = await game_logs._fetch(api, player, params, plan.season_value, teammates)
     if isinstance(found, ToolOutput):
@@ -303,18 +236,10 @@ async def save_filter_set(
     unlisted = [n for n in teammates if normalize(n) not in listed]
     if missing := await game_logs._missing_teammates(api, unlisted, plan.season_value):
         return game_logs._teammate_not_found(missing, found.players or [])
-    # The backend resolves `player_name` itself and deterministically (an exact name in its whole athlete
-    # catalog, else the closest at 0.8), so the name the read just resolved resolves the same way when the
-    # web app replays it; /players, the current season's Diet players, is not the authority and never gates
-    # a save. A name the backend could not resolve never gets here (`_fetch` answered it), and a valid
-    # player with no games that season is a valid, empty Filter Set.
-    # A name /players lists exactly is saved in its listed form.
-    exact = {normalize(n): n for n in found.players or []}
-    params = [("player_name", found.name or found.query)] + [
-        (key, exact.get(normalize(value), value) if key in ("players_on[]", "players_off[]") else value)
-        for key, value in params
-    ]
-    query_string = canonical_query_string(params)
+    # A name the backend could not resolve never gets here (`_fetch` answered it), so /players never gates
+    # a save, and a valid player with no games that season is a valid, empty Filter Set.
+    filter_set = game_logs.filter_set_params(found, params)
+    query_string = canonical_query_string(filter_set)
     try:
         saved = await api.create_saved_filter_set(name, query_string)
     except APIError as error:
@@ -328,7 +253,7 @@ async def save_filter_set(
     words = _filter_words(
         found.name or found.query, plan, stat_filters, teammate_filters, minutes, location, last_n
     )
-    url = f"{WEB_APP}/?{query_string}"
+    url = log_workspace_url(filter_set)
     choice = season_choice.for_selection(found.body)
     data = {
         "saved": True,

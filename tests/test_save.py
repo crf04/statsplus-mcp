@@ -9,7 +9,7 @@ import pytest
 
 from fixture_api import FixtureTransport, load
 from parity import missing_from_text
-from statsplus_mcp.tools.save import canonical_query_string
+from statsplus_mcp.web_app import canonical_query_string
 
 pytestmark = pytest.mark.anyio
 
