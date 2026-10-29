@@ -13,8 +13,8 @@ minutes x rate.
 
 The backend spaces its PBPStats calls one slot apart and refuses a read that finds the slot taken, with the
 same `unavailable` answer an outage gets. Two uncached reads sent together therefore lose one side, so a
-side that comes back unavailable while the other was fetched from PBPStats within one slot is read once
-more after the slot frees, inside the time the two reads already had.
+side that comes back unavailable beside a fresh answer is read once more after one slot, inside the time
+the two reads already had. In a genuine one-sided outage that costs one extra read and one slot.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
-from datetime import datetime
 from difflib import get_close_matches
 from typing import Any, Literal
 
@@ -93,7 +92,7 @@ async def run(
     on: list[str] | None,
     off: list[str] | None,
     season: str | None,
-    now: Callable[[], float] = time.time,
+    now: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> ToolOutput:
     tricode = resolve_team(team)
@@ -143,80 +142,65 @@ async def run(
     # Both reads run at once; the asked split's error is raised as soon as it arrives, as when they ran in
     # turn, so a stalled comparison is cancelled rather than waited for.
     deadline = now() + api.settings.timeout_seconds
-    asked = asyncio.create_task(_timed(read_asked(), now))
-    comparison = asyncio.create_task(_compare(read_comparison, now) if lineup else _no_comparison())
+    asked = asyncio.create_task(read_asked())
+    comparison = asyncio.create_task(_compare(read_comparison) if lineup else _no_comparison())
     try:
-        body, body_at = await asked
+        body = await asked
     except BaseException:
         comparison.cancel()
         await asyncio.wait([comparison])
         raise
-    other, other_at = await comparison
-    body = await _reread_if_slot_was_busy(read_asked, body, body_at, other, deadline, now, sleep)
+    other = await comparison
     if other is not None:
-        other = await _reread_if_slot_was_busy(read_comparison, other, other_at, body, deadline, now, sleep)
+        if _refused_beside_fresh(body, other):
+            body = await _read_again(read_asked, body, deadline, now, sleep)
+        elif _refused_beside_fresh(other, body):
+            other = await _read_again(read_comparison, other, deadline, now, sleep)
     compare = {"names": names, "body": other}
     return read_from(body, _output(body, tricode, roster_season, shown, compare))
 
 
-async def _timed(read: Awaitable[dict[str, Any]], now: Callable[[], float]) -> tuple[dict[str, Any], float]:
-    body = await read
-    return body, now()
+async def _no_comparison() -> None:
+    return None
 
 
-async def _no_comparison() -> tuple[None, float]:
-    return None, 0.0
-
-
-async def _compare(
-    read: Callable[[], Awaitable[dict[str, Any]]], now: Callable[[], float]
-) -> tuple[dict[str, Any] | None, float]:
+async def _compare(read: Callable[[], Awaitable[dict[str, Any]]]) -> dict[str, Any] | None:
     """The comparison state's response: never a tool failure (crf04/statsplus#229 AC3), so any backend
-    error, an account refusal included, leaves the asked state's answer standing as a None body."""
+    error, an account refusal included, leaves the asked state's answer standing as None."""
 
     try:
-        return await _timed(read(), now)
+        return await read()
     except APIError:
-        return None, now()
+        return None
 
 
-async def _reread_if_slot_was_busy(
+def _refused_beside_fresh(body: dict[str, Any], sibling: dict[str, Any]) -> bool:
+    """Whether `body` may be the busy slot's refusal: unavailable while `sibling` is a fresh answer, so
+    PBPStats was reachable. Both unavailable, or a stale sibling, is an outage."""
+
+    return (
+        body.get("status") == "unavailable"
+        and sibling.get("status") != "unavailable"
+        and not sibling.get("stale")
+    )
+
+
+async def _read_again(
     read: Callable[[], Awaitable[dict[str, Any]]],
     body: dict[str, Any],
-    answered_at: float,
-    sibling: dict[str, Any] | None,
     deadline: float,
     now: Callable[[], float],
     sleep: Callable[[float], Awaitable[None]],
 ) -> dict[str, Any]:
-    """`body` read once more when it is unavailable because the sibling read held the PBPStats slot.
+    """`read` once more after the slot frees, or `body` when that would not finish before `deadline`."""
 
-    The backend answers a busy slot and an outage alike, so the sibling is the evidence: fetched from
-    PBPStats less than a slot before this answer, it could still hold the slot, and PBPStats was up. The
-    slot then frees within SLOT_SECONDS of the answer. Without that evidence, or with no time left before
-    `deadline`, the unavailable answer stands."""
-
-    if body.get("status") != "unavailable" or not _fetched_since(sibling, answered_at - SLOT_SECONDS):
+    if now() + SLOT_SECONDS >= deadline:
         return body
-    free_at = answered_at + SLOT_SECONDS
-    if free_at >= deadline:
-        return body
-    await sleep(max(free_at - now(), 0.0))
+    await sleep(SLOT_SECONDS)
     try:
         return await asyncio.wait_for(read(), deadline - now())
     except (APIError, TimeoutError):
         return body
-
-
-def _fetched_since(body: dict[str, Any] | None, since: float) -> bool:
-    """Whether `body` holds a split the backend stored after `since` (epoch seconds). A stale copy or an
-    unavailable answer never does: one is older than a day, the other has no `cached_at`."""
-
-    cached_at = (body or {}).get("cached_at")
-    try:
-        return cached_at is not None and datetime.fromisoformat(cached_at).timestamp() > since
-    except (TypeError, ValueError):
-        return False
 
 
 def _flipped(ids: dict[str, list[Any]]) -> dict[str, list[Any]] | None:
