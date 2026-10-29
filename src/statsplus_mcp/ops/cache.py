@@ -48,7 +48,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from statsplus_mcp.api import NEXT_GAME_DAY, StatsPlusAPI
+from statsplus_mcp.api import NEXT_GAME_DAY, APIError, StatsPlusAPI
 from statsplus_mcp.envutil import env_float, env_int
 from statsplus_mcp.ops.access import AccessMemo, request_stamp
 from statsplus_mcp.ops.limits import caller_uid
@@ -179,7 +179,7 @@ class SharedCache:
 
         key = ("/games/slate", self.resolve_date(date), NEXT_GAME_DAY if date is None else None, season)
         payload, fetched = await self._shared(
-            key, lambda: api.slate(date, follow_next_game_day=True, season=season), date=date
+            api, key, lambda: api.slate(date, follow_next_game_day=True, season=season), date=date
         )
         if not fetched and season is not None:
             await self._vouch(api)
@@ -189,7 +189,7 @@ class SharedCache:
         """The `/players` list an Unscheduled Matchup resolves a name against, held as long as a
         today answer is. The backend lists the same players for every caller and no caller."""
 
-        payload, fetched = await self._shared(("/players",), api.players, date=None)
+        payload, fetched = await self._shared(api, ("/players",), api.players, date=None)
         if not fetched:
             await self._vouch(api)
         return payload
@@ -198,7 +198,7 @@ class SharedCache:
         """The `/games/seasons` list, held as long as a today answer is. The backend lists the same
         seasons for every caller."""
 
-        payload, _ = await self._shared(("/games/seasons",), api.seasons, date=None, source=False)
+        payload, _ = await self._shared(api, ("/games/seasons",), api.seasons, date=None, source=False)
         return payload
 
     def game_id(self, date: str | None, season: str | None, game: str) -> str | None:
@@ -225,7 +225,7 @@ class SharedCache:
         """The game's `/games/matchup` payload, held as long as an answer for `date` is."""
 
         key = ("/games/matchup", game_id, season)
-        payload, fetched = await self._shared(key, lambda: api.matchup(game_id, season), date=date)
+        payload, fetched = await self._shared(api, key, lambda: api.matchup(game_id, season), date=date)
         if not fetched:
             await self._vouch(api)
         return payload
@@ -237,7 +237,9 @@ class SharedCache:
         pages and every caller asking the same board within that time read it once. The backend builds it from
         the query alone, never the caller."""
 
-        payload, fetched = await self._shared(("/games/board", params), lambda: api.board(params), date=date)
+        payload, fetched = await self._shared(
+            api, ("/games/board", params), lambda: api.board(params), date=date
+        )
         if not fetched:
             await self._vouch(api)
         return payload
@@ -251,11 +253,19 @@ class SharedCache:
             self.access.grant(request_stamp())
 
     async def _shared(
-        self, key: CacheKey, read: Callable[[], Awaitable[Any]], *, date: str | None, source: bool = True
+        self,
+        api: StatsPlusAPI,
+        key: CacheKey,
+        read: Callable[[], Awaitable[Any]],
+        *,
+        date: str | None,
+        source: bool = True,
     ) -> tuple[Any, bool]:
         """The held payload, or one read of it shared by every call that wants it meanwhile; True
         when this call made the read. If that read fails, the next waiter reads with its own token. A
-        `source` payload is one the call's answer is built from, so the answer is held no longer."""
+        waiter gives up after its own client's timeout, as its own read would, since the read it waits on
+        may be a web route's, which has longer (crf04/statsplus-mcp#198). A `source` payload is one the
+        call's answer is built from, so the answer is held no longer."""
 
         fetched = False
         while (entry := self._get(self._payloads, key)) is None:
@@ -270,7 +280,9 @@ class SharedCache:
                 finally:
                     del self._fetches[key]
                     done.set_result(None)
-            await asyncio.wait([fetch])
+            done, _ = await asyncio.wait([fetch], timeout=api.settings.timeout_seconds)
+            if not done:
+                raise APIError(0, "network_error", "CourtAI could not be reached (ReadTimeout).")
         if source:
             _note_source(entry.expires_at, held=not fetched)
         return entry.output, fetched

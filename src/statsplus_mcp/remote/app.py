@@ -17,6 +17,7 @@ import logging
 import os
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date as Date
 from urllib.parse import quote, urlsplit
 
@@ -43,6 +44,7 @@ from statsplus_mcp.remote.request_limits import RequestLimits
 from statsplus_mcp.remote.settings import RemoteSettings
 from statsplus_mcp.remote.token_provider import GrantTokenProvider, RemoteAuthError
 from statsplus_mcp.server import build_server
+from statsplus_mcp.web_cards import TIMEOUT_SECONDS as WEB_TIMEOUT_SECONDS
 from statsplus_mcp.web_cards import WebAccess
 
 logger = logging.getLogger(__name__)
@@ -196,6 +198,8 @@ def build_remote_server(
         api_cache[grant_id] = api
         return api
 
+    web_api_settings = replace(api_settings, timeout_seconds=WEB_TIMEOUT_SECONDS)
+
     async def verify_web_token(id_token: str) -> str | None:
         try:
             claims = await verify_id_token(id_token, project_id=settings.firebase_project_id, jwks=jwks)
@@ -228,7 +232,7 @@ def build_remote_server(
         web=WebAccess(
             verify=verify_web_token,
             api_for=lambda id_token: StatsPlusAPI(
-                api_settings, BearerToken(id_token), transport=api_transport
+                web_api_settings, BearerToken(id_token), transport=api_transport
             ),
             origins=settings.web_origins,
         ),
