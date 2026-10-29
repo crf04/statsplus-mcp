@@ -10,7 +10,7 @@ import pytest
 from mcp import Client
 
 from conftest import APPS
-from fixture_api import NOW, FixtureTransport, make_api
+from fixture_api import NOW, FixtureTransport, load, make_api
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.ops.limits import LimitDecision, LimiterSettings, RateLimiter
@@ -336,33 +336,39 @@ async def test_card_meta_is_posted_with_its_call(transport):
     assert posted["structured"] == {"games": 1}
 
 
-async def test_a_card_whose_data_is_unavailable_refuses_the_publish(transport):
-    def prepare(tool, args):
-        async def work():
-            return ToolOutput({"status": "unavailable", "players": []}, ["unavailable"], card=True)
+def on_off_unavailable(*, comparison_only: bool) -> dict:
+    """PBPStats unreachable with no cached copy, for the comparison state only or for every split."""
 
-        return work
+    def respond(request: httpx.Request) -> httpx.Response | None:
+        if comparison_only and not request.url.params.get_list("on[]"):
+            return None
+        split = load("on-off-den-jokic-off.json") | {
+            "status": "unavailable",
+            "cached_at": None,
+            "players": [],
+        }
+        return httpx.Response(200, json=split)
 
-    output = await reports.run(
-        make_api(transport),
-        report=reports.Report.model_validate(report("c1")),
-        calls=[reports.Call(id="c1", tool="get_on_off", args={"team": "ORL", "off": ["Paolo Banchero"]})],
-        show_author=False,
-        cards=reports.CardCalls(
-            prepare=prepare,
-            card_of={"get_on_off": "on-off"},
-            card_html={"on-off": "<html></html>"},
-            now=lambda: NOW,
+    return {"/on_off": respond}
+
+
+@pytest.mark.parametrize(
+    ("comparison_only", "words"),
+    [
+        (False, "is unavailable right now, so its card would show no data; try again later or drop it."),
+        (
+            True,
+            "is partly unavailable right now, so its card would show the missing part as unavailable for good; "
+            "try again later or drop it.",
         ),
-        charge_day=lambda count: LimitDecision(True),
-    )
+    ],
+    ids=["every split", "its comparison"],
+)
+async def test_a_card_whose_data_is_unavailable_refuses_the_publish(call, comparison_only, words):
+    transport = FixtureTransport(on_off_unavailable(comparison_only=comparison_only))
+    result = await call("publish_report", publish_args("get_matchup", "get_on_off"), via=transport)
 
-    assert output.data == {
-        "published": False,
-        "limits": [
-            "Call c1 (get_on_off) is unavailable right now, so its card would show no data; try again later or drop it."
-        ],
-    }
+    assert result.structured_content == {"published": False, "limits": [f"Call c2 (get_on_off) {words}"]}
     assert transport.report_bodies() == []
 
 

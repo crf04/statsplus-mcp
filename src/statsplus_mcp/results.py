@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from mcp_types import CallToolResult, TextContent
 
@@ -32,10 +32,12 @@ class ToolOutput:
     data: dict[str, Any]
     lines: list[str] = field(default_factory=list)
     error: bool = False  # an invalid argument: returned as a tool error, like an invalid date
-    # A result that answered anyway despite a transient backend problem (e.g. get_slate's per-game
-    # Matchup fetch failing for one game): not a tool error, but ops.cache must never hold onto it,
-    # since the next call might not hit the same problem (crf04/statsplus-mcp review O1).
-    degraded: bool = False
+    # Data a transient backend problem kept out of the answer: "all" when there is none to show (the injury
+    # provider did not answer), "part" when it answered without some (get_slate's Matchup for one game,
+    # get_on_off's comparison state). Not a tool error, but ops.cache never holds onto it, since the next call
+    # might not hit the same problem (crf04/statsplus-mcp review O1), and no report publishes it, since a
+    # report keeps its cards for good (crf04/statsplus#382).
+    unavailable: Literal["part", "all"] | None = None
     # The backend's `provenance` object the answer was read from, exactly as received
     # (provenance.raw_block), or None from an older backend; structuredContent carries it unchanged.
     provenance: dict[str, Any] | None = None

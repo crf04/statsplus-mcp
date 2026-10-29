@@ -529,10 +529,10 @@ def build_server(
                 output = hit
             else:
                 output = await work()
-                # A result degraded by a transient backend problem (O1) must not be cached: the
+                # A result a transient backend problem kept data out of (O1) must not be cached: the
                 # next call might not hit the same problem, and caching it (a past date, forever)
-                # would keep serving the degraded answer long after the backend recovered.
-                if key is not None and not output.error and not output.degraded:
+                # would keep serving the unavailable data after the backend recovered.
+                if key is not None and not output.error and output.unavailable is None:
                     cache.set(key, output, date=date)
         except (ConfigurationError, *auth_errors) as error:
             outcome = "error"

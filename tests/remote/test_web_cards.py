@@ -23,7 +23,7 @@ from statsplus_mcp.remote.grants import InMemoryGrantStore
 from statsplus_mcp.remote.issued_tokens import InMemoryIssuedTokenStore
 from statsplus_mcp.remote.settings import RemoteSettings
 from statsplus_mcp.server import build_card
-from test_reports import CALLS, CARD, DATE, URL
+from test_reports import CALLS, CARD, DATE, URL, on_off_unavailable
 
 pytestmark = pytest.mark.anyio
 
@@ -571,7 +571,38 @@ async def test_a_preview_returns_the_call_and_the_card_the_tool_draws(web, signe
     assert answer["structured"] == direct.structured_content
     card_meta = {k: v for k, v in (direct.meta or {}).items() if k != "io.modelcontextprotocol/serverInfo"}
     assert answer["meta"] == (card_meta or None)
+    assert (answer["publishable"], answer.get("unpublishable")) == (True, None)
     assert tool_reads(transport) == [r.url.path for r in direct_transport.requests]
+
+
+PARTLY_UNAVAILABLE = (
+    "is partly unavailable right now, so its card would show the missing part as unavailable for good; try "
+    "again later or drop it."
+)
+
+
+async def test_a_partly_unavailable_card_is_drawn_and_said_to_be_unpublishable(web, signed_in):
+    preview = {"tool": "get_on_off", "args": CALLS["get_on_off"]}
+    async with web(FixtureTransport(on_off_unavailable(comparison_only=True))) as client:
+        response = await client.post(PREVIEW, json=preview, headers=signed_in())
+
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    assert (answer["card"], answer["structured"]["compare"]["status"]) == ("on-off", "unavailable")
+    assert (answer["publishable"], answer["unpublishable"]) == (
+        False,
+        {"code": "unavailable", "message": f"Call preview (get_on_off) {PARTLY_UNAVAILABLE}"},
+    )
+
+
+async def test_a_preview_the_shared_cache_answers_logs_a_cache_hit(web, signed_in, capsys):
+    preview = {"tool": "get_matchup", "args": CALLS["get_matchup"]}
+    async with web(FixtureTransport()) as client:
+        for _ in range(2):
+            await client.post(PREVIEW, json=preview, headers=signed_in())
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(line["backend_calls"], line["cache_hit"]) for line in lines] == [(4, False), (0, True)]
 
 
 async def test_a_filter_set_preview_returns_the_converted_call_and_sends_the_same_ranks(web, signed_in, call):
@@ -769,6 +800,17 @@ def _unavailable_on_off(request: httpx.Request) -> httpx.Response:
             "call_failed",
             None,
         ),
+        (
+            "get_injuries",
+            {"date": DATE},
+            {
+                "/injuries": lambda r: httpx.Response(
+                    503, json={"error": {"code": "provider_unavailable", "message": "Down."}}
+                )
+            },
+            "unavailable",
+            None,
+        ),
     ],
     ids=[
         "failed",
@@ -777,6 +819,7 @@ def _unavailable_on_off(request: httpx.Request) -> httpx.Response:
         "no card (no player)",
         "unavailable",
         "backend error",
+        "provider down",
     ],
 )
 async def test_a_preview_that_draws_no_card_returns_publish_reports_reason(
@@ -912,6 +955,22 @@ async def test_a_rerun_that_draws_no_card_refuses_the_publish_naming_the_call(we
     assert response.status_code == 422
     error = response.json()["error"]
     assert (error["code"], error["details"]["call"]) == ("needs_choice", "c3")
+    assert transport.report_bodies() == []
+
+
+async def test_a_partly_unavailable_card_refuses_the_publish_naming_the_call(web, signed_in):
+    transport = FixtureTransport(on_off_unavailable(comparison_only=True))
+    async with web(transport) as client:
+        response = await client.post(
+            PUBLISH, json=publish_body("query_game_logs", "get_on_off", "get_matchup"), headers=signed_in()
+        )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["error"] == {
+        "code": "unavailable",
+        "message": f"Call c2 (get_on_off) {PARTLY_UNAVAILABLE}",
+        "details": {"call": "c2"},
+    }
     assert transport.report_bodies() == []
 
 

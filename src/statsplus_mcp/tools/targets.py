@@ -85,7 +85,8 @@ async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
     # Backtest stream must not hide behind a fresh Resolve), merged as get_slate merges its Matchups.
     output.as_of = merged([block_of(body), *(block_of(b) for b in backtests.values() if isinstance(b, dict))])
     # One failed Backtest is a transient backend problem, not the answer: never worth keeping.
-    output.degraded = any("unavailable" in t["backtest"] for t in targets)
+    if any("unavailable" in t["backtest"] for t in targets):
+        output.unavailable = "part"
     if any(r is not None for r in records):
         output.meta = {record.META_KEY: records}
     return output

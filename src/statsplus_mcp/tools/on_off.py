@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 from difflib import get_close_matches
-from typing import Any
+from typing import Any, Literal
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import (
@@ -264,7 +264,12 @@ def _output(
         "players": players,
         "limits": limits,
     }
-    return ToolOutput(data, _lines(data), reading=READING, card=True)
+    unavailable: Literal["part", "all"] | None = None
+    if status == "unavailable":
+        unavailable = "all"
+    elif against is not None and against["status"] == "unavailable":
+        unavailable = "part"
+    return ToolOutput(data, _lines(data), reading=READING, card=True, unavailable=unavailable)
 
 
 def _lineup(on: list[str], off: list[str]) -> str:

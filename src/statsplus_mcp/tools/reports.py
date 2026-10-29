@@ -446,18 +446,31 @@ def _card_refusal(call: Call, output: ToolOutput, card_of: Mapping[str, str]) ->
             f"{named} needs a choice when rerun ({names}); name one in its args.",
             {"choices": choices},
         )
-    if not output.card or call.tool not in card_of:
-        return Refusal(
-            call.id, "no_card", f"{named} draws no card with these args, so it cannot be a report card."
-        )
-    if output.data.get("status") == "unavailable":
-        # A report keeps its cards forever; one frozen in an outage would say "unavailable" for good.
+    # A report keeps its cards forever; one frozen in an outage would say "unavailable" for good.
+    if output.unavailable == "all":
         return Refusal(
             call.id,
             "unavailable",
             f"{named} is unavailable right now, so its card would show no data; try again later or drop it.",
         )
+    if not output.card or call.tool not in card_of:
+        return Refusal(
+            call.id, "no_card", f"{named} draws no card with these args, so it cannot be a report card."
+        )
     return None
+
+
+def _unpublishable(call: Call, output: ToolOutput) -> Refusal | None:
+    """Why a card that draws cannot be published as it is: part of its data is unavailable right now."""
+
+    if output.unavailable is None:
+        return None
+    return Refusal(
+        call.id,
+        "unavailable",
+        f"Call {call.id} ({call.tool}) is partly unavailable right now, so its card would show the missing part "
+        "as unavailable for good; try again later or drop it.",
+    )
 
 
 def prepare_calls(calls: list[Call], prepare: Prepare) -> tuple[list[Rerun], list[Refusal]]:
@@ -477,10 +490,12 @@ def prepare_calls(calls: list[Call], prepare: Prepare) -> tuple[list[Rerun], lis
 
 
 async def run_calls(
-    calls: list[Call], works: list[Rerun], cards: CardCalls
+    calls: list[Call], works: list[Rerun], cards: CardCalls, *, preview: bool = False
 ) -> tuple[list[dict[str, Any]], list[Refusal]]:
     """Rerun every call as the caller: the entry a report posts for each call that draws its card (its
-    `structuredContent`, card `_meta` and card name), and a refusal for each that does not, in call order."""
+    `structuredContent`, card `_meta` and card name), and a refusal for each that does not, in call order.
+    A partly unavailable card is refused too, unless this is a `preview`: its entry then carries the refusal
+    a publish would meet as `unpublishable`."""
 
     gate = asyncio.Semaphore(RERUN_CONCURRENCY)
 
@@ -510,6 +525,10 @@ async def run_calls(
         if (refusal := _card_refusal(call, output, cards.card_of)) is not None:
             refusals.append(refusal)
             continue
+        unpublishable = _unpublishable(call, output)
+        if unpublishable is not None and not preview:
+            refusals.append(unpublishable)
+            continue
         result = to_result(output, structured=True, now=now, data_age=cards.data_age)
         entry: dict[str, Any] = {
             "id": call.id,
@@ -520,6 +539,8 @@ async def run_calls(
         }
         if result.meta:
             entry["meta"] = result.meta
+        if unpublishable is not None:
+            entry["unpublishable"] = unpublishable
         posted.append(entry)
     return posted, refusals
 

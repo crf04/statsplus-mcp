@@ -288,7 +288,9 @@ def _unavailable(date: str, error: APIError) -> ToolOutput:
         "or that no teammate's role changes."
     )
     data = {"date": date, "games": [], "unavailable": error.code, "limits": [limit]}
-    return ToolOutput(data, [f"{date} Injury Scenarios: unavailable.", *limit_lines([limit])], degraded=True)
+    return ToolOutput(
+        data, [f"{date} Injury Scenarios: unavailable.", *limit_lines([limit])], unavailable="all"
+    )
 
 
 async def run(api: StatsPlusAPI, date: str, game: str | None, player: str | None) -> ToolOutput:

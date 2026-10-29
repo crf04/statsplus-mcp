@@ -375,6 +375,49 @@ async def test_a_publish_whose_sibling_rerun_meets_the_waitlist_does_not_admit_t
     assert backend.paths()[start:] == [PROBE_PATH]
 
 
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [("get_matchup", CADE), ("get_season_stats", {"player": "Nikola Jokic", "season": "2023-24"})],
+    ids=["held-answer", "held-season-rows"],
+)
+async def test_a_held_answer_whose_check_passed_before_the_waitlist_does_not_admit_the_account(
+    tool, arguments
+):
+    """The account check before a held answer answers 200, and the account meets the waitlist before that call
+    remembers it (review round 4 of crf04/statsplus-mcp#195)."""
+
+    backend = Backend()
+    backend.transport.overrides["/injuries"] = gate
+    await backend.call("user-a", tool, arguments)
+    handle = backend.transport.handle_async_request
+    checked, waitlist_met = asyncio.Event(), asyncio.Event()
+
+    async def the_check_answers_before_the_waitlist_lands(request: httpx.Request) -> httpx.Response:
+        response = await handle(request)
+        if request.url.path == PROBE_PATH and not checked.is_set():
+            checked.set()
+            await waitlist_met.wait()
+        return response
+
+    backend.transport.handle_async_request = the_check_answers_before_the_waitlist_lands
+    late = asyncio.create_task(backend.call("user-d", tool, arguments))
+    try:
+        await asyncio.wait_for(checked.wait(), 5)
+        WAITLISTED.add("user-d")
+        refused = await backend.call("user-d", "get_injuries", {"date": DATE})
+        waitlist_met.set()
+        served = await late
+        start = len(backend.paths())
+        cached = await backend.call("user-d", tool, arguments)
+    finally:
+        WAITLISTED.discard("user-d")
+
+    assert (refused.is_error, refused.content[0].text) == (True, WAIT_TEXT)
+    assert served.is_error is False
+    assert (cached.is_error, cached.content[0].text) == (True, WAIT_TEXT)
+    assert backend.paths()[start:] == [PROBE_PATH]
+
+
 @pytest.mark.parametrize("code", ["forbidden", "not_author"])
 async def test_a_403_other_than_the_waitlist_keeps_the_accounts_admission(code):
     backend = Backend()

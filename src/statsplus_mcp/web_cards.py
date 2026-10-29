@@ -32,6 +32,7 @@ from starlette.routing import request_response
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.filter_set import Unconvertible, query_game_logs_args
 from statsplus_mcp.ops.access import AccessMemo, request_stamp, waitlisted, watch_account
+from statsplus_mcp.ops.cache import read_held_payload, reset_sources
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
 from statsplus_mcp.ops.caller import WebCaller, acting_as
 from statsplus_mcp.ops.limits import LimitDecision, RateLimiter, limit_reached_output
@@ -182,21 +183,24 @@ def add_routes(
         await admit(caller)
         if not (decision := limiter.allow(caller.uid)).allowed:
             return _rate_limited(decision, limit_reached_output(decision).text)
-        posted, refused = await reports.run_calls([call], works, cards)
+        posted, refused = await reports.run_calls([call], works, cards, preview=True)
         if (gate := _account_refusal(refused)) is not None:
             raise gate
         if refused:
             return _refused(refused[0], name_call=False)
         [entry] = posted
-        return JSONResponse(
-            {
-                "call": {"tool": call.tool, "args": call.args},
-                "structured": entry["structured"],
-                "meta": entry.get("meta"),
-                "card": entry["card"],
-                "html": cards.card_html[entry["card"]],
-            }
-        )
+        unpublishable = entry.get("unpublishable")
+        shown: dict[str, Any] = {
+            "call": {"tool": call.tool, "args": call.args},
+            "structured": entry["structured"],
+            "meta": entry.get("meta"),
+            "card": entry["card"],
+            "html": cards.card_html[entry["card"]],
+            "publishable": unpublishable is None,
+        }
+        if unpublishable is not None:
+            shown["unpublishable"] = {"code": unpublishable.code, "message": unpublishable.message}
+        return JSONResponse(shown)
 
     async def publish(body: Any, caller: WebCaller, logged: dict[str, Any]) -> Response:
         try:
@@ -256,6 +260,7 @@ def add_routes(
             caller = WebCaller(uid, web.api_for(token))
             started = time.perf_counter()
             reset_backend_calls()
+            reset_sources()
             watch_account(access, uid)
             logged: dict[str, Any] = {}
             try:
@@ -274,7 +279,7 @@ def add_routes(
                 arguments=logged,
                 latency_ms=(time.perf_counter() - started) * 1000,
                 response_size=len(response.body),
-                cache_hit=False,
+                cache_hit=read_held_payload(),
                 outcome=_outcome(response.status_code),
             )
             return response

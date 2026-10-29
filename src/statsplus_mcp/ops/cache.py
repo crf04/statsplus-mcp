@@ -64,21 +64,37 @@ DEFAULT_MAX_ENTRIES = 500  # generous for a Slate's ~15 games x (team + per-play
 MAX_SHARED_READS = 40
 MAX_GAME_IDS = 2000
 
-# When the first shared payload this tool call read expires. A one-element list for the same reason
-# as `access._STANDING`: the early Matchup read runs in a child task.
-_SOURCES_EXPIRE: ContextVar[list[float] | None] = ContextVar("statsplus_mcp_sources_expire", default=None)
+
+@dataclass
+class _Sources:
+    """The shared payloads one tool call read: when the first expires, and whether any was a held one (read
+    by an earlier call, or by another call this one waited on)."""
+
+    expires_at: float = float("inf")
+    held: bool = False
+
+
+# Mutable for the same reason as `access._STANDING`: the early Matchup read runs in a child task.
+_SOURCES: ContextVar[_Sources | None] = ContextVar("statsplus_mcp_sources", default=None)
 
 
 def reset_sources() -> None:
-    """Start a tool call with no shared payload read. Called once per dispatch."""
+    """Start a tool call with no shared payload read. Called once per dispatch and per web route request."""
 
-    _SOURCES_EXPIRE.set([float("inf")])
+    _SOURCES.set(_Sources())
 
 
-def _note_source(expires_at: float) -> None:
-    mark = _SOURCES_EXPIRE.get()
-    if mark is not None:
-        mark[0] = min(mark[0], expires_at)
+def read_held_payload() -> bool:
+    """This call's answer used a payload the cache held: a web route's cache hit."""
+
+    sources = _SOURCES.get()
+    return sources is not None and sources.held
+
+
+def _note_source(expires_at: float, *, held: bool) -> None:
+    if (sources := _SOURCES.get()) is not None:
+        sources.expires_at = min(sources.expires_at, expires_at)
+        sources.held = sources.held or held
 
 
 @dataclass(frozen=True)
@@ -151,9 +167,9 @@ class SharedCache:
         return entry.output if entry is not None else None
 
     def set(self, key: CacheKey, output: ToolOutput, *, date: str | None) -> None:
-        sources_expire = (_SOURCES_EXPIRE.get() or [float("inf")])[0]
+        sources = _SOURCES.get() or _Sources()
         self._set(
-            self._entries, key, output, date=date, cap=self.settings.max_entries, not_after=sources_expire
+            self._entries, key, output, date=date, cap=self.settings.max_entries, not_after=sources.expires_at
         )
 
     async def slate(self, api: StatsPlusAPI, date: str | None, season: str | None) -> dict[str, Any]:
@@ -256,7 +272,7 @@ class SharedCache:
                     done.set_result(None)
             await asyncio.wait([fetch])
         if source:
-            _note_source(entry.expires_at)
+            _note_source(entry.expires_at, held=not fetched)
         return entry.output, fetched
 
     def _get(self, entries: OrderedDict[CacheKey, _Entry], key: CacheKey) -> _Entry | None:

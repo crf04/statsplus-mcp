@@ -4,7 +4,7 @@ each with his Diet."""
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Any, Literal
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
@@ -141,14 +141,14 @@ async def run(
     limits: list[str] = []
     players: list[dict[str, Any]] = []
     excluded_thin = 0
-    degraded = False
+    unavailable: Literal["part"] | None = None
     trailing: list[list[dict[str, str]]] = []
     answer = None
     for game, matchup in zip(games, matchups, strict=True):
         label = game_label(game)
         if isinstance(matchup, APIError):
             limits.append(f"Matchup for {label} unavailable ({matchup.code}).")
-            degraded = True
+            unavailable = "part"
             continue
         trailing.append(trailing_of(matchup))
         answer = answer or answer_season(matchup)
@@ -217,7 +217,7 @@ async def run(
     return ToolOutput(
         data,
         _lines(data),
-        degraded=degraded,
+        unavailable=unavailable,
         provenance=raw_block(slate),
         as_of=merged(reads),
         season_context=season_choice.context_of(slate, default_season),
