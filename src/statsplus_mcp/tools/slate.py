@@ -83,7 +83,7 @@ SLICE_MIX_LIMIT = (
 )
 NEAREST_LIMIT = (
     "Defense Sheet row filters are off: a driver marked nearest filter ranks a different metric in game "
-    "logs than the Matchup row (play types, shot zones, some shot types), so the same team can rank "
+    "logs than the Matchup row (shot zones, some shot types), so the same team can rank "
     "differently there; the reason is given."
 )
 
