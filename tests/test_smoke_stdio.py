@@ -44,9 +44,11 @@ CARD_TOOLS = {
         },
     ),
 }
-# The cards whose per-game record is card-only `_meta` (crf04/statsplus#154), and which declare the
-# Google Fonts origins their Barlow Condensed tricodes load from.
+# The cards whose per-game record is card-only `_meta` (crf04/statsplus#154), and the cards that declare
+# the Google Fonts origins their Barlow faces load from: the record cards' tricodes, and the Game-log
+# card's text (crf04/statsplus#384).
 RECORD_CARDS = {"get_targets", "backtest_draft_target"}
+FONT_CARDS = {*RECORD_CARDS, "query_game_logs"}
 FONT_ORIGINS = {"resourceDomains": ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]}
 
 
@@ -134,9 +136,9 @@ def test_card_resource_is_mcp_app_html_with_identical_meta_on_list_and_read(name
     assert "/*BRIDGE_JS*/" not in content.text
     assert "ui/initialize" in content.text
     assert "/*RECORD_JS*/" not in content.text and "/*RECORD_CSS*/" not in content.text
-    # Only the two record cards load a web font, and they declare where it comes from.
-    assert content.meta["ui"].get("csp") == (FONT_ORIGINS if name in RECORD_CARDS else None)
-    assert ("fonts.googleapis.com" in content.text) == (name in RECORD_CARDS)
+    # Only the record cards and the Game-log card load a web font, and they declare where it comes from.
+    assert content.meta["ui"].get("csp") == (FONT_ORIGINS if name in FONT_CARDS else None)
+    assert ("fonts.googleapis.com" in content.text) == (name in FONT_CARDS)
 
 
 @pytest.mark.parametrize("apps", [True, False])

@@ -319,15 +319,16 @@ LogToDate = Annotated[
 
 CARDS_DIR = Path(__file__).parent / "cards"
 # The Targets and Backtest cards set their tricodes in Barlow Condensed, the web app's display face,
-# from Google Fonts: a card resource must declare those origins for the host's CSP to allow them, and
-# without them the card falls back to 'Arial Narrow' (crf04/statsplus#154).
+# and the Game-log card its text in Barlow and Barlow Condensed (crf04/statsplus#384), from Google Fonts:
+# a card resource must declare those origins for the host's CSP to allow them, and without them the
+# card falls back to a system face (crf04/statsplus#154).
 # The web app's own brand mark (statsplus-frontend public/), shown by clients that list a connector's icon.
 ICONS = [
     Icon(src="https://courtai.app/logo512.png", mime_type="image/png", sizes=["512x512"]),
     Icon(src="https://courtai.app/logo.svg", mime_type="image/svg+xml", sizes=["any"]),
 ]
 FONT_CSP = ResourceCsp(resource_domains=["https://fonts.googleapis.com", "https://fonts.gstatic.com"])
-FONT_CARDS = ("targets", "backtest")
+FONT_CARDS = ("targets", "backtest", "game-logs")
 
 
 def build_card(name: str) -> str:
@@ -1380,8 +1381,7 @@ def build_server(
     card_of = {name: card for _, name, _, _, card in card_tools}
     # Each card's served HTML, built once: the ui:// resource and every report that shows the card.
     card_html = {
-        card: build_card(card)
-        for card in ("slate", "matchup", "game-logs", "on-off", "injuries", "rotation", *FONT_CARDS)
+        card: build_card(card) for card in ("slate", "matchup", "on-off", "injuries", "rotation", *FONT_CARDS)
     }
     apps = Apps()
     for fn, name, title, description, card in card_tools:
