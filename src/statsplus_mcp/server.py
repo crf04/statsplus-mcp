@@ -38,7 +38,7 @@ from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata, func_meta
 from mcp_types import CallToolResult, Icon, ToolAnnotations
 from pydantic import Field, ValidationError
 
-from statsplus_mcp import season_choice
+from statsplus_mcp import season_choice, web_cards
 from statsplus_mcp.api import (
     NEXT_GAME_DAY,
     APIError,
@@ -51,6 +51,7 @@ from statsplus_mcp.auth_local import AuthError, FirebaseTokenProvider
 from statsplus_mcp.ops.access import reset_authorized, was_authorized
 from statsplus_mcp.ops.cache import CacheKey, SharedCache, eastern_today, normalize_key_text, reset_sources
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
+from statsplus_mcp.ops.caller import web_caller
 from statsplus_mcp.ops.limits import LimitDecision, RateLimiter, caller_uid, limit_reached_output
 from statsplus_mcp.resolve import valid_date
 from statsplus_mcp.results import ToolOutput, error_result, to_result
@@ -384,6 +385,7 @@ def build_server(
     auth: AuthSettings | None = None,
     auth_errors: tuple[type[Exception], ...] = (AuthError,),
     auth_error_text: Callable[[Exception], str] = lambda error: f"CourtAI is not configured: {error}",
+    web: web_cards.WebAccess | None = None,
 ) -> MCPServer:
     """`sheet_filters` defaults to STATSPLUS_SHEET_FILTERS; it shapes the descriptions, so it is fixed here.
     `hide_data_age` defaults to STATSPLUS_HIDE_DATA_AGE: no as-of footer, card footer or staleness rule.
@@ -404,6 +406,9 @@ def build_server(
     Firebase-backed provider and `AuthSettings`, stdio leaves them `None`. `auth_errors`/
     `auth_error_text` let the caller (remote) fold its own auth exception (`RemoteAuthError`) and
     wording into the same sign-in/misconfiguration branch stdio uses for `AuthError`.
+
+    `web` (remote only) adds the web app's Report Builder routes (`web_cards.py`, crf04/statsplus#382),
+    which run the card tools as a caller signed in to the web app, on these same limits.
     """
 
     if sheet_filters is None:
@@ -416,6 +421,8 @@ def build_server(
     season_rows = season_stats.SeasonRowsCache(clock)
 
     async def api() -> StatsPlusAPI:
+        if (caller := web_caller()) is not None:
+            return caller.api
         result = api_factory()
         return await result if inspect.isawaitable(result) else result
 
@@ -1342,12 +1349,8 @@ def build_server(
                 show_author=show_author,
                 listed=listed,
                 notes=notes,
-                prepare=prepare_rerun,
+                cards=card_calls,
                 charge_day=lambda count: limiter.charge_day(uid, count),
-                card_of=card_of,
-                card_html=card_html,
-                now=datetime.fromtimestamp(clock(), tz=UTC),
-                data_age=not hide_data_age,
             )
 
         return await call(
@@ -1392,6 +1395,13 @@ def build_server(
             description=description,
             annotations=READ_ONLY,
         )(fn)
+    card_calls = reports.CardCalls(
+        prepare=prepare_rerun,
+        card_of=card_of,
+        card_html=card_html,
+        now=lambda: datetime.fromtimestamp(clock(), tz=UTC),
+        data_age=not hide_data_age,
+    )
     for card, html in card_html.items():
         apps.add_html_resource(
             f"ui://statsplus/{card}.html",
@@ -1454,6 +1464,8 @@ def build_server(
     def vocabulary() -> str:
         return vocabulary_markdown(sheet_filters, hide_data_age)
 
+    if web is not None:
+        web_cards.add_routes(server, web, card_calls, limiter=limiter, access=cache.access)
     return server
 
 

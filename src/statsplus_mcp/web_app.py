@@ -49,6 +49,12 @@ def line_type(market: str) -> str | None:
     return code if code in LINE_TYPES else None
 
 
+def market_of(line_type: str) -> str:
+    """The MCP `market` spelling of a web `line_type` code (`FG3M` is `3PM`), whether or not it is a market."""
+
+    return {code: market for market, code in _LINE_TYPE_ALIASES.items()}.get(line_type, line_type)
+
+
 def link_line(value: float) -> str | None:
     """A line as the link carries it, written as the web app shows it (`24.50` is `24.5`, `30.0` is
     `30`), or None when `parseLine` would refuse it."""

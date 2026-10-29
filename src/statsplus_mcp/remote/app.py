@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from collections.abc import Callable
 from datetime import date as Date
 from urllib.parse import quote, urlsplit
@@ -31,7 +32,7 @@ from statsplus_mcp.api import Settings, StatsPlusAPI
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.ops.limits import RateLimiter
 from statsplus_mcp.remote.clients import ClientStore
-from statsplus_mcp.remote.firebase import GoogleJWKS
+from statsplus_mcp.remote.firebase import FirebaseVerificationError, GoogleJWKS, verify_id_token
 from statsplus_mcp.remote.grants import GrantStore
 from statsplus_mcp.remote.issued_tokens import IssuedTokenStore
 from statsplus_mcp.remote.issuer_identification import IssuerIdentification
@@ -42,6 +43,7 @@ from statsplus_mcp.remote.request_limits import RequestLimits
 from statsplus_mcp.remote.settings import RemoteSettings
 from statsplus_mcp.remote.token_provider import GrantTokenProvider, RemoteAuthError
 from statsplus_mcp.server import build_server
+from statsplus_mcp.web_cards import WebAccess
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +71,19 @@ _PROXY_DROPPED_RESPONSE_HEADERS = frozenset(
 )
 
 
+class BearerToken:
+    """`api.TokenProvider` for a browser's own Firebase ID token: sent as is, never refreshed here."""
+
+    def __init__(self, id_token: str) -> None:
+        self._id_token = id_token
+
+    async def token(self) -> str:
+        return self._id_token
+
+    def invalidate(self, token: str) -> None:
+        pass
+
+
 def build_remote_server(
     *,
     settings: RemoteSettings,
@@ -82,6 +97,7 @@ def build_remote_server(
     api_transport=None,
     limiter: RateLimiter | None = None,
     cache: SharedCache | None = None,
+    clock: Callable[[], float] = time.time,
 ) -> MCPServer:
     """`firebase_http_client` and `api_transport` are test seams: they inject the
     transport `GrantTokenProvider`'s Firebase exchange and each grant's `StatsPlusAPI`
@@ -92,6 +108,11 @@ def build_remote_server(
     `limiter`/`cache` let tests inject their own `RateLimiter`/`SharedCache` (fake clock,
     small caps); production leaves them `None` and `build_server` builds one process-wide
     `RateLimiter`/`SharedCache` for the life of this server, shared by every viewer's calls.
+    `clock` is `build_server`'s "now".
+
+    The web app's Report Builder routes (`web_cards.py`, crf04/statsplus#382) verify a browser's Firebase
+    ID token as `/login/callback` does, against Google's JWKS for this Firebase project, and call the
+    backend with that same token.
     """
 
     jwks = jwks or GoogleJWKS()
@@ -142,6 +163,12 @@ def build_remote_server(
         on_refresh_exchanged=_warm_grant_cache,
     )
 
+    api_settings = Settings(
+        base_url=settings.api_base_url,
+        send_date_to=settings.send_date_to,
+        sheet_filters=settings.sheet_filters,
+    )
+
     async def api_for_caller() -> StatsPlusAPI:
         """The per-call `api_factory`: resolves the calling grant from the current request's
         `AccessToken` and builds (or reuses) that grant's own `StatsPlusAPI`."""
@@ -165,21 +192,21 @@ def build_remote_server(
             client=firebase_http_client,
             on_revoked=_evict_grant,
         )
-        api = StatsPlusAPI(
-            Settings(
-                base_url=settings.api_base_url,
-                send_date_to=settings.send_date_to,
-                sheet_filters=settings.sheet_filters,
-            ),
-            token_provider,
-            transport=api_transport,
-        )
+        api = StatsPlusAPI(api_settings, token_provider, transport=api_transport)
         api_cache[grant_id] = api
         return api
+
+    async def verify_web_token(id_token: str) -> str | None:
+        try:
+            claims = await verify_id_token(id_token, project_id=settings.firebase_project_id, jwks=jwks)
+        except FirebaseVerificationError:
+            return None
+        return claims["uid"]
 
     server = build_server(
         api_for_caller,
         today=today,
+        clock=clock,
         sheet_filters=settings.sheet_filters,
         limiter=limiter,
         cache=cache,
@@ -198,6 +225,13 @@ def build_remote_server(
         # data rather than a fresh HTTP status per call.
         auth_errors=(RemoteAuthError,),
         auth_error_text=lambda error: f"CourtAI sign-in is required or was revoked: {error}",
+        web=WebAccess(
+            verify=verify_web_token,
+            api_for=lambda id_token: StatsPlusAPI(
+                api_settings, BearerToken(id_token), transport=api_transport
+            ),
+            origins=settings.web_origins,
+        ),
     )
 
     @server.custom_route("/login", methods=["GET"])

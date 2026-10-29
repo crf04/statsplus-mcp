@@ -320,11 +320,13 @@ async def test_card_meta_is_posted_with_its_call(transport):
         report=reports.Report.model_validate(report("c1")),
         calls=calls,
         show_author=False,
-        prepare=prepare,
+        cards=reports.CardCalls(
+            prepare=prepare,
+            card_of={"get_injuries": "injuries"},
+            card_html={"injuries": "<html></html>"},
+            now=lambda: NOW,
+        ),
         charge_day=lambda count: LimitDecision(True),
-        card_of={"get_injuries": "injuries"},
-        card_html={"injuries": "<html></html>"},
-        now=NOW,
     )
 
     assert output.data["published"] is True
@@ -345,11 +347,13 @@ async def test_a_card_whose_data_is_unavailable_refuses_the_publish(transport):
         report=reports.Report.model_validate(report("c1")),
         calls=[reports.Call(id="c1", tool="get_on_off", args={"team": "ORL", "off": ["Paolo Banchero"]})],
         show_author=False,
-        prepare=prepare,
+        cards=reports.CardCalls(
+            prepare=prepare,
+            card_of={"get_on_off": "on-off"},
+            card_html={"on-off": "<html></html>"},
+            now=lambda: NOW,
+        ),
         charge_day=lambda count: LimitDecision(True),
-        card_of={"get_on_off": "on-off"},
-        card_html={"on-off": "<html></html>"},
-        now=NOW,
     )
 
     assert output.data == {
