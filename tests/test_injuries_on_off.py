@@ -10,12 +10,14 @@ from __future__ import annotations
 import asyncio
 import json
 from copy import deepcopy
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, load, make_api, strip_opening
 from parity import missing_from_text
+from statsplus_mcp.tools import on_off
 
 pytestmark = pytest.mark.anyio
 
@@ -918,3 +920,189 @@ async def test_the_new_tools_are_read_only_and_say_what_they_cannot_answer(serve
     for name in ("get_injuries", "get_on_off"):
         assert tools[name].annotations.read_only_hint is True
         assert "Cannot answer: picks, predictions or probabilities" in tools[name].description
+
+
+# --- get_on_off and the backend's busy PBPStats slot (crf04/statsplus-mcp#195 D7) ---------------------
+
+T0 = datetime(2026, 4, 10, 18, 0, 0, tzinfo=UTC)
+JOKIC_OFF = [("team", "DEN"), ("season", "2025-26"), ("off[]", "203999")]
+JOKIC_ON = [("team", "DEN"), ("season", "2025-26"), ("on[]", "203999")]
+UNAVAILABLE = {"status": "unavailable", "cached_at": None, "stale": False, "players": []}
+
+
+class FakeClock:
+    """Wall-clock seconds that move only when the tool sleeps or a test advances them."""
+
+    def __init__(self, at: datetime = T0) -> None:
+        self.now = at.timestamp()
+        self.sleeps: list[float] = []
+
+    def time(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+def stamped(name: str, seconds_after_t0: float, **changes) -> dict:
+    body = load(name)
+    body["cached_at"] = datetime.fromtimestamp(T0.timestamp() + seconds_after_t0, UTC).isoformat()
+    body.update(changes)
+    return body
+
+
+class Splits(FixtureTransport):
+    """/on_off answering the Jokić-off split from `asked` and the Jokić-on comparison from `compared`, each
+    a list used in turn. The `first` side answers before the other; an answer is a body, or a
+    `(seconds, body)` the clock advances by before it is sent."""
+
+    def __init__(self, clock: FakeClock, asked: list, compared: list, *, first: str = "off") -> None:
+        super().__init__()
+        self.clock, self.answers, self.first = clock, {"off": asked, "on": compared}, first
+        self.first_answered = asyncio.Event()
+
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path != "/api/on_off":
+            return await super()._handle(request)
+        self.requests.append(request)
+        side = "on" if request.url.params.get_list("on[]") else "off"
+        if side != self.first:
+            await self.first_answered.wait()
+        answer = self.answers[side].pop(0)
+        if isinstance(answer, tuple):
+            seconds, answer = answer
+            self.clock.now += seconds
+        self.first_answered.set()
+        return httpx.Response(200, json=answer)
+
+
+async def get_jokic_off(transport: Splits, clock: FakeClock):
+    return await on_off.run(
+        make_api(transport),
+        team="DEN",
+        on=None,
+        off=["Jokic"],
+        season=None,
+        now=clock.time,
+        sleep=clock.sleep,
+    )
+
+
+async def test_a_comparison_refused_for_the_busy_slot_is_read_again_once_the_slot_frees():
+    clock = FakeClock()
+    # The asked split took the slot and fetched for 1.5 s; the comparison was refused at once.
+    asked = [(1.5, stamped("on-off-den-jokic-off.json", 1.5))]
+    compared = [UNAVAILABLE, stamped("on-off-den-jokic-on.json", 2.1)]
+    transport = Splits(clock, asked, compared, first="on")
+
+    result = await get_jokic_off(transport, clock)
+
+    assert result.unavailable is None
+    assert transport.on_off_params() == [JOKIC_OFF, JOKIC_ON, JOKIC_ON]
+    assert clock.sleeps == pytest.approx(
+        [0.5]
+    )  # the slot frees 2 s after the refusal, 1.5 s of which the asked read took
+    assert result.data["compare"] == {
+        "on": ["Nikola Jokić"],
+        "off": [],
+        "status": "ok",
+        "cached_at": "2026-04-10T18:00:02.100000+00:00",
+        "stale": False,
+    }
+    assert result.data["players"][0]["compare"]["minutes"] == 1702
+
+
+async def test_an_asked_split_refused_for_the_busy_slot_is_read_again_once_the_slot_frees():
+    clock = FakeClock()
+    asked = [UNAVAILABLE, stamped("on-off-den-jokic-off.json", 2.4)]
+    compared = [(0.4, stamped("on-off-den-jokic-on.json", 0.4))]
+    transport = Splits(clock, asked, compared)
+
+    result = await get_jokic_off(transport, clock)
+
+    assert result.unavailable is None
+    assert transport.on_off_params() == [JOKIC_OFF, JOKIC_ON, JOKIC_OFF]
+    assert clock.sleeps == pytest.approx([1.6])
+    assert result.data["status"] == "ok"
+    assert result.data["players"][0]["minutes"] == 946
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        stamped("on-off-den-jokic-off.json", -3600),
+        stamped("on-off-den-jokic-off.json", -86400 - 60, stale=True),
+    ],
+    ids=["asked split served from the cache", "asked split a stale copy"],
+)
+async def test_a_comparison_unavailable_with_no_fresh_fetch_beside_it_is_not_read_again(asked):
+    clock = FakeClock()
+    transport = Splits(clock, [asked], [UNAVAILABLE])
+
+    result = await get_jokic_off(transport, clock)
+
+    assert result.unavailable == "part"
+    assert transport.on_off_params() == [JOKIC_OFF, JOKIC_ON]
+    assert clock.sleeps == []
+    assert result.data["compare"]["status"] == "unavailable"
+
+
+async def test_an_outage_on_both_splits_is_not_read_again():
+    clock = FakeClock()
+    transport = Splits(clock, [UNAVAILABLE], [UNAVAILABLE])
+
+    result = await get_jokic_off(transport, clock)
+
+    assert result.unavailable == "all"
+    assert transport.on_off_params() == [JOKIC_OFF, JOKIC_ON]
+    assert clock.sleeps == []
+
+
+async def test_two_cached_splits_answer_without_waiting():
+    clock = FakeClock()
+    asked = [stamped("on-off-den-jokic-off.json", -3600)]
+    compared = [stamped("on-off-den-jokic-on.json", -3000)]
+    transport = Splits(clock, asked, compared)
+
+    result = await get_jokic_off(transport, clock)
+
+    assert result.unavailable is None
+    assert transport.on_off_params() == [JOKIC_OFF, JOKIC_ON]
+    assert clock.sleeps == []
+
+
+async def test_a_refusal_too_late_for_the_slot_to_free_in_time_stays_partly_unavailable():
+    clock = FakeClock()
+    # The asked split fetched for 17 s, then the comparison was refused 18.5 s in: the slot frees at
+    # 20.5 s, past the reads' 20 s timeout.
+    asked = [(17.0, stamped("on-off-den-jokic-off.json", 17.0))]
+    compared = [(1.5, UNAVAILABLE)]
+    transport = Splits(clock, asked, compared)
+
+    result = await get_jokic_off(transport, clock)
+
+    assert result.unavailable == "part"
+    assert transport.on_off_params() == [JOKIC_OFF, JOKIC_ON]
+    assert clock.sleeps == []
+
+
+class RereadHangs(Splits):
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.params.get_list("on[]") and not self.answers["on"]:
+            self.requests.append(request)
+            await asyncio.Event().wait()
+        return await super()._handle(request)
+
+
+async def test_a_reread_that_outlasts_the_reads_timeout_leaves_the_partly_unavailable_answer():
+    clock = FakeClock()
+    # The asked read took 19.95 s, so the re-read gets the last 50 ms of the 20 s.
+    asked = [(19.95, stamped("on-off-den-jokic-off.json", 19.95))]
+    transport = RereadHangs(clock, asked, [UNAVAILABLE], first="on")
+
+    result = await asyncio.wait_for(get_jokic_off(transport, clock), 5)
+
+    assert result.unavailable == "part"
+    assert transport.on_off_params() == [JOKIC_OFF, JOKIC_ON, JOKIC_ON]
+    assert clock.sleeps == [0.0]
