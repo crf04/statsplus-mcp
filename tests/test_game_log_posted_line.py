@@ -590,9 +590,15 @@ async def test_the_card_escapes_every_provider_and_opponent_it_draws(call):
     shown = "&lt;i&gt;D&amp;amp&lt;/i&gt;"
     line = structured["line"]
     prices = line["prices"]
-    providers = [{**p, "provider": hostile} if p["provider"] == line["provider"] else p for p in prices["providers"]]
+    providers = [
+        {**p, "provider": hostile} if p["provider"] == line["provider"] else p for p in prices["providers"]
+    ]
     games = [{**structured["games"][0], "opp": "</title><img src=x>"}, *structured["games"][1:]]
-    hostile_card = {**structured, "games": games, "line": {**line, "provider": hostile, "prices": {**prices, "providers": providers}}}
+    hostile_card = {
+        **structured,
+        "games": games,
+        "line": {**line, "provider": hostile, "prices": {**prices, "providers": providers}},
+    }
     chart = chart_of(hostile_card)
     assert f">{shown} 29.5 · DET vs CHA</div>" in chart
     assert "&lt;/title&gt;&lt;img src=x&gt;" in chart and "<img" not in chart
