@@ -29,6 +29,10 @@ vouches for them. That is the Matchup, the `/players` list (optional authenticat
 waitlisted token) and a selected season's Slate; the default Slate is public. An answer built from
 shared payloads is held no longer than the first of them, so no answer outlives its TTL's data age.
 get_board's `/games/board` payloads (crf04/statsplus#373) are shared the same way, keyed on the whole query.
+The `/games/seasons` list (crf04/statsplus#348) is shared too, held as briefly as a today answer. It only
+picks the season a request names and never reaches an answer, so it is served without the access memo
+and does not shorten an answer's TTL: a new default season reaches today's answers within a minute and
+a past date's held answer within its hour.
 """
 
 from __future__ import annotations
@@ -174,6 +178,13 @@ class SharedCache:
             await self._vouch(api)
         return payload
 
+    async def seasons(self, api: StatsPlusAPI) -> dict[str, Any]:
+        """The `/games/seasons` list, held as long as a today answer is. The backend lists the same
+        seasons for every caller."""
+
+        payload, _ = await self._shared(("/games/seasons",), api.seasons, date=None, source=False)
+        return payload
+
     def game_id(self, date: str | None, season: str | None, game: str) -> str | None:
         """The game id this Slate last resolved `game` to: a guess that lets the Matchup read start
         beside the Slate read. The answer always resolves against the Slate it reads."""
@@ -224,10 +235,11 @@ class SharedCache:
             self.access.grant(uid)
 
     async def _shared(
-        self, key: CacheKey, read: Callable[[], Awaitable[Any]], *, date: str | None
+        self, key: CacheKey, read: Callable[[], Awaitable[Any]], *, date: str | None, source: bool = True
     ) -> tuple[Any, bool]:
         """The held payload, or one read of it shared by every call that wants it meanwhile; True
-        when this call made the read. If that read fails, the next waiter reads with its own token."""
+        when this call made the read. If that read fails, the next waiter reads with its own token. A
+        `source` payload is one the call's answer is built from, so the answer is held no longer."""
 
         fetched = False
         while (entry := self._get(self._payloads, key)) is None:
@@ -243,7 +255,8 @@ class SharedCache:
                     del self._fetches[key]
                     done.set_result(None)
             await asyncio.wait([fetch])
-        _note_source(entry.expires_at)
+        if source:
+            _note_source(entry.expires_at)
         return entry.output, fetched
 
     def _get(self, entries: OrderedDict[CacheKey, _Entry], key: CacheKey) -> _Entry | None:

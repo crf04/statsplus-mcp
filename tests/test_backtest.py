@@ -684,7 +684,7 @@ async def test_the_tool_offers_only_the_fixed_season_pair(server_for, transport)
     season = tool.input_schema["properties"]["season"]
 
     assert [option.get("enum") for option in season["anyOf"] if "enum" in option] == [["2025-26", "2026-27"]]
-    assert "2025-26 default season" in tool.description
+    assert "published season, 2025-26" in tool.description
     assert "2024-25" not in json.dumps(tool.input_schema) + tool.description
 
 

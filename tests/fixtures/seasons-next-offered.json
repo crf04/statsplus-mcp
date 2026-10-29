@@ -1,0 +1,19 @@
+{
+  "seasons": ["2025-26", "2024-25"],
+  "default_season": "2025-26",
+  "choices": [
+    {
+      "season": "2026-27",
+      "mode": "unpublished",
+      "families": {
+        "game_logs": {"served_season": "2026-27", "state": "serving"},
+        "player_diets": {"served_season": "2025-26", "state": "trailing", "reason": "season_not_composed"},
+        "team_defense": {"served_season": "2025-26", "state": "trailing", "reason": "readiness_not_met"},
+        "last_15": {"served_season": "2025-26", "state": "trailing", "reason": "season_not_composed"}
+      },
+      "team_games": {"min": 2, "max": 4}
+    },
+    {"season": "2025-26", "mode": "published", "families": {"game_logs": {"served_season": "2025-26", "state": "serving"}}},
+    {"season": "2024-25", "mode": "retained", "families": {"game_logs": {"served_season": "2024-25", "state": "serving"}}}
+  ]
+}

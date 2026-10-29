@@ -194,6 +194,8 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             return _rotation(request)
         if path == "/players":
             return httpx.Response(200, json=load("players.json"))
+        if path == "/games/seasons":
+            return httpx.Response(200, json=load("seasons.json"))
         if path == "/players/season_stats":
             return _season_stats(request)
         if path == "/user/targets/resolve":

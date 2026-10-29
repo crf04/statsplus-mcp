@@ -115,8 +115,18 @@ async def _fetch_matchups(
 
 
 async def run(
-    api: StatsPlusAPI, date: str | None, *, sheet_filters: bool = False, season: str | None = None
+    api: StatsPlusAPI,
+    date: str | None,
+    *,
+    sheet_filters: bool = False,
+    season: str | None = None,
+    read_default: season_choice.DefaultSeason = season_choice.read_published,
 ) -> ToolOutput:
+    """`read_default` reads CourtAI's default season for the date when it is not the Published Season
+    (crf04/statsplus#348): read when no `season` is named."""
+
+    default_season = await read_default()
+    season = season or default_season
     slate = await api.slate(date, follow_next_game_day=True, season=season)
     slate_date = slate.get("slate_date") or date
     fallback = slate.get("fallback") if date is None else None
@@ -190,7 +200,7 @@ async def run(
     # Slate's own list (crf04/statsplus-backend#552), else, from a backend before it, its Matchups'.
     listed = trailing_of(slate) if "trailing" in slate else merge_trailing(trailing)
     # A chosen season states each trailing input with its sample in `season_choice` instead.
-    if (choice := season_choice.for_selection(slate)) is not None:
+    if (choice := season_choice.for_selection(slate, default_season)) is not None:
         data["season_choice"] = choice
     elif note := trailing_note(listed, answer):
         data["season_note"] = note
@@ -205,7 +215,7 @@ async def run(
         degraded=degraded,
         provenance=raw_block(slate),
         as_of=merged(reads),
-        season_context=season_choice.context_of(slate),
+        season_context=season_choice.context_of(slate, default_season),
         reading=READING,
         card=True,
     )

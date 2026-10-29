@@ -139,7 +139,12 @@ async def run(
     sheet_filters: bool = False,
     market: str | None = None,
     season: str | None = None,
+    read_default: season_choice.DefaultSeason = season_choice.read_published,
 ) -> ToolOutput:
+    """`read_default` reads CourtAI's default season for the game's date when it is not the Published
+    Season (crf04/statsplus#348): read when no `season` is named. An Unscheduled Matchup reads the
+    Published Season, as the web app's does."""
+
     if game is None and date is None and opponent:
         return await _unscheduled(api, cache, player, team, opponent, sheet_filters, market, season)
     if game is None:
@@ -150,6 +155,8 @@ async def run(
             "`date` for an Unscheduled Matchup."
         )
         return ToolOutput({}, [message], error=True)
+    default_season = await read_default()
+    season = season or default_season
     guess = cache.game_id(date, season, game)
     early = asyncio.create_task(cache.matchup(api, guess, season, date=date)) if guess else None
     if early is not None:
@@ -178,7 +185,7 @@ async def run(
             lines.append(RETRY_UNSCHEDULED)
         if early is not None:
             early.cancel()
-        return read_from(slate, ToolOutput(data, [*note, *lines]))
+        return read_from(slate, ToolOutput(data, [*note, *lines]), default_season)
 
     game_id = str(match.game["game_id"])
     cache.remember_game_id(date, season, game, game_id)
@@ -189,14 +196,14 @@ async def run(
             early.cancel()
         matchup = await cache.matchup(api, game_id, season, date=slate_date)
     header = {"label": game_label(match.game), "date": slate_date}
-    limits = matchup_limits(matchup, season_note=season_choice.departing(matchup) is None)
+    limits = matchup_limits(matchup, season_note=season_choice.departing(matchup, default_season) is None)
     if player:
         state = (match.game.get("status") or {}).get("state")
         output = _for_player(matchup, header, player, limits, sheet_filters, state, market)
     else:
         output = _for_game(matchup, {"game": header}, limits, sheet_filters)
     output.lines[:0] = note
-    return read_from(matchup, output)
+    return read_from(matchup, output, default_season)
 
 
 # --- Unscheduled Matchup -------------------------------------------------------

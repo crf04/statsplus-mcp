@@ -1398,7 +1398,7 @@ async def test_game_logs_let_the_backend_resolve_the_name(call, transport):
     result = await call("query_game_logs", {"player": "Cade Cunningham"})
     assert not result.is_error
     assert transport.game_log_params()[0][0] == ("player_name", "Cade Cunningham")
-    assert transport.paths() == ["/api/games/game_logs", "/api/players"]
+    assert transport.paths() == ["/api/games/seasons", "/api/games/game_logs", "/api/players"]
 
 
 NAME_DISCLOSURE = "CourtAI matched this name itself; these logs may be for the closest catalog name"

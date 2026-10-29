@@ -9,7 +9,9 @@ Draft Target and writes nothing (crf04/statsplus#103), the two creates `/user/ta
 calls were rerun (`publish_report`, crf04/statsplus#342); nothing edits or deletes any of them. The two saved-Target Backtest reads
 (`/user/targets/backtests` and `/user/targets/<id>/backtest`) serve `get_targets` (crf04/statsplus#154).
 `/games/rotation` serves `get_rotation` (crf04/statsplus#223) and `/players/season_stats` serves
-`get_season_stats` (crf04/statsplus#277), and `/games/board` serves `get_board` (crf04/statsplus#373). A fifth POST, `/usage/mcp-tool-calls`, reports
+`get_season_stats` (crf04/statsplus#277), and `/games/board` serves `get_board` (crf04/statsplus#373).
+`/games/seasons` lists the seasons CourtAI offers, from which `get_slate`, `get_matchup` and the game-log
+tools pick the web app's default season (crf04/statsplus#348). A fifth POST, `/usage/mcp-tool-calls`, reports
 one usage event per tool call (crf04/statsplus#261); it is best-effort and goes through `post_usage_event`
 only. Every request carries `X-CourtAI-Client: mcp`, so the backend counts it as MCP, not web, traffic.
 """
@@ -39,6 +41,7 @@ ALLOWED_ENDPOINTS = frozenset(
         ("GET", "/games/game_logs"),
         ("GET", "/games/rotation"),
         ("GET", "/games/board"),
+        ("GET", "/games/seasons"),
         ("GET", "/matchups/unscheduled"),
         ("GET", "/players"),
         ("GET", "/players/season_stats"),
@@ -68,6 +71,7 @@ GATED_ENDPOINTS = frozenset(
         ("GET", "/games/game_logs"),
         ("GET", "/games/rotation"),
         ("GET", "/games/board"),
+        ("GET", "/games/seasons"),
         ("GET", "/matchups/unscheduled"),
         ("GET", "/players/season_stats"),
         ("GET", "/user/targets/resolve"),
@@ -321,6 +325,11 @@ class StatsPlusAPI:
         """Every posted line for one market across a Slate, or the Slate's market index (crf04/statsplus#373)."""
 
         return await self.get("/games/board", params)
+
+    async def seasons(self) -> dict[str, Any]:
+        """The seasons CourtAI offers (`choices`) and its Published Season (`default_season`)."""
+
+        return await self.get("/games/seasons")
 
     async def players(self) -> list[str]:
         return await self.get("/players")

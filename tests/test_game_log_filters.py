@@ -326,7 +326,7 @@ async def test_a_teammate_the_player_list_has_with_other_case_and_accents_is_not
     assert transport.game_log_params() == [
         [("player_name", "Cade Cunningham"), ("players_on[]", "nikola jokic")]
     ]
-    assert transport.paths() == ["/api/games/game_logs", "/api/players"]
+    assert transport.paths() == ["/api/games/seasons", "/api/games/game_logs", "/api/players"]
 
 
 # --- stat thresholds and date range (crf04/statsplus#119) -------------------------

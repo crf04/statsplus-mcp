@@ -69,7 +69,7 @@ from statsplus_mcp.tools import (
     slate,
     targets,
 )
-from statsplus_mcp.vocabulary import RANK_SCALE, StatColumn, vocabulary_markdown
+from statsplus_mcp.vocabulary import RANK_SCALE, StatColumn, season_for_date, vocabulary_markdown
 
 logger = logging.getLogger(__name__)
 
@@ -104,9 +104,11 @@ _INSTRUCTIONS = (
     "Over and Under price and every sportsbook's line and prices; quote a price as posted, in American odds "
     "with its provider or book (a provider with no per-pick price, such as PrizePicks, has only its line), "
     "and never turn it into an implied probability, a 'value' or an 'edge', or relate it to a Matchup Score. "
-    "get_matchup and get_slate read CourtAI's default season, 2025-26: pass `season` '2026-27' only when the "
-    "user explicitly asks for 2026-27 or this season's numbers, and then say that 2026-27 was chosen and each "
-    "input still read from 2025-26 with its games, as the answer states them. "
+    "With no `season`, get_matchup, get_slate and query_game_logs read CourtAI's default season, as the web app "
+    "does: the newest season CourtAI offers, never after the game's or Slate date's season (today's for game "
+    "logs). Pass `season` only when the user names one. When the answer names its season (CourtAI's default "
+    "while it is not the published season, or one chosen in its place), say so and give each input still read "
+    "from an earlier season with its games, as the answer states them. "
     "{age}{answer}The "
     "statsplus://vocabulary resource has the glossary and filter table."
 )
@@ -248,18 +250,19 @@ DraftGradedBy = Annotated[
 DraftSeason = Annotated[
     backtest.Season | None,
     Field(
-        description="'2025-26' or '2026-27'; no other season is available. Omit for the 2025-26 "
-        "default season. A past season says nothing about today's players.",
+        description="'2025-26' or '2026-27'; no other season is available. Omit for CourtAI's published "
+        "season, 2025-26, as the web app's Target Lab reads it. A past season says nothing about today's players.",
     ),
 ]
 
 EvidenceSeason = Annotated[
     backtest.Season | None,
     Field(
-        description="The Evidence season: omit it for CourtAI's default, 2025-26. Pass '2026-27' only when "
-        "the user explicitly asks for 2026-27 or this season's numbers; the answer then says it was chosen "
-        "and names each input still read from 2025-26 with its games. A 2025-26 game cannot be read with "
-        "2026-27 evidence, and a season CourtAI does not offer yet is an error, never another season's numbers.",
+        description="The Evidence season: omit it for CourtAI's default, the newest season CourtAI offers up to "
+        "the game's or Slate date's season (2026-27 once it is offered). Pass a season only when the user names "
+        "one; the answer says which season it read and names each input still read from an earlier season with "
+        "its games. A 2025-26 game cannot be read with 2026-27 evidence, and a season CourtAI does not offer yet "
+        "is an error, never another season's numbers.",
     ),
 ]
 
@@ -276,8 +279,8 @@ LogLastN = Annotated[int | None, Field(ge=1, le=82, description="Keep only his l
 LogSeason = Annotated[
     str | None,
     Field(
-        description="Season as 'YYYY-YY', e.g. '2025-26'. CourtAI's default season is still 2025-26; "
-        "2026-27 can be chosen explicitly, and is an error until CourtAI offers it."
+        description="Season as 'YYYY-YY', e.g. '2025-26'. Omit it for CourtAI's default, the newest season "
+        "CourtAI offers up to today's (2026-27 once it is offered); a season CourtAI does not offer yet is an error."
     ),
 ]
 LogLocation = Annotated[game_logs.Location | None, Field(description="Keep only his 'home' or 'away' games.")]
@@ -415,6 +418,16 @@ def build_server(
         result = api_factory()
         return await result if inspect.isawaitable(result) else result
 
+    async def default_season(resolved_api: StatsPlusAPI, date: str) -> str | None:
+        """CourtAI's default season not after `date`'s, when it is not the Published Season: the season the
+        matching web page reads with none named (crf04/statsplus#348). A failed `/games/seasons` read gives
+        None, so the call names no season, as before."""
+
+        try:
+            return season_choice.page_default(await cache.seasons(resolved_api), season_for_date(date))
+        except APIError:
+            return None
+
     usage_tasks: set[asyncio.Task[None]] = set()  # strong references: a bare task can be collected mid-flight
 
     async def post_usage(tool: str, outcome: str, latency_ms: float) -> None:
@@ -551,7 +564,14 @@ def build_server(
         ctx: Context, date: SlateDateArg = None, season: EvidenceSeason = None
     ) -> CallToolResult:
         async def work() -> ToolOutput:
-            return await slate.run(await api(), date, sheet_filters=sheet_filters, season=season)
+            resolved_api = await api()
+            return await slate.run(
+                resolved_api,
+                date,
+                sheet_filters=sheet_filters,
+                season=season,
+                read_default=functools.partial(default_season, resolved_api, cache.resolve_date(date)),
+            )
 
         return await call(
             ctx,
@@ -570,8 +590,9 @@ def build_server(
     # Each tool a report card can name (crf04/statsplus#342) maps its validated arguments to its run() in
     # one `*_output` function, shared by the tool and by publish_report's rerun of the same call.
     async def get_matchup_output(*, game, date, player, opponent, team, market, season) -> ToolOutput:
+        resolved_api = await api()
         return await matchup.run(
-            await api(),
+            resolved_api,
             game,
             date,
             player,
@@ -581,6 +602,7 @@ def build_server(
             sheet_filters=sheet_filters,
             market=market,
             season=season,
+            read_default=functools.partial(default_season, resolved_api, cache.resolve_date(date)),
         )
 
     async def get_matchup(
@@ -672,6 +694,8 @@ def build_server(
             sheet_filters=sheet_filters,
             today=today,
             now=clock,
+            # The Log Workspace's default: the newest offered season not after today's.
+            read_default=functools.partial(default_season, resolved_api, today().isoformat()),
         )
 
     async def query_game_logs(
@@ -898,8 +922,9 @@ def build_server(
     ) -> CallToolResult:
         # A write, per-user and uncached: the one create of a Saved Filter Set, only when the user asks.
         async def work() -> ToolOutput:
+            resolved_api = await api()
             return await save.save_filter_set(
-                await api(),
+                resolved_api,
                 name=name,
                 player=player,
                 vs=vs,
@@ -915,6 +940,7 @@ def build_server(
                 to_date=to_date,
                 sheet_filters=sheet_filters,
                 today=today,
+                read_default=functools.partial(default_season, resolved_api, today().isoformat()),
             )
 
         return await call(
