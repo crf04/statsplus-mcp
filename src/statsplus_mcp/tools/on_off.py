@@ -13,8 +13,9 @@ minutes x rate.
 
 The backend spaces its PBPStats calls one slot apart and refuses a read that finds the slot taken, with the
 same `unavailable` answer an outage gets. Two uncached reads sent together therefore lose one side, so a
-side that comes back unavailable beside a fresh answer is read once more after one slot, inside the time
-the two reads already had. In a genuine one-sided outage that costs one extra read and one slot.
+side that comes back unavailable while the other may still answer fresh is read once more one slot after
+its refusal, alongside the other read and inside the time the two reads already had. That answer counts
+only when the other side ends fresh. In a genuine one-sided outage that costs one extra read.
 """
 
 from __future__ import annotations
@@ -139,23 +140,13 @@ async def run(
     def read_comparison() -> Awaitable[dict[str, Any]]:
         return api.on_off(tricode, roster_season, lineup["on"], lineup["off"])
 
-    # Both reads run at once; the asked split's error is raised as soon as it arrives, as when they ran in
-    # turn, so a stalled comparison is cancelled rather than waited for.
-    deadline = now() + api.settings.timeout_seconds
-    asked = asyncio.create_task(read_asked())
-    comparison = asyncio.create_task(_compare(read_comparison) if lineup else _no_comparison())
-    try:
-        body = await asked
-    except BaseException:
-        comparison.cancel()
-        await asyncio.wait([comparison])
-        raise
-    other = await comparison
-    if other is not None:
-        if _refused_beside_fresh(body, other):
-            body = await _read_again(read_asked, body, deadline, now, sleep)
-        elif _refused_beside_fresh(other, body):
-            other = await _read_again(read_comparison, other, deadline, now, sleep)
+    body, other = await _read_both(
+        (read_asked(), _compare(read_comparison) if lineup else _no_comparison()),
+        (read_asked, read_comparison),
+        now() + api.settings.timeout_seconds,
+        now,
+        sleep,
+    )
     compare = {"names": names, "body": other}
     return read_from(body, _output(body, tricode, roster_season, shown, compare))
 
@@ -174,15 +165,54 @@ async def _compare(read: Callable[[], Awaitable[dict[str, Any]]]) -> dict[str, A
         return None
 
 
-def _refused_beside_fresh(body: dict[str, Any], sibling: dict[str, Any]) -> bool:
-    """Whether `body` may be the busy slot's refusal: unavailable while `sibling` is a fresh answer, so
-    PBPStats was reachable. Both unavailable, or a stale sibling, is an outage."""
+async def _read_both(
+    first: tuple[Awaitable[dict[str, Any]], Awaitable[dict[str, Any] | None]],
+    reads: tuple[Callable[[], Awaitable[dict[str, Any]]], Callable[[], Awaitable[dict[str, Any]]]],
+    deadline: float,
+    now: Callable[[], float],
+    sleep: Callable[[float], Awaitable[None]],
+) -> list[Any]:
+    """The asked and comparison answers, read at once. A side that comes back unavailable while the other
+    is still out or fresh may be the busy slot's refusal, so it is read once more one slot later, alongside
+    the other read; that answer replaces the refusal only when the other side ends fresh. The asked split's
+    error is raised as soon as it arrives, so a stalled comparison is cancelled rather than waited for."""
 
-    return (
-        body.get("status") == "unavailable"
-        and sibling.get("status") != "unavailable"
-        and not sibling.get("stale")
-    )
+    tasks = [asyncio.create_task(read) for read in first]
+    again: dict[int, asyncio.Task[dict[str, Any]]] = {}
+    try:
+        pending = set(tasks)
+        while pending:
+            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            for side, task in enumerate(tasks):
+                sibling = tasks[1 - side]
+                if (
+                    task in done
+                    and _unavailable(task.result())
+                    and (not sibling.done() or _fresh(sibling.result()))
+                ):
+                    again[side] = asyncio.create_task(
+                        _read_again(reads[side], task.result(), deadline, now, sleep)
+                    )
+        answers = [task.result() for task in tasks]
+        for side, retry in again.items():
+            if _fresh(answers[1 - side]):
+                answers[side] = await retry
+        return answers
+    finally:
+        for task in (*tasks, *again.values()):
+            task.cancel()
+        await asyncio.gather(*tasks, *again.values(), return_exceptions=True)
+
+
+def _unavailable(body: dict[str, Any] | None) -> bool:
+    return body is not None and body.get("status") == "unavailable"
+
+
+def _fresh(body: dict[str, Any] | None) -> bool:
+    """Whether PBPStats answered this read: neither unavailable nor a stale copy. Both unavailable, or a
+    stale sibling, is an outage rather than a busy slot."""
+
+    return body is not None and body.get("status") != "unavailable" and not body.get("stale")
 
 
 async def _read_again(
