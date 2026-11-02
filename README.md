@@ -3,7 +3,7 @@
 A Python MCP server that answers CourtAI questions in Claude or ChatGPT from
 your own CourtAI account. It covers a Slate, a player's Matchup, his game logs
 against defenses like that one, rotations and minutes, the injury report and its Injury Scenarios,
-on/off splits, and your Targets. It reads the CourtAI backend `/api`
+on/off splits, past seasons' stats, every posted line in a market across a Slate, and your Targets. It reads the CourtAI backend `/api`
 and returns short, relabelled results, and it never computes statistics of its own. It can also
 save a Target or a Saved Filter Set when you ask (`save_target`, `save_filter_set`), and publish an
 assistant's finished report as a public page with CourtAI's cards (`publish_report`); it never edits or
@@ -13,8 +13,8 @@ Contract: crf04/statsplus#91 (tool shapes from crf04/statsplus#80, as revised
 there). It runs two ways: the local, owner-only stdio server (crf04/statsplus-mcp#1),
 and a remote Streamable HTTP server with Google sign-in through Firebase
 (crf04/statsplus-mcp#3), so any viewer can add the connector in Claude or
-ChatGPT and get answers from their own CourtAI account. Slate, Matchup and Game-log answers
-render as cards (crf04/statsplus-mcp#2), and per-uid limits, a shared cache and
+ChatGPT and get answers from their own CourtAI account. Slate, Matchup, Game-log, injury report,
+on/off, one-game rotation, Targets and Backtest answers render as cards (crf04/statsplus-mcp#2), and per-uid limits, a shared cache and
 structured call logs (crf04/statsplus-mcp#4) apply on both surfaces.
 
 ## Use it
@@ -158,7 +158,7 @@ All of it is in-process state, correct for one Railway replica:
   error. `STATSPLUS_LIMIT_PER_MINUTE`/`STATSPLUS_LIMIT_PER_DAY` default to `20`/`300`
   pending the demo rehearsal's measured call counts (crf04/statsplus#90/#91).
 - **Cache.** Trimmed `get_slate` and `get_matchup` results are shared across every
-  viewer, keyed by date (and game, and player; `date=None` resolves to the current
+  viewer, keyed by date and season (and game, and player; `date=None` resolves to the current
   US Eastern date before it becomes a key, and a `get_matchup` game/player key
   folds case and whitespace only). A past Slate date is held for one hour, so a new
   Generation reaches it within the hour (crf04/statsplus#107); today's

@@ -2,8 +2,8 @@
 
 This repository is the StatsPlus MCP server. It answers Claude's questions about a
 Slate, a player's Matchup, his game logs, his past seasons' stats, rotations and minutes, the injury report and its Injury
-Scenarios, on/off splits, the user's Targets and their Backtests, and Draft Target
-Backtests. It reads the
+Scenarios, on/off splits, every posted line for one market across a Slate, the
+user's Targets and their Backtests, and Draft Target Backtests. It reads the
 StatsPlus backend `/api` and turns those payloads into short, relabelled tool
 results. The server trims, sorts and relabels; it never computes a statistic. Its
 only writes are three creates, `save_target` and `save_filter_set`, each one item
