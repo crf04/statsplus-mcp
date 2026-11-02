@@ -285,9 +285,9 @@ def season_unavailable_cause(error: APIError) -> str:
     return f"CourtAI cannot read the {season} {stream} data."
 
 
-def _published_season_pointer(season: str | None) -> str | None:
-    """A Backtest without `season` reads CourtAI's published season, so another offered season points
-    there. The published season has no earlier one to point to."""
+def published_season_pointer(season: str | None) -> str | None:
+    """A tool that reads CourtAI's published season when `season` is omitted (a Backtest, on/off splits,
+    a defender's roster) points another offered season there. The published season has no earlier one."""
 
     if season != DEFAULT_SEASON and season in SEASONS:
         return f"CourtAI's published season, {DEFAULT_SEASON}, is available by omitting `season`."
@@ -298,7 +298,7 @@ def season_unavailable_text(error: APIError) -> str:
     """`503 season_unavailable` for a Backtest: unavailable is not empty (crf04/statsplus#104)."""
 
     cause = season_unavailable_cause(error)
-    if pointer := _published_season_pointer(error.details.get("season")):
+    if pointer := published_season_pointer(error.details.get("season")):
         cause += f" {pointer}"
     return (
         f"That season's data is unavailable, so there is no Backtest to report: {cause} "
@@ -520,7 +520,7 @@ def _limits(
 ) -> list[str]:
     limits = []
     played = considered.get("played")
-    previous = _published_season_pointer(season)
+    previous = published_season_pointer(season)
     thin = previous is not None and (played or 0) < THIN_SEASON_GAMES
     if thin and played:
         limits.append(f"{opponent} has played {_count(played, 'game')} in {season}; {previous}")
