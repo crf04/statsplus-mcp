@@ -509,8 +509,7 @@ async def test_on_off_for_an_unserved_season_says_so_without_calling_it_a_backte
 
     assert result.is_error
     assert lines_of(result) == [
-        "That season's data is unavailable: CourtAI cannot read the 2026-27 player_game_logs data. The "
-        "2025-26 default season may be read by omitting `season`."
+        "That season's data is unavailable: CourtAI cannot read the 2026-27 player_game_logs data."
     ]
 
 

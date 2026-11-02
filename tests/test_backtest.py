@@ -640,8 +640,8 @@ async def test_an_unavailable_2026_27_points_to_the_default_season(call, publish
     assert result.is_error
     assert text_of(result) == (
         "That season's data is unavailable, so there is no Backtest to report: CourtAI cannot read the "
-        "2026-27 grouped_shot_types data. The 2025-26 default season may be read by omitting `season`. This "
-        "is not a finding that nobody fits."
+        "2026-27 grouped_shot_types data. CourtAI's published season, 2025-26, is available by omitting "
+        "`season`. This is not a finding that nobody fits."
     )
 
 
@@ -701,7 +701,7 @@ async def test_the_tool_offers_only_the_fixed_season_pair(server_for, transport)
         ("2025-26", 9, False),
     ],
 )
-async def test_a_thin_2026_27_points_to_the_default_season(call, season, played, thin):
+async def test_a_thin_2026_27_points_to_the_published_season(call, season, played, thin):
     preview = _preview(
         season=season,
         season_reason="requested",
@@ -711,14 +711,14 @@ async def test_a_thin_2026_27_points_to_the_default_season(call, season, played,
 
     result = await call("backtest_draft_target", {**NO_DEFENDER, "season": season}, via=_transport(preview))
 
-    hint = "the 2025-26 default season is available by omitting `season`."
+    hint = "CourtAI's published season, 2025-26, is available by omitting `season`."
     text = text_of(result)
     lines = text.splitlines()
     assert (f"Limit: OKC has played {played} games in {season}; {hint}" in lines) is (thin and played > 0)
     if played == 0:
         empty = f"Limit: OKC has played no Regular Season games in {season} yet, so the Backtest is empty"
         assert (empty + (f"; {hint}" if thin else ".")) in lines
-    assert ("default season is available" in text) is thin
+    assert ("published season, 2025-26, is available" in text) is thin
     assert "2024-25" not in text
 
 
