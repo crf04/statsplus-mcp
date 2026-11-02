@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.fan_out import all_or_first_failure
 from statsplus_mcp.provenance import block_of, least_fresh, merged, raw_block, read_identity
 from statsplus_mcp.resolve import game_label
 from statsplus_mcp.results import ToolOutput, limit_lines
@@ -106,12 +107,7 @@ async def _fetch_matchups(
                     raise
                 return error
 
-    try:
-        async with asyncio.TaskGroup() as group:
-            tasks = [group.create_task(fetch(game)) for game in games]
-    except BaseExceptionGroup as failure:
-        raise failure.exceptions[0] from None
-    return [task.result() for task in tasks]
+    return await all_or_first_failure(fetch(game) for game in games)
 
 
 async def run(

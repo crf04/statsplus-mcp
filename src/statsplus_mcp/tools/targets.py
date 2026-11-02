@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.fan_out import all_or_first_failure
 from statsplus_mcp.provenance import block_of, merged
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools import backtest_record as record
@@ -131,13 +132,7 @@ async def _backtests(api: StatsPlusAPI, items: list[dict[str, Any]]) -> dict[int
                     error.message or f"CourtAI returned an error ({error.status} {error.code})."
                 )
 
-    try:
-        async with asyncio.TaskGroup() as group:
-            for target_id in ids:
-                if target_id not in found:
-                    group.create_task(single(target_id))
-    except BaseExceptionGroup as failure:
-        raise failure.exceptions[0] from None
+    await all_or_first_failure(single(target_id) for target_id in ids if target_id not in found)
     return found
 
 
