@@ -35,3 +35,18 @@ async def test_a_failure_cancels_the_others_and_leaves_the_caller_uncancelled():
     assert finished == []
     # asyncio.TaskGroup before Python 3.13 leaves this at 1, which anyio 4.16 takes for a cancellation.
     assert asyncio.current_task().cancelling() == 0
+
+
+async def test_the_failure_that_ended_the_wait_wins_over_an_earlier_request_failing_on_cancel():
+    async def fails_when_cancelled():
+        try:
+            await asyncio.sleep(1)
+        except asyncio.CancelledError:
+            raise RuntimeError("cleanup") from None
+
+    async def refused():
+        await asyncio.sleep(0.01)
+        raise PermissionError("waitlisted")
+
+    with pytest.raises(PermissionError, match="waitlisted"):
+        await all_or_first_failure([fails_when_cancelled(), refused()])

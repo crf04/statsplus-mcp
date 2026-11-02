@@ -16,19 +16,20 @@ T = TypeVar("T")
 
 
 async def all_or_first_failure(requests: Iterable[Awaitable[T]]) -> list[T]:
-    """Each request's result, in order. If one fails, the others are cancelled and awaited, and the
-    failure (the first in request order, if several) is raised as itself."""
+    """Each request's result, in order. If one fails, the others are cancelled and awaited, and that
+    failure is raised as itself: a sibling's error while it was being cancelled never replaces it."""
 
     tasks = [asyncio.ensure_future(request) for request in requests]
     if not tasks:
         return []
     try:
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
     finally:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-    for task in tasks:
+    # Failures that ended the wait come first (in request order if several finished together).
+    for task in [t for t in tasks if t in done] + [t for t in tasks if t not in done]:
         if not task.cancelled() and (error := task.exception()) is not None:
             raise error
     return [task.result() for task in tasks]
