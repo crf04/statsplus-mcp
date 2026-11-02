@@ -273,26 +273,33 @@ async def run(
 
 
 def season_unavailable_cause(error: APIError) -> str:
-    """Why a `503 season_unavailable` has no answer, for any tool.
-
-    Its `details` name the season and the stream; when 2026-27 is unavailable, the 2025-26 default
-    season may still be read. 2025-26 has no earlier season to point to.
+    """Why a `503 season_unavailable` has no answer, for any tool: its `details` name the season and
+    the stream. It points to no other season, because what omitting `season` reads differs by tool
+    (crf04/statsplus-mcp#203); a Backtest adds its own pointer (`season_unavailable_text`).
     """
 
     details = error.details
     season, stream = details.get("season"), details.get("stream")
     if not (season and stream):
         return error.message
-    cause = f"CourtAI cannot read the {season} {stream} data."
+    return f"CourtAI cannot read the {season} {stream} data."
+
+
+def published_season_pointer(season: str | None) -> str | None:
+    """A tool that reads CourtAI's published season when `season` is omitted (a Backtest, on/off splits,
+    a defender's roster) points another offered season there. The published season has no earlier one."""
+
     if season != DEFAULT_SEASON and season in SEASONS:
-        cause += f" The {DEFAULT_SEASON} default season may be read by omitting `season`."
-    return cause
+        return f"CourtAI's published season, {DEFAULT_SEASON}, is available by omitting `season`."
+    return None
 
 
 def season_unavailable_text(error: APIError) -> str:
     """`503 season_unavailable` for a Backtest: unavailable is not empty (crf04/statsplus#104)."""
 
     cause = season_unavailable_cause(error)
+    if pointer := published_season_pointer(error.details.get("season")):
+        cause += f" {pointer}"
     return (
         f"That season's data is unavailable, so there is no Backtest to report: {cause} "
         "This is not a finding that nobody fits."
@@ -513,8 +520,8 @@ def _limits(
 ) -> list[str]:
     limits = []
     played = considered.get("played")
-    previous = f"the {DEFAULT_SEASON} default season is available by omitting `season`."
-    thin = season in SEASONS and season != DEFAULT_SEASON and (played or 0) < THIN_SEASON_GAMES
+    previous = published_season_pointer(season)
+    thin = previous is not None and (played or 0) < THIN_SEASON_GAMES
     if thin and played:
         limits.append(f"{opponent} has played {_count(played, 'game')} in {season}; {previous}")
     if not played:

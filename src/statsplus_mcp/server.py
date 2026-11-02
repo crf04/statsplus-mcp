@@ -551,6 +551,11 @@ def build_server(
                 error_text = backtest.season_unavailable_text(error)
             elif error.code == "season_unavailable":
                 error_text = f"That season's data is unavailable: {backtest.season_unavailable_cause(error)}"
+                # These omit `season` to the published season's roster (crf04/statsplus-mcp#203).
+                if tool in ("get_on_off", "save_target") and (
+                    pointer := backtest.published_season_pointer(error.details.get("season"))
+                ):
+                    error_text += f" {pointer}"
             elif error.refuses_the_account:
                 error_text = account_gate_text(error)
         except Exception:
