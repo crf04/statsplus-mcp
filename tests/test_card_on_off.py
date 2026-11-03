@@ -196,3 +196,68 @@ async def test_a_tiny_turnover_rate_cannot_paint_a_large_change(call):
         '<td class="c" style="background:rgba(var(--up-rgb), 0.047)"><b>0.2</b><i class="up">+0.1</i></td>'
         in render(data)
     )
+
+
+# --- The split's source (crf04/statsplus#410) -----------------------------------
+
+PBPSTATS_PER36 = (
+    "<p>Per 36 from PBPStats' whole-number minutes. Under 150 minutes is too few to lean on: those rows are "
+    "folded, and a change resting on under 150 comparison minutes is faded.</p>"
+)
+
+
+async def test_a_pbpstats_card_keeps_its_words(call):
+    result = await call("get_on_off", JOKIC_OFF)
+    html = render(result.structured_content)
+
+    assert PBPSTATS_PER36 in html
+    assert "StatsPlus" not in html
+
+
+async def test_a_statsplus_card_names_its_source_minutes_and_usage(call):
+    result = await call("get_on_off", JOKIC_OFF)
+    data = deepcopy(result.structured_content)
+    data.update(source="statsplus")
+
+    html = render(data)
+
+    assert "Denver Nuggets · 2025-26 · per 36 minutes · StatsPlus on/off · change vs" in html
+    assert (
+        "<p>Per 36 from StatsPlus whole-number minutes. Under 150 minutes is too few to lean on: those rows are "
+        "folded, and a change resting on under 150 comparison minutes is faded.</p>" in html
+    )
+    assert (
+        "<p>USG% is StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the team's on-floor plays.</p>"
+        in html
+    )
+    assert "PBPStats" not in html
+    assert "missing from these splits" not in html
+
+
+async def test_a_statsplus_card_lists_the_games_it_is_missing(call):
+    result = await call("get_on_off", JOKIC_OFF)
+    data = deepcopy(result.structured_content)
+    data.update(source="statsplus", games_missing=["0022500123", "0022500456"])
+
+    html = render(data)
+
+    assert (
+        '<p class="warn">2 games are missing from these splits (no StatsPlus play-by-play): game 0022500123, '
+        "game 0022500456.</p>" in html
+    )
+    data["games_missing"] = ["0022500123"]
+    assert (
+        '<p class="warn">1 game is missing from these splits (no StatsPlus play-by-play): game 0022500123.</p>'
+        in render(data)
+    )
+
+
+async def test_an_unavailable_statsplus_card_blames_no_pbpstats_outage(call):
+    result = await call("get_on_off", JOKIC_OFF)
+    data = deepcopy(result.structured_content)
+    data.update(source="statsplus", status="unavailable", players=[])
+
+    html = render(data)
+
+    assert '<p class="warn">On/off splits are unavailable right now.</p>' in html
+    assert "PBPStats" not in html
