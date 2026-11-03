@@ -246,6 +246,18 @@ async def test_his_largest_possession_slice_is_not_named_against_the_score(call,
     assert market_of(result.structured_content, market)["drivers"] == []
 
 
+@pytest.mark.parametrize("market", ["TOV", "FTA", "FTM"])
+async def test_a_neutral_traditional_row_is_not_named_when_play_types_is_neutral_too(call, market):
+    transport = payload()
+    cade = next(p for p in transport.matchups["0022501151"]["players"] if p["name"] == "Cade Cunningham")
+    cade["scores"][market] = {"season": window(0, 0, 0), "last_15": window(0, 0, 0)}
+    result = await call(
+        "get_matchup", {**GAME, **PLAYER, "market": market}, via=transport, sheet_filters=True
+    )
+    assert market_of(result.structured_content, market)["drivers"] == []
+    assert f"{market} driven by" not in text_of(result)
+
+
 @pytest.mark.parametrize("components", [True, False])
 async def test_every_field_of_the_answer_is_in_its_text(call, components):
     result = await call(
