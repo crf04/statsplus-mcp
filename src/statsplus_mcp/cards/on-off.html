@@ -155,7 +155,7 @@
     else if (!cmpOk) notes.push(`<p class="warn">The comparison with ${esc(lineup(cmp.on, cmp.off))} is unavailable, so no change is shown.</p>`);
     else if (cmp.stale) notes.push(`<p class="warn">The comparison is a stale copy cached at ${esc(cmp.cached_at)}.</p>`);
     const missing = d.games_missing || [];
-    if (missing.length) notes.push(`<p class="warn">${missing.length === 1 ? "1 game is" : `${missing.length} games are`} missing from these splits (no StatsPlus play-by-play): ${esc(missing.map((g) => `game ${g}`).join(", "))}.</p>`);
+    if (missing.length) notes.push(`<p class="warn">${missing.length === 1 ? "1 game is" : `${missing.length} games are`} missing from these splits (no StatsPlus play-by-play): ${esc(missing.join("; "))}.</p>`);
     if (d.status === "unavailable") {
       root.className = "card";
       root.innerHTML = `<div class="head"><div class="title">${esc(title)}</div><div class="brand">CourtAI</div></div>

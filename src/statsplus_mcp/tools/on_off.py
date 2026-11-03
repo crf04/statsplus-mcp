@@ -283,6 +283,13 @@ def _player(row: dict[str, Any], against: dict[str, Any] | None) -> dict[str, An
     return player
 
 
+def _missing_game(game: Any) -> str:
+    """'DET @ HOU, 2025-11-08', or 'a game' when the entry lacks its matchup or date."""
+    if isinstance(game, dict) and game.get("matchup") and game.get("game_date"):
+        return f"{game['matchup']}, {game['game_date']}"
+    return "a game"
+
+
 def _output(
     body: dict[str, Any],
     tricode: str,
@@ -296,7 +303,8 @@ def _output(
     by_id = {p.get("player_id"): p for p in (other or {}).get("players") or []}
     players = [_player(p, by_id.get(p.get("player_id"))) for p in body.get("players") or []]
     ours = body.get("source") == "statsplus"
-    games_missing = body.get("games_missing") or []
+    # Named by teams and date: the entry's game_id stays server-side (AGENTS.md).
+    games_missing = [_missing_game(g) for g in body.get("games_missing") or []]
     minutes = "StatsPlus" if ours else "PBPStats'"
     limits = [
         f"Per-36 rates are the backend's totals * 36 / minutes from {minutes} whole-number minutes; no "
@@ -307,11 +315,10 @@ def _output(
             "Usage is StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the team's on-floor plays."
         )
     if games_missing:
-        # Only the NBA game id comes back, and no allowlisted read names a game from its id alone.
         games = "1 game is" if len(games_missing) == 1 else f"{len(games_missing)} games are"
         limits.append(
-            f"{games} missing from these splits (no StatsPlus play-by-play): "
-            f"{', '.join(f'game {g}' for g in games_missing)}; say so next to the numbers."
+            f"{games} missing from these splits (no StatsPlus play-by-play): {'; '.join(games_missing)}. "
+            "Say so next to the numbers."
         )
     if status == "unavailable" and ours:
         limits.append("On/off splits are unavailable; say so and do not estimate them.")

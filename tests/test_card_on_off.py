@@ -9,6 +9,7 @@ from copy import deepcopy
 import pytest
 
 from card_js import card_scripts, needs_node, run_js
+from test_injuries_on_off import DET_HOU, on_off_with, ours_missing
 
 pytestmark = [pytest.mark.anyio, needs_node]
 
@@ -237,19 +238,32 @@ async def test_a_statsplus_card_names_its_source_minutes_and_usage(call):
 async def test_a_statsplus_card_lists_the_games_it_is_missing(call):
     result = await call("get_on_off", JOKIC_OFF)
     data = deepcopy(result.structured_content)
-    data.update(source="statsplus", games_missing=["0022500123", "0022500456"])
+    data.update(source="statsplus", games_missing=["DET @ HOU, 2025-11-08", "LAL @ DEN, 2025-11-10"])
 
     html = render(data)
 
     assert (
-        '<p class="warn">2 games are missing from these splits (no StatsPlus play-by-play): game 0022500123, '
-        "game 0022500456.</p>" in html
+        '<p class="warn">2 games are missing from these splits (no StatsPlus play-by-play): DET @ HOU, '
+        "2025-11-08; LAL @ DEN, 2025-11-10.</p>" in html
     )
-    data["games_missing"] = ["0022500123"]
+    data["games_missing"] = ["DET @ HOU, 2025-11-08"]
     assert (
-        '<p class="warn">1 game is missing from these splits (no StatsPlus play-by-play): game 0022500123.</p>'
-        in render(data)
+        '<p class="warn">1 game is missing from these splits (no StatsPlus play-by-play): DET @ HOU, '
+        "2025-11-08.</p>" in render(data)
     )
+
+
+async def test_a_statsplus_card_names_missing_games_by_teams_and_date_never_by_id(call):
+    via = on_off_with(ours_missing(DET_HOU, {"game_id": "0022500789", "game_date": "2025-11-12"}))
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=via)
+
+    html = render(result.structured_content)
+
+    assert (
+        '<p class="warn">2 games are missing from these splits (no StatsPlus play-by-play): DET @ HOU, '
+        "2025-11-08; a game.</p>" in html
+    )
+    assert "00225" not in html
 
 
 async def test_an_unavailable_statsplus_card_blames_no_pbpstats_outage(call):

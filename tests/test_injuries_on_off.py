@@ -952,24 +952,42 @@ async def test_a_statsplus_split_names_its_minutes_and_usage_and_no_pbpstats(cal
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
-async def test_a_statsplus_split_states_each_game_it_is_missing(call):
-    via = on_off_with(ours_missing("0022500123", "0022500456"), compare=ours)
+DET_HOU = {"game_id": "0022500123", "game_date": "2025-11-08", "matchup": "DET @ HOU"}
+LAL_DEN = {"game_id": "0022500456", "game_date": "2025-11-10", "matchup": "LAL @ DEN"}
+
+
+async def test_a_statsplus_split_names_each_missing_game_by_teams_and_date(call):
+    via = on_off_with(ours_missing(DET_HOU, LAL_DEN), compare=ours)
     result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=via)
 
     assert (
-        "Limit: 2 games are missing from these splits (no StatsPlus play-by-play): game 0022500123, game "
-        "0022500456; say so next to the numbers." in lines_of(result)
+        "Limit: 2 games are missing from these splits (no StatsPlus play-by-play): DET @ HOU, 2025-11-08; "
+        "LAL @ DEN, 2025-11-10. Say so next to the numbers." in lines_of(result)
     )
-    assert result.structured_content["games_missing"] == ["0022500123", "0022500456"]
+    assert result.structured_content["games_missing"] == ["DET @ HOU, 2025-11-08", "LAL @ DEN, 2025-11-10"]
+    assert "00225" not in text_of(result)
+    assert "00225" not in json.dumps(result.structured_content)
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
-    one = await call(
-        "get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(ours_missing("0022500123"))
-    )
+    one = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(ours_missing(DET_HOU)))
     assert (
-        "Limit: 1 game is missing from these splits (no StatsPlus play-by-play): game 0022500123; say so next "
-        "to the numbers." in lines_of(one)
+        "Limit: 1 game is missing from these splits (no StatsPlus play-by-play): DET @ HOU, 2025-11-08. Say "
+        "so next to the numbers." in lines_of(one)
     )
+
+
+async def test_a_missing_game_without_its_matchup_or_date_is_a_game_never_its_id(call):
+    no_matchup = {"game_id": "0022500789", "game_date": "2025-11-12"}
+    no_date = {"game_id": "0022500790", "matchup": "BOS @ NYK"}
+    via = on_off_with(ours_missing(DET_HOU, no_matchup, no_date, "0022500791"))
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=via)
+
+    assert (
+        "Limit: 4 games are missing from these splits (no StatsPlus play-by-play): DET @ HOU, 2025-11-08; "
+        "a game; a game; a game. Say so next to the numbers." in lines_of(result)
+    )
+    assert "00225" not in text_of(result)
+    assert "00225" not in json.dumps(result.structured_content)
 
 
 async def test_an_empty_games_missing_adds_no_limit(call):
