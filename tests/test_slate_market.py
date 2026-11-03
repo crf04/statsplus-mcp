@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 
 import httpx
 import pytest
@@ -249,3 +250,56 @@ async def test_a_six_base_market_on_a_full_slate_cuts_each_diet_to_fit_the_resul
         "Isolation 14% (+0.1 SD; CHA ranks 25, +12% vs league); Misc 14% (+0.1 SD; CHA ranks 14, -2% vs league). "
         "Top slice PnR ball handler"
     ) in text
+
+
+def six_publication_slate() -> FixtureTransport:
+    """six_base_slate whose games read six different Publications of every stream (only `publication_id`
+    differs), so the Slate's Matchup reads list 90 entries and one slice per Base still passes the cap."""
+
+    transport = six_base_slate()
+    original = transport.overrides["/games/matchup"]
+
+    def published(request: httpx.Request) -> httpx.Response:
+        body = original(request).json()
+        cohort = int(request.url.params["game_id"][-2:]) % 6
+        for index, read in enumerate(body["provenance"]["generation"]):
+            read["publication_id"] = f"00000000-0000-0000-{index:04d}-{cohort:012d}"
+        return httpx.Response(200, json=body)
+
+    transport.overrides["/games/matchup"] = published
+    return transport
+
+
+async def test_a_slate_too_large_at_one_slice_names_fewer_players_to_fit_the_result_cap(call):
+    result = await call("get_slate", {"date": DATE, "market": "PRA"}, via=six_publication_slate())
+    assert not result.is_error, text_of(result)
+    data = result.structured_content
+    assert len(text_of(result)) + len(json.dumps(data)) < MAX_RESULT_CHARS
+    assert len(data["matchup_generation"]) == 90
+    assert data["diet_slices"] == 1
+    assert (len(data["top"]), len(data["bottom"])) == (8, 8)
+    limit = (
+        "To keep the result within its size limit, each list names only its first 8 players; 2 favourable and "
+        "2 unfavourable players are left out (get_matchup lists every player in one game)."
+    )
+    assert limit in data["limits"]
+    assert limit in text_of(result)
+    assert "Top 8 players by Season PRA Matchup Score" in text_of(result)
+
+
+@needs_node
+async def test_a_trimmed_diet_draws_each_kept_slice_at_its_share_beside_the_rest_of_his_diet(call):
+    html = render_card(
+        "slate",
+        (await call("get_slate", {"date": DATE, "market": "PRA"}, via=six_base_slate())).structured_content,
+    )
+    strip = html.split('<span class="bl">Play</span><div class="seg">', 1)[1].split("</div>", 1)[0]
+    widths = [float(w) for w in re.findall(r'style="flex:([\d.]+)', strip)]
+    # PnR ball handler 37%, Isolation 14%, Misc 14%, then the 35% of his Diet left out.
+    assert widths == [37, 14, 14, 35]
+    assert widths[0] / sum(widths) == 0.37
+    assert (
+        '<span class="rest" style="flex:35" data-tip="Other slices: 35% of his Diet, not listed"><i>other 35%</i></span>'
+        in strip
+    )
+    assert "<span>· his 3 largest slices per Base; blank = the rest of his Diet</span>" in html

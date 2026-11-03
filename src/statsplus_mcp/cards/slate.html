@@ -29,6 +29,8 @@
   .seg > span { display: flex; align-items: center; justify-content: center; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 10px; color: var(--fg); padding: 0; }
   /* No padding or min-width on the segment itself: its width is exactly its share. */
   .seg > span > i { font-style: normal; min-width: 0; padding: 0 3px; overflow: hidden; text-overflow: ellipsis; }
+  /* The share of his Diet a trimmed answer leaves out, drawn so every listed slice keeps its true width. */
+  .seg > span.rest { background: var(--color-background-primary, transparent); color: var(--faint); }
   .seg > span[data-tip] { cursor: default; }
   .seg > span[data-tip]:hover { box-shadow: inset 0 0 0 1.5px var(--fg); }
   /* Hover text for every segment, labelled or not: the host iframe shows no native title tooltip. */
@@ -93,8 +95,15 @@
       const label = share > LABEL_MIN_SHARE ? `<i>${esc(SLICE_SHORT[s.slice] || s.slice.split(" ")[0])} ${esc(s.share)}</i>` : "";
       return `<span style="flex:${share};background:${soft(vs)}" data-tip="${esc(s.slice)}: ${esc(s.share)} of his Diet · ${rank}">${label}</span>`;
     };
+    // A trimmed answer (d.diet_slices) lists only his largest slices: the rest of his Diet is one neutral segment.
+    const rest = (slices) => {
+      const left = +(100 - slices.reduce((sum, s) => sum + num(s.share), 0)).toFixed(1);
+      if (!d.diet_slices || !(left > 0)) return "";
+      const label = left > LABEL_MIN_SHARE ? `<i>other ${left}%</i>` : "";
+      return `<span class="rest" style="flex:${left}" data-tip="Other slices: ${left}% of his Diet, not listed">${label}</span>`;
+    };
     const items = (list) => list.map((t, i) => {
-      const strips = t.bases.filter((b) => b.slices.length).map((b) => `<div class="strip"><span class="bl">${esc(SHORT[b.base] || b.base)}</span><div class="seg">${b.slices.map((s) => seg(s, t.opponent)).join("")}</div></div>`).join("");
+      const strips = t.bases.filter((b) => b.slices.length).map((b) => `<div class="strip"><span class="bl">${esc(SHORT[b.base] || b.base)}</span><div class="seg">${b.slices.map((s) => seg(s, t.opponent)).join("")}${rest(b.slices)}</div></div>`).join("");
       return `<li class="item">
         <span class="rank">${i + 1}</span>
         <div class="who">
@@ -112,7 +121,7 @@
         <div class="brand">CourtAI</div>
       </div>${window.sp.seasonChoice(d)}
       <div class="sub">${esc(d.score_window)} ${esc(d.market)} Matchup Score · each bar is his Diet in that Base</div>
-      <div class="legend"><span>Width = his share · colour = opponent allows</span><span>less</span><span class="grad"></span><span>more than league</span></div>
+      <div class="legend"><span>Width = his share · colour = opponent allows</span><span>less</span><span class="grad"></span><span>more than league</span>${d.diet_slices ? `<span>· his ${d.diet_slices} largest slices per Base; blank = the rest of his Diet</span>` : ""}</div>
       <div class="lists">
         ${section(d.top.length ? `Most favourable · top ${d.top.length}` : "Most favourable · none", d.top)}
         ${section(bottom.length ? `Least favourable · bottom ${bottom.length}` : "Least favourable · none", bottom)}

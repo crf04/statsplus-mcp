@@ -291,7 +291,9 @@ def _size(data: dict[str, Any]) -> int:
 def _fit(data: dict[str, Any]) -> dict[str, Any]:
     """The answer, or, when it would pass the budget, each Base's Diet cut to his largest slices: the most
     per Base that fits, with the number left out stated as a limit. A market with more Bases (PRA's six)
-    lists more slices per player than points' three Bases do."""
+    lists more slices per player than points' three Bases do. When one slice per Base still does not fit
+    (the Matchups read many Publications, so their reads fill the result), each list keeps its first
+    players instead, the same number from each, with the players left out stated as a limit."""
 
     if _size(data) <= BUDGET:
         return data
@@ -312,8 +314,24 @@ def _fit(data: dict[str, Any]) -> dict[str, Any]:
             ],
         }
         if _size(trimmed) <= BUDGET:
+            return trimmed
+    listed = trimmed
+    for count in range(max(len(data["top"]), len(data["bottom"])) - 1, 0, -1):
+        top, bottom = trimmed["top"][:count], trimmed["bottom"][:count]
+        listed = {
+            **trimmed,
+            "top": top,
+            "bottom": bottom,
+            "limits": [
+                *trimmed["limits"],
+                f"To keep the result within its size limit, each list names only its first {count} players; "
+                f"{len(data['top']) - len(top)} favourable and {len(data['bottom']) - len(bottom)} "
+                "unfavourable players are left out (get_matchup lists every player in one game).",
+            ],
+        }
+        if _size(listed) <= BUDGET:
             break
-    return trimmed
+    return listed
 
 
 def _keep_slices(entry: dict[str, Any], keep: int) -> dict[str, Any]:
