@@ -1181,3 +1181,105 @@ async def test_a_null_average_threshold_is_refused_at_the_threshold_before_any_r
     assert result.is_error
     assert "qualifiers.0.season_average.threshold" in text_of(result)
     assert transport.requests == []
+
+
+# --- Last season's Diet decides a thin Base (crf04/statsplus#417) ------------------------------------
+
+FALLBACK_LIMIT = (
+    "Limit: Players fit on their own Diet shares for the Backtest season; where that Diet is thin, the "
+    "2025-26 shares decide, and each such share is labelled."
+)
+OLD_LIMIT = (
+    "Limit: Players fit on their season Diet shares; players whose Diet is thin are left out, as in the Lab."
+)
+
+
+def _diet_seasons_preview(season: str, *diet_seasons: str | None) -> dict:
+    """A Backtest whose players' Corner 3 shares came from these seasons, in fixture order (LeBron, Bane)."""
+    body = _preview(season=season, season_reason="requested", published_season="2026-27", today=None)
+    for player, diet_season in zip(body["players"], diet_seasons, strict=True):
+        player["shares"] = [{**share, "diet_season": diet_season} for share in player["shares"]]
+    return body
+
+
+async def test_a_share_read_from_last_seasons_diet_is_labelled_with_its_season(call):
+    preview = _diet_seasons_preview("2026-27", "2025-26", "2026-27")
+
+    result = await call(
+        "backtest_draft_target", {**NO_DEFENDER, "season": "2026-27"}, via=_transport(preview)
+    )
+
+    lines = text_of(result).splitlines()
+    assert (
+        "  LeBron James (LAL): 2 games vs OKC in 2026-27; Corner 3 42% (league 20%) (2025-26 Diet); "
+        "vs own 2026-27 average: PTS +1.0, PTS/36 +1.1, 3PA +0.5, 3PA/36 +0.5."
+    ) in lines
+    assert (
+        "  Desmond Bane (MEM): 1 game vs OKC in 2026-27; Corner 3 40% (league 20%); "
+        "vs own 2026-27 average: PTS -2.0, PTS/36 -1.1, 3PA +2.4, 3PA/36 +3.4."
+    ) in lines
+    assert lines[-1] == FALLBACK_LIMIT
+    assert OLD_LIMIT not in lines
+    shares = [p["shares"] for p in result.structured_content["players"]]
+    assert shares == [
+        [{"slice": "Corner 3", "share": "42%", "league_average": "20%", "diet_season": "2025-26"}],
+        [{"slice": "Corner 3", "share": "40%", "league_average": "20%"}],
+    ]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_the_qualifiers_league_average_is_the_backtest_seasons_when_a_player_has_it(call):
+    preview = _diet_seasons_preview("2026-27", "2025-26", "2026-27")
+    preview["players"][0]["shares"][0]["league_average_share"] = 0.25
+
+    result = await call(
+        "backtest_draft_target", {**NO_DEFENDER, "season": "2026-27"}, via=_transport(preview)
+    )
+
+    assert result.structured_content["draft"]["qualifiers"][0]["league_share"] == "20%"
+    assert "Corner 3 42% (league 25%) (2025-26 Diet)" in text_of(result)
+
+
+async def test_a_league_average_only_last_seasons_shares_carry_names_that_season(call):
+    preview = _diet_seasons_preview("2026-27", "2025-26", "2025-26")
+
+    result = await call(
+        "backtest_draft_target", {**NO_DEFENDER, "season": "2026-27"}, via=_transport(preview)
+    )
+
+    assert "Shot zones Corner 3 ≥ 40% (league average 20%, 2025-26 Diet)" in text_of(result)
+
+
+@pytest.mark.parametrize(
+    ("season", "diet_seasons", "limit"),
+    [
+        # Every share is this season's: the new rule still applies to a 2026-27 Backtest.
+        ("2026-27", ("2026-27", "2026-27"), FALLBACK_LIMIT),
+        # A 2025-26 Backtest has no earlier season to fall back to.
+        ("2025-26", ("2025-26", "2025-26"), OLD_LIMIT),
+    ],
+)
+async def test_a_share_from_the_backtest_season_reads_unlabelled(call, season, diet_seasons, limit):
+    preview = _diet_seasons_preview(season, *diet_seasons)
+
+    result = await call("backtest_draft_target", {**NO_DEFENDER, "season": season}, via=_transport(preview))
+
+    text = text_of(result)
+    assert "Diet)" not in text
+    assert f"Corner 3 42% (league 20%); vs own {season} average" in text
+    assert text.splitlines()[-1] == limit
+    assert all("diet_season" not in s for p in result.structured_content["players"] for s in p["shares"])
+
+
+@pytest.mark.parametrize("season", ["2025-26", "2026-27"])
+async def test_a_backtest_without_diet_seasons_reads_as_before(call, season):
+    preview = _preview(season=season, season_reason="requested", published_season="2026-27", today=None)
+
+    result = await call("backtest_draft_target", {**NO_DEFENDER, "season": season}, via=_transport(preview))
+
+    text = text_of(result)
+    assert text.splitlines()[-1] == OLD_LIMIT
+    assert "Diet)" not in text
+    assert result.structured_content["players"][0]["shares"] == [
+        {"slice": "Corner 3", "share": "42%", "league_average": "20%"}
+    ]
