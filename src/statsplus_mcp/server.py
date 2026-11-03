@@ -90,6 +90,8 @@ _INSTRUCTIONS = (
     "with query_game_logs. For every posted line in one market across a slate (a board scan: which "
     "players each provider and sportsbook posts, at what line and price, and where sources post different "
     "lines), call get_board once per market and page with its cursor, never get_matchup per player. "
+    "For the Slate's best or worst matchups in a stat category, call get_slate with that `market`, once per "
+    "category, never get_matchup per game. "
     "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
     "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
     "mean. Limits come back as data: say them in the same sentence as the number. "
@@ -586,14 +588,30 @@ def build_server(
         return result
 
     async def get_slate(
-        ctx: Context, date: SlateDateArg = None, season: EvidenceSeason = None
+        ctx: Context,
+        date: SlateDateArg = None,
+        market: Annotated[
+            matchup.Market | None,
+            Field(
+                description="The market to rank, e.g. 'REB' for rebounds or 'TOV' for turnovers. Omit for "
+                "points (PTS). One market per call: call once per market for several."
+            ),
+        ] = None,
+        season: EvidenceSeason = None,
     ) -> CallToolResult:
         call_api = api_per_call()
         read = defaults(cache.resolve_date(None), call_api)
+        ranked = market or slate.MARKET
 
         async def work() -> ToolOutput:
             return await slate.run(
-                await call_api(), date, sheet_filters=sheet_filters, season=season, defaults=read
+                await call_api(),
+                date,
+                cache=cache,
+                sheet_filters=sheet_filters,
+                market=ranked,
+                season=season,
+                defaults=read,
             )
 
         async def key() -> CacheKey:
@@ -603,14 +621,14 @@ def build_server(
             # default season (crf04/statsplus#348).
             seasons = (season, await read.for_date(date))
             if date:
-                return ("get_slate", cache.resolve_date(date), *seasons)
-            return ("get_slate", cache.resolve_date(date), *seasons, NEXT_GAME_DAY)
+                return ("get_slate", cache.resolve_date(date), ranked, *seasons)
+            return ("get_slate", cache.resolve_date(date), ranked, *seasons, NEXT_GAME_DAY)
 
         return await call(
             ctx,
             date,
             tool="get_slate",
-            arguments={"date": date, "season": season},
+            arguments={"date": date, "market": market, "season": season},
             cache_key=key,
             work=work,
         )
