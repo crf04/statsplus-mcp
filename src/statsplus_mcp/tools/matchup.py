@@ -586,6 +586,9 @@ def _player_output(
             "drivers": _drivers(row, opponent, market, season_window, season, sheet_filters),
             "bases": _market_bases(row, opponent, market, season_window, bases, seasons),
         }
+        weighting = own_event_weighting("play_types", market)
+        if weighting and entry["components"].get(BASE_LABELS["play_types"]):
+            entry["no_driver"] = {"base": BASE_LABELS["play_types"], "reason": weighting}
         missing = season_window.get("missing_inputs") or []
         if missing:
             entry["missing_inputs"] = [_missing_words(m) for m in missing]
@@ -757,7 +760,11 @@ def _drivers(
         return []
     positive = season["value"] >= 0 if season else max(v for _, v in cells) >= -min(v for _, v in cells)
     cells.sort(key=lambda c: -c[1] if positive else c[1])
-    chosen = [cells[0]] + [c for c in cells[1:2] if (c[1] > 0) == positive and c[1] != 0]
+    pulls = [c for c in cells if (c[1] > 0) == positive and c[1] != 0]
+    chosen = [cells[0]] + [c for c in cells[1:2] if c in pulls]
+    if any(own_event_weighting(base, market) for base, _ in cells):
+        # That component names no row (`driver_for`) and may be what pulls: name another only when it pulls too.
+        chosen = [c for c in chosen if c in pulls]
     drivers = []
     for base, _ in chosen:
         found = driver_for(player, opponent, base, market)
@@ -884,8 +891,6 @@ def _driver_text(d: dict[str, Any], opponent: str | None) -> str:
     text += (
         f", {d['diet_share']} of his {d['base']} Diet" if d["diet_share"] else ", no Diet share for this Base"
     )
-    if d.get("weighting"):
-        text += f" ({d['weighting']})"
     return f"{text}; {chain_text(d)}"
 
 
@@ -948,6 +953,8 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
         line += f". By Base: {', '.join(parts)}"
         if m.get("missing_inputs"):
             line += f". Missing inputs: {', '.join(m['missing_inputs'])}"
+        if m.get("no_driver"):
+            line += f". {m['no_driver']['base']} names no driver row: {m['no_driver']['reason']}"
         lines.append(line + ".")
         # One line per driver, so each driver's filter wording and reason stay with that driver.
         lines += [f"  {m['market']} {_driver_text(drv, p['opponent'])}." for drv in m["drivers"]]

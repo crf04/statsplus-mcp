@@ -155,9 +155,6 @@ class Driver:
     share: float | None
     diet_thin: bool | None = None  # only the Rebound types Diet carries a thin flag in the tool's output
     his_mix: bool = False  # a shot-type slice read from his own mix of 2s and 3s, with no opponent rank
-    weighting: str | None = (
-        None  # `own_event_weighting`: the score weights slices by more than his Diet share
-    )
 
     @property
     def slice_key(self) -> str:
@@ -182,7 +179,6 @@ class Driver:
             "opponent_rank": matchup_rank(self.season.get("rank")),
             "vs_league": vs_league_text(self.season.get("percent_vs_league_average")),
             "diet_share": share_text(self.share),
-            **({"weighting": self.weighting} if self.weighting else {}),
             **thin,
             **chain_filter(self.base, self.row_key, sheet_filters=sheet_filters),
         }
@@ -231,7 +227,7 @@ def _mix_chain(base: str, row_key: str, sheet_filters: bool) -> dict[str, Any]:
 
 
 # Markets whose Play types component weights each play type by his own events there (crf04/statsplus#416).
-# The backend keeps that split server-side, so his Diet shares, which count possessions, stand in for it.
+# The backend keeps that split server-side, so no row can be named as the component's driver.
 OWN_EVENT_MARKETS = {
     "TOV": "turnovers",
     "FTA": "free-throw trips",
@@ -308,8 +304,11 @@ def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, mark
     that Base (Traditional has no Diet, so its single matching row); within a
     slice, `pick_slice_row`'s row: the market's own points row when there is one, else
     the row that bears on the market and sits furthest from league average. Pure selection over backend values.
+    None for a component weighted by his own events (`own_event_weighting`): no row of his Diet stands for it.
     """
 
+    if own_event_weighting(base, market):
+        return None
     mix = shot_mix(player, market) if base == "shot_types" else None
     if mix is not None:
         # A slice the backend scored on his mix competes by Diet share with a slice read from its Points row.
@@ -338,7 +337,7 @@ def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, mark
         share = shares[top_slice]
     row = pick_slice_row(rows, market)
     thin = (player.get("diet_thin") or {}).get(base) if base == "rebound_types" else None
-    return Driver(base, row["key"], row["season"], share, thin, weighting=own_event_weighting(base, market))
+    return Driver(base, row["key"], row["season"], share, thin)
 
 
 def diet_order(player: dict[str, Any], base: str) -> list[str]:
