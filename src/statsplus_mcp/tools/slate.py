@@ -1,5 +1,5 @@
-"""get_slate: the Slate's games and its most and least favourable players by Season points Matchup Score,
-each with his Diet."""
+"""get_slate: the Slate's games and its most and least favourable players by one market's Season Matchup
+Score (points unless named), each with his Diet."""
 
 from __future__ import annotations
 
@@ -9,10 +9,12 @@ from typing import Any, Literal
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.fan_out import all_or_first_failure
+from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.provenance import block_of, least_fresh, merged, raw_block, read_identity
 from statsplus_mcp.resolve import game_label
 from statsplus_mcp.results import ToolOutput, limit_lines
 from statsplus_mcp.tools.matchup_reading import (
+    POINTS_MARKETS,
     answer_season,
     diet_slices,
     driver_for,
@@ -35,14 +37,16 @@ from statsplus_mcp.vocabulary import (
 )
 
 _DESCRIPTION = (
-    "List a Slate's games, its top 10 players by Season points (PTS) Matchup Score (the Blend, favourable "
-    "only; positive = more of the stat = favourable, e.g. '+9% vs league (favourable)') and its bottom 10 "
-    "(unfavourable only, least favourable first; name players from it only when the user asks about "
-    "unfavourable matchups); other markets are not ranked here (use get_matchup). Each "
-    "listed player appears once, with his game, home or away, season scoring "
-    "(PPG) and, for each Base (Shot types, Shot zones, Play types), its component score, every slice of his "
-    "Diet in that Base, largest share first, with the opponent's rank on a 1-30 scale where 30 = allows the "
-    "most and its % vs league for that slice's points row, then the Base's top slice with the opponent's "
+    "List a Slate's games, its top 10 players by one market's Season Matchup Score (`market`, points (PTS) "
+    "when omitted; the Blend, or the one component of a single-Base market such as TOV, STL, BLK or STKS; "
+    "favourable only; positive = more of the stat = favourable, for TOV more turnovers, e.g. '+9% vs league "
+    "(favourable)') and its bottom 10 (unfavourable only, least favourable first; name players from it only "
+    "when the user asks about unfavourable matchups). For several markets, call once per market. Each "
+    "listed player appears once, with his game, home or away, season scoring (PPG, points only) and, for "
+    "each Base the market has a component in (for points: Shot types, Shot zones, Play types), its component "
+    "score, every slice of his Diet in that Base, largest share first, with the opponent's rank on a 1-30 "
+    "scale where 30 = allows the most and its % vs league for that slice's row, then the Base's top slice "
+    "(Traditional, which has no Diet: its one row) with the opponent's "
     "metric and rank, and {chain} A low-confidence score is excluded and counted. `date` is the Slate date "
     "(YYYY-MM-DD, US Eastern); omit it for today, or, when today has no games, the next game day (the answer names the date and says so; the last game day when no next one is scheduled). Each game also carries its injury counts: how many players "
     "the official NBA injury report lists as Out, Doubtful, Questionable, Probable and Available, or that no "
@@ -71,10 +75,8 @@ READING = (
 )
 TOP_PLAYERS = 10
 BOTTOM_PLAYERS = 10
-# The Slate ranks points only for now; every other market is read per player through get_matchup.
+# The market ranked when none is named.
 MARKET = "PTS"
-# The Bases a player's Diet strips cover; Assist locations and Traditional have no PTS component.
-STRIP_BASES = tuple((key, label) for key, label in BASES if key in ("shot_types", "shot_zones", "play_types"))
 MAX_CONCURRENCY = 6
 SHEET_LIMIT = "Each driver's row ranks game logs on exactly the Matchup row's Season metric."
 SLICE_MIX_LIMIT = (
@@ -90,9 +92,10 @@ NEAREST_LIMIT = (
 
 
 async def _fetch_matchups(
-    api: StatsPlusAPI, games: list[dict[str, Any]], season: str | None
+    api: StatsPlusAPI, cache: SharedCache, games: list[dict[str, Any]], season: str | None, date: str | None
 ) -> list[dict[str, Any] | APIError]:
-    """Every game's Matchup in parallel. A game whose Matchup fails with an /api error becomes that error
+    """Every game's Matchup in parallel, read through the shared cache so each market's Slate and
+    get_matchup read one payload per game. A game whose Matchup fails with an /api error becomes that error
     (reported as a limit), unless the backend refused the account (rate_limited, waitlisted), which like
     any other failure cancels the sibling requests and is raised as itself."""
 
@@ -101,7 +104,7 @@ async def _fetch_matchups(
     async def fetch(game: dict[str, Any]) -> dict[str, Any] | APIError:
         async with semaphore:
             try:
-                return await api.matchup(str(game["game_id"]), season)
+                return await cache.matchup(api, str(game["game_id"]), season, date=date)
             except APIError as error:
                 if error.refuses_the_account:
                     raise
@@ -114,7 +117,9 @@ async def run(
     api: StatsPlusAPI,
     date: str | None,
     *,
+    cache: SharedCache,
     sheet_filters: bool = False,
+    market: str = MARKET,
     season: str | None = None,
     defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> ToolOutput:
@@ -132,7 +137,7 @@ async def run(
             slate = await api.slate(slate_date, season=moved)
     season = season or default_season
     games = slate.get("games") or []
-    matchups = await _fetch_matchups(api, games, season)
+    matchups = await _fetch_matchups(api, cache, games, season, date)
 
     limits: list[str] = []
     players: list[dict[str, Any]] = []
@@ -153,7 +158,7 @@ async def run(
                 limits.append(limit)
         home = ((game.get("home_team") or {}).get("tricode")) or None
         for player in matchup.get("players") or []:
-            window = season_window(player, MARKET)
+            window = season_window(player, market)
             score = season_score(window)
             if score is None:
                 continue
@@ -161,7 +166,9 @@ async def run(
                 excluded_thin += 1
                 continue
             opponent = opponent_of(matchup, player.get("tricode"))
-            players.append(_player(player, opponent, label, home, window, score, sheet_filters=sheet_filters))
+            players.append(
+                _player(player, opponent, label, home, market, window, score, sheet_filters=sheet_filters)
+            )
 
     players.sort(key=lambda e: (-e["score"]["value"], e["player"] or ""))
     top = [e for e in players if e["score"]["value"] > 0][:TOP_PLAYERS]
@@ -173,12 +180,17 @@ async def run(
     if any("injury_counts" in g for g in games):
         limits += _injury_limits(games)
     limits += [
-        f"Top {TOP_PLAYERS} players by favourable and bottom {BOTTOM_PLAYERS} by unfavourable Season points "
-        "(PTS) Matchup Score; a score of exactly 0 is in neither; other markets are not ranked on the Slate "
-        "(use get_matchup).",
+        f"Top {TOP_PLAYERS} players by favourable and bottom {BOTTOM_PLAYERS} by unfavourable Season "
+        f"{_market_words(market)} Matchup Score; a score of exactly 0 is in neither; each other market is "
+        "ranked by its own get_slate call (`market`).",
         "A low-confidence score is excluded from the ranking.",
-        "Each slice's opponent rank and % vs league come from its points row (without one, scored rows over "
-        "possessions, then the furthest from league average); a slice with no such row has none."
+        (
+            "Each slice's opponent rank and % vs league come from its points row (without one, scored rows "
+            "over possessions, then the furthest from league average); a slice with no such row has none."
+            if market in POINTS_MARKETS
+            else f"Each slice's opponent rank and % vs league come from its {market} rows: scored rows over "
+            "possessions, then the furthest from league average; a slice with no such row has none."
+        )
         + (SLICE_MIX_LIMIT if _his_mix(top + bottom) else ""),
         SHEET_LIMIT if sheet_filters else NEAREST_LIMIT,
     ]
@@ -186,6 +198,7 @@ async def run(
     generation, game_reads = _matchup_reads(blocks)
     data = {
         "date": slate_date,
+        "market": market,
         "score_window": "Season",
         "ranking": "player",
         "rank_scale": RANK_SCALE,
@@ -227,40 +240,47 @@ def _player(
     opponent: dict[str, Any] | None,
     game: str,
     home_tricode: str | None,
+    market: str,
     window: dict[str, Any],
     score: dict[str, Any],
     *,
     sheet_filters: bool,
 ) -> dict[str, Any]:
-    """One ranked player: his Season PTS Matchup Score and, per Base, his whole Diet against the opponent."""
+    """One ranked player: his Season Matchup Score in the market and, per Base it has a component in, his
+    whole Diet against the opponent."""
 
     bases = []
-    for key, label in STRIP_BASES:
+    for key, label in BASES:
         cell = (window.get("components") or {}).get(key)
         if not cell or cell.get("value") is None:
             continue
         value = float(cell["value"])
-        driver = driver_for(player, opponent, key, MARKET) if opponent else None
+        driver = driver_for(player, opponent, key, market) if opponent else None
         driver_data = driver.as_dict(sheet_filters=sheet_filters) if driver else None
         bases.append(
             {
                 "base": label,
                 "component": {"value": value, "label": score_label(value), "thin": bool(cell.get("thin"))},
-                "slices": diet_slices(player, opponent, key, MARKET),
+                "slices": diet_slices(player, opponent, key, market),
                 "driver": _driver(driver_data),
             }
         )
-    scoring = player.get("season_scoring")
-    return {
+    entry: dict[str, Any] = {
         "player": player.get("name"),
         "team": player.get("tricode"),
         "opponent": opponent.get("tricode") if opponent else None,
         "game": game,
         "home": player.get("tricode") == home_tricode,
-        "season_scoring": None if scoring is None else round(float(scoring), 1),
-        "score": {"value": score["value"], "label": score["label"]},
-        "bases": bases,
     }
+    # His season points per game: context for the points market only.
+    if market == "PTS":
+        scoring = player.get("season_scoring")
+        entry["season_scoring"] = None if scoring is None else round(float(scoring), 1)
+    return {**entry, "score": {"value": score["value"], "label": score["label"]}, "bases": bases}
+
+
+def _market_words(market: str) -> str:
+    return "points (PTS)" if market == "PTS" else market
 
 
 def _injury_limits(games: list[dict[str, Any]]) -> list[str]:
@@ -363,7 +383,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         lines.append(d["season_note"])
     if d["top"]:
         lines.append(
-            f"Top {len(d['top'])} players by {d['score_window']} points (PTS) Matchup Score, favourable only "
+            f"Top {len(d['top'])} players by {d['score_window']} {_market_words(d['market'])} Matchup Score, favourable only "
             f"({d['excluded_thin']} low-confidence score(s) excluded). Each Base lists his whole Diet, largest share "
             "first, with the opponent's rank and % vs league for the slice:"
         )
@@ -372,7 +392,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
     lines += _player_lines(d["top"])
     if d["bottom"]:
         lines.append(
-            f"Bottom {len(d['bottom'])} players by {d['score_window']} points (PTS) Matchup Score, unfavourable "
+            f"Bottom {len(d['bottom'])} players by {d['score_window']} {_market_words(d['market'])} Matchup Score, unfavourable "
             "only, least favourable first, with the same per-Base Diet:"
         )
     else:
@@ -393,7 +413,7 @@ def _injury_text(game: dict[str, Any]) -> str:
 def _player_lines(entries: list[dict[str, Any]]) -> list[str]:
     lines = []
     for i, t in enumerate(entries, 1):
-        ppg = "" if t["season_scoring"] is None else f", {t['season_scoring']:.1f} PPG"
+        ppg = "" if t.get("season_scoring") is None else f", {t['season_scoring']:.1f} PPG"
         lines.append(
             f"{i}. {t['player']} ({t['team']} {'home vs' if t['home'] else 'away at'} {t['opponent']}, "
             f"{t['game']}{ppg}): {t['score']['label']}."
@@ -406,9 +426,15 @@ def _player_lines(entries: list[dict[str, Any]]) -> list[str]:
 def _base_line(b: dict[str, Any], opponent: str | None) -> str:
     c = b["component"]
     line = f"   {b['base']} {c['label']}{' (low confidence)' if c['thin'] else ''}: "
+    drv = b["driver"]
+    if b["base"] == "Traditional" and drv:
+        # Traditional has no Diet: its one row for the market is the whole read.
+        return (
+            line + f"{drv['slice']}, {opponent} ranks {drv['opponent_rank']} in {drv['metric']} "
+            f"({drv['vs_league']} vs league); {chain_text(drv)}."
+        )
     slices = [_slice_text(s, opponent) for s in b["slices"]]
     line += "; ".join(slices) if slices else "no Diet reported"
-    drv = b["driver"]
     if drv:
         facts = []
         if drv.get("diet_share"):

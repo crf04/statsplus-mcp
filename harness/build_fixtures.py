@@ -117,7 +117,7 @@ def _coherent_matchups(scenario: str) -> dict[str, Any]:
 async def build() -> None:
     api = make_api(FixtureTransport())
 
-    _write("slate.json", await slate.run(api, DATE, sheet_filters=False))
+    _write("slate.json", await slate.run(api, DATE, cache=SharedCache(), sheet_filters=False))
     # crf04/statsplus#233: the rotation card's overtime game, which the stdio smoke run (DET @ CHA) is not.
     _write("rotation-player.json", await rotation.run(api, "Ausar Thompson", None, 5, None))
     _write(
@@ -205,7 +205,8 @@ async def build() -> None:
     for scenario in ("fresh", "stale", "unavailable"):
         with_block = make_api(FixtureTransport(_coherent_matchups(scenario), provenance=scenario))
         _write_as_served(
-            f"slate-as-of-{scenario}.json", await slate.run(with_block, DATE, sheet_filters=False)
+            f"slate-as-of-{scenario}.json",
+            await slate.run(with_block, DATE, cache=SharedCache(), sheet_filters=False),
         )
         _write_as_served(
             f"matchup-as-of-{scenario}.json",
@@ -231,14 +232,16 @@ async def build() -> None:
 
     # A full 15-game Slate (crf04/statsplus#107 round 2): it must fit the result cap.
     _write_as_served(
-        "slate-as-of-full.json", await slate.run(make_api(full_slate()), DATE, sheet_filters=False)
+        "slate-as-of-full.json",
+        await slate.run(make_api(full_slate()), DATE, cache=SharedCache(), sheet_filters=False),
     )
 
     # 2026-27 chosen by name (crf04/statsplus#330): the Slate and Matchup cards say so under the title,
     # with each trailing input's season and team games.
     chosen = make_api(selection_api())
     _write_as_served(
-        "slate-selected-season.json", await slate.run(chosen, DATE, sheet_filters=False, season="2026-27")
+        "slate-selected-season.json",
+        await slate.run(chosen, DATE, cache=SharedCache(), sheet_filters=False, season="2026-27"),
     )
     _write_as_served(
         "matchup-selected-season.json",

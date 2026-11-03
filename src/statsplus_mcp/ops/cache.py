@@ -21,7 +21,8 @@ every client, as `server.py`'s dispatch (limits -> cache -> run -> log) requires
 that stored block and never claims fresher data than the entry used.
 
 Below the answers sit get_matchup's backend reads (crf04/statsplus-mcp#168): the Slate, a game's
-`/games/matchup` payload, and the `/players` list. The backend builds each from the date, game and
+`/games/matchup` payload (get_slate reads it here too, so each market's Slate shares it,
+crf04/statsplus#412), and the `/players` list. The backend builds each from the date, game and
 season alone, never from the caller, so every player, market and caller asking within an answer's TTL
 reads the one payload, and concurrent calls share one read. A payload the backend refuses a waitlisted
 caller is gated like an answer: a caller who did not read it is served it only once the access memo

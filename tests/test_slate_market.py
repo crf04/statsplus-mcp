@@ -1,0 +1,174 @@
+"""get_slate ranks one named market (crf04/statsplus#412): its Season Matchup Score, the Bases it has a
+component in, and the per-game Matchups read once across markets."""
+
+from __future__ import annotations
+
+import pytest
+
+from card_js import needs_node, render_card
+from fixture_api import FixtureTransport, load
+from parity import missing_from_text
+from statsplus_mcp.ops.cache import SharedCache
+
+pytestmark = pytest.mark.anyio
+
+DATE = "2026-04-10"
+
+
+def text_of(result) -> str:
+    return result.content[0].text
+
+
+async def test_a_named_pts_market_answers_exactly_as_an_omitted_one(call):
+    omitted = await call("get_slate", {"date": DATE})
+    named = await call("get_slate", {"date": DATE, "market": "PTS"})
+    assert named.structured_content == omitted.structured_content
+    assert text_of(named) == text_of(omitted)
+    assert omitted.structured_content["market"] == "PTS"
+
+
+async def test_reb_ranks_by_the_season_reb_score_with_its_components_and_diet(call):
+    matchup = load("matchup-rebound-types-0022501151.json")
+    cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
+    cade["scores"]["REB"]["season"]["components"]["rebound_types"] = {"value": -0.03, "thin": False}
+    transport = FixtureTransport()
+    transport.matchups["0022501151"] = matchup
+    result = await call("get_slate", {"date": DATE, "market": "REB"}, via=transport)
+    data = result.structured_content
+    assert data["market"] == "REB"
+    # Ron Holland II's +11% is thin: counted, never listed.
+    assert [(e["player"], e["score"]["value"]) for e in data["top"]] == [
+        ("Jalen Duren", 0.09),
+        ("Miles Bridges", 0.02),
+        ("Jaylen Brown", 0.01),
+    ]
+    assert data["excluded_thin"] == 1
+    assert [(e["player"], e["score"]["value"]) for e in data["bottom"]] == [("Cade Cunningham", -0.05)]
+    # No points context outside the points market.
+    assert all("season_scoring" not in e for e in data["top"] + data["bottom"])
+    assert data["bottom"][0]["bases"] == [
+        {
+            "base": "Traditional",
+            "component": {"value": -0.05, "label": "-5% vs league (unfavourable)", "thin": False},
+            "slices": [],
+            "driver": {
+                "slice": "Rebounds",
+                "metric": "rebounds allowed per 48",
+                "opponent_rank": 9,
+                "vs_league": "-8%",
+                "diet_share": None,
+                "filter": "Traditional: Rebounds allowed",
+                "filter_match": "exact",
+            },
+        },
+        {
+            "base": "Rebound types",
+            "component": {"value": -0.03, "label": "-3% vs league (unfavourable)", "thin": False},
+            "slices": [
+                {
+                    "slice": "DREB off 3PT misses",
+                    "share": "38%",
+                    "sd": "+0.8 SD",
+                    "opponent_rank": 27,
+                    "vs_league": "+5%",
+                },
+                {
+                    "slice": "DREB off 2PT misses",
+                    "share": "34%",
+                    "sd": "-0.9 SD",
+                    "opponent_rank": 7,
+                    "vs_league": "-11%",
+                },
+                {
+                    "slice": "OREB off 2PT misses",
+                    "share": "10%",
+                    "sd": "+0.2 SD",
+                    "opponent_rank": 6,
+                    "vs_league": "-20%",
+                },
+                {
+                    "slice": "OREB off 3PT misses",
+                    "share": "8%",
+                    "sd": "+0.6 SD",
+                    "opponent_rank": 10,
+                    "vs_league": "-11%",
+                },
+                {
+                    "slice": "DREB off FT misses",
+                    "share": "6%",
+                    "sd": "-0.2 SD",
+                    "opponent_rank": 13,
+                    "vs_league": "-4%",
+                },
+                {
+                    "slice": "OREB off FT misses",
+                    "share": "4%",
+                    "sd": "+0.2 SD",
+                    "opponent_rank": 4,
+                    "vs_league": "-28%",
+                },
+            ],
+            "driver": {
+                "slice": "DREB off 3PT misses",
+                "metric": "defensive rebounds off three-point misses allowed per 48",
+                "opponent_rank": 27,
+                "vs_league": "+5%",
+                "diet_share": "38%",
+                "filter": "Traditional: Rebounds allowed",
+                "filter_match": "nearest",
+                "nearest_reason": "Rebounds allowed filter ranks rebounds allowed per 48; the Matchup ranked "
+                "defensive rebounds off three-point misses allowed per 48",
+            },
+        },
+    ]
+    text = text_of(result)
+    assert (
+        "Top 3 players by Season REB Matchup Score, favourable only (1 low-confidence score(s) excluded)."
+        in text
+    )
+    assert "1. Jalen Duren (DET away at CHA, DET @ CHA): +9% vs league (favourable)." in text
+    assert (
+        "   Traditional +9% vs league (favourable): Rebounds, CHA ranks 9 in rebounds allowed per 48 "
+        "(-8% vs league); exact filter: Traditional: Rebounds allowed (ranks the same Season metric)."
+    ) in text
+    assert "PPG" not in text and "points (PTS)" not in text
+    assert missing_from_text(data, text) == []
+
+
+async def test_a_one_base_defensive_market_ranks_by_its_single_component(call):
+    result = await call("get_slate", {"date": DATE, "market": "TOV"})
+    data = result.structured_content
+    # TOV has no Blend: Cade's one Traditional component is his score, and more turnovers is favourable.
+    assert [(e["player"], e["score"]) for e in data["top"]] == [
+        ("Cade Cunningham", {"value": 0.04, "label": "+4% vs league (favourable)"})
+    ]
+    assert data["bottom"] == []
+    assert [(b["base"], b["component"]["value"]) for b in data["top"][0]["bases"]] == [("Traditional", 0.04)]
+    assert data["top"][0]["bases"][0]["driver"]["metric"] == "turnovers forced per 48"
+    text = text_of(result)
+    assert (
+        "Top 1 players by Season TOV Matchup Score, favourable only (0 low-confidence score(s) excluded)."
+        in text
+    )
+    assert "No unfavourable Matchup Scores." in text
+    assert missing_from_text(data, text) == []
+
+
+async def test_two_markets_on_one_date_read_each_games_matchup_once(call, transport):
+    cache = SharedCache()
+    reb = (await call("get_slate", {"date": DATE, "market": "REB"}, cache=cache)).structured_content
+    ast = (await call("get_slate", {"date": DATE, "market": "AST"}, cache=cache)).structured_content
+    # Each market is its own answer, built from the one read of each game.
+    assert [e["player"] for e in reb["top"]] == ["Jalen Duren", "Miles Bridges", "Jaylen Brown"]
+    assert [e["player"] for e in ast["top"]] == ["Cade Cunningham", "Jordan Poole", "LaMelo Ball"]
+    game_ids = [r.url.params["game_id"] for r in transport.requests if r.url.path == "/api/games/matchup"]
+    assert sorted(game_ids) == ["0022501151", "0022501152"]
+
+
+@needs_node
+async def test_the_card_titles_the_ranked_market(call):
+    html = render_card("slate", (await call("get_slate", {"date": DATE, "market": "REB"})).structured_content)
+    assert '<div class="sub">Season REB Matchup Score · each bar is his Diet in that Base</div>' in html
+    assert "ppg" not in html
+    # Traditional has no Diet, so it draws no strip.
+    assert '<div class="strip">' not in html

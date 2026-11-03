@@ -6,7 +6,7 @@
 <title>CourtAI Slate card</title>
 <style>
 /*SHARED_CSS*/
-  /* Two leaderboards of players by Season PTS Matchup Score: most and least favourable. Each Base is one strip of his
+  /* Two leaderboards of players by one market's Season Matchup Score: most and least favourable. Each Base is one strip of his
      Diet: segment width = his share, colour = what the opponent allows in that slice. */
   .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; font-size: 11px; color: var(--faint); }
   .legend .grad { width: 90px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, rgba(var(--down-rgb), 0.7), var(--tint), rgba(var(--up-rgb), 0.75)); }
@@ -93,7 +93,7 @@
       return `<span style="flex:${share};background:${soft(vs)}" data-tip="${esc(s.slice)}: ${esc(s.share)} of his Diet · ${rank}">${label}</span>`;
     };
     const items = (list) => list.map((t, i) => {
-      const strips = t.bases.map((b) => `<div class="strip"><span class="bl">${esc(SHORT[b.base] || b.base)}</span><div class="seg">${b.slices.map((s) => seg(s, t.opponent)).join("")}</div></div>`).join("");
+      const strips = t.bases.filter((b) => b.slices.length).map((b) => `<div class="strip"><span class="bl">${esc(SHORT[b.base] || b.base)}</span><div class="seg">${b.slices.map((s) => seg(s, t.opponent)).join("")}</div></div>`).join("");
       return `<li class="item">
         <span class="rank">${i + 1}</span>
         <div class="who">
@@ -110,7 +110,7 @@
         <div class="title">${esc(day(d.date))} Slate <span class="sub">${d.game_count} games</span></div>
         <div class="brand">CourtAI</div>
       </div>${window.sp.seasonChoice(d)}
-      <div class="sub">${esc(d.score_window)} PTS Matchup Score · each bar is his Diet in that Base</div>
+      <div class="sub">${esc(d.score_window)} ${esc(d.market)} Matchup Score · each bar is his Diet in that Base</div>
       <div class="legend"><span>Width = his share · colour = opponent allows</span><span>less</span><span class="grad"></span><span>more than league</span></div>
       <div class="lists">
         ${section(d.top.length ? `Most favourable · top ${d.top.length}` : "Most favourable · none", d.top)}
