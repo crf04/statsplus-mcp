@@ -43,8 +43,10 @@ DESCRIPTION = (
     "or `assist_locations`, a threshold 0-1 on a slice; slice keys and labels are in statsplus://vocabulary), "
     "a Position (`position` with `groups`, a non-empty subset of Guard, Wing and Big, mapped from the "
     "player's NBA.com listed position; at most one per Target), or a season average (`season_average` with a "
-    "`stat` column, raw or /36, a comparator and a threshold of 0 or more, read from the same season as his "
-    "Diet shares). Returns the season the Backtest covers, "
+    "`stat` column, raw or /36, a comparator and a threshold of 0 or more, read from the Backtest season). "
+    "Each player fits on his own Diet shares for the Backtest season; where that Diet is thin for a "
+    "Qualifier's Base, a 2026-27 Backtest judges it on his 2025-26 shares, and the answer labels each such "
+    "share with its season. Returns the season the Backtest covers, "
     "every player who faced the opponent that season and meets every Qualifier (each with his Position; "
     "players NBA.com lists no Position for never fit a Position Qualifier and are counted as a limit), "
     "his games against it and his mean difference from his own season average in each stat column, the "
@@ -439,7 +441,7 @@ def _data(
                 **({"position": player["position"]} if "position" in player else {}),
                 "games": len(player.get("games") or []),
                 "shares": [
-                    share_display(s) for s in player.get("shares") or [] if s.get("slice_key") is not None
+                    _share(s, season) for s in player.get("shares") or [] if s.get("slice_key") is not None
                 ],
                 "vs_own_average": [
                     {"column": c, "mean_difference": record.signed(aggregates[c])} for c in shown
@@ -455,7 +457,9 @@ def _data(
     today = body.get("today")
     summary_body = body.get("summary") or {}
     without_position = summary_body.get("players_without_position")
-    limits = _limits(season, opponent, kept_played, players, without_position)
+    limits = _limits(
+        season, opponent, kept_played, players, without_position, _fallback_season(season, raw_players)
+    )
     basis, no_today = _season_words(season, body.get("season_reason"), body.get("published_season"), opponent)
     data: dict[str, Any] = {
         "season": season,
@@ -464,7 +468,7 @@ def _data(
             "title": target.get("title"),
             "opponent": opponent,
             "qualifiers": [
-                {**qualifier_display(q), "league_share": league_share(q, raw_players)}
+                {**qualifier_display(q), "league_share": league_share(q, raw_players, season)}
                 for q in target.get("qualifiers") or []
             ],
             "conditions": _condition_words(target.get("conditions"), defender_name, opponent),
@@ -487,16 +491,44 @@ def _data(
     return data
 
 
-def league_share(qualifier: dict[str, Any], players: list[dict[str, Any]]) -> str | None:
-    """The league average share of a Qualifier's slice, from the first Backtest player carrying it."""
+def _share(share: dict[str, Any], season: str | None) -> dict[str, Any]:
+    """A player's share, carrying `diet_season` only when it was read from another season's Diet."""
+
+    shown = share_display(share)
+    if share.get("diet_season") not in (None, season):
+        shown["diet_season"] = share["diet_season"]
+    return shown
+
+
+def _fallback_season(season: str | None, players: list[dict[str, Any]]) -> str | None:
+    """The season a thin Diet falls back to (crf04/statsplus#417): the one before the Backtest season,
+    once the backend says which season each share came from. None keeps the earlier wording."""
+
+    if season not in SEASONS[1:]:
+        return None
+    if not any("diet_season" in share for player in players for share in player.get("shares") or []):
+        return None
+    return SEASONS[SEASONS.index(season) - 1]
+
+
+def league_share(qualifier: dict[str, Any], players: list[dict[str, Any]], season: str | None) -> str | None:
+    """The league average share of a Qualifier's slice, from the first Backtest player carrying it for the
+    Backtest season, else from a fallback season's share, named."""
 
     if "slice_key" not in qualifier:
         return None  # a Position or Average Qualifier has no slice, so no league share
-    for player in players:
-        for share in player.get("shares") or []:
-            same = (share.get("base"), share.get("slice_key")) == (qualifier["base"], qualifier["slice_key"])
-            if same and share.get("league_average_share") is not None:
-                return threshold_text(share["league_average_share"])
+    carried = [
+        share
+        for player in players
+        for share in player.get("shares") or []
+        if (share.get("base"), share.get("slice_key")) == (qualifier["base"], qualifier["slice_key"])
+        and share.get("league_average_share") is not None
+    ]
+    for share in carried:
+        if share.get("diet_season") in (None, season):
+            return threshold_text(share["league_average_share"])
+    if carried:
+        return f"{threshold_text(carried[0]['league_average_share'])}, {carried[0]['diet_season']} Diet"
     return None
 
 
@@ -517,6 +549,7 @@ def _limits(
     considered: dict[str, Any],
     players: list[dict[str, Any]],
     without_position: int | None = None,
+    fallback_season: str | None = None,
 ) -> list[str]:
     limits = []
     played = considered.get("played")
@@ -538,9 +571,15 @@ def _limits(
         )
     if without_position is not None:
         limits.append(f"{no_position_text(without_position)}.")
-    limits.append(
-        "Players fit on their season Diet shares; players whose Diet is thin are left out, as in the Lab."
-    )
+    if fallback_season:
+        limits.append(
+            "Players fit on their own Diet shares for the Backtest season; where that Diet is thin, the "
+            f"{fallback_season} shares decide, and each such share is labelled."
+        )
+    else:
+        limits.append(
+            "Players fit on their season Diet shares; players whose Diet is thin are left out, as in the Lab."
+        )
     return limits
 
 
@@ -583,7 +622,12 @@ def _lines(d: dict[str, Any]) -> list[str]:
             f"{stats}."
         )
     for p in d["players"]:
-        shares = "".join(f"{s['slice']} {s['share']} (league {s['league_average']}); " for s in p["shares"])
+        shares = "".join(
+            f"{s['slice']} {s['share']} (league {s['league_average']})"
+            + (f" ({s['diet_season']} Diet)" if "diet_season" in s else "")
+            + "; "
+            for s in p["shares"]
+        )
         margins = ", ".join(
             f"{m['column']} {m['mean_difference'] or 'no value'}" for m in p["vs_own_average"]
         )
