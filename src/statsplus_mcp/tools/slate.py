@@ -4,6 +4,7 @@ Score (points unless named), each with his Diet."""
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any, Literal
 
 from statsplus_mcp import season_choice
@@ -12,7 +13,7 @@ from statsplus_mcp.fan_out import all_or_first_failure
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.provenance import block_of, least_fresh, merged, raw_block, read_identity
 from statsplus_mcp.resolve import game_label
-from statsplus_mcp.results import ToolOutput, limit_lines
+from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, limit_lines
 from statsplus_mcp.tools.matchup_reading import (
     POINTS_MARKETS,
     answer_season,
@@ -44,7 +45,8 @@ _DESCRIPTION = (
     "when the user asks about unfavourable matchups). For several markets, call once per market. Each "
     "listed player appears once, with his game, home or away, season scoring (PPG, points only) and, for "
     "each Base the market has a component in (for points: Shot types, Shot zones, Play types), its component "
-    "score, every slice of his Diet in that Base, largest share first, with the opponent's rank on a 1-30 "
+    "score, every slice of his Diet in that Base, largest share first (only his largest slices when the "
+    "whole Diet would not fit the result, stated as a limit), with the opponent's rank on a 1-30 "
     "scale where 30 = allows the most and its % vs league for that slice's row, then the Base's top slice "
     "(Traditional, which has no Diet: its one row) with the opponent's "
     "metric and rank, and {chain} A low-confidence score is excluded and counted. `date` is the Slate date "
@@ -78,6 +80,8 @@ BOTTOM_PLAYERS = 10
 # The market ranked when none is named.
 MARKET = "PTS"
 MAX_CONCURRENCY = 6
+# Room under the result cap kept for the Reading line, the as-of footer and the provenance block.
+BUDGET = MAX_RESULT_CHARS - 10_000
 SHEET_LIMIT = "Each driver's row ranks game logs on exactly the Matchup row's Season metric."
 SLICE_MIX_LIMIT = (
     " Exception: where the backend scores a Shot types slice on his own mix of 2s and 3s, that slice "
@@ -223,6 +227,7 @@ async def run(
     # The Slate's own block is carried as received; the footer renders from it and every game's
     # Matchup block: the Publications the Matchups read and every source.
     reads = [block_of(slate), *blocks]
+    data = _fit(data)
     return ToolOutput(
         data,
         _lines(data),
@@ -277,6 +282,42 @@ def _player(
         scoring = player.get("season_scoring")
         entry["season_scoring"] = None if scoring is None else round(float(scoring), 1)
     return {**entry, "score": {"value": score["value"], "label": score["label"]}, "bases": bases}
+
+
+def _size(data: dict[str, Any]) -> int:
+    return len("\n".join(_lines(data))) + len(json.dumps(data))
+
+
+def _fit(data: dict[str, Any]) -> dict[str, Any]:
+    """The answer, or, when it would pass the budget, each Base's Diet cut to his largest slices: the most
+    per Base that fits, with the number left out stated as a limit. A market with more Bases (PRA's six)
+    lists more slices per player than points' three Bases do."""
+
+    if _size(data) <= BUDGET:
+        return data
+    bases = [b for e in data["top"] + data["bottom"] for b in e["bases"]]
+    total = sum(len(b["slices"]) for b in bases)
+    trimmed = data
+    for keep in range(max((len(b["slices"]) for b in bases), default=0) - 1, 0, -1):
+        omitted = total - sum(min(len(b["slices"]), keep) for b in bases)
+        trimmed = {
+            **data,
+            "diet_slices": keep,
+            "top": [_keep_slices(e, keep) for e in data["top"]],
+            "bottom": [_keep_slices(e, keep) for e in data["bottom"]],
+            "limits": [
+                *data["limits"],
+                f"To keep the result within its size limit, each Base lists only his {keep} largest Diet "
+                f"slices; {omitted} of {total} slices are left out (get_matchup lists his whole Diet).",
+            ],
+        }
+        if _size(trimmed) <= BUDGET:
+            break
+    return trimmed
+
+
+def _keep_slices(entry: dict[str, Any], keep: int) -> dict[str, Any]:
+    return {**entry, "bases": [{**b, "slices": b["slices"][:keep]} for b in entry["bases"]]}
 
 
 def _market_words(market: str) -> str:
@@ -381,10 +422,11 @@ def _lines(d: dict[str, Any]) -> list[str]:
         lines += d["season_choice"]["words"]
     elif d.get("season_note"):
         lines.append(d["season_note"])
+    diet = f"his {d['diet_slices']} largest Diet slices" if d.get("diet_slices") else "his whole Diet"
     if d["top"]:
         lines.append(
             f"Top {len(d['top'])} players by {d['score_window']} {_market_words(d['market'])} Matchup Score, favourable only "
-            f"({d['excluded_thin']} low-confidence score(s) excluded). Each Base lists his whole Diet, largest share "
+            f"({d['excluded_thin']} low-confidence score(s) excluded). Each Base lists {diet}, largest share "
             "first, with the opponent's rank and % vs league for the slice:"
         )
     else:

@@ -3,12 +3,17 @@ component in, and the per-game Matchups read once across markets."""
 
 from __future__ import annotations
 
+import copy
+import json
+
+import httpx
 import pytest
 
 from card_js import needs_node, render_card
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, full_slate, load
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
+from statsplus_mcp.results import MAX_RESULT_CHARS
 
 pytestmark = pytest.mark.anyio
 
@@ -172,3 +177,75 @@ async def test_the_card_titles_the_ranked_market(call):
     assert "ppg" not in html
     # Traditional has no Diet, so it draws no strip.
     assert '<div class="strip">' not in html
+
+
+@needs_node
+async def test_a_card_with_no_scores_still_names_the_ranked_market(call):
+    result = await call("get_slate", {"date": DATE, "market": "STL"})
+    assert result.structured_content["top"] == result.structured_content["bottom"] == []
+    html = render_card("slate", result.structured_content)
+    assert '<div class="sub">Season STL Matchup Score</div>' in html
+    assert "2 games, but no scores that are not low confidence or exactly 0." in html
+
+
+def six_base_slate() -> FixtureTransport:
+    """The 15-game Slate with every player carrying Cade's whole Diet in every Base and a PRA component in
+    all six Bases (Rebound types included, as the backend documents for PR/RA/PRA), half of them negative so
+    both lists fill to ten."""
+
+    source = load("matchup-rebound-types-0022501151.json")
+    cade = next(p for p in source["players"] if p["name"] == "Cade Cunningham")
+    transport = full_slate()
+    original = transport.overrides["/games/matchup"]
+
+    def enriched(request: httpx.Request) -> httpx.Response:
+        body = original(request).json()
+        body["teams"] = copy.deepcopy(source["teams"])
+        for index, player in enumerate(body["players"]):
+            player["diet_shares"] = copy.deepcopy(cade["diet_shares"])
+            player["scores"] = copy.deepcopy(cade["scores"])
+            player["scores"]["PRA"]["season"]["components"]["rebound_types"] = {"value": 0.03, "thin": False}
+            if index % 2:
+                for window in player["scores"]["PRA"].values():
+                    if window.get("blend"):
+                        window["blend"]["value"] = -window["blend"]["value"]
+                    for cell in (window.get("components") or {}).values():
+                        if cell and cell.get("value") is not None:
+                            cell["value"] = -cell["value"]
+        return httpx.Response(200, json=body)
+
+    transport.overrides["/games/matchup"] = enriched
+    return transport
+
+
+async def test_a_six_base_market_on_a_full_slate_cuts_each_diet_to_fit_the_result_cap(call):
+    result = await call("get_slate", {"date": DATE, "market": "PRA"}, via=six_base_slate())
+    assert not result.is_error, text_of(result)
+    data = result.structured_content
+    assert len(text_of(result)) + len(json.dumps(data)) < MAX_RESULT_CHARS
+    assert (len(data["top"]), len(data["bottom"])) == (10, 10)
+    assert [b["base"] for b in data["top"][0]["bases"]] == [
+        "Shot types",
+        "Shot zones",
+        "Play types",
+        "Assist locations",
+        "Traditional",
+        "Rebound types",
+    ]
+    # His largest slices only, largest share first; the top slice is still named.
+    play_types = data["top"][0]["bases"][2]
+    assert [s["slice"] for s in play_types["slices"]] == ["PnR ball handler", "Isolation", "Misc"]
+    assert play_types["driver"]["slice"] == "PnR ball handler"
+    limit = (
+        "To keep the result within its size limit, each Base lists only his 3 largest Diet slices; 300 of 600 "
+        "slices are left out (get_matchup lists his whole Diet)."
+    )
+    assert limit in data["limits"]
+    text = text_of(result)
+    assert limit in text
+    assert "Each Base lists his 3 largest Diet slices, largest share first" in text
+    assert (
+        "   Play types +7% vs league (favourable): PnR ball handler 37% (+0.5 SD; CHA ranks 26, +14% vs league); "
+        "Isolation 14% (+0.1 SD; CHA ranks 25, +12% vs league); Misc 14% (+0.1 SD; CHA ranks 14, -2% vs league). "
+        "Top slice PnR ball handler"
+    ) in text

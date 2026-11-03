@@ -83,6 +83,7 @@
     const bottom = d.bottom || [];
     if (!d.top.length && !bottom.length) {
       root.innerHTML = `<div class="head"><div class="title">${esc(day(d.date))} Slate</div><div class="brand">CourtAI</div></div>${window.sp.seasonChoice(d)}
+        <div class="sub">${esc(d.score_window)} ${esc(d.market)} Matchup Score</div>
         <p class="sub">${d.games.length ? `${d.games.length} games, but no scores that are not low confidence or exactly 0.` : "No games on this date."}</p>${window.sp.asOf(d)}`;
       return;
     }
