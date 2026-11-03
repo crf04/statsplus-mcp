@@ -616,3 +616,94 @@ async def test_description_says_a_named_player_fetches_his_on_off(server_for, tr
         tool.description
     )
     assert "scheduled warm" not in tool.description
+
+
+# --- the on/off source (crf04/statsplus#410) ------------------------------------
+
+DET_HOU = {"game_id": "0022500123", "game_date": "2025-11-08", "matchup": "DET @ HOU"}
+LAL_DEN = {"game_id": "0022500456", "game_date": "2025-11-10", "matchup": "LAL @ DEN"}
+
+
+def sources(by_teammate):
+    """Give every on/off-using row of each named teammate (scored and USG context) the backend's
+    `on_off_sources` and `on_off_games_missing`."""
+
+    def mutate(body):
+        for entry in body["scenarios"]:
+            for branch in entry.get("branches") or []:
+                for row in branch["rows"]:
+                    if row["player"] in by_teammate and (row["kind"] == "scored" or row["market"] == "USG"):
+                        row["on_off_sources"], row["on_off_games_missing"] = deepcopy(
+                            by_teammate[row["player"]]
+                        )
+
+    return mutate
+
+
+async def test_a_statsplus_split_names_its_source_usage_and_missing_games(call):
+    via = scenarios_with(
+        sources(
+            {
+                "Tobias Harris": (["statsplus"], [DET_HOU, LAL_DEN]),
+                "Isaiah Stewart": (["pbpstats", "statsplus"], [{"game_id": "0022500789"}]),
+                "Ausar Thompson": (["pbpstats"], []),
+            }
+        )
+    )
+    result = await call("get_injury_scenarios", {"date": DATE}, via=via)
+
+    lines = lines_of(result)
+    assert lines[2:6] == [
+        STEWART_REB.replace(
+            "(2025-26), +29%;",
+            "(2025-26), +29%; on/off from PBPStats and StatsPlus; 1 game is missing from its on/off split (no "
+            "StatsPlus play-by-play): a game;",
+        ).replace("usage 14.5% on floor", "PBPStats and StatsPlus usage 14.5% on floor"),
+        HARRIS_PTS.replace(
+            "(2025-26), +26%;",
+            "(2025-26), +26%; on/off from StatsPlus; 2 games are missing from its on/off split (no StatsPlus "
+            "play-by-play): DET @ HOU, 2025-11-08 and LAL @ DEN, 2025-11-10;",
+        ).replace("usage 21.5% on floor", "StatsPlus usage 21.5% on floor"),
+        HARRIS_PRA.replace(
+            "(2025-26), +23%;",
+            "(2025-26), +23%; on/off from StatsPlus; 2 games are missing from its on/off split (no StatsPlus "
+            "play-by-play): DET @ HOU, 2025-11-08 and LAL @ DEN, 2025-11-10;",
+        ).replace("usage 21.5% on floor", "StatsPlus usage 21.5% on floor"),
+        THOMPSON_REB,  # PBPStats seasons only: today's words
+    ]
+    harris_reb = next(line for line in lines if line.startswith("Tobias Harris REB, not flagged"))
+    assert (
+        "(2025-26); on/off from StatsPlus; 2 games are missing from its on/off split (no StatsPlus "
+        "play-by-play): DET @ HOU, 2025-11-08 and LAL @ DEN, 2025-11-10; shifts:" in harris_reb
+    )
+    assert (
+        "Limit: On/off splits marked StatsPlus come from StatsPlus's own play-by-play. StatsPlus usage is his "
+        "FGA + 0.44·FTA + TOV as a share of the team's on-floor plays, a different measure from PBPStats "
+        "usage, so give usage with its source." in lines
+    )
+    spot = result.structured_content["games"][0]["spots"][1]
+    assert spot["on_off_source"] == "StatsPlus"
+    assert spot["on_off_games_missing"] == ["DET @ HOU, 2025-11-08", "LAL @ DEN, 2025-11-10"]
+    assert spot["context"]["USG"] == {"on_floor": 21.5, "off_floor": 24.8, "source": "StatsPlus"}
+    assert "on_off_source" not in result.structured_content["games"][0]["spots"][3]
+    assert "00225" not in text_of(result)
+    assert "00225" not in json.dumps(result.structured_content)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_statsplus_split_with_no_missing_games_names_only_its_source(call):
+    via = scenarios_with(sources({"Tobias Harris": (["statsplus"], [])}))
+    result = await call("get_injury_scenarios", {"date": DATE}, via=via)
+
+    assert lines_of(result)[3] == HARRIS_PTS.replace(
+        "(2025-26), +26%;", "(2025-26), +26%; on/off from StatsPlus;"
+    ).replace("usage 21.5% on floor", "StatsPlus usage 21.5% on floor")
+
+
+async def test_pbpstats_only_sources_read_exactly_as_a_backend_without_the_fields(call):
+    every = {name: (["pbpstats"], []) for name in ("Tobias Harris", "Isaiah Stewart", "Ausar Thompson")}
+    with_fields = await call("get_injury_scenarios", {"date": DATE}, via=scenarios_with(sources(every)))
+    without = await call("get_injury_scenarios", {"date": DATE})
+
+    assert text_of(with_fields) == text_of(without)
+    assert with_fields.structured_content == without.structured_content

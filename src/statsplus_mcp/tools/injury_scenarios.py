@@ -8,6 +8,10 @@ split and the on/off per-36 split both move at least 10% the same way against th
 injured player; the server never computes a shift, a flag or a rate. Limits come back as data and are stated
 in the same line as the number they qualify. Game and player ids never reach a result.
 
+On/off source (crf04/statsplus#410): a row whose on/off split StatsPlus's own play-by-play serves, alone or
+beside PBPStats, names that source, labels its usage StatsPlus usage and names its missing games by teams and
+date. A row with only PBPStats seasons, or without the fields, reads as it did.
+
 Rotation context (crf04/statsplus#239, crf04/statsplus-mcp#102): each flagged spot adds the teammate's starts and
 minutes in the games the injured player missed vs played, each scenario names who started in his place (only for
 a regular starter) and the bench players whose minutes jump. All of it is the backend's figures, trimmed and
@@ -22,6 +26,7 @@ from typing import Any
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import Candidate, game_label, needs_choice_lines, resolve_game, resolve_player
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
+from statsplus_mcp.tools.on_off import missing_game
 from statsplus_mcp.vocabulary import percent_text
 
 DESCRIPTION = (
@@ -66,6 +71,12 @@ RULES = [
     "Off-floor minutes skew toward bench lineups, so read the on/off split beside the full-game split, never "
     "alone. A split under 3 games without him or under 150 off-floor minutes is insufficient and never flagged.",
 ]
+STATSPLUS_RULE = (
+    "On/off splits marked StatsPlus come from StatsPlus's own play-by-play. StatsPlus usage is his FGA + "
+    "0.44·FTA + TOV as a share of the team's on-floor plays, a different measure from PBPStats usage, so give "
+    "usage with its source."
+)
+SOURCE_NAMES = {"statsplus": "StatsPlus", "pbpstats": "PBPStats"}
 ROTATION_RULE = (
     "Rotation figures are context from stored rotations (2025-26 onward, regular season): starts and minutes "
     "per game with a DNP counted as 0, in the games the injured player missed vs played; they never change "
@@ -102,8 +113,31 @@ def _words(table: dict[str, str], code: str) -> str:
     return table.get(code, code)
 
 
+def _on_off_source(row: dict[str, Any]) -> dict[str, Any]:
+    """`{"on_off_source": "StatsPlus" | "PBPStats and StatsPlus", "on_off_games_missing": [...]}` when StatsPlus
+    serves any season of the row's on/off split, else `{}`: a PBPStats-only row keeps its words and fields."""
+
+    sources = row.get("on_off_sources") or []
+    if "statsplus" not in sources:
+        return {}
+    return {
+        "on_off_source": " and ".join(SOURCE_NAMES.get(s, s) for s in sorted(sources)),
+        "on_off_games_missing": [missing_game(g) for g in row.get("on_off_games_missing") or []],
+    }
+
+
+def _ours(body: dict[str, Any]) -> bool:
+    return any(
+        "statsplus" in (row.get("on_off_sources") or [])
+        for entry in body.get("scenarios") or []
+        for branch in entry.get("branches") or []
+        for row in branch["rows"]
+    )
+
+
 def _context(rows: list[dict[str, Any]], teammate: int) -> dict[str, dict[str, Any]]:
-    """The teammate's MIN, FGA and USG rows as with-him and without figures; absent values are dropped."""
+    """The teammate's MIN, FGA and USG rows as with-him and without figures; absent values are dropped. USG
+    names its source when StatsPlus serves any of its seasons."""
 
     context: dict[str, dict[str, Any]] = {}
     for row in rows:
@@ -119,6 +153,8 @@ def _context(rows: list[dict[str, Any]], teammate: int) -> dict[str, dict[str, A
         else:
             pair = {"with_him": baseline.get("avg"), "without": without.get("avg")}
         pair = {key: value for key, value in pair.items() if value is not None}
+        if pair and row["market"] == "USG" and (source := _on_off_source(row)):
+            pair["source"] = source["on_off_source"]
         if pair:
             context[row["market"]] = pair
     return context
@@ -154,6 +190,7 @@ def _evidence(row: dict[str, Any]) -> dict[str, Any]:
         "line": None
         if line is None
         else {"value": line["value"], "source": line["source"], "beat": line["beat"], "of": line["of"]},
+        **_on_off_source(row),
         "limits": [_words(ROW_LIMIT_WORDS, code) for code in row.get("limits") or []],
     }
 
@@ -327,6 +364,8 @@ async def run(api: StatsPlusAPI, date: str, game: str | None, player: str | None
     scenarios = sum(len(g["scenarios"]) for g in groups)
     games, omitted, counts_only, trimmed = _fit(groups)
     limits = list(RULES)
+    if _ours(body):
+        limits.append(STATSPLUS_RULE)
     if _has_rotation(body):
         limits.append(ROTATION_RULE)
     if unnamed:
@@ -573,12 +612,28 @@ def _row_line(r: dict[str, Any]) -> str:
         f"per 36 {_avg(off['per36'])} in {off['off_floor_minutes']} off-floor minutes{_span(off['season_span'])} vs "
         f"{_avg(w['per36'])} in {w['on_floor_minutes']} on-floor minutes{_span(w['on_floor_season_span'])}",
     ]
+    parts += _source_parts(r)
     if shift:
         parts.append(f"shifts: full-game {_pct(shift['full_game'])}, on/off {_pct(shift['on_off_per36'])}")
     if r["line"]:
         parts.append(_line_text(r["line"]))
     parts += r["limits"]
     return "; ".join(parts) + "."
+
+
+def _source_parts(r: dict[str, Any]) -> list[str]:
+    """The on/off source and its missing games, beside the per-36 numbers; nothing for a PBPStats-only row."""
+
+    if "on_off_source" not in r:
+        return []
+    parts = [f"on/off from {r['on_off_source']}"]
+    games = r["on_off_games_missing"]
+    if games:
+        count = "1 game is" if len(games) == 1 else f"{len(games)} games are"
+        parts.append(
+            f"{count} missing from its on/off split (no StatsPlus play-by-play): {' and '.join(games)}"
+        )
+    return parts
 
 
 def _line_text(line: dict[str, Any]) -> str:
@@ -663,6 +718,7 @@ def _spot_line(s: dict[str, Any]) -> str:
         f"per 36 {_num(off['per36'])} in {off['off_floor_minutes']} off-floor minutes ({off['season_span']}) vs "
         f"{_num(w['per36'])} in {w['on_floor_minutes']} on-floor minutes ({w['on_floor_season_span']}), "
         f"{percent_text(shift['on_off_per36'])}",
+        *_source_parts(s),
     ]
     if line:
         parts.append(_line_text(line))
@@ -681,7 +737,8 @@ def _spot_line(s: dict[str, Any]) -> str:
 def _context_text(market: str, pair: dict[str, Any]) -> str:
     if market == "USG":
         names = (("on_floor", "on floor"), ("off_floor", "off floor"))
-        return "usage " + " vs ".join(f"{_num(pair[k])}% {t}" for k, t in names if k in pair)
+        label = f"{pair['source']} usage " if "source" in pair else "usage "
+        return label + " vs ".join(f"{_num(pair[k])}% {t}" for k, t in names if k in pair)
     names = (("with_him", "with him"), ("without", "without"))
     return f"{market} " + " vs ".join(f"{_num(pair[k])} {t}" for k, t in names if k in pair)
 
