@@ -9,7 +9,7 @@ from copy import deepcopy
 import pytest
 
 from card_js import card_scripts, needs_node, run_js
-from test_injuries_on_off import DET_HOU, on_off_with, ours_missing
+from test_injuries_on_off import DET_HOU, JOKIC, OTHER, asked_and_compare, on_off_with, ours, ours_missing
 
 pytestmark = [pytest.mark.anyio, needs_node]
 
@@ -215,14 +215,13 @@ async def test_a_pbpstats_card_keeps_its_words(call):
     assert "StatsPlus" not in html
 
 
-async def test_a_statsplus_card_names_its_source_minutes_and_usage(call):
-    result = await call("get_on_off", JOKIC_OFF)
-    data = deepcopy(result.structured_content)
-    data.update(source="statsplus")
+@pytest.mark.parametrize("side", ["off", "on"])
+async def test_a_statsplus_card_names_its_source_minutes_and_usage(call, side):
+    result = await call("get_on_off", JOKIC[side], via=on_off_with(ours, compare=ours))
 
-    html = render(data)
+    html = render(result.structured_content)
 
-    assert "Denver Nuggets · 2025-26 · per 36 minutes · StatsPlus on/off · change vs" in html
+    assert f"Denver Nuggets · 2025-26 · per 36 minutes · StatsPlus on/off · change vs {OTHER[side]}" in html
     assert (
         "<p>Per 36 from StatsPlus whole-number minutes. Under 150 minutes is too few to lean on: those rows are "
         "folded, and a change resting on under 150 comparison minutes is faded.</p>" in html
@@ -266,12 +265,123 @@ async def test_a_statsplus_card_names_missing_games_by_teams_and_date_never_by_i
     assert "00225" not in html
 
 
-async def test_an_unavailable_statsplus_card_blames_no_pbpstats_outage(call):
-    result = await call("get_on_off", JOKIC_OFF)
-    data = deepcopy(result.structured_content)
-    data.update(source="statsplus", status="unavailable", players=[])
+@pytest.mark.parametrize("side", ["off", "on"])
+async def test_an_unavailable_statsplus_card_blames_no_pbpstats_outage(call, side):
+    def unavailable(body):
+        ours(body)
+        body.update(status="unavailable", cached_at=None, players=[])
 
-    html = render(data)
+    result = await call("get_on_off", JOKIC[side], via=asked_and_compare(side, unavailable, ours))
+
+    html = render(result.structured_content)
 
     assert '<p class="warn">On/off splits are unavailable right now.</p>' in html
     assert "PBPStats" not in html
+
+
+PER36 = (
+    "<p>Per 36 from {} whole-number minutes. Under 150 minutes is too few to lean on: those rows are "
+    "folded, and a change resting on under 150 comparison minutes is faded.</p>"
+)
+BENCH = "<p>Off-floor minutes are not games he missed; bench units often face the other team's bench.</p>"
+USG = "<p>USG% is StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the team's on-floor plays.</p>"
+
+
+def stale(body):
+    body.update(stale=True, cached_at="2026-04-09T18:00:00+00:00")
+
+
+def unavailable(body):
+    body.update(status="unavailable", cached_at=None, players=[])
+
+
+def notes(html: str) -> str:
+    return re.findall(r'<div class="notes rule">(.*?)</div>', html, re.S)[0]
+
+
+@pytest.mark.parametrize("side", ["off", "on"])
+@pytest.mark.parametrize(
+    ("asked", "compare", "expected"),
+    [
+        (None, None, PER36.format("PBPStats'") + BENCH),
+        (
+            stale,
+            None,
+            '<p class="warn">Stale: PBPStats could not be refreshed, so this is the copy cached at '
+            "2026-04-09T18:00:00+00:00.</p>" + PER36.format("PBPStats'") + BENCH,
+        ),
+        (
+            unavailable,
+            None,
+            '<p class="warn">On/off splits are unavailable right now: PBPStats could not be reached and no copy '
+            "is cached.</p>",
+        ),
+        (
+            None,
+            stale,
+            '<p class="warn">The comparison is a stale copy cached at 2026-04-09T18:00:00+00:00.</p>'
+            + PER36.format("PBPStats'")
+            + BENCH,
+        ),
+        (
+            None,
+            unavailable,
+            '<p class="warn">The comparison with {other} is unavailable, so no change is shown.</p>'
+            + PER36.format("PBPStats'")
+            + BENCH,
+        ),
+    ],
+    ids=["normal", "stale", "unavailable", "stale comparison", "unavailable comparison"],
+)
+async def test_a_pbpstats_card_keeps_every_warning_word_for_word(call, side, asked, compare, expected):
+    result = await call("get_on_off", JOKIC[side], via=asked_and_compare(side, asked, compare))
+
+    assert notes(render(result.structured_content)) == expected.replace("{other}", OTHER[side])
+
+
+@pytest.mark.parametrize("side", ["off", "on"])
+async def test_a_stale_statsplus_card_blames_no_pbpstats(call, side):
+    def ours_stale(body):
+        ours(body)
+        stale(body)
+
+    result = await call("get_on_off", JOKIC[side], via=on_off_with(ours_stale, compare=ours_stale))
+
+    assert notes(render(result.structured_content)) == (
+        '<p class="warn">The comparison is a stale copy cached at 2026-04-09T18:00:00+00:00.</p>'
+        '<p class="warn">Stale: this is the copy cached at 2026-04-09T18:00:00+00:00.</p>'
+        + PER36.format("StatsPlus")
+        + USG
+        + BENCH
+    )
+
+
+@pytest.mark.parametrize("side", ["off", "on"])
+async def test_a_card_whose_sides_come_from_different_sources_says_so(call, side):
+    pbpstats_asked = await call(
+        "get_on_off", JOKIC[side], via=asked_and_compare(side, None, ours_missing(DET_HOU))
+    )
+    assert notes(render(pbpstats_asked.structured_content)) == (
+        '<p class="warn">1 game is missing from the comparison (no StatsPlus play-by-play): DET @ HOU, '
+        "2025-11-08.</p>"
+        + PER36.format("PBPStats'")
+        + '<p class="warn">The comparison is from StatsPlus on/off: its minutes are StatsPlus whole-number '
+        "minutes and its USG% is StatsPlus usage (his FGA + 0.44·FTA + TOV as a share of the team's on-floor "
+        "plays), so a USG% change compares two measures.</p>" + BENCH
+    )
+
+    statsplus_asked = await call("get_on_off", JOKIC[side], via=asked_and_compare(side, ours, None))
+    assert notes(render(statsplus_asked.structured_content)) == (
+        PER36.format("StatsPlus")
+        + USG
+        + '<p class="warn">The comparison is from PBPStats on/off: its minutes are PBPStats\' whole-number '
+        "minutes and its USG% is PBPStats usage, so a USG% change compares two measures.</p>" + BENCH
+    )
+
+
+async def test_missing_games_both_card_sides_share_are_listed_once(call):
+    result = await call(
+        "get_on_off", JOKIC["off"], via=on_off_with(ours_missing(DET_HOU), compare=ours_missing(DET_HOU))
+    )
+
+    assert notes(render(result.structured_content)).count("missing from") == 1
