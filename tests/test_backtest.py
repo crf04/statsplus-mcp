@@ -1228,6 +1228,16 @@ async def test_a_share_read_from_last_seasons_diet_is_labelled_with_its_season(c
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
+async def test_a_fallback_label_names_the_shares_own_season(call):
+    preview = _diet_seasons_preview("2026-27", "2024-25", "2026-27")
+
+    result = await call(
+        "backtest_draft_target", {**NO_DEFENDER, "season": "2026-27"}, via=_transport(preview)
+    )
+
+    assert "Corner 3 42% (league 20%) (2024-25 Diet); vs own 2026-27 average" in text_of(result)
+
+
 async def test_the_qualifiers_league_average_is_the_backtest_seasons_when_a_player_has_it(call):
     preview = _diet_seasons_preview("2026-27", "2025-26", "2026-27")
     preview["players"][0]["shares"][0]["league_average_share"] = 0.25
