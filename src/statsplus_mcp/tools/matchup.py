@@ -718,7 +718,7 @@ SLICE_LIMIT = (
 SLICE_LIMIT_MIX = (
     SLICE_LIMIT
     + " Exception: where the backend scores a Shot types slice on his own mix of 2s and 3s (points and "
-    "field-goal-attempt markets), that slice shows its % vs league for that mix, with no opponent rank; "
+    "field-goal-attempt and field-goal-made markets), that slice shows its % vs league for that mix, with no opponent rank; "
     "a Shot types slice it scored without his split keeps its opponent rank and % vs league."
 )
 NO_BLEND_LIMIT = (

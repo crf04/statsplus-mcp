@@ -185,17 +185,17 @@ class Driver:
 
 # The words a shot-type slice read from his own mix carries where a metric would stand.
 HIS_MIX = "his mix of 2s and 3s"
-MIX_MARKETS = frozenset({"PTS", "PA", "PR", "PRA", "FGA"})
+MIX_MARKETS = frozenset({"PTS", "PA", "PR", "PRA", "FGA", "FGM"})
 
 
 def shot_mix(player: dict[str, Any], market: str) -> dict[str, float] | None:
     """Each shot-type slice's % vs league for his own mix of 2s and 3s, when the backend sends it
     (crf04/statsplus#332): the Season `shot_types` cell's `slices` in the PTS market (PA, PR and PRA read the
-    PTS cell's) or the FGA market. None for any other market or a backend that sends none."""
+    PTS cell's), the FGA market or the FGM market (crf04/statsplus#407). None for any other market or a backend that sends none."""
 
     if market not in MIX_MARKETS:
         return None
-    source = market if market == "FGA" else "PTS"
+    source = market if market in {"FGA", "FGM"} else "PTS"
     window = ((player.get("scores") or {}).get(source) or {}).get("season") or {}
     cell = (window.get("components") or {}).get("shot_types") or {}
     slices = cell.get("slices")

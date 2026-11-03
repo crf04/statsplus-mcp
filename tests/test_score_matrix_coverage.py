@@ -212,3 +212,138 @@ async def test_query_game_logs_ranks_a_new_traditional_row(call, transport):
         "sheet:traditional:OPP_FTM",
         "free throws made allowed per 48",
     )
+
+
+def with_scores(**markets: dict) -> FixtureTransport:
+    transport = new_payload()
+    cade = next(p for p in transport.matchups["0022501151"]["players"] if p["name"] == "Cade Cunningham")
+    cade["scores"].update(markets)
+    return transport
+
+
+@pytest.mark.parametrize(
+    ("market", "scores", "driver"),
+    [
+        (
+            "FGA",
+            {"season": window({"traditional": 0.012}, 0.012), "last_15": None},
+            {
+                "base": "Traditional",
+                "slice": "FG attempts",
+                "metric": "field goal attempts allowed per 48",
+                "opponent_rank": 17,
+                "vs_league": "+1%",
+                "diet_share": None,
+                "filter": "Traditional: Points allowed",
+                "filter_match": "nearest",
+                "nearest_reason": "Points allowed filter ranks points allowed per 48; the Matchup ranked field goal "
+                "attempts allowed per 48",
+            },
+        ),
+        (
+            "FTM",
+            {"season": window({"traditional": 0.093}, 0.093), "last_15": None},
+            {
+                "base": "Traditional",
+                "slice": "FT made",
+                "metric": "free throws made allowed per 48",
+                "opponent_rank": 27,
+                "vs_league": "+9%",
+                "diet_share": None,
+                "filter": "Traditional: Free throw attempts allowed",
+                "filter_match": "nearest",
+                "nearest_reason": "Free throw attempts allowed filter ranks free throw attempts allowed per 48; the "
+                "Matchup ranked free throws made allowed per 48",
+            },
+        ),
+    ],
+)
+async def test_a_traditional_row_with_no_named_filter_falls_back_to_the_nearest(call, market, scores, driver):
+    result = await call(
+        "get_matchup", {**GAME, **PLAYER, "market": market}, via=with_scores(**{market: scores})
+    )
+    assert market_of(result.structured_content, market)["drivers"] == [driver]
+
+
+async def test_a_free_throw_makes_score_renders(call):
+    ftm = {"season": window({"traditional": 0.093}, 0.093), "last_15": window({"traditional": 0.05}, 0.05)}
+    result = await call("get_matchup", {**GAME, **PLAYER, "market": "FTM"}, via=with_scores(FTM=ftm))
+    data, text = result.structured_content, text_of(result)
+    assert market_of(data, "FTM")["season"] == {
+        "value": 0.093,
+        "label": "+9% vs league (favourable)",
+        "thin": False,
+    }
+    assert (
+        "FTM: Season +9% vs league (favourable); Last 15 agrees: +5% vs league (favourable). By Base: "
+        "Shot types none, Shot zones none, Play types none, Assist locations none, Traditional +9%."
+    ) in text.splitlines()
+    assert "has no FTM score" not in text
+
+
+async def test_a_two_point_makes_score_renders(call):
+    fg2m = {"season": window({"shot_zones": 0.04, "shot_types": -0.02}, 0.01), "last_15": None}
+    result = await call("get_matchup", {**GAME, **PLAYER, "market": "FG2M"}, via=with_scores(FG2M=fg2m))
+    data, text = result.structured_content, text_of(result)
+    assert market_of(data, "FG2M")["season"] == {
+        "value": 0.01,
+        "label": "+1% vs league (favourable)",
+        "thin": False,
+    }
+    assert (
+        "FG2M: Season +1% vs league (favourable). By Base: Shot types -2%, Shot zones +4%, Play types none, "
+        "Assist locations none, Traditional none."
+    ) in text.splitlines()
+    assert "has no FG2M score" not in text
+
+
+async def test_field_goal_makes_read_his_mix_of_2s_and_3s(call):
+    """The contract's FGM shot types are his mix of 2s and 3s: CHA allows 20% fewer 2PT makes (rank 4) and
+    20% more 3PT makes (rank 26), so a 25/75 split of his makes reads +10%, not the 2PT row's -20%."""
+
+    transport = new_payload()
+    matchup = transport.matchups["0022501151"]
+    cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
+    fgm = cade["scores"]["FGM"]["season"]
+    fgm["components"]["shot_types"] = {
+        "value": 0.10,
+        "thin": False,
+        "slices": [
+            {"key": key, "percent_vs_league_average": 10.0}
+            for key in ("Pullups", "Catch and Shoot", "Less Than 10 ft")
+        ],
+    }
+    cha = next(t for t in matchup["teams"] if t["tricode"] == "CHA")
+    for sheet_row in cha["defense_sheet"]["shot_types"]:
+        stat = sheet_row["key"].rsplit(":", 1)[-1]
+        if stat in {"FG2M", "FG3M"}:
+            sheet_row["markets"].append("FGM")
+            sheet_row["season"]["percent_vs_league_average"] = -20.0 if stat == "FG2M" else 20.0
+            sheet_row["season"]["rank"] = 4 if stat == "FG2M" else 26
+    result = await call("get_matchup", {**GAME, **PLAYER, "market": "FGM"}, via=transport, sheet_filters=True)
+    market, text = market_of(result.structured_content, "FGM"), text_of(result)
+    assert next(d for d in market["drivers"] if d["base"] == "Shot types") == {
+        "base": "Shot types",
+        "slice": "Pull-ups",
+        "metric": "his mix of 2s and 3s",
+        "opponent_rank": None,
+        "vs_league": "+10%",
+        "diet_share": "47%",
+        "row": "sheet:shot_types:Pullups:PTS",
+        "filter_match": "nearest",
+        "nearest_reason": "the filter ranks team points allowed per 48, not his mix of 2s and 3s",
+    }
+    assert next(b for b in market["bases"] if b["base"] == "Shot types") == {
+        "base": "Shot types",
+        "slices": [
+            {"slice": "Pull-ups", "opponent_rank": None, "vs_league": "+10%", "his_mix": True},
+            {"slice": "Less Than 10 ft", "opponent_rank": None, "vs_league": "+10%", "his_mix": True},
+            {"slice": "Catch & shoot", "opponent_rank": None, "vs_league": "+10%", "his_mix": True},
+        ],
+        "his_mix": True,
+    }
+    assert (
+        "  FGM driven by Shot types (Pull-ups): CHA allows +10% vs league for his mix of 2s and 3s, 47% of his "
+        "Shot types Diet; nearest filter: row sheet:shot_types:Pullups:PTS (the filter ranks team points allowed "
+        "per 48, not his mix of 2s and 3s)."
+    ) in text.splitlines()
