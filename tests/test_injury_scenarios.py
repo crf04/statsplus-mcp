@@ -624,15 +624,17 @@ DET_HOU = {"game_id": "0022500123", "game_date": "2025-11-08", "matchup": "DET @
 LAL_DEN = {"game_id": "0022500456", "game_date": "2025-11-10", "matchup": "LAL @ DEN"}
 
 
-def sources(by_teammate):
-    """Give every on/off-using row of each named teammate (scored and USG context) the backend's
+def sources(by_teammate, *, scored=True, usage=True):
+    """Give the on/off-using rows of each named teammate (scored, USG context or both) the backend's
     `on_off_sources` and `on_off_games_missing`."""
 
     def mutate(body):
         for entry in body["scenarios"]:
             for branch in entry.get("branches") or []:
                 for row in branch["rows"]:
-                    if row["player"] in by_teammate and (row["kind"] == "scored" or row["market"] == "USG"):
+                    if row["player"] in by_teammate and (
+                        (scored and row["kind"] == "scored") or (usage and row["market"] == "USG")
+                    ):
                         row["on_off_sources"], row["on_off_games_missing"] = deepcopy(
                             by_teammate[row["player"]]
                         )
@@ -684,7 +686,12 @@ async def test_a_statsplus_split_names_its_source_usage_and_missing_games(call):
     spot = result.structured_content["games"][0]["spots"][1]
     assert spot["on_off_source"] == "StatsPlus"
     assert spot["on_off_games_missing"] == ["DET @ HOU, 2025-11-08", "LAL @ DEN, 2025-11-10"]
-    assert spot["context"]["USG"] == {"on_floor": 21.5, "off_floor": 24.8, "source": "StatsPlus"}
+    assert spot["context"]["USG"] == {
+        "on_floor": 21.5,
+        "off_floor": 24.8,
+        "source": "StatsPlus",
+        "games_missing": ["DET @ HOU, 2025-11-08", "LAL @ DEN, 2025-11-10"],
+    }
     assert "on_off_source" not in result.structured_content["games"][0]["spots"][3]
     assert "00225" not in text_of(result)
     assert "00225" not in json.dumps(result.structured_content)
@@ -707,3 +714,63 @@ async def test_pbpstats_only_sources_read_exactly_as_a_backend_without_the_field
 
     assert text_of(with_fields) == text_of(without)
     assert with_fields.structured_content == without.structured_content
+
+
+def both(*mutations):
+    def mutate(body):
+        for m in mutations:
+            m(body)
+
+    return mutate
+
+
+STATSPLUS_USAGE = "StatsPlus usage 21.5% on floor vs 24.8% off floor"
+
+
+@pytest.mark.parametrize(
+    ("scored", "on_off_words"),
+    [(None, ""), ((["statsplus"], []), " on/off from StatsPlus;")],
+    ids=["pbpstats scored rows", "statsplus scored rows without missing games"],
+)
+async def test_the_usage_context_names_its_own_missing_games(call, scored, on_off_words):
+    """The USG context row can miss a game the scored rows do not list; it is still named, never by id."""
+
+    usage = sources({"Tobias Harris": (["statsplus"], [DET_HOU])}, scored=False)
+    rows = sources({"Tobias Harris": scored}, usage=False) if scored else lambda body: None
+    result = await call("get_injury_scenarios", {"date": DATE}, via=scenarios_with(both(rows, usage)))
+
+    assert lines_of(result)[3] == HARRIS_PTS.replace(
+        "(2025-26), +26%;", f"(2025-26), +26%;{on_off_words}"
+    ).replace(
+        "usage 21.5% on floor vs 24.8% off floor.",
+        f"{STATSPLUS_USAGE}; 1 game is missing from its usage split (no StatsPlus play-by-play): DET @ HOU, "
+        "2025-11-08.",
+    )
+    spot = result.structured_content["games"][0]["spots"][1]
+    assert spot["context"]["USG"] == {
+        "on_floor": 21.5,
+        "off_floor": 24.8,
+        "source": "StatsPlus",
+        "games_missing": ["DET @ HOU, 2025-11-08"],
+    }
+    assert "00225" not in text_of(result)
+    assert "00225" not in json.dumps(result.structured_content)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_usage_missing_game_the_on_off_split_names_is_stated_once(call):
+    scored = sources({"Tobias Harris": (["statsplus"], [DET_HOU])}, usage=False)
+    usage = sources({"Tobias Harris": (["statsplus"], [LAL_DEN, DET_HOU])}, scored=False)
+    result = await call("get_injury_scenarios", {"date": DATE}, via=scenarios_with(both(scored, usage)))
+
+    assert lines_of(result)[3] == HARRIS_PTS.replace(
+        "(2025-26), +26%;",
+        "(2025-26), +26%; on/off from StatsPlus; 1 game is missing from its on/off split (no StatsPlus "
+        "play-by-play): DET @ HOU, 2025-11-08;",
+    ).replace(
+        "usage 21.5% on floor vs 24.8% off floor.",
+        f"{STATSPLUS_USAGE}; 1 game is missing from its usage split (no StatsPlus play-by-play): LAL @ DEN, "
+        "2025-11-10.",
+    )
+    spot = result.structured_content["games"][0]["spots"][1]
+    assert spot["context"]["USG"]["games_missing"] == ["LAL @ DEN, 2025-11-10", "DET @ HOU, 2025-11-08"]

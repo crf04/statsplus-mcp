@@ -9,7 +9,16 @@ from copy import deepcopy
 import pytest
 
 from card_js import card_scripts, needs_node, run_js
-from test_injuries_on_off import DET_HOU, JOKIC, OTHER, asked_and_compare, on_off_with, ours, ours_missing
+from test_injuries_on_off import (
+    DET_HOU,
+    JOKIC,
+    LAL_DEN,
+    OTHER,
+    asked_and_compare,
+    on_off_with,
+    ours,
+    ours_missing,
+)
 
 pytestmark = [pytest.mark.anyio, needs_node]
 
@@ -385,3 +394,60 @@ async def test_missing_games_both_card_sides_share_are_listed_once(call):
     )
 
     assert notes(render(result.structured_content)).count("missing from") == 1
+
+
+@pytest.mark.parametrize(
+    ("asked", "compare", "expected"),
+    [
+        ([DET_HOU], [DET_HOU, LAL_DEN], "LAL @ DEN, 2025-11-10"),
+        ([DET_HOU, LAL_DEN], [LAL_DEN, DET_HOU], None),
+    ],
+    ids=["partial overlap", "reordered"],
+)
+async def test_a_missing_game_both_card_sides_share_is_listed_once(call, asked, compare, expected):
+    via = on_off_with(ours_missing(*asked), compare=ours_missing(*compare))
+    result = await call("get_on_off", JOKIC["off"], via=via)
+
+    stated = re.findall(
+        r"missing from the comparison \(no StatsPlus play-by-play\): ([^<]*)\.</p>",
+        render(result.structured_content),
+    )
+    assert stated == ([expected] if expected else [])
+    assert notes(render(result.structured_content)).count("DET @ HOU") == 1
+
+
+def ours_unavailable(body):
+    ours(body)
+    unavailable(body)
+
+
+@pytest.mark.parametrize("side", ["off", "on"])
+@pytest.mark.parametrize(
+    ("asked", "compare", "expected"),
+    [
+        (
+            ours,
+            unavailable,
+            '<p class="warn">The comparison with {other} is unavailable, so no change is shown.</p>'
+            + PER36.format("StatsPlus")
+            + USG
+            + BENCH,
+        ),
+        (
+            None,
+            ours_unavailable,
+            '<p class="warn">The comparison with {other} is unavailable, so no change is shown.</p>'
+            + PER36.format("PBPStats'")
+            + BENCH,
+        ),
+    ],
+    ids=["statsplus beside unavailable pbpstats", "pbpstats beside unavailable statsplus"],
+)
+async def test_an_unavailable_card_comparison_from_the_other_source_mixes_no_measures(
+    call, side, asked, compare, expected
+):
+    result = await call("get_on_off", JOKIC[side], via=asked_and_compare(side, asked, compare))
+
+    html = notes(render(result.structured_content))
+    assert html == expected.replace("{other}", OTHER[side])
+    assert "compares two measures" not in html

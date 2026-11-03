@@ -158,8 +158,9 @@
     const missing = d.games_missing || [];
     if (missing.length) notes.push(`<p class="warn">${games(missing.length)} missing from these splits (no StatsPlus play-by-play): ${esc(missing.join("; "))}.</p>`);
     // The comparison carries its own source and missing games only when StatsPlus serves either side.
-    const cmpMissing = (cmp && cmp.games_missing) || [];
-    if (cmpMissing.length && cmpMissing.join("; ") !== missing.join("; ")) notes.push(`<p class="warn">${games(cmpMissing.length)} missing from the comparison (no StatsPlus play-by-play): ${esc(cmpMissing.join("; "))}.</p>`);
+    // A game both sides miss is stated once.
+    const cmpMissing = ((cmp && cmp.games_missing) || []).filter((g) => !missing.includes(g));
+    if (cmpMissing.length) notes.push(`<p class="warn">${games(cmpMissing.length)} missing from the comparison (no StatsPlus play-by-play): ${esc(cmpMissing.join("; "))}.</p>`);
     if (d.status === "unavailable") {
       root.className = "card";
       root.innerHTML = `<div class="head"><div class="title">${esc(title)}</div><div class="brand">CourtAI</div></div>

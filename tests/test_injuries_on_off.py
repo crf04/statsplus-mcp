@@ -1120,3 +1120,88 @@ async def test_missing_games_both_sides_share_are_stated_once_and_others_per_sid
         "Limit: 1 game is missing from the comparison with Nikola Jokić on the floor (no StatsPlus "
         "play-by-play): LAL @ DEN, 2025-11-10. Say so next to its numbers.",
     ]
+
+
+@pytest.mark.parametrize(
+    ("asked", "compare", "expected"),
+    [
+        # Asked [A], comparison [A, B]: A is stated once, B as the comparison's alone.
+        (
+            [DET_HOU],
+            [DET_HOU, LAL_DEN],
+            [
+                "Limit: 1 game is missing from these splits (no StatsPlus play-by-play): DET @ HOU, 2025-11-08. "
+                "Say so next to the numbers.",
+                "Limit: 1 game is missing from the comparison with Nikola Jokić on the floor (no StatsPlus "
+                "play-by-play): LAL @ DEN, 2025-11-10. Say so next to its numbers.",
+            ],
+        ),
+        # The same games in another order are the same games.
+        (
+            [DET_HOU, LAL_DEN],
+            [LAL_DEN, DET_HOU],
+            [
+                "Limit: 2 games are missing from these splits (no StatsPlus play-by-play): DET @ HOU, "
+                "2025-11-08; LAL @ DEN, 2025-11-10. Say so next to the numbers."
+            ],
+        ),
+    ],
+    ids=["partial overlap", "reordered"],
+)
+async def test_a_missing_game_both_sides_share_is_stated_once(call, asked, compare, expected):
+    via = on_off_with(ours_missing(*asked), compare=ours_missing(*compare))
+    result = await call("get_on_off", JOKIC["off"], via=via)
+
+    assert [line for line in lines_of(result) if "missing from" in line] == expected
+    assert result.structured_content["compare"]["games_missing"] == [
+        f"{g['matchup']}, {g['game_date']}" for g in compare
+    ]
+
+
+def unavailable(body):
+    body.update(status="unavailable", cached_at=None, players=[])
+
+
+def ours_unavailable(body):
+    ours(body)
+    unavailable(body)
+
+
+@pytest.mark.parametrize("side", ["off", "on"])
+@pytest.mark.parametrize(
+    ("asked", "compare", "expected"),
+    [
+        (
+            ours,
+            unavailable,
+            [
+                "Limit: Per-36 rates are the backend's totals * 36 / minutes from StatsPlus whole-number "
+                "minutes; no minimum-minutes threshold is applied, so state each rate with its minutes.",
+                "Limit: Usage is StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the team's on-floor "
+                "plays.",
+                "Limit: The comparison with {other} is unavailable; give the asked state's numbers alone.",
+            ],
+        ),
+        (
+            None,
+            ours_unavailable,
+            [
+                "Limit: Per-36 rates are the backend's totals * 36 / minutes from PBPStats' whole-number "
+                "minutes; no minimum-minutes threshold is applied, so state each rate with its minutes.",
+                "Limit: The comparison with {other} is unavailable; give the asked state's numbers alone.",
+            ],
+        ),
+    ],
+    ids=["statsplus beside unavailable pbpstats", "pbpstats beside unavailable statsplus"],
+)
+async def test_an_unavailable_comparison_from_the_other_source_mixes_no_measures(
+    call, side, asked, compare, expected
+):
+    """No comparison numbers are shown, so neither its minutes nor its usage is described."""
+
+    result = await call("get_on_off", JOKIC[side], via=asked_and_compare(side, asked, compare))
+
+    lines = [line for line in lines_of(result) if line.startswith("Limit:")]
+    assert lines == [line.replace("{other}", OTHER[side]) for line in expected]
+    assert "in the comparison with" not in text_of(result)
+    assert "different measures" not in text_of(result)

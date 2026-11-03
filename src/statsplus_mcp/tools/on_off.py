@@ -404,11 +404,11 @@ def _output(
                 f"Stale: the comparison with {words} is the copy cached at {against['cached_at']}; state that "
                 "date next to its numbers."
             )
-        # The same team-season usually misses the same games on both sides; those are stated once.
-        if against.get("games_missing") and against["games_missing"] != games_missing:
+        # The same team-season usually misses the same games on both sides; a game both miss is stated once.
+        if alone := [g for g in against.get("games_missing") or [] if g not in games_missing]:
             limits.append(
-                f"{_games(against['games_missing'])} missing from the comparison with {words} (no StatsPlus "
-                f"play-by-play): {'; '.join(against['games_missing'])}. Say so next to its numbers."
+                f"{_games(alone)} missing from the comparison with {words} (no StatsPlus "
+                f"play-by-play): {'; '.join(alone)}. Say so next to its numbers."
             )
     else:
         limits.append(

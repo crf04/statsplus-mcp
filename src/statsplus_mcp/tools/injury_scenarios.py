@@ -137,7 +137,7 @@ def _ours(body: dict[str, Any]) -> bool:
 
 def _context(rows: list[dict[str, Any]], teammate: int) -> dict[str, dict[str, Any]]:
     """The teammate's MIN, FGA and USG rows as with-him and without figures; absent values are dropped. USG
-    names its source when StatsPlus serves any of its seasons."""
+    names its source and missing games when StatsPlus serves any of its seasons."""
 
     context: dict[str, dict[str, Any]] = {}
     for row in rows:
@@ -155,6 +155,8 @@ def _context(rows: list[dict[str, Any]], teammate: int) -> dict[str, dict[str, A
         pair = {key: value for key, value in pair.items() if value is not None}
         if pair and row["market"] == "USG" and (source := _on_off_source(row)):
             pair["source"] = source["on_off_source"]
+            if source["on_off_games_missing"]:
+                pair["games_missing"] = source["on_off_games_missing"]
         if pair:
             context[row["market"]] = pair
     return context
@@ -627,13 +629,14 @@ def _source_parts(r: dict[str, Any]) -> list[str]:
     if "on_off_source" not in r:
         return []
     parts = [f"on/off from {r['on_off_source']}"]
-    games = r["on_off_games_missing"]
-    if games:
-        count = "1 game is" if len(games) == 1 else f"{len(games)} games are"
-        parts.append(
-            f"{count} missing from its on/off split (no StatsPlus play-by-play): {' and '.join(games)}"
-        )
+    if games := r["on_off_games_missing"]:
+        parts.append(_missing_text(games, "on/off"))
     return parts
+
+
+def _missing_text(games: list[str], split: str) -> str:
+    count = "1 game is" if len(games) == 1 else f"{len(games)} games are"
+    return f"{count} missing from its {split} split (no StatsPlus play-by-play): {' and '.join(games)}"
 
 
 def _line_text(line: dict[str, Any]) -> str:
@@ -730,6 +733,10 @@ def _spot_line(s: dict[str, Any]) -> str:
         )
     if s["context"]:
         parts.append("context " + ", ".join(_context_text(k, v) for k, v in s["context"].items()))
+    # The usage split can miss games the scored on/off split does not; a game both miss is stated once.
+    named = s.get("on_off_games_missing") or []
+    if usage := [g for g in s["context"].get("USG", {}).get("games_missing", []) if g not in named]:
+        parts.append(_missing_text(usage, "usage"))
     parts += s["limits"]
     return "; ".join(parts) + "."
 
