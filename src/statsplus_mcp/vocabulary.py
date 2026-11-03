@@ -241,6 +241,14 @@ SLICE_LABELS: dict[str, dict[str, str]] = {
         "Assists": "All assists",
     },
     "traditional": {
+        "OPP_PTS": "Points",
+        "OPP_AST": "Assists",
+        "OPP_FGM": "FG made",
+        "OPP_FGA": "FG attempts",
+        "OPP_FG3M": "3s made",
+        "OPP_FG3A": "3PT attempts",
+        "OPP_FTM": "FT made",
+        "OPP_FTA": "FT attempts",
         "OPP_REB": "Rebounds",
         "OPP_TOV": "Turnovers",
         "OPP_STL": "Steals",
@@ -314,6 +322,14 @@ SHOT_ZONE_FALLBACKS: dict[str, str] = {
     "Above the Break 3": "Traditional: 3s allowed",
 }
 
+# Traditional rows with no named-token game-log filter (crf04/statsplus#407): the nearest one, used
+# without Defense Sheet row filters.
+TRADITIONAL_FALLBACKS: dict[str, str] = {
+    "OPP_FGM": "OPP_PTS",
+    "OPP_FGA": "OPP_PTS",
+    "OPP_FTM": "OPP_FTA",
+}
+
 # Stats the backend's defensive columns count *for* the defence, so "allows the
 # most" does not read as "softest" for them.
 DEFENSIVE_COLUMN_KEYS = frozenset({"OPP_TOV", "OPP_STL", "OPP_BLK"})
@@ -327,6 +343,9 @@ STAT_WORDS = {
     "FG3A": "3PT attempts",
     "FGM": "field goals made",
     "FGA": "field goal attempts",
+    "AST": "assists",
+    "FTM": "free throws made",
+    "FTA": "free throw attempts",
 }
 
 # Shot-type Sheet rows -> the readable-label filter token. Only the pairs in
@@ -405,7 +424,7 @@ def row_metric(base: str, row_key: str, *, with_slice: bool = True) -> str:
             return "turnovers forced per 48"
         if slice_key in DEFENSIVE_COLUMN_KEYS:
             return f"{name.lower()} per 48"
-        return f"{name.lower()} allowed per 48"
+        return f"{STAT_WORDS.get(slice_key.removeprefix('OPP_'), name.lower())} allowed per 48"
     stat = STAT_WORDS.get(stat_key, stat_key)
     return f"{name} {stat} allowed per 48" if with_slice else f"{stat} allowed per 48"
 
@@ -446,7 +465,8 @@ def filter_for_row(base: str, slice_key: str, stat_key: str) -> RowFilter | None
         # traditional box-score publication, a different source.
         token, exact = ("OPP_AST", False) if slice_key == "Assists" else (slice_key, True)
     elif base == "traditional":
-        token, exact = slice_key, True
+        token = TRADITIONAL_FALLBACKS.get(slice_key, slice_key)
+        exact = token == slice_key
     elif base == "rebound_types":
         # No game-log equivalent: the six slices sum to OPP_REB, the nearest metric.
         token, exact = "OPP_REB", False

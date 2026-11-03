@@ -77,7 +77,7 @@ async def test_the_slice_limit_states_the_new_rule_only_with_slices(call):
     with_mix = await call("get_matchup", {**GAME, "market": "PTS"}, via=_transport())
     assert (
         "Exception: where the backend scores a Shot types slice on his own mix of 2s and 3s (points and "
-        "field-goal-attempt markets), that slice shows its % vs league for that mix, with no opponent rank; "
+        "field-goal-attempt and field-goal-made markets), that slice shows its % vs league for that mix, with no opponent rank; "
         "a Shot types slice it scored without his split keeps its opponent rank and % vs league."
     ) in with_mix.structured_content["limits"][-1]
     without = await call("get_matchup", {**GAME, "market": "PTS"}, via=_transport(mix=False))

@@ -629,7 +629,7 @@ def _player_output(
 
 
 def _unscored(scores: dict[str, Any] | None) -> bool:
-    """A category the Matchup does not score (FTA, FTM, FGM, FG2M; crf04/statsplus#370): the backend still sends
+    """A category the Matchup does not score (FTA, FTM, FGM, FG2M until crf04/statsplus#407; crf04/statsplus#370): the backend still sends
     its Season and Last 15 windows, each with no components, no Blend and no missing inputs. The web app drops
     it from the scores, so its posted lines stand alone. A scored market missing an input keeps its entry."""
 
@@ -718,7 +718,7 @@ SLICE_LIMIT = (
 SLICE_LIMIT_MIX = (
     SLICE_LIMIT
     + " Exception: where the backend scores a Shot types slice on his own mix of 2s and 3s (points and "
-    "field-goal-attempt markets), that slice shows its % vs league for that mix, with no opponent rank; "
+    "field-goal-attempt and field-goal-made markets), that slice shows its % vs league for that mix, with no opponent rank; "
     "a Shot types slice it scored without his split keeps its opponent rank and % vs league."
 )
 NO_BLEND_LIMIT = (
