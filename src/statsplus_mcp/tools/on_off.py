@@ -5,6 +5,10 @@ read that pairs a name with the NBA person id `/api/on_off` takes; ids never rea
 relabels and sorts only: per-36 rates are the backend's, and no sample threshold is applied, so the agent
 states each rate with its minutes. Stale and unavailable splits are data to say next to the numbers.
 
+Each answer names the source it carries (crf04/statsplus#410): `statsplus`, StatsPlus's own play-by-play
+for 2025-26 onward once a season is backfilled, never stale, and listing any `games_missing`; or
+`pbpstats`, whose words are kept as they were.
+
 Each call also reads the opposite lineup state to compare with (crf04/statsplus#229): the asked `off`
 players on the floor instead, or, with only `on` players, those players off it. Each teammate carries his
 comparison minutes, usage and per-36 rates, matched by id here; the card shows the change between them
@@ -45,7 +49,7 @@ MAX_OFF = 15
 SLOT_SECONDS = 2.0
 DESCRIPTION = (
     "Use for how teammates produce while players are on or off the floor, e.g. 'how does Harris score when "
-    "Cade sits?'. A team's on/off-floor splits from PBPStats for one season: every teammate with minutes "
+    "Cade sits?'. A team's on/off-floor splits for one season (StatsPlus play-by-play or PBPStats; the result names its source): every teammate with minutes "
     "while all `on` players were on the floor together and all `off` players were off it (at least one player "
     f"in total; `on` takes at most {MAX_ON} names, `off` at most {MAX_OFF}, all from `team`), each compared with "
     "the opposite lineup state: the `off` players on the floor instead (or, with only `on` players, those "
@@ -209,8 +213,8 @@ def _unavailable(body: dict[str, Any] | None) -> bool:
 
 
 def _fresh(body: dict[str, Any] | None) -> bool:
-    """Whether PBPStats answered this read: neither unavailable nor a stale copy. Both unavailable, or a
-    stale sibling, is an outage rather than a busy slot."""
+    """Whether this read answered fresh: neither unavailable nor a stale copy (only a PBPStats read is
+    ever either). Both unavailable, or a stale sibling, is an outage rather than a busy slot."""
 
     return body is not None and body.get("status") != "unavailable" and not body.get("stale")
 
@@ -291,11 +295,27 @@ def _output(
     other = compare["body"]
     by_id = {p.get("player_id"): p for p in (other or {}).get("players") or []}
     players = [_player(p, by_id.get(p.get("player_id"))) for p in body.get("players") or []]
+    ours = body.get("source") == "statsplus"
+    games_missing = body.get("games_missing") or []
+    minutes = "StatsPlus" if ours else "PBPStats'"
     limits = [
-        "Per-36 rates are the backend's totals * 36 / minutes from PBPStats' whole-number minutes; no "
+        f"Per-36 rates are the backend's totals * 36 / minutes from {minutes} whole-number minutes; no "
         "minimum-minutes threshold is applied, so state each rate with its minutes."
     ]
-    if status == "unavailable":
+    if ours:
+        limits.append(
+            "Usage is StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the team's on-floor plays."
+        )
+    if games_missing:
+        # Only the NBA game id comes back, and no allowlisted read names a game from its id alone.
+        games = "1 game is" if len(games_missing) == 1 else f"{len(games_missing)} games are"
+        limits.append(
+            f"{games} missing from these splits (no StatsPlus play-by-play): "
+            f"{', '.join(f'game {g}' for g in games_missing)}; say so next to the numbers."
+        )
+    if status == "unavailable" and ours:
+        limits.append("On/off splits are unavailable; say so and do not estimate them.")
+    elif status == "unavailable":
         limits.append(
             "On/off splits are unavailable (PBPStats could not be reached and no cached copy exists); say so "
             "and do not estimate them."
@@ -348,6 +368,8 @@ def _output(
         "players": players,
         "limits": limits,
     }
+    if games_missing:
+        data["games_missing"] = games_missing
     unavailable: Literal["part", "all"] | None = None
     if status == "unavailable":
         unavailable = "all"

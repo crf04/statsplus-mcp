@@ -918,3 +918,84 @@ async def test_the_new_tools_are_read_only_and_say_what_they_cannot_answer(serve
     for name in ("get_injuries", "get_on_off"):
         assert tools[name].annotations.read_only_hint is True
         assert "Cannot answer: picks, predictions or probabilities" in tools[name].description
+
+
+# --- The split's source (crf04/statsplus#410) -----------------------------------
+
+
+def ours(body):
+    """A split served from StatsPlus's own play-by-play: never stale."""
+
+    body.update(source="statsplus", stale=False)
+
+
+def ours_missing(*games):
+    def mutate(body):
+        ours(body)
+        body["games_missing"] = list(games)
+
+    return mutate
+
+
+async def test_a_statsplus_split_names_its_minutes_and_usage_and_no_pbpstats(call):
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(ours, compare=ours))
+
+    lines = lines_of(result)
+    assert "(status ok, source statsplus, cached 2026-04-10T18:00:00+00:00)" in lines[0]
+    assert [line for line in lines if line.startswith("Limit:")] == [
+        "Limit: Per-36 rates are the backend's totals * 36 / minutes from StatsPlus whole-number minutes; no "
+        "minimum-minutes threshold is applied, so state each rate with its minutes.",
+        "Limit: Usage is StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the team's on-floor plays.",
+    ]
+    assert "PBPStats" not in text_of(result)
+    assert "games_missing" not in result.structured_content
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_statsplus_split_states_each_game_it_is_missing(call):
+    via = on_off_with(ours_missing("0022500123", "0022500456"), compare=ours)
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=via)
+
+    assert (
+        "Limit: 2 games are missing from these splits (no StatsPlus play-by-play): game 0022500123, game "
+        "0022500456; say so next to the numbers." in lines_of(result)
+    )
+    assert result.structured_content["games_missing"] == ["0022500123", "0022500456"]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+    one = await call(
+        "get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(ours_missing("0022500123"))
+    )
+    assert (
+        "Limit: 1 game is missing from these splits (no StatsPlus play-by-play): game 0022500123; say so next "
+        "to the numbers." in lines_of(one)
+    )
+
+
+async def test_an_empty_games_missing_adds_no_limit(call):
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(ours_missing()))
+
+    assert not any("missing from these splits" in line for line in lines_of(result))
+
+
+async def test_an_unavailable_statsplus_split_blames_no_pbpstats_outage(call):
+    def unavailable(body):
+        ours(body)
+        body.update(status="unavailable", cached_at=None, players=[])
+
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(unavailable))
+
+    assert "Limit: On/off splits are unavailable; say so and do not estimate them." in lines_of(result)
+    assert "PBPStats" not in text_of(result)
+
+
+async def test_the_descriptions_no_longer_claim_pbpstats_for_every_season(server_for, transport):
+    tools = {t.name: t.description for t in await server_for(transport).list_tools()}
+
+    assert (
+        "splits for one season (StatsPlus play-by-play or PBPStats; the result names its source)"
+        in tools["get_on_off"]
+    )
+    assert "from PBPStats for one season" not in tools["get_on_off"]
+    assert "(StatsPlus or PBPStats on/off)" in tools["get_injury_scenarios"]
+    assert "(PBPStats on/off)" not in tools["get_injury_scenarios"]

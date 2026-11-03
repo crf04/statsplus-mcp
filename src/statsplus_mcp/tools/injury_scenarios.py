@@ -28,7 +28,7 @@ DESCRIPTION = (
     "Injury Scenarios for one Slate date (YYYY-MM-DD, US Eastern; omit for today), optionally for one `game` "
     "(e.g. 'DET @ CHA') or one injured `player` (a name or part of one; namesakes come back as needs_choice): for each player the "
     "official report lists as Questionable, Doubtful or Out, how each rotation teammate (15+ minutes a game) "
-    "has produced in games the injured player missed and in minutes with him off the floor (PBPStats on/off), "
+    "has produced in games the injured player missed and in minutes with him off the floor (StatsPlus or PBPStats on/off), "
     "against the teammate's baseline with him. Questionable and Doubtful players get a 'plays' and a 'sits' "
     "branch; Out players only 'sits'. Points, rebounds, assists, PRA and threes are scored; a spot is flagged "
     "when both kinds of evidence move at least 10% the same way. Each spot carries its sample sizes and season "
