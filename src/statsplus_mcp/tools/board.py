@@ -1,0 +1,615 @@
+"""get_board: every posted line for one market across a Slate, one table per game (crf04/statsplus#373).
+
+The backend's `/api/games/board` returns each game's players with that market's provider `lines` and
+`line_prices` and sportsbook `book_lines`. This module pivots them into one markdown table per game, a column
+per source posting the market, and pages the players. The pivoted table was the measured winner in the #373
+eval (as accurate as compact JSON at half its tokens). A price is a posted fact, quoted as American odds with
+its source: never an implied probability, a value, an edge, a consensus line or a median. Game and player ids
+never reach the text. The opaque cursor carries the slate's game order as page 1 read it (game ids) and the key
+of the last row a page showed, so the next page starts after that row however the board's lines or tip times
+changed in between.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import Any, Literal
+from zoneinfo import ZoneInfo
+
+from statsplus_mcp.api import Params
+from statsplus_mcp.provenance import merged
+from statsplus_mcp.resolve import normalize, resolve_game, resolve_team, valid_date
+from statsplus_mcp.results import ToolOutput, read_from
+from statsplus_mcp.tools.line_prices import (
+    BOOK_NAMES,
+    PROVIDER_NAMES,
+    book_entries,
+    line_text,
+    price_text,
+    provider_entries,
+)
+
+DESCRIPTION = (
+    "Every posted line for one `market` (PTS, REB, AST, FG3A, PRA, ...) across a Slate date (YYYY-MM-DD, US "
+    "Eastern; omit for today), in one call: one table per game with a column per source posting that market "
+    "(DFS providers such as PrizePicks, Underdog and Dabble, prediction markets, then sportsbooks), each cell "
+    "'line over/under' in American odds as posted. Without `market` it lists the markets posted that day, with "
+    "each one's player count and sources. Each source's status (fresh, stale-served or missing, or closing "
+    "lines once every game it posts has started) and age is stated once. Filter with `game` ('GSW @ LAL'), "
+    "`team` ('LAL' or 'Lakers'), `sources` (names such as 'Dabble', 'DraftKings'; the index then counts only "
+    "their lines) and `only='disagreements'` (players whose sources post different lines). About "
+    "60 players per page; pass the returned `cursor` for the next page. "
+    "Cannot answer: picks, predictions or probabilities; which side or price is better, an implied "
+    "probability, an edge, a consensus line or a median; several markets at once (call once per market); a "
+    "player's game logs (query_game_logs) or Matchup (get_matchup)."
+)
+READING = (
+    "Reading: quote each line and price as posted, in American odds with its source; never an implied "
+    "probability, a value, an edge, a consensus line or a median. Say a stale-served or missing source in the "
+    "same sentence as the lines it affects. Page with the cursor before saying a player has no line."
+)
+PAGE_SIZE = 60
+Only = Literal["all", "disagreements"]
+EASTERN = ZoneInfo("America/New_York")
+SOURCE_NAMES = {**PROVIDER_NAMES, **BOOK_NAMES}
+# A provider's `closing` status: every game read has started, so its lines are the closing set (pool semantics).
+STATUS_WORDS = {"closing": "closing lines"}
+# The as-of footer's source vocabulary (provenance.footer_lines): the board's `stale-served` is its `stale`, and
+# `closing` is stated in words with its age, neither fresh nor stale.
+FOOTER_STATUS = {"fresh": "fresh", "stale-served": "stale", "missing": "missing", "closing": "closing lines"}
+LEGEND = (
+    "Each cell: line over/under; — = no line, or no price on that side; a line alone = no per-pick price; "
+    "≠ before a name = sources post different lines."
+)
+CURSOR_VERSION = 4
+# A slate has at most 15 games; the recorded order also keeps games that appeared or went after page 1. A page
+# whose order outgrows this emits no cursor (ORDER_FULL), so every cursor get_board writes is one it reads.
+MAX_ORDER = 60
+INVALID_CURSOR = (
+    "`cursor` is not one get_board returned; call get_board again without `cursor` to start over."
+)
+ORDER_FULL = (
+    f"The slate's games changed too often while paging (over {MAX_ORDER} games read); call get_board again "
+    "without `cursor` to start over."
+)
+
+Read = Callable[[Params], Awaitable[dict[str, Any]]]
+# A row's place in the paging order: its game's position in the cursor's recorded game order, then team, player
+# name and player id (crf04/statsplus#373 contract update #2). The game order is fixed at page 1, so a tip-time
+# correction between pages moves no game, and a page resumes after its last row's key, so a refresh between pages
+# never skips or repeats a player present on both reads.
+Key = tuple[int, str, str, int]
+
+
+@dataclass(frozen=True)
+class Board:
+    """Which board a call reads and where its page starts; the cursor carries exactly this."""
+
+    date: str
+    market: str
+    game: str | None = None  # a game's label, "GSW @ LAL"
+    team: str | None = None  # a tricode
+    sources: tuple[str, ...] = ()  # backend source keys
+    only: Only = "all"
+    order: tuple[str, ...] = ()  # game ids in paging order, recorded at page 1
+    after: Key | None = None  # the last row the previous page showed
+
+
+def encode_cursor(board: Board) -> str:
+    raw = json.dumps(
+        [
+            CURSOR_VERSION,
+            board.date,
+            board.market,
+            board.game,
+            board.team,
+            list(board.sources),
+            board.only,
+            list(board.order),
+            board.after,
+        ],
+        separators=(",", ":"),
+    )
+    return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
+
+
+def decode_cursor(cursor: str) -> Board | None:
+    """The board a cursor pages, or None for anything get_board did not return: every field is checked."""
+
+    try:
+        raw = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+    except (ValueError, binascii.Error):
+        return None
+    if not isinstance(raw, list) or len(raw) != 9:
+        return None
+    version, date, market, game, team, sources, only, order, after = raw
+    valid = (
+        version == CURSOR_VERSION
+        and isinstance(date, str)
+        and valid_date(date)
+        and isinstance(market, str)
+        and market != ""
+        and market == market.strip().upper()
+        and (game is None or (isinstance(game, str) and game != ""))
+        and (team is None or (isinstance(team, str) and resolve_team(team) == team))
+        and isinstance(sources, list)
+        and all(isinstance(s, str) and s in SOURCE_NAMES for s in sources)
+        and len(set(sources)) == len(sources)
+        and only in ("all", "disagreements")
+        and isinstance(order, list)
+        and 0 < len(order) <= MAX_ORDER
+        and all(isinstance(g, str) and g != "" for g in order)
+        and len(set(order)) == len(order)
+        and isinstance(after, list)
+        and len(after) == 4
+        and type(after[0]) is int
+        and 0 <= after[0] < len(order)
+        and all(isinstance(part, str) for part in after[1:3])
+        and type(after[3]) is int
+    )
+    if not valid:
+        return None
+    return Board(date, market, game, team, tuple(sources), only, tuple(order), tuple(after))
+
+
+async def run(
+    read: Read,
+    date: str | None,
+    today: str,
+    *,
+    market: str | None,
+    game: str | None,
+    team: str | None,
+    sources: list[str] | None,
+    only: Only | None,
+    cursor: str | None,
+    now: datetime,
+) -> ToolOutput:
+    asked = _asked(date or today, market, team, sources, only or "all")
+    if isinstance(asked, ToolOutput):
+        return asked
+    if cursor:
+        held = decode_cursor(cursor)
+        if held is None:
+            return _invalid(INVALID_CURSOR)
+        clash = _clash(asked, held, date, game, only)
+        if clash:
+            return _invalid(
+                f"This cursor pages the {held.market} board for {held.date}, not {clash}; call again with only "
+                "the cursor, or without it to start over."
+            )
+        asked = held
+    elif game:
+        asked = Board(asked.date, asked.market, game, asked.team, asked.sources, asked.only)
+    if not asked.market:
+        return await _index(read, asked, filtered=bool(game or team or only == "disagreements"), now=now)
+    return await _market(read, asked, now)
+
+
+def _asked(
+    date: str, market: str | None, team: str | None, sources: list[str] | None, only: Only
+) -> Board | ToolOutput:
+    tricode = None
+    if team:
+        tricode = resolve_team(team)
+        if tricode is None:
+            return _invalid(f'"{team}" does not name one NBA team; pass a tricode such as "LAL".')
+    keys: list[str] = []
+    lookup = {normalize(name): key for key, name in SOURCE_NAMES.items()} | {
+        normalize(key): key for key in SOURCE_NAMES
+    }
+    for name in sources or []:
+        key = lookup.get(normalize(name))
+        if key is None:
+            return _invalid(f'"{name}" is not a source. Sources: {", ".join(SOURCE_NAMES.values())}.')
+        if key not in keys:
+            keys.append(key)
+    return Board(
+        date, (market or "").strip().upper(), None, tricode, tuple(sorted(keys, key=_source_rank)), only
+    )
+
+
+def _clash(asked: Board, held: Board, date: str | None, game: str | None, only: Only | None) -> str | None:
+    """The first argument the call states that the cursor's board does not have; an omitted `only` is no claim,
+    an explicit `only="all"` is."""
+
+    for name, given, kept in (
+        ("date", date, held.date),
+        ("market", asked.market, held.market),
+        ("team", asked.team, held.team),
+        ("sources", asked.sources, held.sources),
+    ):
+        if given and given != kept:
+            return f"{name} {given if isinstance(given, str) else ', '.join(given)}"
+    if only is not None and only != held.only:
+        return f"only={only}"
+    if game and game != held.game:
+        return f"game {game}"
+    return None
+
+
+def _invalid(message: str) -> ToolOutput:
+    return ToolOutput({}, [message], error=True)
+
+
+async def _index(read: Read, board: Board, *, filtered: bool, now: datetime) -> ToolOutput:
+    params = [("date", board.date)]
+    if board.sources:
+        params.append(("sources", ",".join(board.sources)))
+    body = await read(params)
+    day = body.get("date") or board.date
+    games = body.get("games") or []
+    if not games:
+        return _no_games(body, day, market=None)
+    columns = _source_rows(body, now)
+    markets = [
+        {
+            "market": m["market"],
+            "players": m["players"],
+            "sources": [SOURCE_NAMES.get(s, s) for s in sorted(m.get("sources") or [], key=_source_rank)],
+        }
+        | _unnamed(m.get("book_only_unnamed"))
+        for m in body.get("markets") or []
+    ]
+    showing = f", showing only {_source_names(board)}" if board.sources else ""
+    lines = [
+        f"Board index for {day}: {_count(len(games), 'game')}, {_count(len(markets), 'market')} with posted "
+        f"lines{showing}. Call get_board with `market` for one market's lines and prices.",
+        "Games: " + ", ".join(f"{g['label']} ({_tip(g)})" for g in games) + ".",
+        _sources_line(columns),
+    ]
+    if filtered:
+        lines.append("`game`, `team` and `only` apply to a market's table; this index is the whole slate.")
+    if markets:
+        lines.append("Markets (players with a line; sources posting it):")
+        lines += [
+            f"{m['market']}: {m['players']} players; {', '.join(m['sources'])}.{_unnamed_text(m)}"
+            for m in markets
+        ]
+    else:
+        lines.append(f"No source posts a line for {day} yet.")
+    data = {"date": day, "games": len(games), "markets": markets, "sources": columns}
+    return _finish(body, ToolOutput(data, lines, reading=READING))
+
+
+async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
+    params: list[tuple[str, str]] = [("date", board.date), ("market", board.market)]
+    if board.game:
+        index = await read([("date", board.date)])
+        found = _game_id(board.game, index)
+        if isinstance(found, list):
+            return _no_such_game(board.game, index.get("date") or board.date, found, index)
+        board = replace(board, game=found[1])
+        params.append(("game", found[0]))
+    if board.team:
+        params.append(("team", board.team))
+    if board.sources:
+        params.append(("sources", ",".join(board.sources)))
+    body = await read(params)
+    day = body.get("date") or board.date
+    games = body.get("games") or []
+    if not games:
+        return _no_games(body, day, market=board.market)
+    columns = _source_rows(body, now)
+    board = replace(board, order=_order(board.order, games))
+    place = {game_id: i for i, game_id in enumerate(board.order)}
+    rows = sorted(
+        (
+            (game, _row(place[_game_key(game)], game, player, board.market))
+            for game in games
+            for player in game.get("players") or []
+        ),
+        key=lambda pair: pair[1].key,
+    )
+    agreed = 0
+    if board.only == "disagreements":
+        kept = [(game, row) for game, row in rows if row.differs]
+        agreed, rows = len(rows) - len(kept), kept
+    header = [
+        f"{board.market} board for {day}: {len(rows)} players in {len(games)} games. Prices are American odds "
+        "as posted.",
+        *_filter_lines(board, agreed),
+        _sources_line(columns),
+    ]
+    data: dict[str, Any] = {"date": day, "market": board.market, "sources": columns, "players": len(rows)}
+    data |= _unnamed((body.get("omitted") or {}).get("book_only_unnamed"))
+    if board.only == "disagreements":
+        data["left_out"] = agreed
+    # The backend counts unnamed players across the board, not per game, so with any of them a game or board
+    # without rows has no named player's line, which says nothing about whether a source quotes one.
+    named = "named " if "book_only_unnamed" in data else ""
+    if not rows:
+        if agreed:
+            header.append(
+                f"No {named}player's sources post different {board.market} lines for these games and filters; each "
+                f"{named}player with a {board.market} line ({agreed} in all) has the same line from every source "
+                "posting it."
+            )
+        elif named:
+            header.append(f"No named player has a {board.market} line for these games and filters.")
+        else:
+            header.append(f"No source posts a {board.market} line for these games and filters.")
+        data |= {"shown": 0, "omitted": 0, "disagreements": 0, "cursor": None}
+        header += ["", _closing(0, 0, 0, [], 0, None, _unnamed_text(data))]
+        return _finish(body, ToolOutput(data, header, reading=READING))
+    start = 0
+    if board.after is not None:
+        start = next((i for i, (_, row) in enumerate(rows) if row.key > board.after), len(rows))
+    lines = [*header, LEGEND]
+    unposted = [g["label"] for g in games if not g.get("players")]
+    if unposted and not (board.game or board.team or board.sources):
+        absent = f"No named player has a {board.market} line" if named else f"No {board.market} line posted"
+        lines.append(f"{absent}: {', '.join(unposted)}.")
+    page = rows[start : start + PAGE_SIZE]
+    order = _columns([row for _, row in rows])
+    previous = None
+    for index, (game, row) in enumerate(page):
+        if game is not previous:
+            started = start + index > 0 and rows[start + index - 1][0] is game
+            lines += ["", f"## {game['label']} ({_tip(game)}){' continued' if started else ''}", _head(order)]
+            lines.append("|" + "---|" * (len(order) + 2))
+            previous = game
+        lines.append(_table_row(row, order))
+    end = start + len(page)
+    if end < len(rows) and len(board.order) > MAX_ORDER:
+        return _invalid(ORDER_FULL)
+    next_cursor = encode_cursor(replace(board, after=page[-1][1].key)) if end < len(rows) else None
+    later = list(dict.fromkeys(game["label"] for game, _ in rows[end:]))
+    disagreements = sum(row.differs for _, row in page)
+    data |= {"shown": len(page), "omitted": len(rows) - len(page), "disagreements": disagreements}
+    data["cursor"] = next_cursor
+    lines += [
+        "",
+        _closing(start, len(page), len(rows), later, disagreements, next_cursor, _unnamed_text(data)),
+    ]
+    return _finish(body, ToolOutput(data, lines, reading=READING))
+
+
+def _game_key(game: dict[str, Any]) -> str:
+    return str(game.get("game_id") or game.get("label") or "")
+
+
+def _order(recorded: tuple[str, ...], games: list[dict[str, Any]]) -> tuple[str, ...]:
+    """The paging order: the games page 1 recorded, in that order, then each game new since, in the contract's
+    order (tip, then label) as of the page that first reads it. A cursor carries the extended order on, so a later
+    tip change moves no game a page has already placed. A recorded game that has gone stays, holding no rows."""
+
+    new = sorted(
+        (g for g in games if _game_key(g) not in recorded),
+        key=lambda g: (str(g.get("tip") or ""), str(g.get("label") or ""), _game_key(g)),
+    )
+    return recorded + tuple(dict.fromkeys(_game_key(g) for g in new))
+
+
+def _game_id(label: str, index: dict[str, Any]) -> tuple[str, str] | list[str]:
+    """The Slate game a label names, as (id, label); else the game labels to choose from."""
+
+    games = []
+    for game in index.get("games") or []:
+        away, _, home = str(game.get("label") or "").partition(" @ ")
+        games.append({**game, "away_team": {"tricode": away}, "home_team": {"tricode": home}})
+    match = resolve_game(label, games)
+    if match.game is None:
+        return match.candidates
+    return str(match.game["game_id"]), match.game["label"]
+
+
+def _no_such_game(game: str, day: str, candidates: list[str], index: dict[str, Any]) -> ToolOutput:
+    if not candidates:
+        return _no_games(index, day, market=None)
+    data = {"game": game, "date": day, "game_candidates": candidates}
+    lines = [f'"{game}" does not name exactly one game on the {day} slate. Games: {", ".join(candidates)}.']
+    return read_from(index, ToolOutput(data, lines))
+
+
+def _no_games(body: dict[str, Any], day: str, market: str | None) -> ToolOutput:
+    data: dict[str, Any] = {"date": day, "games": 0}
+    if market:
+        data["market"] = market
+    suffix = f", so no {market} board" if market else ""
+    lines = [f"The {day} slate has 0 games{suffix}; ask the user which date they mean."]
+    return read_from(body, ToolOutput(data, lines))
+
+
+@dataclass(frozen=True)
+class Row:
+    key: Key
+    name: str
+    team: str
+    status: str | None
+    cells: dict[str, list[dict[str, Any]]]  # column name -> its entries, in the backend's order
+    books: frozenset[str]
+
+    @property
+    def differs(self) -> bool:
+        return len({entry["line"] for entries in self.cells.values() for entry in entries}) > 1
+
+
+def _row(place: int, game: dict[str, Any], player: dict[str, Any], market: str) -> Row:
+    """One player's entries by column: providers through `provider_entries`, books through `book_entries`,
+    the shapes get_matchup reads, so a cell and get_matchup's posted lines are the same numbers. A player outside
+    the Player Pool has book entries only, so every provider column reads —."""
+
+    def per_market(value: Any) -> Any:
+        return {key: {market: v} for key, v in value.items()} if isinstance(value, dict) else None
+
+    cells: dict[str, list[dict[str, Any]]] = {}
+    for entry in provider_entries(
+        per_market(player.get("lines")), per_market(player.get("line_prices")), market
+    ):
+        cells.setdefault(entry["provider"], []).append(entry)
+    books = (book_entries({market: player.get("book_lines")}, market) or {}).get("books", [])
+    for entry in books:
+        cells.setdefault(entry["book"], []).append(entry)
+    status = player.get("injury_status")
+    name, team = str(player.get("name") or "unnamed player"), str(player.get("team") or "")
+    player_id = player.get("player_id")
+    return Row(
+        (place, team, name, player_id if type(player_id) is int else 0),
+        name,
+        team,
+        status if isinstance(status, str) and status else None,
+        cells,
+        frozenset(entry["book"] for entry in books),
+    )
+
+
+def _source_rank(key: str) -> tuple[int, int, str]:
+    """Providers first, in `provider_entries`' order, then books; an unknown key after its kind's."""
+
+    if key in PROVIDER_NAMES:
+        return 0, list(PROVIDER_NAMES).index(key), key
+    if key in BOOK_NAMES:
+        return 1, list(BOOK_NAMES).index(key), key
+    return 2, 0, key
+
+
+def _columns(rows: list[Row]) -> list[str]:
+    """One column per source that posts a line on this board, so a market no book posts has no book column."""
+
+    order = list(PROVIDER_NAMES.values()) + list(BOOK_NAMES.values())
+    books = {name for row in rows for name in row.books}
+    present = {name for row in rows for name in row.cells}
+    return sorted(present, key=lambda n: (n in books, order.index(n) if n in order else len(order), n))
+
+
+def _head(order: list[str]) -> str:
+    return "| " + " | ".join(["player", "team", *order]) + " |"
+
+
+def _table_row(row: Row, order: list[str]) -> str:
+    name = ("≠ " if row.differs else "") + row.name + (f" ({row.status})" if row.status else "")
+    cells = [", ".join(_entry_text(e) for e in row.cells[c]) if c in row.cells else "—" for c in order]
+    return "| " + " | ".join([name, row.team, *cells]) + " |"
+
+
+def _entry_text(entry: dict[str, Any]) -> str:
+    line = line_text(entry["line"])
+    if entry["over"] is None and entry["under"] is None:
+        return line
+    return f"{line} {_side(entry['over'])}/{_side(entry['under'])}"
+
+
+def _side(price: int | None) -> str:
+    return "—" if price is None else price_text(price)
+
+
+def _tip(game: dict[str, Any]) -> str:
+    try:
+        tip = datetime.fromisoformat(str(game.get("tip"))).astimezone(EASTERN).strftime("%-I:%M %p ET")
+    except ValueError:
+        tip = "tip time not reported"
+    status = game.get("status")
+    return tip if status in (None, "scheduled") else f"{tip}; {status}, closing lines"
+
+
+def _source_rows(body: dict[str, Any], now: datetime) -> list[dict[str, Any]]:
+    """Each source's status as the backend gives it, and its age in whole minutes when it was retrieved."""
+
+    found = []
+    for source in sorted(body.get("sources") or [], key=lambda s: _source_rank(str(s.get("source")))):
+        key = str(source.get("source"))
+        entry: dict[str, Any] = {"source": SOURCE_NAMES.get(key, key), "status": source.get("status")}
+        try:
+            at = datetime.fromisoformat(str(source.get("retrieved_at")))
+        except ValueError:
+            at = None
+        if at is not None and at.tzinfo is not None:
+            entry["age_minutes"] = max(0, int((now - at).total_seconds() // 60))
+        found.append(entry)
+    return found
+
+
+def _source_text(source: dict[str, Any]) -> str:
+    age = f", {source['age_minutes']} min old" if "age_minutes" in source else ""
+    return f"{source['source']} {STATUS_WORDS.get(source['status'], source['status'])}{age}"
+
+
+def _sources_line(columns: list[dict[str, Any]]) -> str:
+    if not columns:
+        return "Sources: none reported."
+    return "Sources (status, age): " + "; ".join(_source_text(s) for s in columns) + "."
+
+
+def _filter_lines(board: Board, agreed: int) -> list[str]:
+    parts = [f"game {board.game}"] if board.game else []
+    parts += [f"team {board.team}"] if board.team else []
+    if board.sources:
+        parts.append(f"sources {_source_names(board)}")
+    if board.only == "disagreements":
+        parts.append(
+            f"only players whose sources post different lines ({agreed} players whose sources post the same "
+            "line left out)"
+        )
+    return [f"Filters: {'; '.join(parts)}."] if parts else []
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
+def _source_names(board: Board) -> str:
+    return ", ".join(SOURCE_NAMES[s] for s in board.sources)
+
+
+def _closing(
+    before: int,
+    shown: int,
+    total: int,
+    later: list[str],
+    disagreements: int,
+    cursor: str | None,
+    unnamed: str = "",
+) -> str:
+    after = total - before - shown
+    if before or after:
+        parts = [f"{before} before this page"] if before else []
+        parts += [f"{after} on later pages, in {', '.join(later)}"] if after else []
+        omitted = f"Omitted: {before + after} players ({'; '.join(parts)})."
+    else:
+        omitted = "Omitted: 0 players."
+    page = f'Next page: cursor "{cursor}".' if cursor else "Last page: no cursor."
+    span = f" (players {before + 1}-{before + shown})" if shown else ""
+    return (
+        f"Shown: {shown} of {total} players{span}. {omitted} ≠ on {disagreements} of the {shown} shown.{unnamed} "
+        f"{page}"
+    )
+
+
+def _unnamed(count: Any) -> dict[str, int]:
+    """The backend's count of players a sportsbook quotes whom the athlete catalog cannot name; kept only when
+    some are left out, since those players are never rows."""
+
+    return {"book_only_unnamed": count} if type(count) is int and count > 0 else {}
+
+
+def _unnamed_text(data: dict[str, Any]) -> str:
+    count = data.get("book_only_unnamed")
+    if not count:
+        return ""
+    who = (
+        "1 player with a sportsbook line isn't"
+        if count == 1
+        else f"{count} players with sportsbook lines aren't"
+    )
+    return f" {who} shown because CourtAI's player catalog can't name them."
+
+
+def _finish(body: dict[str, Any], output: ToolOutput) -> ToolOutput:
+    """The answer, its as-of footer stating each source's status and age beside any backend provenance."""
+
+    output = read_from(body, output)
+    sources = {
+        SOURCE_NAMES.get(str(s.get("source")), str(s.get("source"))): {
+            "status": FOOTER_STATUS.get(s.get("status"), s.get("status")),
+            "retrieved_at": s.get("retrieved_at"),
+        }
+        for s in sorted(body.get("sources") or [], key=lambda s: _source_rank(str(s.get("source"))))
+    }
+    output.as_of = merged([output.as_of, {"generation": [], "sources": sources}])
+    return output

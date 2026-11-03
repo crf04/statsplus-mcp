@@ -1,4 +1,4 @@
-"""Builds the StatsPlus `MCPServer`: ten read tools, the create-only `save_target` and
+"""Builds the StatsPlus `MCPServer`: eleven read tools, the create-only `save_target` and
 `save_filter_set` (crf04/statsplus#255) and `publish_report` (crf04/statsplus#342), and the vocabulary
 resource.
 
@@ -9,8 +9,9 @@ SDK traps from crf04/statsplus#79:
   crf04/statsplus-mcp#2; get_targets and backtest_draft_target,
   crf04/statsplus#154; get_on_off, crf04/statsplus#229), before the `MCPServer(...)`
   call. `get_rotation` (crf04/statsplus#223) has a card for one game only (crf04/statsplus#233): its
-  player and team views stay text-only. `get_injury_scenarios` and `get_season_stats`
-  (crf04/statsplus#277) have no card and are added to the built server instead.
+  player and team views stay text-only. `get_injury_scenarios`, `get_season_stats`
+  (crf04/statsplus#277) and `get_board` (crf04/statsplus#373) have no card and are added to the built
+  server instead.
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
 """
@@ -37,7 +38,7 @@ from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata, func_meta
 from mcp_types import CallToolResult, Icon, ToolAnnotations
 from pydantic import Field, ValidationError
 
-from statsplus_mcp import season_choice
+from statsplus_mcp import season_choice, web_cards
 from statsplus_mcp.api import (
     NEXT_GAME_DAY,
     APIError,
@@ -47,14 +48,16 @@ from statsplus_mcp.api import (
     StatsPlusAPI,
 )
 from statsplus_mcp.auth_local import AuthError, FirebaseTokenProvider
-from statsplus_mcp.ops.access import reset_authorized, was_authorized
-from statsplus_mcp.ops.cache import CacheKey, SharedCache, eastern_today, normalize_key_text
+from statsplus_mcp.ops.access import request_stamp, was_authorized, watch_account
+from statsplus_mcp.ops.cache import CacheKey, SharedCache, eastern_today, normalize_key_text, reset_sources
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
+from statsplus_mcp.ops.caller import web_caller
 from statsplus_mcp.ops.limits import LimitDecision, RateLimiter, caller_uid, limit_reached_output
 from statsplus_mcp.resolve import valid_date
 from statsplus_mcp.results import ToolOutput, error_result, to_result
 from statsplus_mcp.tools import (
     backtest,
+    board,
     game_logs,
     injuries,
     injury_scenarios,
@@ -84,7 +87,9 @@ _INSTRUCTIONS = (
     "for games a player missed, query_game_logs `without`; for who benefits if a player on the day's injury "
     'report sits, get_injury_scenarios. For how a player did over a whole past season ("how did X do in 2023-24", '
     "2024-25, the last two seasons), call get_season_stats once per season; the current season's averages stay "
-    "with query_game_logs. "
+    "with query_game_logs. For every posted line in one market across a slate (a board scan: which "
+    "players each provider and sportsbook posts, at what line and price, and where sources post different "
+    "lines), call get_board once per market and page with its cursor, never get_matchup per player. "
     "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
     "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
     "mean. Limits come back as data: say them in the same sentence as the number. "
@@ -96,13 +101,15 @@ _INSTRUCTIONS = (
     "plays and sits branches: lead with the flagged spots grouped by game, give both shifts with their "
     "samples and season spans and 'beat X of N' against today's line, and state every limit in the same "
     "sentence as its number; facts about past games only, never that a player will go over. "
-    "get_matchup (with a player) and query_game_logs (for a posted line) list every provider's line with its "
+    "get_matchup (with a player), query_game_logs (for a posted line) and get_board list every provider's line with its "
     "Over and Under price and every sportsbook's line and prices; quote a price as posted, in American odds "
     "with its provider or book (a provider with no per-pick price, such as PrizePicks, has only its line), "
     "and never turn it into an implied probability, a 'value' or an 'edge', or relate it to a Matchup Score. "
-    "get_matchup and get_slate read CourtAI's default season, 2025-26: pass `season` '2026-27' only when the "
-    "user explicitly asks for 2026-27 or this season's numbers, and then say that 2026-27 was chosen and each "
-    "input still read from 2025-26 with its games, as the answer states them. "
+    "With no `season`, get_matchup, get_slate and query_game_logs read CourtAI's default season, as the web app "
+    "does: the newest season CourtAI offers, never after the game's or Slate date's season (today's for game "
+    "logs). Pass `season` only when the user names one. When the answer names its season (CourtAI's default "
+    "while it is not the published season, or one chosen in its place), say so and give each input still read "
+    "from an earlier season with its games, as the answer states them. "
     "{age}{answer}The "
     "statsplus://vocabulary resource has the glossary and filter table."
 )
@@ -208,7 +215,11 @@ DraftQualifiers = Annotated[
     Field(
         min_length=1,
         max_length=10,
-        description="1-10 Qualifiers; a player must meet every one on his season Diet shares.",
+        description="1-10 Qualifiers, each a rule a player must meet; he must meet every one. Told apart by "
+        "`base`: a Diet share (`shot_zones`, `play_types`, `shot_types`, `assist_locations`: `slice_key`, "
+        "`comparator`, `threshold` 0-1), a Position (`position`: `groups`, a non-empty subset of Guard, Wing "
+        "and Big; at most one per Target) or a season average (`season_average`: `stat`, `comparator`, "
+        "`threshold` 0 or more).",
     ),
 ]
 DraftDefender = Annotated[
@@ -240,18 +251,19 @@ DraftGradedBy = Annotated[
 DraftSeason = Annotated[
     backtest.Season | None,
     Field(
-        description="'2025-26' or '2026-27'; no other season is available. Omit for the 2025-26 "
-        "default season. A past season says nothing about today's players.",
+        description="'2025-26' or '2026-27'; no other season is available. Omit for CourtAI's published "
+        "season, 2025-26, as the web app's Target Lab reads it. A past season says nothing about today's players.",
     ),
 ]
 
 EvidenceSeason = Annotated[
     backtest.Season | None,
     Field(
-        description="The Evidence season: omit it for CourtAI's default, 2025-26. Pass '2026-27' only when "
-        "the user explicitly asks for 2026-27 or this season's numbers; the answer then says it was chosen "
-        "and names each input still read from 2025-26 with its games. A 2025-26 game cannot be read with "
-        "2026-27 evidence, and a season CourtAI does not offer yet is an error, never another season's numbers.",
+        description="The Evidence season: omit it for CourtAI's default, the newest season CourtAI offers up to "
+        "the game's or Slate date's season (2026-27 once it is offered). Pass a season only when the user names "
+        "one; the answer says which season it read and names each input still read from an earlier season with "
+        "its games. A 2025-26 game cannot be read with 2026-27 evidence, and a season CourtAI does not offer yet "
+        "is an error, never another season's numbers.",
     ),
 ]
 
@@ -264,12 +276,14 @@ LogVs = Annotated[
         "on a readable `filter` label, or on a Defense Sheet `row` when a Matchup driver carries one."
     ),
 ]
-LogLastN = Annotated[int | None, Field(ge=1, le=82, description="Keep only his last N games.")]
+LogLastN = Annotated[
+    int | None, Field(ge=1, le=game_logs.MAX_LAST_N, description="Keep only his last N games.")
+]
 LogSeason = Annotated[
     str | None,
     Field(
-        description="Season as 'YYYY-YY', e.g. '2025-26'. CourtAI's default season is still 2025-26; "
-        "2026-27 can be chosen explicitly, and is an error until CourtAI offers it."
+        description="Season as 'YYYY-YY', e.g. '2025-26'. Omit it for CourtAI's default, the newest season "
+        "CourtAI offers up to today's (2026-27 once it is offered); a season CourtAI does not offer yet is an error."
     ),
 ]
 LogLocation = Annotated[game_logs.Location | None, Field(description="Keep only his 'home' or 'away' games.")]
@@ -297,7 +311,7 @@ LogStats = Annotated[
     list[game_logs.StatFilter] | None,
     Field(
         description="Ranges on his own stat line; keep only games where every one holds, e.g. "
-        "[{stat: 'PTS', min: 30}] = 30+ points. Inclusive; FG_PCT is a 0-1 fraction; USG% is PBPStats usage on a 0-100 scale."
+        "[{stat: 'PTS', min: 30}] = 30+ points. Inclusive; FG_PCT is a 0-1 fraction; USG% is PBPStats usage on a 0-100 scale; REB_CHANCES and POTENTIAL_AST are NBA.com player-tracking stats (null = not tracked yet, never 0); REB_CONV_PCT and AST_CONV_PCT are 0-1 ratios like FG_PCT."
     ),
 ]
 LogFromDate = Annotated[str | None, Field(description="Keep only his games on or after YYYY-MM-DD.")]
@@ -308,15 +322,16 @@ LogToDate = Annotated[
 
 CARDS_DIR = Path(__file__).parent / "cards"
 # The Targets and Backtest cards set their tricodes in Barlow Condensed, the web app's display face,
-# from Google Fonts: a card resource must declare those origins for the host's CSP to allow them, and
-# without them the card falls back to 'Arial Narrow' (crf04/statsplus#154).
+# and the Game-log card its text in Barlow and Barlow Condensed (crf04/statsplus#384), from Google Fonts:
+# a card resource must declare those origins for the host's CSP to allow them, and without them the
+# card falls back to a system face (crf04/statsplus#154).
 # The web app's own brand mark (statsplus-frontend public/), shown by clients that list a connector's icon.
 ICONS = [
     Icon(src="https://courtai.app/logo512.png", mime_type="image/png", sizes=["512x512"]),
     Icon(src="https://courtai.app/logo.svg", mime_type="image/svg+xml", sizes=["any"]),
 ]
 FONT_CSP = ResourceCsp(resource_domains=["https://fonts.googleapis.com", "https://fonts.gstatic.com"])
-FONT_CARDS = ("targets", "backtest")
+FONT_CARDS = ("targets", "backtest", "game-logs")
 
 
 def build_card(name: str) -> str:
@@ -372,6 +387,7 @@ def build_server(
     auth: AuthSettings | None = None,
     auth_errors: tuple[type[Exception], ...] = (AuthError,),
     auth_error_text: Callable[[Exception], str] = lambda error: f"CourtAI is not configured: {error}",
+    web: web_cards.WebAccess | None = None,
 ) -> MCPServer:
     """`sheet_filters` defaults to STATSPLUS_SHEET_FILTERS; it shapes the descriptions, so it is fixed here.
     `hide_data_age` defaults to STATSPLUS_HIDE_DATA_AGE: no as-of footer, card footer or staleness rule.
@@ -392,6 +408,9 @@ def build_server(
     Firebase-backed provider and `AuthSettings`, stdio leaves them `None`. `auth_errors`/
     `auth_error_text` let the caller (remote) fold its own auth exception (`RemoteAuthError`) and
     wording into the same sign-in/misconfiguration branch stdio uses for `AuthError`.
+
+    `web` (remote only) adds the web app's Report Builder routes (`web_cards.py`, crf04/statsplus#382),
+    which run the card tools as a caller signed in to the web app, on these same limits.
     """
 
     if sheet_filters is None:
@@ -404,8 +423,31 @@ def build_server(
     season_rows = season_stats.SeasonRowsCache(clock)
 
     async def api() -> StatsPlusAPI:
+        if (caller := web_caller()) is not None:
+            return caller.api
         result = api_factory()
         return await result if inspect.isawaitable(result) else result
+
+    def api_per_call() -> Callable[[], Awaitable[StatsPlusAPI]]:
+        """One tool call's `StatsPlusAPI`, resolved at most once, so its cache key and its work share it."""
+
+        resolved: list[StatsPlusAPI] = []
+
+        async def get() -> StatsPlusAPI:
+            if not resolved:
+                resolved.append(await api())
+            return resolved[0]
+
+        return get
+
+    def defaults(today: str, call_api: Callable[[], Awaitable[StatsPlusAPI]]) -> season_choice.DefaultSeasons:
+        """One call's reader of CourtAI's default season (crf04/statsplus#348), `today` being the day a
+        page with no date is about."""
+
+        async def read() -> Any:
+            return await cache.seasons(await call_api())
+
+        return season_choice.DefaultSeasons(read, today)
 
     usage_tasks: set[asyncio.Task[None]] = set()  # strong references: a bare task can be collected mid-flight
 
@@ -432,20 +474,22 @@ def build_server(
         tool: str,
         arguments: dict[str, Any],
         work: Callable[[], Awaitable[ToolOutput]],
-        cache_key: CacheKey | None = None,
+        cache_key: Callable[[], Awaitable[CacheKey]] | None = None,
         limited: Callable[[LimitDecision], ToolOutput] = limit_reached_output,
     ) -> CallToolResult:
         """Tool dispatch: limits -> cache -> run -> log (crf04/statsplus-mcp#4). `cache_key` is set
-        only for the two shared-cache tools (get_slate, get_matchup); get_targets and
-        query_game_logs are per-user and always run. A capped call never reaches `work()` or the
-        backend. Exactly one log line is written per call — including an invalid date and an
-        unexpected exception, which is logged with outcome=error and then re-raised unchanged, so
-        a bug still surfaces as it did before logging was added."""
+        only for the two shared-cache tools (get_slate, get_matchup), and read after the limits, since
+        it names the default season the call reads; get_targets and query_game_logs are per-user and
+        always run. A capped call never reaches `work()` or the backend. Exactly one log line is
+        written per call — including an invalid date and an unexpected exception, which is logged
+        with outcome=error and then re-raised unchanged, so a bug still surfaces as it did before
+        logging was added."""
 
         uid = caller_uid()
         started = time.perf_counter()
         reset_backend_calls()
-        reset_authorized()
+        watch_account(cache.access, uid)
+        reset_sources()
 
         def log(*, response_size: int, cache_hit: bool, outcome: str, asks_choice: bool = False) -> None:
             latency_ms = (time.perf_counter() - started) * 1000
@@ -475,21 +519,21 @@ def build_server(
             if not decision.allowed:
                 outcome = "limit"
                 output = limited(decision)
-            elif cache_key is not None and (hit := cache.get(cache_key)) is not None:
+            elif (key := cache_key and await cache_key()) is not None and (hit := cache.get(key)) is not None:
                 # The cache is shared, the backend's answer is not: serve a hit only to an account
                 # the backend lets in (a waitlisted caller gets what the cold path gives them).
                 if not cache.access.allowed(uid):
                     await (await api()).confirm_access()
-                    cache.access.grant(uid)
+                    cache.access.grant(request_stamp())
                 cache_hit = True
                 output = hit
             else:
                 output = await work()
-                # A result degraded by a transient backend problem (O1) must not be cached: the
+                # A result a transient backend problem kept data out of (O1) must not be cached: the
                 # next call might not hit the same problem, and caching it (a past date, forever)
-                # would keep serving the degraded answer long after the backend recovered.
-                if cache_key is not None and not output.error and not output.degraded:
-                    cache.set(cache_key, output, date=date)
+                # would keep serving the unavailable data after the backend recovered.
+                if key is not None and not output.error and output.unavailable is None:
+                    cache.set(key, output, date=date)
         except (ConfigurationError, *auth_errors) as error:
             outcome = "error"
             error_text = auth_error_text(error)
@@ -498,8 +542,6 @@ def build_server(
             error_text = str(error)
         except APIError as error:
             outcome = "error"
-            if error.code == "waitlisted":
-                cache.access.revoke(uid)
             error_text = f"CourtAI returned an error ({error.status} {error.code}): {error.message}"
             if (selected := season_choice.unavailable_text(error)) is not None:
                 error_text = selected
@@ -509,6 +551,11 @@ def build_server(
                 error_text = backtest.season_unavailable_text(error)
             elif error.code == "season_unavailable":
                 error_text = f"That season's data is unavailable: {backtest.season_unavailable_cause(error)}"
+                # These omit `season` to the published season's roster (crf04/statsplus-mcp#203).
+                if tool in ("get_on_off", "save_target") and (
+                    pointer := backtest.published_season_pointer(error.details.get("season"))
+                ):
+                    error_text += f" {pointer}"
             elif error.refuses_the_account:
                 error_text = account_gate_text(error)
         except Exception:
@@ -518,7 +565,7 @@ def build_server(
             if output.error:
                 outcome = "error"
             if was_authorized():
-                cache.access.grant(uid)
+                cache.access.grant(request_stamp())
 
         if output is None:
             result = error_result(error_text or "CourtAI error.")
@@ -541,36 +588,51 @@ def build_server(
     async def get_slate(
         ctx: Context, date: SlateDateArg = None, season: EvidenceSeason = None
     ) -> CallToolResult:
+        call_api = api_per_call()
+        read = defaults(cache.resolve_date(None), call_api)
+
         async def work() -> ToolOutput:
-            return await slate.run(await api(), date, sheet_filters=sheet_filters, season=season)
+            return await slate.run(
+                await call_api(), date, sheet_filters=sheet_filters, season=season, defaults=read
+            )
+
+        async def key() -> CacheKey:
+            # A no-date read follows the backend's next-game-day fallback, which moves with the ET
+            # day: key it on today's ET date plus the mode, apart from an explicit date's key. A chosen
+            # season is its own answer, past dates' hour included (crf04/statsplus#330), and so is each
+            # default season (crf04/statsplus#348).
+            seasons = (season, await read.for_date(date))
+            if date:
+                return ("get_slate", cache.resolve_date(date), *seasons)
+            return ("get_slate", cache.resolve_date(date), *seasons, NEXT_GAME_DAY)
 
         return await call(
             ctx,
             date,
             tool="get_slate",
             arguments={"date": date, "season": season},
-            # A no-date read follows the backend's next-game-day fallback, which moves with the ET
-            # day: key it on today's ET date plus the mode, apart from an explicit date's key. A chosen
-            # season is its own answer, past dates' hour included (crf04/statsplus#330).
-            cache_key=("get_slate", cache.resolve_date(date), season)
-            if date
-            else ("get_slate", cache.resolve_date(date), season, NEXT_GAME_DAY),
+            cache_key=key,
             work=work,
         )
 
     # Each tool a report card can name (crf04/statsplus#342) maps its validated arguments to its run() in
     # one `*_output` function, shared by the tool and by publish_report's rerun of the same call.
-    async def get_matchup_output(*, game, date, player, opponent, team, market, season) -> ToolOutput:
+    async def get_matchup_output(
+        *, game, date, player, opponent, team, market, season, call_api=None, read=None
+    ) -> ToolOutput:
+        call_api = call_api or api_per_call()
         return await matchup.run(
-            await api(),
+            await call_api(),
             game,
             date,
             player,
+            cache=cache,
             opponent=opponent,
             team=team,
             sheet_filters=sheet_filters,
             market=market,
             season=season,
+            defaults=read or defaults(cache.resolve_date(None), call_api),
         )
 
     async def get_matchup(
@@ -613,6 +675,13 @@ def build_server(
         ] = None,
         season: EvidenceSeason = None,
     ) -> CallToolResult:
+        call_api = api_per_call()
+        read = defaults(cache.resolve_date(None), call_api)
+        unscheduled = game is None and date is None and bool(opponent)
+        # A Slate game's run reads the default; an Unscheduled Matchup reads the Published Season, and a
+        # call naming no game is refused before any read.
+        reads_default = not unscheduled and bool(game or team or opponent)
+
         async def work() -> ToolOutput:
             return await get_matchup_output(
                 game=game,
@@ -622,6 +691,24 @@ def build_server(
                 team=team,
                 market=market,
                 season=season,
+                call_api=call_api,
+                read=read,
+            )
+
+        async def key() -> CacheKey:
+            return (
+                "get_matchup",
+                cache.resolve_date(date),
+                # A no-date read of a Slate game follows the next game day (an Unscheduled Matchup
+                # reads no Slate), so it is keyed apart from an explicit date, as get_slate is.
+                NEXT_GAME_DAY if date is None and not unscheduled else None,
+                normalize_key_text(game),
+                normalize_key_text(player),
+                normalize_key_text(opponent),
+                normalize_key_text(team),
+                market if player else None,  # the team view ignores it, so it must not split the cache
+                season,
+                await read.for_date(date) if reads_default else None,
             )
 
         return await call(
@@ -637,24 +724,13 @@ def build_server(
                 "market": market,
                 "season": season,
             },
-            cache_key=(
-                "get_matchup",
-                cache.resolve_date(date),
-                # A no-date read of a Slate game follows the next game day (an Unscheduled Matchup
-                # reads no Slate), so it is keyed apart from an explicit date, as get_slate is.
-                NEXT_GAME_DAY if date is None and not (game is None and opponent) else None,
-                normalize_key_text(game),
-                normalize_key_text(player),
-                normalize_key_text(opponent),
-                normalize_key_text(team),
-                market if player else None,  # the team view ignores it, so it must not split the cache
-                season,
-            ),
+            cache_key=key,
             work=work,
         )
 
     async def query_game_logs_output(**arguments: Any) -> ToolOutput:
-        resolved_api = await api()
+        call_api = api_per_call()
+        resolved_api = await call_api()
         return await game_logs.run(
             resolved_api,
             **arguments,
@@ -662,6 +738,8 @@ def build_server(
             sheet_filters=sheet_filters,
             today=today,
             now=clock,
+            # The Log Workspace's default: the newest offered season not after today's.
+            defaults=defaults(today().isoformat(), call_api),
         )
 
     async def query_game_logs(
@@ -888,8 +966,9 @@ def build_server(
     ) -> CallToolResult:
         # A write, per-user and uncached: the one create of a Saved Filter Set, only when the user asks.
         async def work() -> ToolOutput:
+            call_api = api_per_call()
             return await save.save_filter_set(
-                await api(),
+                await call_api(),
                 name=name,
                 player=player,
                 vs=vs,
@@ -905,6 +984,7 @@ def build_server(
                 to_date=to_date,
                 sheet_filters=sheet_filters,
                 today=today,
+                defaults=defaults(today().isoformat(), call_api),
             )
 
         return await call(
@@ -1058,11 +1138,76 @@ def build_server(
             # shared-cache hit does in `call`.
             if season_rows.get(season.strip()) is not None and not cache.access.allowed(uid):
                 await resolved_api.confirm_access()
-                cache.access.grant(uid)
+                cache.access.grant(request_stamp())
             return await season_stats.run(resolved_api, player, season, season_rows)
 
         return await call(
             ctx, None, tool="get_season_stats", arguments={"player": player, "season": season}, work=work
+        )
+
+    async def get_board(
+        ctx: Context,
+        date: DateArg = None,
+        market: Annotated[
+            str | None,
+            Field(
+                description="One market, e.g. 'PTS', 'REB', 'FG3A' or 'PRA'. Omit for the day's market index."
+            ),
+        ] = None,
+        game: Annotated[
+            str | None,
+            Field(description="Only this Slate game by its teams, e.g. 'GSW @ LAL' or 'Warriors at Lakers'."),
+        ] = None,
+        team: Annotated[
+            str | None, Field(description="Only this team's players, e.g. 'LAL' or 'Lakers'.")
+        ] = None,
+        sources: Annotated[
+            list[str] | None,
+            Field(
+                description="Only these sources' columns, e.g. ['Dabble', 'DraftKings']. Omit for every source."
+            ),
+        ] = None,
+        only: Annotated[
+            board.Only | None,
+            Field(
+                description="'disagreements' keeps only players whose sources post different lines; omit for all."
+            ),
+        ] = None,
+        cursor: Annotated[
+            str | None, Field(description="The cursor the previous page returned; omit for the first page.")
+        ] = None,
+    ) -> CallToolResult:
+        # The /games/board payload is shared (`cache.board`), so a scan's pages read it once; the answer is built
+        # per call, so each source's age is the call's own.
+        async def work() -> ToolOutput:
+            resolved_api = await api()
+            return await board.run(
+                lambda params: cache.board(resolved_api, tuple(params), date=dict(params)["date"]),
+                date,
+                eastern_today(clock),
+                market=market,
+                game=game,
+                team=team,
+                sources=sources,
+                only=only,
+                cursor=cursor,
+                now=datetime.fromtimestamp(clock(), tz=UTC),
+            )
+
+        return await call(
+            ctx,
+            date,
+            tool="get_board",
+            arguments={
+                "date": date,
+                "market": market,
+                "game": game,
+                "team": team,
+                "sources": sources,
+                "only": only,
+                "cursor": cursor,
+            },
+            work=work,
         )
 
     async def get_injuries_output(*, date, team) -> ToolOutput:
@@ -1183,6 +1328,21 @@ def build_server(
                 description="Show the author's public CourtAI handle on the page. Default: 'Built by a CourtAI user'."
             ),
         ] = False,
+        listed: Annotated[
+            bool,
+            Field(
+                description="List the report in CourtAI's public Research feed under the user's handle, "
+                "only when the user asks to share it publicly. Default: unlisted."
+            ),
+        ] = False,
+        notes: Annotated[
+            str | None,
+            Field(
+                description="The user's own notes, exactly as they wrote them, shown on the page as 'Notes "
+                "from' the author. Never draft, rewrite or summarise them; leave this out when the user "
+                "gives none. Plain text, at most 2,000 characters, no links."
+            ),
+        ] = None,
     ) -> CallToolResult:
         # A write, per-user and uncached: every card call is rerun as this caller, each on the daily limit.
         async def work() -> ToolOutput:
@@ -1192,12 +1352,10 @@ def build_server(
                 report=report,
                 calls=calls,
                 show_author=show_author,
-                prepare=prepare_rerun,
+                listed=listed,
+                notes=notes,
+                cards=card_calls,
                 charge_day=lambda count: limiter.charge_day(uid, count),
-                card_of=card_of,
-                card_html=card_html,
-                now=datetime.fromtimestamp(clock(), tz=UTC),
-                data_age=not hide_data_age,
             )
 
         return await call(
@@ -1205,7 +1363,8 @@ def build_server(
             None,
             tool="publish_report",
             limited=reports.limit_refusal,  # its own refusal shape, {published: false, limits}
-            arguments=reports.log_arguments(report, calls, show_author),  # counts only, never the text
+            # Counts only, never the text.
+            arguments=reports.log_arguments(report, calls, show_author, listed, notes),
             work=work,
         )
 
@@ -1230,8 +1389,7 @@ def build_server(
     card_of = {name: card for _, name, _, _, card in card_tools}
     # Each card's served HTML, built once: the ui:// resource and every report that shows the card.
     card_html = {
-        card: build_card(card)
-        for card in ("slate", "matchup", "game-logs", "on-off", "injuries", "rotation", *FONT_CARDS)
+        card: build_card(card) for card in ("slate", "matchup", "on-off", "injuries", "rotation", *FONT_CARDS)
     }
     apps = Apps()
     for fn, name, title, description, card in card_tools:
@@ -1242,6 +1400,13 @@ def build_server(
             description=description,
             annotations=READ_ONLY,
         )(fn)
+    card_calls = reports.CardCalls(
+        prepare=prepare_rerun,
+        card_of=card_of,
+        card_html=card_html,
+        now=lambda: datetime.fromtimestamp(clock(), tz=UTC),
+        data_age=not hide_data_age,
+    )
     for card, html in card_html.items():
         apps.add_html_resource(
             f"ui://statsplus/{card}.html",
@@ -1279,6 +1444,13 @@ def build_server(
         annotations=READ_ONLY,
     )(get_season_stats)
 
+    server.tool(
+        name="get_board",
+        title="Posted-lines board",
+        description=board.DESCRIPTION,
+        annotations=READ_ONLY,
+    )(get_board)
+
     # The three creates have no card either; the only tools that are not read-only (crf04/statsplus#255,
     # crf04/statsplus#342).
     for fn, name, title, description in (
@@ -1297,6 +1469,8 @@ def build_server(
     def vocabulary() -> str:
         return vocabulary_markdown(sheet_filters, hide_data_age)
 
+    if web is not None:
+        web_cards.add_routes(server, web, card_calls, limiter=limiter, access=cache.access)
     return server
 
 

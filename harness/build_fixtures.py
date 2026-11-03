@@ -44,6 +44,7 @@ from fixture_api import (  # noqa: E402
     make_api,
     selection_api,
 )
+from statsplus_mcp.ops.cache import SharedCache  # noqa: E402
 from statsplus_mcp.results import ToolOutput, to_result  # noqa: E402
 from statsplus_mcp.tools import backtest, game_logs, matchup, rotation, slate, targets  # noqa: E402
 from statsplus_mcp.tools.game_logs import VsFilter  # noqa: E402
@@ -123,11 +124,15 @@ async def build() -> None:
         "rotation-ot.json",
         await rotation.run(api, None, None, None, None, game="DET @ OKC", date="2026-03-30"),
     )
-    _write("matchup.json", await matchup.run(api, GAME, DATE, PLAYER, sheet_filters=False))
+    _write(
+        "matchup.json", await matchup.run(api, GAME, DATE, PLAYER, cache=SharedCache(), sheet_filters=False)
+    )
     # The Unscheduled Matchup variant (crf04/statsplus-mcp#8), with a typo so the closest-match line shows.
     _write(
         "matchup-unscheduled.json",
-        await matchup.run(api, None, None, "Cade Cuningham", opponent="Charlotte", sheet_filters=False),
+        await matchup.run(
+            api, None, None, "Cade Cuningham", opponent="Charlotte", cache=SharedCache(), sheet_filters=False
+        ),
     )
 
     common = {
@@ -204,7 +209,7 @@ async def build() -> None:
         )
         _write_as_served(
             f"matchup-as-of-{scenario}.json",
-            await matchup.run(with_block, GAME, DATE, PLAYER, sheet_filters=False),
+            await matchup.run(with_block, GAME, DATE, PLAYER, cache=SharedCache(), sheet_filters=False),
         )
         _write_as_served(
             f"game-logs-as-of-{scenario}.json",
@@ -218,7 +223,9 @@ async def build() -> None:
     )
     _write_as_served(
         "matchup-as-of-empty-slate.json",
-        await matchup.run(make_api(empty), "CHA @ DET", "2026-10-28", PLAYER, sheet_filters=False),
+        await matchup.run(
+            make_api(empty), "CHA @ DET", "2026-10-28", PLAYER, cache=SharedCache(), sheet_filters=False
+        ),
     )
     await _targets_and_backtests()
 
@@ -235,11 +242,22 @@ async def build() -> None:
     )
     _write_as_served(
         "matchup-selected-season.json",
-        await matchup.run(chosen, GAME, DATE, PLAYER, sheet_filters=False, season="2026-27"),
+        await matchup.run(
+            chosen, GAME, DATE, PLAYER, cache=SharedCache(), sheet_filters=False, season="2026-27"
+        ),
     )
     _write_as_served(
         "matchup-unscheduled-selected-season.json",
-        await matchup.run(chosen, None, None, PLAYER, opponent="CHA", sheet_filters=False, season="2026-27"),
+        await matchup.run(
+            chosen,
+            None,
+            None,
+            PLAYER,
+            opponent="CHA",
+            cache=SharedCache(),
+            sheet_filters=False,
+            season="2026-27",
+        ),
     )
 
 

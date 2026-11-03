@@ -9,9 +9,11 @@ Backtest fails says so with the backend's message; no other Target is blanked.
 from __future__ import annotations
 
 import asyncio
+from decimal import Decimal
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.fan_out import all_or_first_failure
 from statsplus_mcp.provenance import block_of, merged
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools import backtest_record as record
@@ -28,13 +30,14 @@ from statsplus_mcp.vocabulary import (
 )
 
 DESCRIPTION = (
-    "The signed-in user's own CourtAI Targets (an opponent plus Diet-share Qualifiers) resolved against a "
+    "The signed-in user's own CourtAI Targets (an opponent plus Qualifiers, each a rule a player must meet: "
+    "a Diet share, a Position of Guard, Wing or Big, or a season average in a stat) resolved against a "
     "Slate: which Targets' opponents play that date, and which opposing players fit every Qualifier, with "
-    "their Diet shares, the league average share and the opponent's rank on each Qualifier's slice (1-30, "
+    "their Position and Diet shares, the league average share and the opponent's rank on each Qualifier's slice (1-30, "
     "30 = allows the most). `date` is the Slate date (YYYY-MM-DD); omit it for today. Cannot answer: picks, "
     "predictions or probabilities; editing or deleting Targets (save a Draft with save_target; the web app edits and deletes). Each Target also shows its "
     "Conditions and stat preferences; its player-minutes Condition narrows Backtests only, not these Fits. "
-    "Each Target also carries its Backtest over the 2025-26 default season (the web app's Targets figures for "
+    "Each Target also carries its Backtest over CourtAI's published season, 2025-26 (the web app's Targets figures for "
     "every stat-preference column: mean difference from each player's own season average, /36 and % columns "
     "weighted by minutes and attempts, relative difference and hit rate = player-games above his own "
     "average). Per-game rows are drawn on the card only; use query_game_logs for them."
@@ -83,7 +86,8 @@ async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
     # Backtest stream must not hide behind a fresh Resolve), merged as get_slate merges its Matchups.
     output.as_of = merged([block_of(body), *(block_of(b) for b in backtests.values() if isinstance(b, dict))])
     # One failed Backtest is a transient backend problem, not the answer: never worth keeping.
-    output.degraded = any("unavailable" in t["backtest"] for t in targets)
+    if any("unavailable" in t["backtest"] for t in targets):
+        output.unavailable = "part"
     if any(r is not None for r in records):
         output.meta = {record.META_KEY: records}
     return output
@@ -128,13 +132,7 @@ async def _backtests(api: StatsPlusAPI, items: list[dict[str, Any]]) -> dict[int
                     error.message or f"CourtAI returned an error ({error.status} {error.code})."
                 )
 
-    try:
-        async with asyncio.TaskGroup() as group:
-            for target_id in ids:
-                if target_id not in found:
-                    group.create_task(single(target_id))
-    except BaseExceptionGroup as failure:
-        raise failure.exceptions[0] from None
+    await all_or_first_failure(single(target_id) for target_id in ids if target_id not in found)
     return found
 
 
@@ -146,6 +144,7 @@ def _backtest(body: dict[str, Any] | str | None) -> tuple[dict[str, Any], dict[s
     columns, graded = record.shown_columns(body)
     rows = record.record_rows(body, columns)
     considered = body.get("games_considered") or {}
+    without_position = (body.get("summary") or {}).get("players_without_position")
     summary = {
         "season": body.get("season"),
         "season_reason": body.get("season_reason"),
@@ -154,6 +153,7 @@ def _backtest(body: dict[str, Any] | str | None) -> tuple[dict[str, Any], dict[s
         "columns": columns,
         "graded_by": graded,
         "player_games": len(rows),
+        **({} if without_position is None else {"players_without_position": without_position}),
         "summary": [record.column_summary(rows, column) for column in columns],
     }
     return summary, record.card_record(rows, columns)
@@ -214,14 +214,48 @@ def preferences_display(preferences: dict[str, Any] | None) -> dict[str, Any] | 
     return {"columns": list(preferences.get("columns") or []), "graded_by": preferences.get("graded_by")}
 
 
-def qualifier_display(q: dict[str, Any]) -> dict[str, Any]:
-    """A backend Qualifier in words: its Base, slice label and rule ("≥ 40%")."""
+POSITION_ORDER = ("Guard", "Wing", "Big")
 
+
+def number_text(value: Any) -> str:
+    """An Average Qualifier threshold as typed: 0.3 -> "0.3", 2.0 -> "2"."""
+
+    text = format(Decimal(repr(float(value))), "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def qualifier_display(q: dict[str, Any]) -> dict[str, Any]:
+    """A backend Qualifier in words: its Base, slice label and rule ("≥ 40%").
+
+    A Position Qualifier reads `Position` / `Wing/Big`, and an Average Qualifier `Season average` /
+    `3PA` / `≥ 0.3` (crf04/statsplus#351): the same three fields, so every consumer
+    that prints `base slice rule` reads them without a case of its own.
+    """
+
+    if q.get("base") == "position":
+        groups = set(q.get("groups") or [])
+        names = [g for g in POSITION_ORDER if g in groups] + sorted(groups - set(POSITION_ORDER))
+        return {"base": "Position", "slice": "Position", "rule": "/".join(names)}
+    if q.get("base") == "season_average":
+        sign = _COMPARATOR.get(q["comparator"], q["comparator"])
+        return {
+            "base": "Season average",
+            "slice": q["stat"],
+            "rule": f"{sign} {number_text(q['threshold'])}",
+        }
     return {
         "base": BASE_LABELS.get(q["base"], q["base"]),
         "slice": slice_label(q["base"], q["slice_key"]),
         "rule": f"{_COMPARATOR.get(q['comparator'], q['comparator'])} {threshold_text(q['threshold'])}",
     }
+
+
+def qualifier_text(q: dict[str, Any]) -> str:
+    """One displayed Qualifier as a clause; a Position's base and slice are the same word, said once."""
+
+    if q["base"] == "Position":
+        return f"{q['slice']} {q['rule']}"
+    return f"{q['base']} {q['slice']} {q['rule']}"
 
 
 def share_display(s: dict[str, Any]) -> dict[str, Any]:
@@ -232,6 +266,12 @@ def share_display(s: dict[str, Any]) -> dict[str, Any]:
         "share": share_text(s.get("share")),
         "league_average": share_text(s.get("league_average_share")),
     }
+
+
+def position_suffix(player: dict[str, Any]) -> str:
+    """`, Big` after a player's team, or nothing when NBA.com lists no Position for him."""
+
+    return f", {player['position']}" if player.get("position") else ""
 
 
 def _team_label(game: dict[str, Any]) -> str:
@@ -262,9 +302,10 @@ def _target(item: dict[str, Any], rosters: dict[str, dict[int, str]]) -> dict[st
         {
             "name": p.get("name"),
             "team": p.get("tricode"),
+            **({"position": p["position"]} if "position" in p else {}),
             "thin": bool(p.get("thin")),
             "posted_markets": p.get("posted_markets") or [],
-            "shares": [share_display(s) for s in p.get("shares") or []],
+            "shares": [share_display(s) for s in p.get("shares") or [] if s.get("slice_key") is not None],
         }
         for p in item.get("players") or []
     ]
@@ -298,7 +339,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
     if not d["targets"]:
         lines.append("The user has no Targets.")
     for t in d["targets"]:
-        rules = "; ".join(f"{q['base']} {q['slice']} {q['rule']}" for q in t["qualifiers"])
+        rules = "; ".join(qualifier_text(q) for q in t["qualifiers"])
         head = f"Target '{t['title']}' (opponent {t['opponent']}; Qualifiers: {rules})"
         if t["note"]:
             head += f", note: {t['note']}"
@@ -332,12 +373,13 @@ def _lines(d: dict[str, Any]) -> list[str]:
         if not t["fits"]:
             lines.append("  No player fits every Qualifier.")
         for p in t["fits"]:
-            shares = "; ".join(
-                f"{s['slice']} {s['share']} (league {s['league_average']})" for s in p["shares"]
+            shares = "".join(
+                f"{s['slice']} {s['share']} (league {s['league_average']}); " for s in p["shares"]
             )
             markets = ", ".join(p["posted_markets"]) or "none"
             lines.append(
-                f"  Fit: {p['name']} ({p['team']}){' [low confidence]' if p['thin'] else ''}: {shares}; posted markets {markets}."
+                f"  Fit: {p['name']} ({p['team']}{position_suffix(p)}){' [low confidence]' if p['thin'] else ''}: "
+                f"{shares}posted markets {markets}."
             )
         lines += _backtest_lines(t["backtest"])
     if any("summary" in t["backtest"] for t in d["targets"]):
@@ -351,8 +393,14 @@ def _backtest_head(b: dict[str, Any], opponent: str | None) -> str:
     if "unavailable" in b:
         return f"Backtest unavailable: {b['unavailable']}"
     considered = b["games_considered"]
+    left_out = b.get("players_without_position")
+    left_out_text = (
+        ""
+        if left_out is None
+        else f" ({left_out} {'player was' if left_out == 1 else 'players were'} left out because NBA.com lists no Position for them)"
+    )
     return (
-        f"{b['season']} Backtest (season reason: {b['season_reason']}): {b['player_games']} player-games; "
+        f"{b['season']} Backtest (season reason: {b['season_reason']}): {b['player_games']} player-games{left_out_text}; "
         f"{opponent} games played {considered['played']}, kept {considered['kept']}; graded by {b['graded_by']}; "
         f"proxy: {b['proxy']}"
     )

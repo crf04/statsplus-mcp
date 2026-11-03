@@ -51,6 +51,7 @@ COMBINATIONS = {
     "PRA": ("PTS", "REB", "AST"),
     "SB": ("STL", "BLK"),
 }
+TWO_POINTERS = {"FG2A": ("FGA", "3PA"), "FG2M": ("FGM", "3PM")}
 _RatioParts = Callable[[dict[str, Any]], tuple[Any, Any, float]]
 EFFICIENCY: dict[str, _RatioParts] = {
     "FG%": lambda line: (line.get("field_goals_made"), line.get("field_goals_attempted"), 100),
@@ -106,11 +107,9 @@ def line_stat(line: dict[str, Any] | None, key: str) -> float | None:
     if key in COMBINATIONS:
         values = [line_stat(line, part) for part in COMBINATIONS[key]]
         return _js_sum(values) if all(_finite(v) for v in values) else None
-    if key == "FG2A":
-        attempts, threes_attempted = line_stat(line, "FGA"), line_stat(line, "3PA")
-        if _finite(attempts) and _finite(threes_attempted):
-            return attempts - threes_attempted  # type: ignore[operator]
-        return None
+    if key in TWO_POINTERS:
+        total, threes = (line_stat(line, part) for part in TWO_POINTERS[key])
+        return total - threes if _finite(total) and _finite(threes) else None  # type: ignore[operator]
     value = line.get(BOX_FIELDS.get(key, ""))
     return value if _finite(value) else None
 
@@ -329,6 +328,7 @@ def card_record(rows: list[Row], columns: list[str]) -> dict[str, Any]:
                 {
                     "name": row.player.get("name"),
                     "team": row.player.get("tricode"),
+                    **({"position": row.player["position"]} if "position" in row.player else {}),
                     "season": {c: _full(season_stat(row.player, c)) for c in columns},
                 }
             )

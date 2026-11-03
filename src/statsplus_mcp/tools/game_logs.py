@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import math
 import re
 import time
@@ -42,8 +43,8 @@ from statsplus_mcp.vocabulary import (
     FILTER_BY_LABEL,
     RANK_SCALE,
     RANK_TEAMS,
+    SHEET_LABEL_FILTERS,
     SHEET_LABEL_WORDS,
-    SHEET_PREFIX,
     FilterLabel,
     describe_ranks,
     describe_row_ranks,
@@ -54,6 +55,7 @@ from statsplus_mcp.vocabulary import (
     season_for_date,
     split_row_key,
 )
+from statsplus_mcp.web_app import SELF_FILTER_PREFIX, line_type, link_line, log_workspace_url
 
 _DESCRIPTION = (
     "Use for any question about how a player has played recently or whether he went over a number, "
@@ -76,11 +78,17 @@ _DESCRIPTION = (
     "also stops the season averages at that date. `stats` keeps only games where his own stat line is in a "
     "range: a list of {{stat, min, max}} (inclusive; give min, max or both; e.g. {{stat: 'PTS', min: 30}} = 30+ "
     "points); FG_PCT is a 0-1 fraction; USG% is "
-    "PBPStats usage on a 0-100 scale (e.g. 25 to 40). `last_n` keeps his last N games; "
-    "`season` is 'YYYY-YY' (default: the season CourtAI has published, or the date's own season when that is an earlier one). "
-    "CourtAI's default season is still 2025-26; 2026-27 can be chosen explicitly, and the answer then says it was chosen, "
-    "that the default is still 2025-26, his 2026-27 sample, and each input read from another season with its season "
-    "and games. A season CourtAI does not offer yet is an error, never another season's numbers. `market` picks the charted "
+    "PBPStats usage on a 0-100 scale (e.g. 25 to 40); REB_CHANCES (rebound chances) and POTENTIAL_AST "
+    "(potential assists) are NBA.com player-tracking stats, also valid as `market`: a game whose tracking "
+    "is not collected yet shows null, meaning not tracked yet, never 0, and no range or line counts it; with "
+    "market REB or AST each game and both averages also carry that stat's chances (REB_CHANCES, POTENTIAL_AST) "
+    "and its conversion (REB_CONV_PCT = REB / REB_CHANCES, AST_CONV_PCT = AST / POTENTIAL_AST; null when "
+    "untracked; averages use a ratio of sums), which are also `stats` filters on a 0-1 scale like FG_PCT. `last_n` keeps his last N games; "
+    "`season` is 'YYYY-YY' (default: CourtAI's default season, as the web app's Log Workspace reads it, the newest season "
+    "CourtAI offers up to today's, or the date's own season when that is an earlier one). The answer says when its season "
+    "is CourtAI's default but not yet its published season, or was chosen in place of the default, with his sample in it "
+    "and each input read from another season with its season and games. A season CourtAI does not offer yet is an error, "
+    "never another season's numbers. `market` picks the charted "
     "stat (default PTS); `line` (0 to 1000) is the number to count that stat's games over (a game exactly on it is not "
     "over; omit it and, when he has a line for that stat in the line day's game, every game is counted over "
     "that one line, named with its provider and game. `line_date` (YYYY-MM-DD) is that line day (default: the Slate `date`, else today, moving to his next game when he does not play today): pass it when the question is "
@@ -94,6 +102,9 @@ _DESCRIPTION = (
     "price as posted (American odds, with its provider or book); never as a probability, value or edge, and "
     "never against a Matchup Score. A named `line` is still the line counted; the posted prices are listed "
     "beside it. "
+    "Every answer ends with a Log Workspace link, https://courtai.app/?<filters>, that opens the same "
+    "filters in the web app on the charted stat and a named `line`; offer it when the user wants to see or "
+    "share the logs, with any limit stated beside it (a line day or a stat the web app cannot chart). "
     "Cannot answer: picks, predictions or probabilities; sportsbook lines for any other game or market; opponent "
     "ranks as of a past date (ranks are whole-season as of today); each game's opponent rank."
 )
@@ -106,8 +117,9 @@ CHAIN_SHEET = (
 )
 CHAIN_NEAREST = (
     "To chain from get_matchup or get_slate, pass the driver's `filter`. A driver marked `nearest` ranks a "
-    "different metric than the Matchup row (for example, play types rank points per possession, not points "
-    "allowed per 48), so a team's rank here can differ from its Matchup rank: say so. "
+    "different metric than the Matchup row (for example, a shot-zone driver ranks a nearby shot-type or 3PT "
+    "filter), so a team's "
+    "rank here can differ from its Matchup rank: say so. "
     f"{SHEET_LABEL_WORDS[0].upper()}{SHEET_LABEL_WORDS[1:]} need Defense Sheet row filters, which this server "
     "has off, so a shot-zone driver carries a nearest filter."
 )
@@ -137,11 +149,22 @@ MARKET_COLUMNS = {
     "FG3A": "FG3A",
     "FG2A": "FG2A",
     "FG2M": "FG2M",
+    "FGM": "FGM",
+    "FTA": "FTA",
+    "FTM": "FTM",
+    "REB_CHANCES": "REB_CHANCES",
+    "POTENTIAL_AST": "POTENTIAL_AST",
 }
 Market = Literal[
     "PTS", "REB", "AST", "3PM", "STL", "BLK", "TOV", "PRA", "PA", "PR", "RA", "STKS", "FGA", "FG3A", "FG2A",
-    "FG2M",
+    "FG2M", "FGM", "FTA", "FTM", "REB_CHANCES", "POTENTIAL_AST",
 ]  # fmt: skip
+# NBA.com player-tracking stats (crf04/statsplus#349): the backend serves null, never 0, for a game whose
+# tracking is not collected yet, so a null is "not tracked yet" and never counts as a game under a line.
+TRACKING_STATS = frozenset({"REB_CHANCES", "POTENTIAL_AST"})
+# With market REB or AST each game row and both averages blocks also carry that stat's chances and its
+# conversion (REB / REB_CHANCES, a 0-1 ratio; the backend computes it, ratio of sums in the averages).
+COMPANIONS = {"REB": ("REB_CHANCES", "REB_CONV_PCT"), "AST": ("POTENTIAL_AST", "AST_CONV_PCT")}
 READING = (
     "Reading: the line is the standard, so lead with the games over it: overall, last 5 and last 10, naming "
     "the line (his season average when none was named); then the filtered vs season average and the per-36 "
@@ -220,6 +243,7 @@ TEAMMATE_BASIS = (
     "A teammate counts when he appeared in the game for his team (game-level, not on-court lineups)."
 )
 MIN_MINUTES, MAX_MINUTES = 0, 48
+MAX_LAST_N = 82  # a regular season's games
 Location = Literal["home", "away"]
 # A plain array with min/max items, not a tuple (see RankRange).
 MinutesRange = Annotated[
@@ -235,7 +259,8 @@ MinutesRange = Annotated[
 # The backend's `self_filters[STAT]` keys, plus `3PM`, the `market` spelling of FG3M, and `USG%`, the label of USG_PCT.
 Stat = Literal[
     "MIN", "PTS", "REB", "AST", "FGM", "FGA", "FG_PCT", "FG2M", "FG2A", "FG3M", "3PM", "FG3A", "FTM", "FTA", "OREB",
-    "DREB", "TOV", "STL", "BLK", "PF", "PRA", "PA", "PR", "RA", "STKS", "FD_PTS", "USG%",
+    "DREB", "TOV", "STL", "BLK", "PF", "PRA", "PA", "PR", "RA", "STKS", "FD_PTS", "USG%", "REB_CHANCES",
+    "POTENTIAL_AST", "REB_CONV_PCT", "AST_CONV_PCT",
 ]  # fmt: skip
 STAT_COLUMNS = {stat: stat for stat in get_args(Stat)} | {"3PM": "FG3M", "USG%": "USG_PCT"}
 # The web app sends an open-ended range with these ends (statsplus-frontend src/filterUtils.js).
@@ -341,10 +366,12 @@ def _plan(
     from_date: str | None,
     to_date: str | None,
     line_date: str | None,
+    default_season: str | None,
 ) -> _Plan | ToolOutput:
     """Validate the inputs and map them to the backend's game-log parameters: the one mapping shared by
     `query_game_logs` and `save_filter_set`, which passes no `date` or `line_date`, so the Slate cutoff
-    and the line day never apply to a saved set."""
+    and the line day never apply to a saved set. `default_season` is CourtAI's default season when it is
+    not the Published Season (crf04/statsplus#348), asked for when neither `season` nor `date` names one."""
 
     if season is not None and not SEASON_PATTERN.match(season):
         return _error(f"season must look like 2025-26, got {season!r}.", "season")
@@ -369,7 +396,7 @@ def _plan(
     if start and end and start > end:
         return _error("from_date must not be after to_date.", "from_date")
     if not sheet_filters and any(
-        item.row or FILTER_BY_LABEL[item.filter].token.startswith(SHEET_PREFIX)  # type: ignore[index]
+        item.row or FILTER_BY_LABEL[item.filter] in SHEET_LABEL_FILTERS  # type: ignore[index]
         for item in vs or []
     ):
         return _error(
@@ -400,7 +427,7 @@ def _plan(
     if shared:
         return _error("A teammate cannot be in both `with` and `without`.", "without")
 
-    season_value = season or _dated_season(date, today())
+    season_value = season or _dated_season(date, today()) or default_season
     params: list[tuple[str, str]] = []
     if season_value:
         params.append(("season_filter", season_value))
@@ -484,6 +511,41 @@ def _plan(
     )
 
 
+def merge_stat_ranges(
+    stats: list[StatFilter] | None,
+) -> tuple[list[tuple[str, str]], list[dict[str, Any]]] | str:
+    """One `self_filters[...]` range per backend column. The backend applies repeated ranges for a column
+    together, but the web app reads one range per column, so a repeat becomes the intersection (the
+    games both describe); an empty intersection is a sentence to return instead."""
+
+    groups: dict[str, list[StatFilter]] = {}
+    for item in stats or []:
+        groups.setdefault(STAT_COLUMNS[item.stat], []).append(item)
+    params: list[tuple[str, str]] = []
+    entries: list[dict[str, Any]] = []
+    for items in groups.values():
+        item = items[0]
+        if len(items) > 1:
+            low = max(OPEN_MIN if i.min is None else i.min for i in items)
+            high = min(OPEN_MAX if i.max is None else i.max for i in items)
+            if low > high:
+                asked = " and ".join(_stat_entry(i)[1]["words"] for i in items)
+                return f"No game can satisfy {asked} together, so nothing was saved."
+            item = StatFilter(stat=item.stat, min=low, max=high)
+        param, entry = _stat_entry(item)
+        params.append(param)
+        entries.append(entry)
+    return params, entries
+
+
+def one_range_per_stat(
+    params: list[tuple[str, str]], stat_params: list[tuple[str, str]]
+) -> list[tuple[str, str]]:
+    """`params` with its `self_filters[...]` ranges replaced by `merge_stat_ranges`' ones."""
+
+    return [p for p in params if not p[0].startswith(SELF_FILTER_PREFIX)] + stat_params
+
+
 async def run(
     api: StatsPlusAPI,
     *,
@@ -507,10 +569,12 @@ async def run(
     line: float | None = None,
     line_date: str | None = None,
     now: Callable[[], float] = time.time,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> ToolOutput:
     if line is not None and not (math.isfinite(line) and 0 <= line <= MAX_LINE):
         return _error(f"line must be a finite number from 0 to {MAX_LINE}, got {line!r}.", "line")
-    plan = _plan(
+    plan_with = functools.partial(
+        _plan,
         vs=vs,
         last_n=last_n,
         season=season,
@@ -529,8 +593,12 @@ async def run(
         to_date=to_date,
         line_date=line_date,
     )
+    plan = plan_with(default_season=None)
     if isinstance(plan, ToolOutput):
         return plan
+    if (default_season := await defaults.for_date(None)) is not None and plan.season_value is None:
+        plan = plan_with(default_season=default_season)
+        assert not isinstance(plan, ToolOutput)
     params, filters, stat_filters, season_value = (
         plan.params,
         plan.filters,
@@ -558,7 +626,8 @@ async def run(
     season_averages = (body.get("season_averages") or [None])[0]
 
     markets = [chart, *(m for m in DEFAULT_MARKETS if m != chart)]
-    games = [_game(r, markets, bool(filters)) for r in rows]
+    companions = list(COMPANIONS.get(chart, ()))
+    games = [_game(r, markets, bool(filters), companions) for r in rows]
     team = _team(rows)
     _, wanted_team = split_team_suffix(player)
     # A traded player's rows carry every team he played for; only a team he never
@@ -714,8 +783,8 @@ async def run(
         "rank_scale": RANK_SCALE,
         "markets": markets,
         "chart_stat": chart,
-        "averages": _averages(averages, markets, len(games)),
-        "season_averages": _averages(season_averages, markets, body.get("season_game_count")),
+        "averages": _averages(averages, markets, len(games), companions),
+        "season_averages": _averages(season_averages, markets, body.get("season_game_count"), companions),
         "games": games,
         "line": line_data,
         "display": _display(
@@ -723,9 +792,23 @@ async def run(
         ),
         "limits": limits,
     }
+    if companions:
+        data["companions"] = companions
+    if not isinstance(merged := merge_stat_ranges(stats), str):
+        link_params = filter_set_params(found, one_range_per_stat(params, merged[0]))
+        url_limits = _url_limits(chart, line, line_day)
+        if not any(key == "season_filter" for key, _ in link_params):
+            # The web app opens on its own default season, which need not be the one served here.
+            if (served := _served_season(body)) is not None:
+                link_params.append(("season_filter", served))
+            else:
+                url_limits.append("The link names no season, so it opens on the web app's default season.")
+        data["url"] = log_workspace_url(link_params, line_type=line_type(chart), line=line)
+        data["url_limits"] = url_limits
     if found.suggestions:
         data["suggestions"] = found.suggestions
-    if (choice := season_choice.for_game_logs(body, body.get("season_game_count"), len(games))) is not None:
+    choice = season_choice.for_game_logs(body, body.get("season_game_count"), len(games), default_season)
+    if choice is not None:
         data["season_choice"] = choice
     if line is not None:
         reading = READING_LINE
@@ -733,7 +816,29 @@ async def run(
         reading = READING_POSTED_WITHOUT if "split_note" in line_data else READING_POSTED
     else:
         reading = READING if closing is None else READING_CLOSING
-    return read_from(body, ToolOutput(data, _lines(data), reading=reading, card=True))
+    return read_from(body, ToolOutput(data, _lines(data), reading=reading, card=True), default_season)
+
+
+def _url_limits(chart: str, line: float | None, line_day: Date | None) -> list[str]:
+    """What the answer applies that its Log Workspace link cannot carry."""
+
+    if line_type(chart) is None:
+        return [
+            f"The web app cannot chart {chart}, so the link opens on PTS with the web app's default line."
+        ]
+    if line is not None:
+        if link_line(line) is None:
+            return [
+                f"The link cannot carry the line {_line_text(line)} (it takes above 0, up to 999.99 with 2 "
+                "decimals), so it opens on the web app's default line."
+            ]
+        return []
+    if line_day is not None:
+        return [
+            f"The link cannot carry the line day {line_day.isoformat()}, so it opens on the web app's default "
+            "line."
+        ]
+    return []
 
 
 def _dated_season(date: str | None, today: Date) -> str | None:
@@ -800,6 +905,21 @@ class _Found:
     limits: list[str] = field(default_factory=list)
     suggestions: list[str] = field(default_factory=list)
     players: list[str] | None = None  # the /players names, None when they could not be read
+
+
+def filter_set_params(found: _Found, params: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """The read's filters as the web app replays them in a Filter Set or a Log Workspace link.
+
+    The backend resolves `player_name` itself and deterministically (an exact name in its whole athlete
+    catalog, else the closest at 0.8), so the name the read just resolved resolves the same way when the
+    web app replays it; /players, the current season's Diet players, is not the authority. A teammate
+    name /players lists exactly is written in its listed form."""
+
+    exact = {normalize(n): n for n in found.players or []}
+    return [("player_name", found.name or found.query)] + [
+        (key, exact.get(normalize(value), value) if key in ("players_on[]", "players_off[]") else value)
+        for key, value in params
+    ]
 
 
 def _suggestions(name: str, names: list[str]) -> list[str]:
@@ -981,7 +1101,9 @@ def _teams(rows: list[dict[str, Any]]) -> set[str]:
     return {team for row in rows if (team := _row_team(row))}
 
 
-def _game(row: dict[str, Any], markets: list[str], filtered: bool) -> dict[str, Any]:
+def _game(
+    row: dict[str, Any], markets: list[str], filtered: bool, companions: list[str] | None = None
+) -> dict[str, Any]:
     opp, home = _opponent(str(row.get("MATCHUP", "")))
     game = {
         "date": str(row.get("GAME_DATE")),
@@ -992,18 +1114,24 @@ def _game(row: dict[str, Any], markets: list[str], filtered: bool) -> dict[str, 
     }
     for market in markets:
         game[market] = row.get(MARKET_COLUMNS[market])
+    for stat in companions or ():
+        game[stat] = row.get(stat)
     if not filtered:
         del game["opp_rank"]
     return game
 
 
-def _averages(row: dict[str, Any] | None, markets: list[str], games: int | None) -> dict[str, Any] | None:
+def _averages(
+    row: dict[str, Any] | None, markets: list[str], games: int | None, companions: list[str] | None = None
+) -> dict[str, Any] | None:
     if not row:
         return None
     out: dict[str, Any] = {} if games is None else {"games": games}
     out["MIN"] = row.get("MIN")
     for market in markets:
         out[market] = row.get(MARKET_COLUMNS[market])
+    for stat in companions or ():
+        out[stat] = row.get(stat)
     return out
 
 
@@ -1092,6 +1220,8 @@ def _display(
     def over(sample: list[dict[str, Any]]) -> str:
         # ChartComponent's overLineCount/numericOrZero: a missing stat counts as 0 (so it is
         # "under"), and every game counts in the denominator, not just games with the stat.
+        if chart in TRACKING_STATS:  # null = not tracked yet: not a game under the line
+            sample = [g for g in sample if g.get(chart) is not None]
         count = sum((g.get(chart) if g.get(chart) is not None else 0) > line_of(g) for g in sample)
         return f"{count}/{len(sample)}"
 
@@ -1339,6 +1469,15 @@ def _closing_sentence(d: dict[str, Any]) -> str:
     )
 
 
+def _untracked_words(chart_stat: str) -> str:
+    if chart_stat in TRACKING_STATS:
+        return (
+            f"a game with no tracked {chart_stat} (null, not tracked yet) is excluded: it is neither over "
+            f"nor under the line and is not in the count"
+        )
+    return f"a game with no reported {chart_stat} counts as under the line and still counts as a game, matching the web app"
+
+
 def _fmt(value: Any) -> str:
     if value is None:
         return "n/a"
@@ -1386,7 +1525,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
     if a["last_n"]:
         lines.append(f"Last {a['last_n']} games only.")
     avg, season, games = d["averages"], d["season_averages"], d["games"]
-    stats = ["MIN", *d["markets"]]
+    stats = ["MIN", *d["markets"], *d.get("companions", [])]
     thin = " [thin sample]" if 0 < len(games) < 5 else ""
     if games and avg:
         lines.append(
@@ -1433,8 +1572,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
             f"{chart_stat} over the line {_line_text(disp['line'])} ({source}) in {disp['over_line']} games "
             f"({_fmt(disp['over_line_pct'])}%), last 5 {disp['over_line_last5']}, "
             f"last 10 {disp['over_line_last10']} (strictly greater: a game exactly on the line is not over; "
-            f"a game with no reported {chart_stat} counts as under the line and still counts as a game, "
-            f"matching the web app)."
+            f"{_untracked_words(chart_stat)})."
         )
     elif not (disp and games):
         lines.append(f"Chart stat {d['chart_stat']}; line source {d['line']['source']}: {d['line']['note']}")
@@ -1447,4 +1585,13 @@ def _lines(d: dict[str, Any]) -> list[str]:
         if g.get("closing_line"):
             game += f", closing line {_line_text(g['closing_line']['value'])} ({g['closing_line']['book']})"
         lines.append(game)
+    if "url" in d:
+        lines.append(
+            " ".join(
+                [
+                    f"Log Workspace link (share it to open these game logs in the CourtAI web app): {d['url']}",
+                    *d["url_limits"],
+                ]
+            )
+        )
     return lines + limit_lines(d["limits"])

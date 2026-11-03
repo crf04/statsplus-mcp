@@ -9,7 +9,7 @@ import pytest
 
 from fixture_api import FixtureTransport, load
 from parity import missing_from_text
-from statsplus_mcp.tools.save import canonical_query_string
+from statsplus_mcp.web_app import canonical_query_string
 
 pytestmark = pytest.mark.anyio
 
@@ -204,6 +204,23 @@ async def test_save_target_sends_only_what_was_given(call, transport):
     assert creates(via, "/api/user/targets") == [{"opponent": "OKC", "qualifiers": [CORNER_3]}]
 
 
+async def test_save_target_takes_two_pointers_made_as_a_stat_column(call, transport):
+    via = saving("/user/targets", 201, SAVED_TARGET)
+
+    result = await call(
+        "save_target", {"opponent": "OKC", "qualifiers": [CORNER_3], "columns": ["FG2M"]}, via=via
+    )
+
+    assert not result.is_error
+    assert creates(via, "/api/user/targets") == [
+        {
+            "opponent": "OKC",
+            "qualifiers": [CORNER_3],
+            "stat_preferences": {"columns": ["FG2M"], "graded_by": "FG2M"},
+        }
+    ]
+
+
 async def test_save_target_and_the_backtest_build_the_same_draft(call, transport):
     arguments = {key: value for key, value in TARGET_ARGUMENTS.items() if key != "note"}
     save_via = saving("/user/targets", 201, SAVED_TARGET)
@@ -307,6 +324,27 @@ async def test_save_filter_set_never_sends_the_slate_cutoff_even_when_it_is_enab
     assert creates(via, "/api/user/saved-filter-sets") == [
         {"name": "Plain", "query_string": "player_name=Cade+Cunningham"}
     ]
+
+
+async def test_save_filter_set_saves_a_play_type_as_its_points_filter(call, transport):
+    query = (
+        "player_name=Cade+Cunningham&teams_against%5B%5D=sheet%3Aplay_types%3ATransition%3APTS"
+        "&rank_filter%5B%5D=1%2C8"
+    )
+    via = saving(
+        "/user/saved-filter-sets",
+        201,
+        {"success": True, "saved_filter_set": {"id": 9, "name": "Transition", "query_string": query}},
+    )
+    arguments = {
+        "name": "Transition",
+        "player": "Cade Cunningham",
+        "vs": [{"filter": "Play type: Transition", "ranks": [23, 30]}],
+    }
+
+    await call("save_filter_set", arguments, via=via)
+
+    assert creates(via, "/api/user/saved-filter-sets") == [{"name": "Transition", "query_string": query}]
 
 
 @pytest.mark.parametrize(
@@ -550,3 +588,110 @@ def test_the_query_string_is_written_in_the_web_apps_order_and_encoding():
         "&game_filter=10&players_on%5B%5D=A%7Eb*c%27%28d%29%21&players_off%5B%5D=B"
         "&teams_against%5B%5D=OPP_REB&rank_filter%5B%5D=1%2C8&self_filters%5BPTS%5D=20%2C60"
     )
+
+
+# --- Position and season-average Qualifiers (crf04/statsplus#351) -----------------------------------
+
+POSITION = {"base": "position", "groups": ["Big", "Wing"]}
+AVERAGE = {"base": "season_average", "stat": "3PA", "comparator": "at_or_above", "threshold": 0.3}
+
+
+async def test_save_target_posts_a_position_and_an_average_qualifier_and_reads_the_saved_target_back(
+    call, transport
+):
+    saved = {
+        "success": True,
+        "target": {
+            **SAVED_TARGET["target"],
+            "title": "Wing/Big · 3PA avg ≥ 0.3 vs OKC",
+            "note": None,
+            "conditions": {"from": None, "to": None, "player_minutes": None},
+            "stat_preferences": None,
+            "qualifiers": [POSITION, AVERAGE],
+        },
+    }
+    via = saving("/user/targets", 201, saved)
+
+    result = await call("save_target", {"opponent": "Thunder", "qualifiers": [POSITION, AVERAGE]}, via=via)
+
+    assert not result.is_error
+    assert creates(via, "/api/user/targets") == [{"opponent": "OKC", "qualifiers": [POSITION, AVERAGE]}]
+    assert text_of(result).splitlines() == [
+        "Saved the Target 'Wing/Big · 3PA avg ≥ 0.3 vs OKC' (opponent OKC; Qualifiers: Position Wing/Big; "
+        "Season average 3PA ≥ 0.3; Conditions: none).",
+        "Open it in the web app: https://courtai.app/targets/41",
+    ]
+    assert result.structured_content["target"]["qualifiers"] == [
+        {"base": "Position", "slice": "Position", "rule": "Wing/Big"},
+        {"base": "Season average", "slice": "3PA", "rule": "≥ 0.3"},
+    ]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_save_target_refuses_two_position_qualifiers_before_any_request(call, transport):
+    qualifiers = [POSITION, {"base": "position", "groups": ["Guard"]}]
+
+    result = await call("save_target", {"opponent": "OKC", "qualifiers": qualifiers})
+
+    assert result.is_error
+    assert text_of(result) == "A Target holds at most one Position Qualifier; name every group in it."
+    assert transport.requests == []
+
+
+@pytest.mark.parametrize(
+    "qualifier",
+    [
+        {"base": "position", "groups": []},
+        {"base": "position", "groups": ["Forward"]},
+        {"base": "season_average", "stat": "3PA", "comparator": "at_or_above", "threshold": -1},
+        {"base": "season_average", "stat": "Misc", "comparator": "at_or_above", "threshold": 1},
+    ],
+)
+async def test_save_target_refuses_a_bad_new_qualifier_by_schema_and_saves_nothing(
+    call, transport, qualifier
+):
+    result = await call("save_target", {"opponent": "OKC", "qualifiers": [qualifier]})
+
+    assert result.is_error
+    assert transport.requests == []
+
+
+async def test_save_target_says_a_duplicate_position_target_was_not_saved(call, transport):
+    message = "A target for that opponent already has those qualifiers."
+    via = saving("/user/targets", 409, refusal(409, "operation_conflict", message))
+
+    result = await call("save_target", {"opponent": "OKC", "qualifiers": [POSITION]}, via=via)
+
+    assert (
+        text_of(result) == "You already have a Target for OKC with these Qualifiers; nothing new was saved."
+    )
+    assert result.structured_content["saved"] is False
+
+
+@pytest.mark.parametrize("threshold", [0, 0.004])
+async def test_save_target_posts_a_zero_or_small_average_threshold_and_shows_it_as_typed(
+    call, transport, threshold
+):
+    average = {**AVERAGE, "threshold": threshold}
+    saved = {"success": True, "target": {**SAVED_TARGET["target"], "qualifiers": [average], "note": None}}
+    saved["target"]["conditions"] = {"from": None, "to": None, "player_minutes": None}
+    saved["target"]["stat_preferences"] = None
+    via = saving("/user/targets", 201, saved)
+
+    result = await call("save_target", {"opponent": "OKC", "qualifiers": [average]}, via=via)
+
+    assert not result.is_error
+    assert creates(via, "/api/user/targets") == [{"opponent": "OKC", "qualifiers": [average]}]
+    assert f"Season average 3PA ≥ {threshold}; Conditions: none)." in text_of(result)
+
+
+async def test_save_target_refuses_a_null_average_threshold_at_the_threshold_and_sends_nothing(
+    call, transport
+):
+    average = {**AVERAGE, "threshold": None}
+
+    result = await call("save_target", {"opponent": "OKC", "qualifiers": [average]})
+
+    assert result.is_error
+    assert "qualifiers.0.season_average.threshold" in text_of(result)
+    assert transport.requests == []

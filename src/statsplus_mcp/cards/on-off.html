@@ -146,16 +146,25 @@
     const title = `With ${lineup(d.on, d.off)}`;
     const cmp = d.compare;
     const cmpOk = cmp && cmp.status === "ok";
-    const sub = [d.team_name || d.team, d.season, "per 36 minutes", "PBPStats on/off"].map(esc).join(" · ");
+    // A split from StatsPlus's own play-by-play is never stale; PBPStats' words stay as they were (#410).
+    const ours = d.source === "statsplus";
+    const sub = [d.team_name || d.team, d.season, "per 36 minutes", ours ? "StatsPlus on/off" : "PBPStats on/off"].map(esc).join(" · ");
     // The comparison's state is said whatever the asked state holds (#229 AC3).
     const notes = [];
     if (!cmp) notes.push(`<p class="warn">No comparison: putting every named player on the floor together would be more than 5 players.</p>`);
     else if (!cmpOk) notes.push(`<p class="warn">The comparison with ${esc(lineup(cmp.on, cmp.off))} is unavailable, so no change is shown.</p>`);
     else if (cmp.stale) notes.push(`<p class="warn">The comparison is a stale copy cached at ${esc(cmp.cached_at)}.</p>`);
+    const games = (n) => (n === 1 ? "1 game is" : `${n} games are`);
+    const missing = d.games_missing || [];
+    if (missing.length) notes.push(`<p class="warn">${games(missing.length)} missing from these splits (no StatsPlus play-by-play): ${esc(missing.join("; "))}.</p>`);
+    // The comparison carries its own source and missing games only when StatsPlus serves either side.
+    // A game both sides miss is stated once.
+    const cmpMissing = ((cmp && cmp.games_missing) || []).filter((g) => !missing.includes(g));
+    if (cmpMissing.length) notes.push(`<p class="warn">${games(cmpMissing.length)} missing from the comparison (no StatsPlus play-by-play): ${esc(cmpMissing.join("; "))}.</p>`);
     if (d.status === "unavailable") {
       root.className = "card";
       root.innerHTML = `<div class="head"><div class="title">${esc(title)}</div><div class="brand">CourtAI</div></div>
-        <div class="sub">${sub}</div><div class="notes rule"><p class="warn">On/off splits are unavailable right now: PBPStats could not be reached and no copy is cached.</p>${notes.join("")}</div>${window.sp.asOf(d)}`;
+        <div class="sub">${sub}</div><div class="notes rule"><p class="warn">${ours ? "On/off splits are unavailable right now." : "On/off splits are unavailable right now: PBPStats could not be reached and no copy is cached."}</p>${notes.join("")}</div>${window.sp.asOf(d)}`;
       return;
     }
     const all = sorted(d.players);
@@ -168,8 +177,11 @@
     const by = view.col === "minutes" ? `${minsLabel(d).replace("Min", "minutes")}` : view.col === "name" ? "name" : `${view.by === "change" ? "change in" : "per 36"} ${LABEL[view.col]}`;
     const order = view.col === "name" ? (view.dir > 0 ? "A to Z" : "Z to A") : view.dir < 0 ? "high to low" : "low to high";
     const head = `<thead><tr>${th("name", "Teammate")}${th("minutes", minsLabel(d))}${COLS.map(([k, l]) => th(k, l)).join("")}</tr></thead>`;
-    if (d.stale) notes.push(`<p class="warn">Stale: PBPStats could not be refreshed, so this is the copy cached at ${esc(d.cached_at)}.</p>`);
-    notes.push(`<p>Per 36 from PBPStats' whole-number minutes. Under ${MIN_MINUTES} minutes is too few to lean on: those rows are folded, and a change resting on under ${MIN_MINUTES} comparison minutes is faded.</p>`);
+    if (d.stale) notes.push(ours ? `<p class="warn">Stale: this is the copy cached at ${esc(d.cached_at)}.</p>` : `<p class="warn">Stale: PBPStats could not be refreshed, so this is the copy cached at ${esc(d.cached_at)}.</p>`);
+    notes.push(`<p>Per 36 from ${ours ? "StatsPlus" : "PBPStats'"} whole-number minutes. Under ${MIN_MINUTES} minutes is too few to lean on: those rows are folded, and a change resting on under ${MIN_MINUTES} comparison minutes is faded.</p>`);
+    if (ours) notes.push(`<p>USG% is StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the team's on-floor plays.</p>`);
+    const cmpOurs = cmpOk && cmp.source === "statsplus";
+    if (cmpOk && cmp.source && cmpOurs !== ours) notes.push(`<p class="warn">The comparison is from ${cmpOurs ? "StatsPlus" : "PBPStats"} on/off: its minutes are ${cmpOurs ? "StatsPlus" : "PBPStats'"} whole-number minutes and its USG% is ${cmpOurs ? "StatsPlus usage (his FGA + 0.44·FTA + TOV as a share of the team's on-floor plays)" : "PBPStats usage"}, so a USG% change compares two measures.</p>`);
     notes.push(`<p>Off-floor minutes are not games he missed; bench units often face the other team's bench.</p>`);
     root.className = "card";
     root.innerHTML = `

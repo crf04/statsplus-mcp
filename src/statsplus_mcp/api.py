@@ -9,7 +9,9 @@ Draft Target and writes nothing (crf04/statsplus#103), the two creates `/user/ta
 calls were rerun (`publish_report`, crf04/statsplus#342); nothing edits or deletes any of them. The two saved-Target Backtest reads
 (`/user/targets/backtests` and `/user/targets/<id>/backtest`) serve `get_targets` (crf04/statsplus#154).
 `/games/rotation` serves `get_rotation` (crf04/statsplus#223) and `/players/season_stats` serves
-`get_season_stats` (crf04/statsplus#277). A fifth POST, `/usage/mcp-tool-calls`, reports
+`get_season_stats` (crf04/statsplus#277), and `/games/board` serves `get_board` (crf04/statsplus#373).
+`/games/seasons` lists the seasons CourtAI offers, from which `get_slate`, `get_matchup` and the game-log
+tools pick the web app's default season (crf04/statsplus#348). A fifth POST, `/usage/mcp-tool-calls`, reports
 one usage event per tool call (crf04/statsplus#261); it is best-effort and goes through `post_usage_event`
 only. Every request carries `X-CourtAI-Client: mcp`, so the backend counts it as MCP, not web, traffic.
 """
@@ -27,7 +29,7 @@ from typing import Any, Protocol
 import httpx
 
 from statsplus_mcp.envutil import flag
-from statsplus_mcp.ops.access import note_authorized
+from statsplus_mcp.ops.access import note_authorized, note_waitlisted
 from statsplus_mcp.ops.call_log import note_backend_call
 
 logger = logging.getLogger(__name__)
@@ -38,6 +40,8 @@ ALLOWED_ENDPOINTS = frozenset(
         ("GET", "/games/matchup"),
         ("GET", "/games/game_logs"),
         ("GET", "/games/rotation"),
+        ("GET", "/games/board"),
+        ("GET", "/games/seasons"),
         ("GET", "/matchups/unscheduled"),
         ("GET", "/players"),
         ("GET", "/players/season_stats"),
@@ -58,13 +62,16 @@ ALLOWED_ENDPOINTS = frozenset(
 )
 # Endpoints verified (statsplus-backend `require_auth`, which includes the waitlist refusal) to refuse a
 # waitlisted account. Only a 2xx from one of these vouches for the caller's account. Everything else
-# allowlisted is excluded on purpose: `/games/slate` is public and `/players` takes optional
-# authentication, so a waitlisted caller gets 200 from both. A new endpoint is ungated until checked.
+# allowlisted is excluded on purpose: the default `/games/slate` is public, and `/players` and a selected
+# season's Slate take optional authentication, which refuses a waitlisted token but lets one through when
+# the account lookup fails, so their 200 does not vouch. A new endpoint is ungated until checked.
 GATED_ENDPOINTS = frozenset(
     {
         ("GET", "/games/matchup"),
         ("GET", "/games/game_logs"),
         ("GET", "/games/rotation"),
+        ("GET", "/games/board"),
+        ("GET", "/games/seasons"),
         ("GET", "/matchups/unscheduled"),
         ("GET", "/players/season_stats"),
         ("GET", "/user/targets/resolve"),
@@ -226,7 +233,10 @@ class StatsPlusAPI:
             self.tokens.invalidate(token)
             _, response = await self._send(method, path, params, body)
         if response.status_code >= 400:
-            raise _api_error(response)
+            error = _api_error(response)
+            if error.code == "waitlisted":
+                note_waitlisted(error)
+            raise error
         if endpoint_gated(method, path):
             note_authorized()
         try:
@@ -313,6 +323,16 @@ class StatsPlusAPI:
 
     async def rotation(self, params: Params) -> dict[str, Any]:
         return await self.get("/games/rotation", params)
+
+    async def board(self, params: Params) -> dict[str, Any]:
+        """Every posted line for one market across a Slate, or the Slate's market index (crf04/statsplus#373)."""
+
+        return await self.get("/games/board", params)
+
+    async def seasons(self) -> dict[str, Any]:
+        """The seasons CourtAI offers (`choices`) and its Published Season (`default_season`)."""
+
+        return await self.get("/games/seasons")
 
     async def players(self) -> list[str]:
         return await self.get("/players")

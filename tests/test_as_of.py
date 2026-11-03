@@ -79,7 +79,15 @@ async def test_an_older_backend_without_a_block_gets_no_footer(call):
     assert "Data as of" not in text_of(without)
     assert "provenance" not in without.structured_content
     assert "data_as_of" not in without.structured_content
-    named = text_of(with_block).replace("game logs, 2025-26,", "game logs, current season,")
+    named = (
+        text_of(with_block)
+        .replace("game logs, 2025-26,", "game logs, current season,")
+        .replace("&season_filter=2025-26", "")
+        .replace(
+            "default line.\nLimit",
+            "default line. The link names no season, so it opens on the web app's default season.\nLimit",
+        )
+    )
     assert named.splitlines()[:-1] == text_of(without).splitlines()
 
 
@@ -489,9 +497,9 @@ async def test_a_past_date_entry_is_refetched_after_its_one_hour_lifetime(call):
 
     clock.now += 3599
     held = await call("get_matchup", GAME_MATCHUPS[0], via=transport, cache=cache)
-    # The caller's access memo (minutes) has lapsed, so the hit costs the one account check and no data.
-    assert len(transport.requests) == made + 1
-    assert transport.requests[-1].url.path == "/api/user/profile"
+    # The caller's access memo (minutes) has lapsed, so the hit costs the one account check and no data;
+    # the seasons list, held a minute, is read again to key it on its default season (crf04/statsplus#348).
+    assert [r.url.path for r in transport.requests[made:]] == ["/api/games/seasons", "/api/user/profile"]
     assert footer(held) == [MATCHUP_FRESH]
 
     clock.now += 1  # one hour after it was cached

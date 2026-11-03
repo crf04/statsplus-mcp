@@ -1,0 +1,174 @@
+{
+  "date": "2026-01-15",
+  "games": [
+    {
+      "game_id": "0022500601",
+      "label": "GSW @ LAL",
+      "players": [
+        {
+          "book_lines": {
+            "as_of": "2026-01-15T23:29:00Z",
+            "books": [
+              {
+                "book": "draftkings",
+                "line": 29.5,
+                "over": -115,
+                "under": -105,
+                "updated_at": "2026-01-15T23:29:00Z"
+              }
+            ],
+            "closing": true
+          },
+          "injury_status": null,
+          "line_prices": {
+            "dabble": {
+              "over": -122,
+              "under": -104
+            }
+          },
+          "lines": {
+            "dabble": 29.5
+          },
+          "name": "Stephen Curry",
+          "player_id": 201939,
+          "team": "GSW"
+        },
+        {
+          "book_lines": null,
+          "injury_status": null,
+          "line_prices": {
+            "dabble": {
+              "over": -115,
+              "under": -111
+            }
+          },
+          "lines": {
+            "dabble": 24.5
+          },
+          "name": "LeBron James",
+          "player_id": 2544,
+          "team": "LAL"
+        }
+      ],
+      "status": "live",
+      "tip": "2026-01-15T23:30:00Z"
+    },
+    {
+      "game_id": "0022500602",
+      "label": "BOS @ NYK",
+      "players": [
+        {
+          "book_lines": {
+            "as_of": "2026-01-15T23:57:00Z",
+            "books": [
+              {
+                "book": "draftkings",
+                "line": 27.5,
+                "over": -128,
+                "under": 100,
+                "updated_at": "2026-01-15T23:57:00Z"
+              },
+              {
+                "book": "fanduel",
+                "line": 28.5,
+                "over": -105,
+                "under": -115,
+                "updated_at": "2026-01-15T23:54:00Z"
+              }
+            ],
+            "closing": false
+          },
+          "injury_status": "Questionable",
+          "line_prices": {
+            "dabble": {
+              "over": -122,
+              "under": -104
+            }
+          },
+          "lines": {
+            "dabble": 27.5,
+            "prizepicks": 28.5
+          },
+          "name": "Jayson Tatum",
+          "player_id": 1628369,
+          "team": "BOS"
+        },
+        {
+          "book_lines": {
+            "as_of": "2026-01-15T23:51:00Z",
+            "books": [
+              {
+                "book": "draftkings",
+                "line": 6.5,
+                "over": -110,
+                "under": -110,
+                "updated_at": "2026-01-15T23:51:00Z"
+              },
+              {
+                "book": "fanduel",
+                "line": 6.5,
+                "over": -114,
+                "under": -106,
+                "updated_at": "2026-01-15T23:48:00Z"
+              }
+            ],
+            "closing": false
+          },
+          "injury_status": null,
+          "line_prices": {},
+          "lines": {},
+          "name": "Jordan Walsh",
+          "player_id": 1641775,
+          "team": "BOS"
+        },
+        {
+          "book_lines": null,
+          "injury_status": "Out",
+          "line_prices": {
+            "dabble": {
+              "over": -120,
+              "under": -106
+            }
+          },
+          "lines": {
+            "dabble": 26.5,
+            "prizepicks": 26.5
+          },
+          "name": "Jalen Brunson",
+          "player_id": 1628973,
+          "team": "NYK"
+        }
+      ],
+      "status": "scheduled",
+      "tip": "2026-01-16T00:30:00Z"
+    }
+  ],
+  "players_total": 5,
+  "season": "2025-26",
+  "sources": [
+    {
+      "kind": "provider",
+      "retrieved_at": "2026-01-15T23:58:00Z",
+      "source": "dabble",
+      "status": "fresh"
+    },
+    {
+      "kind": "provider",
+      "retrieved_at": "2026-01-15T23:40:00Z",
+      "source": "prizepicks",
+      "status": "stale-served"
+    },
+    {
+      "kind": "sportsbook",
+      "retrieved_at": "2026-01-15T23:57:00Z",
+      "source": "draftkings",
+      "status": "fresh"
+    },
+    {
+      "kind": "sportsbook",
+      "retrieved_at": "2026-01-15T23:54:00Z",
+      "source": "fanduel",
+      "status": "fresh"
+    }
+  ]
+}

@@ -5,6 +5,7 @@ then the season average. `line_date` names another day than today and is forward
 
 from __future__ import annotations
 
+import json
 import re
 
 import httpx
@@ -217,10 +218,12 @@ async def test_the_card_draws_one_line_and_names_todays_line_provider_and_game(c
         structured,
     )
     assert svg.count('class="line"') == 1 and 'class="tick' not in svg
-    # Solid, unlike a line the user named: the chart and the legend marker both say so.
-    assert '<div class="chart solid" id="chart">' in html and '<i class="dash solid"></i>' in html
-    assert '<i class="dash solid"></i>Today&#39;s line <b>27.5</b> · PrizePicks · DET vs CHA</span>' in html
-    assert '<div class="k">Over line</div><div class="v">8/11</div>' in html
+    # The line (y 60) is tagged 22 px above with its source and game; the day sits beside the Posted lines label.
+    assert '<div class="tag" style="left:34px;top:38.0px">PrizePicks 27.5 · DET vs CHA</div>' in svg
+    assert (
+        '<div class="posted"><span class="label">Posted lines</span> DET vs CHA · Thu, Sep 24</div>' in html
+    )
+    assert '<div class="k">Hit rate</div><div class="v">8/11</div>' in html
 
 
 @needs_node
@@ -238,14 +241,15 @@ async def test_the_card_names_a_past_line_day(call):
         )
     ).structured_content
     html = render_card("game-logs", structured)
-    assert "Line on Apr 10 <b>27.5</b> · DraftKings · DET @ CHA</span>" in html
+    assert '<span class="label">Posted lines</span> DET @ CHA · Fri, Apr 10</div>' in html
+    assert ">DraftKings 27.5 · DET @ CHA</div>" in chart_of(structured)
 
 
 @needs_node
-async def test_a_user_named_line_stays_dashed_on_the_card(call):
+async def test_a_user_named_line_is_tagged_as_given_and_hides_the_posted_lines(call):
     structured = (await call("query_game_logs", {**PLAYER, "line": 27.5}, via=posted())).structured_content
     html = render_card("game-logs", structured)
-    assert '<div class="chart" id="chart">' in html and '<i class="dash"></i>Your line' in html
+    assert 'class="posted"' not in html and ">Your line 27.5</div>" in chart_of(structured)
 
 
 @pytest.mark.parametrize("key,name", [("dabble", "Dabble"), ("polymarket", "Polymarket")])
@@ -325,19 +329,29 @@ async def test_an_unconfirmed_without_name_stays_the_closest_match_in_the_caveat
 
 # --- crf04/statsplus#274: every provider and book posting the line, one chosen on the card ---------------
 
-SPLIT_CHIPS = [
-    ("Underdog", "29.5", "O -118 / U -104"),
-    ("Dabble", "29.5", "O -122 / U -122"),
-    ("Polymarket", "29.5", "O -120 / U +102"),
-    ("Kalshi", "29.5", "O -127 / U +108"),
-    ("Novig", "29.5", "O -115 / U -105"),
-    ("DraftKings", "29.5", "O -115 / U -105"),
-    ("FanDuel", "29.5", "O -112 / U -108"),
-    ("BetRivers", "30.5", "O +102 / U -128"),
+# One chip per line, most sources first, each with its group's highest Over and Under (FanDuel's -112 and
+# Kalshi's +108 for 29.5).
+SPLIT_GROUPS = [
+    ("29.5", "7 sources", "o<b>-112</b> u<b>+108</b>"),
+    ("30.5", "BetRivers", "o<b>+102</b> u<b>-128</b>"),
+]
+GROUP_CHIP = (
+    r'<button type="button" class="grp( on)?( open)?" data-group="[\d.]+" aria-expanded="(?:true|false)">'
+    r'<b>([\d.]+)</b> <span class="src-name">([^<]+)</span><span class="best">(.*?)</span>'
+)
+# The 29.5 group opened: every source in posting order with its prices, the best per side marked "top".
+SPLIT_OPEN = [
+    ("Underdog", "-118", "-104"),
+    ("Dabble", "-122", "-122"),
+    ("Polymarket", "-120", "+102"),
+    ("Kalshi", "-127", "<+108>"),
+    ("Novig", "-115", "-105"),
+    ("DraftKings", "-115", "-105"),
+    ("FanDuel", "<-112>", "-108"),
 ]
 SOURCE_CHIP = (
-    r'<button type="button" class="src( on)?" data-source="\d+" aria-pressed="(?:true|false)">([^<]+) '
-    r'<b>([\d.]+)</b> <span class="px">([^<]+)</span></button>'
+    r'<button type="button" class="src( on)?" data-source="(\d+)" aria-pressed="(?:true|false)">'
+    r'<span class="src-name">([^<]+)</span> <span class="px">(.*?)</span></button>'
 )
 
 
@@ -359,22 +373,48 @@ def split_with_points(date: str, points: int | None) -> FixtureTransport:
     )
 
 
-def chips(html: str) -> tuple[list[tuple[str, str, str]], list[str]]:
-    """Each source chip's (name, line, prices), and the names of the chosen ones."""
+def groups(html: str) -> tuple[list[tuple[str, str, str]], list[str], list[str]]:
+    """Each line chip's (line, sources, best prices), the lines highlighted as counted, and the open ones."""
+
+    found = re.findall(GROUP_CHIP, html)
+    return (
+        [(line, who, best) for _, _, line, who, best in found],
+        [line for on, _, line, _, _ in found if on],
+        [line for _, open_, line, _, _ in found if open_],
+    )
+
+
+def sources(html: str) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """The open row's (name, over, under), a best price as <price>, and the names of the chosen ones."""
+
+    def side(px: str, letter: str) -> str:
+        price = re.search(rf'{letter}<span( class="top")?>([^<]+)</span>', px)
+        return px if price is None else f"<{price[2]}>" if price[1] else price[2]
 
     found = re.findall(SOURCE_CHIP, html)
-    return [(name, line, prices) for _, name, line, prices in found], [name for on, name, _, _ in found if on]
+    return [(name, side(px, "o"), side(px, "u")) for _, _, name, px in found], [
+        n for on, _, n, _ in found if on
+    ]
+
+
+def click(structured, *targets: dict[str, str], element: str = "root") -> str:
+    """Render, tap each target in turn (a `data-group` or `data-source` dataset), and read `element` back."""
+
+    root = 'document.getElementById("root")'
+    taps = "".join(
+        f", {root}.onclick({{ target: {{ closest: () => ({{ dataset: {json.dumps(t)}, parentNode: {{ scrollLeft: 0 }} }}) }} }})"
+        for t in targets
+    )
+    expression = f'(window.renderCard(input), {root}.querySelector = () => ({{}}){taps}, document.getElementById("{element}").innerHTML)'
+    return run_js(card_scripts("game-logs"), expression, structured)
 
 
 def choose(structured, index: int, element: str = "root") -> str:
-    chip = f'{{ dataset: {{ source: "{index}" }}, parentNode: {{ scrollLeft: 0 }} }}'
-    click = f"{{ target: {{ closest: () => ({chip}) }} }}"
-    root = 'document.getElementById("root")'
-    expression = (
-        f"(window.renderCard(input), {root}.querySelector = () => ({{}}), {root}.onclick({click}), "
-        f'document.getElementById("{element}").innerHTML)'
-    )
-    return run_js(card_scripts("game-logs"), expression, structured)
+    return click(structured, {"source": str(index)}, element=element)
+
+
+def chart_of(structured) -> str:
+    return click(structured, element="chart")
 
 
 async def test_the_answer_says_how_many_sources_post_the_default_line(call):
@@ -406,37 +446,80 @@ async def test_a_single_source_is_one_source(call):
 async def test_the_card_lists_every_source_and_starts_on_the_one_the_server_names(call):
     structured = (await call("query_game_logs", PLAYER, via=split())).structured_content
     html = render_card("game-logs", structured)
-    assert chips(html) == (SPLIT_CHIPS, ["Dabble"])
+    assert groups(html) == (SPLIT_GROUPS, ["29.5"], [])
+    assert sources(html) == ([], [])
     assert (
-        '<div class="k">Over line</div><div class="v">6/11</div><div class="from">54.5% · L<b>3/5</b> · L<b>5/10</b>'
-        in html
+        '<div class="k">Hit rate</div><div class="v">6/11</div><div class="from">54.5%</div>'
+        '<span class="corner recent">L5 <b>3/5</b> · L10 <b>5/10</b></span>'
+    ) in html
+    assert ">Dabble 29.5 · DET vs CHA</div>" in chart_of(structured)
+
+
+@needs_node
+async def test_tapping_a_line_chip_opens_its_sources_with_the_best_price_per_side(call):
+    structured = (await call("query_game_logs", PLAYER, via=split())).structured_content
+    html = click(structured, {"group": "29.5"})
+    assert groups(html) == (SPLIT_GROUPS, ["29.5"], ["29.5"])
+    assert sources(html) == (SPLIT_OPEN, ["Dabble"])
+    # Opening a chip only shows its sources: the counted line and its tally stay the server's.
+    assert '<div class="v">6/11</div>' in html
+    # A second tap closes it; opening the other line shows its one source.
+    assert sources(click(structured, {"group": "29.5"}, {"group": "29.5"})) == ([], [])
+    assert sources(click(structured, {"group": "30.5"})) == ([("BetRivers", "<+102>", "<-128>")], [])
+
+
+@needs_node
+async def test_a_line_no_source_prices_says_no_prices_and_sorts_after_bigger_groups(call):
+    structured = (await call("query_game_logs", PLAYER, via=split())).structured_content
+    prices = structured["line"]["prices"]
+    # PrizePicks has no per-pick price and posts first; two unpriced books share 28.5 after BetRivers.
+    prices["providers"].insert(0, {"provider": "PrizePicks", "line": 31.5, "over": None, "under": None})
+    prices["books"] += [
+        {"book": "Caesars", "line": 28.5, "over": None, "under": None},
+        {"book": "BetMGM", "line": 28.5, "over": -110, "under": None},
+    ]
+    html = render_card("game-logs", structured)
+    assert groups(html)[0] == [
+        ("29.5", "7 sources", "o<b>-112</b> u<b>+108</b>"),
+        ("28.5", "2 sources", "o<b>-110</b>"),
+        ("31.5", "PrizePicks", "no prices"),
+        ("30.5", "BetRivers", "o<b>+102</b> u<b>-128</b>"),
+    ]
+    assert sources(click(structured, {"group": "28.5"}))[0] == [
+        ("Caesars", "no price", "no price"),
+        ("BetMGM", "<-110>", "–"),
+    ]
+    assert '<span class="src-name">PrizePicks</span> <span class="px">no price</span>' in click(
+        structured, {"group": "31.5"}
     )
-    assert "Today&#39;s line <b>29.5</b> · Dabble · DET vs CHA</span>" in html
 
 
 @needs_node
 async def test_choosing_a_source_redraws_its_line_and_recounts_the_games(call):
     structured = (await call("query_game_logs", PLAYER, via=split())).structured_content
-    html = choose(structured, 7)
-    assert chips(html)[1] == ["BetRivers"]
+    html = click(structured, {"group": "30.5"}, {"source": "7"})
+    assert groups(html)[1:] == (["30.5"], ["30.5"]) and sources(html)[1] == ["BetRivers"]
     # Over 30.5, oldest first 31 29 32 30 22 27 36 24 31 28 33: five games, three of the last five, four of ten.
     assert (
-        '<div class="k">Over line</div><div class="v">5/11</div><div class="from">45.5% · L<b>3/5</b> · L<b>4/10</b>'
-        in html
-    )
-    assert "Today&#39;s line <b>30.5</b> · BetRivers · DET vs CHA</span>" in html
-    # The highest score, 36, gives ymax 40, so 30.5 sits at y = 128 - 120 * 30.5 / 40.
+        '<div class="k">Hit rate</div><div class="v">5/11</div><div class="from">45.5%</div>'
+        '<span class="corner recent">L5 <b>3/5</b> · L10 <b>4/10</b></span>'
+    ) in html
+    # The highest score, 36, gives ymax 40, so 30.5 sits at y = 170 - 160 * 30.5 / 40.
     svg = choose(structured, 7, "chart")
+    assert ">BetRivers 30.5 · DET vs CHA</div>" in svg
     found = re.findall(r'<line class="line" x1="[\d.]+" x2="[\d.]+" y1="([\d.]+)"', svg)
-    assert [float(y) for y in found] == [pytest.approx(36.5)]
-    assert re.findall(r'<rect class="(over|under)"', svg) == [
+    assert [float(y) for y in found] == [pytest.approx(48)]
+    assert re.findall(r'<path class="(over|under)"', svg) == [
         *("over", "under", "over", "under", "under", "under", "over", "under", "over", "under", "over")
     ]
     # With the oldest game at 20, the last ten (no 2025-11-21) hold four games over 30.5, the first ten three.
     early = (
         await call("query_game_logs", PLAYER, via=split_with_points("2025-11-21", 20))
     ).structured_content
-    assert '<div class="v">4/11</div><div class="from">36.4% · L<b>3/5</b> · L<b>4/10</b>' in choose(early, 7)
+    assert (
+        '<div class="v">4/11</div><div class="from">36.4%</div><span class="corner recent">L5 <b>3/5</b> · L10 <b>4/10</b>'
+        in choose(early, 7)
+    )
 
 
 @needs_node
@@ -445,16 +528,19 @@ async def test_a_chosen_source_counts_a_missing_stat_as_under(call):
         await call("query_game_logs", PLAYER, via=split_with_points("2026-04-12", None))
     ).structured_content
     html = choose(structured, 7)
-    assert '<div class="v">4/11</div><div class="from">36.4% · L<b>2/5</b> · L<b>3/10</b>' in html
+    assert (
+        '<div class="v">4/11</div><div class="from">36.4%</div><span class="corner recent">L5 <b>2/5</b> · L10 <b>3/10</b>'
+        in html
+    )
 
 
 @needs_node
 async def test_the_picker_is_absent_without_sources_or_with_a_named_line(call):
     plain = render_card("game-logs", (await call("query_game_logs", PLAYER, via=posted())).structured_content)
-    assert 'class="sources"' not in plain
+    assert 'class="groups"' not in plain and 'class="posted"' in plain
     named = (await call("query_game_logs", {**PLAYER, "line": 28.5}, via=split())).structured_content
     html = render_card("game-logs", named)
-    assert 'class="sources"' not in html and '<i class="dash"></i>Your line <b>28.5</b>' in html
+    assert 'class="groups"' not in html and ">Your line 28.5</div>" in chart_of(named)
 
 
 @needs_node
@@ -468,8 +554,9 @@ async def test_a_game_equal_to_a_chosen_whole_line_is_not_over_it(call):
     }
     structured = (await call("query_game_logs", PLAYER, via=split(posted_line=whole))).structured_content
     # The two 31-point games are not over 31: only 32, 36 and 33 are.
-    assert '<div class="v">3/11</div><div class="from">27.3% · L<b>2/5</b> · L<b>3/10</b>' in choose(
-        structured, 7
+    assert (
+        '<div class="v">3/11</div><div class="from">27.3%</div><span class="corner recent">L5 <b>2/5</b> · L10 <b>3/10</b>'
+        in choose(structured, 7)
     )
 
 
@@ -494,3 +581,26 @@ def test_the_card_rounds_a_chosen_percentage_as_the_server_does():
         43.8,
     )
     assert {key: pct for key, pct in card.items() if pct != server[key]} == {}
+
+
+@needs_node
+async def test_the_card_escapes_every_provider_and_opponent_it_draws(call):
+    structured = (await call("query_game_logs", PLAYER, via=split())).structured_content
+    hostile = "<i>D&amp</i>"
+    shown = "&lt;i&gt;D&amp;amp&lt;/i&gt;"
+    line = structured["line"]
+    prices = line["prices"]
+    providers = [
+        {**p, "provider": hostile} if p["provider"] == line["provider"] else p for p in prices["providers"]
+    ]
+    games = [{**structured["games"][0], "opp": "</title><img src=x>"}, *structured["games"][1:]]
+    hostile_card = {
+        **structured,
+        "games": games,
+        "line": {**line, "provider": hostile, "prices": {**prices, "providers": providers}},
+    }
+    chart = chart_of(hostile_card)
+    assert f">{shown} 29.5 · DET vs CHA</div>" in chart
+    assert "&lt;/title&gt;&lt;img src=x&gt;" in chart and "<img" not in chart
+    opened = click(hostile_card, {"group": "29.5"})
+    assert shown in opened and "<i>D" not in opened

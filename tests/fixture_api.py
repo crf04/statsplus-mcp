@@ -142,9 +142,16 @@ class FixtureTransport(httpx.AsyncBaseTransport):
         # of a per-task contextvar) would still pass every existing assertion by accident.
         await asyncio.sleep(0)
         self.requests.append(request)
-        # `token-<uid>` is a per-caller token (tests/test_ops_access.py); every other test uses one.
+        # `token-<uid>` is a per-caller token (tests/test_ops_access.py), a signed JWT a browser's own
+        # Firebase ID token (tests/remote/test_web_cards.py), and `id-token-for-` an OAuth grant's
+        # (tests/remote/test_waitlist_races.py); every other test uses one.
         authorization = request.headers["Authorization"]
-        assert authorization == "Bearer test-id-token" or authorization.startswith("Bearer token-")
+        assert (
+            authorization == "Bearer test-id-token"
+            or authorization.startswith("Bearer token-")
+            or authorization.startswith("Bearer eyJ")
+            or authorization.startswith("Bearer id-token-for-")
+        )
         path = request.url.path.removeprefix("/api")
         key = f"{path}?game_id={request.url.params.get('game_id')}" if path == "/games/matchup" else path
         for candidate in (key, path):
@@ -194,6 +201,8 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             return _rotation(request)
         if path == "/players":
             return httpx.Response(200, json=load("players.json"))
+        if path == "/games/seasons":
+            return httpx.Response(200, json=load("seasons.json"))
         if path == "/players/season_stats":
             return _season_stats(request)
         if path == "/user/targets/resolve":

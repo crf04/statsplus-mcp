@@ -27,6 +27,22 @@ class OpponentFilter:
 
 _ASSIST_WORDS = {"Two-pointers": "two-point", "Three-pointers": "three-point"}
 
+# Play type filters rank points allowed per 48 from the play type, the Matchup's play-type points row
+# (crf04/statsplus#318). The bare tokens (`Transition`, ...) rank points per possession: never sent.
+_PLAY_TYPES = (
+    ("Transition", "Transition"),
+    ("Isolation", "Isolation"),
+    ("PnR ball handler", "PRBallHandler"),
+    ("PnR roll man", "PRRollMan"),
+    ("Spot up", "Spotup"),
+    ("Cut", "Cut"),
+    ("Handoff", "Handoff"),
+    ("Off screen", "OffScreen"),
+    ("Post up", "Postup"),
+    ("Putback", "OffRebound"),
+    ("Misc", "Misc"),
+)
+
 
 def _filters() -> tuple[OpponentFilter, ...]:
     traditional = [
@@ -50,19 +66,6 @@ def _filters() -> tuple[OpponentFilter, ...]:
         ("Pull-up 3s", "PU 3s", "3PT makes allowed per 48"),
         ("Less Than 10 ft", "Less Than 10 ft", "2PT makes allowed per 48"),
     ]
-    play_types = [
-        ("Transition", "Transition"),
-        ("Isolation", "Isolation"),
-        ("PnR ball handler", "PRBallHandler"),
-        ("PnR roll man", "PRRollMan"),
-        ("Spot up", "Spotup"),
-        ("Cut", "Cut"),
-        ("Handoff", "Handoff"),
-        ("Off screen", "OffScreen"),
-        ("Post up", "Postup"),
-        ("Putback", "OffRebound"),
-        ("Misc", "Misc"),
-    ]
     assists = [
         ("Rim", "AtRimAssists"),
         ("Two-pointers", "TwoPtAssists"),
@@ -82,8 +85,13 @@ def _filters() -> tuple[OpponentFilter, ...]:
             for name, token, metric in shot_types
         ),
         *(
-            OpponentFilter(f"Play type: {name}", token, "Play type", "points per possession")
-            for name, token in play_types
+            OpponentFilter(
+                f"Play type: {name}",
+                f"sheet:play_types:{key}:PTS",
+                "Play type",
+                f"{name} points allowed per 48",
+            )
+            for name, key in _PLAY_TYPES
         ),
         *(
             OpponentFilter(
@@ -211,9 +219,7 @@ OPTIONAL_BASES = frozenset({"rebound_types"})
 REBOUND_MARKETS = frozenset({"REB", "PR", "RA", "PRA"})
 
 SLICE_LABELS: dict[str, dict[str, str]] = {
-    "play_types": {
-        f.token: f.label.removeprefix("Play type: ") for f in OPPONENT_FILTERS if f.category == "Play type"
-    },
+    "play_types": {key: name for name, key in _PLAY_TYPES},
     "shot_types": {
         "Catch and Shoot": "Catch & shoot",
         "Pullups": "Pull-ups",
@@ -292,7 +298,7 @@ QUALIFIER_SLICES: dict[str, tuple[str, ...]] = {
 # A Backtest's stat columns: a copy of the coordination repository's
 # docs/contracts/target-stat-catalogue.json, in its order.
 StatColumn = Literal[
-    "PTS", "REB", "AST", "3PM", "FG2A", "3PA", "FGM", "FGA", "FTM", "FTA", "STL", "BLK", "TOV", "OREB",
+    "PTS", "REB", "AST", "3PM", "FG2A", "FG2M", "3PA", "FGM", "FGA", "FTM", "FTA", "STL", "BLK", "TOV", "OREB",
     "DREB", "PF", "MIN", "PA", "PR", "RA", "PRA", "SB", "PTS/36", "REB/36", "AST/36", "3PM/36",
     "FG2A/36", "3PA/36", "FGA/36", "FTA/36", "STL/36", "BLK/36", "TOV/36", "PRA/36", "PR/36", "PA/36",
     "FG%", "3P%", "TS%", "PTS/FGA",
@@ -404,7 +410,9 @@ def row_metric(base: str, row_key: str, *, with_slice: bool = True) -> str:
     return f"{name} {stat} allowed per 48" if with_slice else f"{stat} allowed per 48"
 
 
-# The named-token filters, then the Defense Sheet row filters, which need STATSPLUS_SHEET_FILTERS.
+# The named-token and play-type filters, then the Defense Sheet row filters, which need
+# STATSPLUS_SHEET_FILTERS. Play types send `sheet:` tokens too but are never gated: the backend has accepted
+# them since crf04/statsplus-backend#308, and gating them would leave only the per-possession bare tokens.
 SHEET_LABEL_FILTERS: tuple[OpponentFilter, ...] = _sheet_filters()
 FILTER_BY_LABEL = {f.label: f for f in (*OPPONENT_FILTERS, *SHEET_LABEL_FILTERS)}
 FILTER_BY_TOKEN = {f.token: f for f in (*OPPONENT_FILTERS, *SHEET_LABEL_FILTERS)}
@@ -426,13 +434,13 @@ def filter_for_row(base: str, slice_key: str, stat_key: str) -> RowFilter | None
     """Map one Defense Sheet row (Base, slice, stat) to a readable-label game-log filter.
 
     `exact` is True only when the filter ranks the same Season allowed-per-48
-    metric the Sheet row ranks, so a team's rank matches (up to ties). Play
-    types rank points per possession, `Less Than 10 ft:PTS` has no points filter (the
+    metric the Sheet row ranks, so a team's rank matches (up to ties). A play type's
+    filter ranks its points row, `Less Than 10 ft:PTS` has no points filter (the
     named one ranks 2PT makes), and shot zones have no named-token filter: those are nearest filters.
     """
 
     if base == "play_types":
-        token, exact = slice_key, False
+        token, exact = sheet_reference(base, f"{slice_key}:PTS"), stat_key == "PTS"
     elif base == "assist_locations":
         # "Assists" is the assist-location ledger's total; OPP_AST ranks the
         # traditional box-score publication, a different source.
@@ -712,8 +720,11 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         " without vs with, or a team's starters in the games without and its biggest minute changes; fewer than 3"
         " games without is **insufficient**, never a finding.",
         "- **Thin**: a game-log or Backtest sample with too few games to lean on.",
-        "- **Target**: a user's saved opponent plus Qualifiers (Diet share thresholds). A player who meets"
-        " every Qualifier is a **Fit**.",
+        "- **Target**: a user's saved opponent plus Qualifiers. A player who meets every Qualifier is a **Fit**.",
+        "- **Qualifier**: one rule a player must meet to fit a Target: a Diet share against a threshold, a"
+        " **Position** (Guard, Wing or Big, mapped from his NBA.com listed position: G is Guard; G-F, F-G and F are"
+        " Wing; F-C, C-F and C are Big; any other or empty value is no Position, and such a player never fits a"
+        " Position Qualifier) or a season average in one stat (`season_average`, raw or /36).",
         "- **Market**: a stat category such as PTS, REB, AST, 3PM, or a combo such as PRA.",
         "- **Draft Target**: an unsaved Target (opponent, Qualifiers, optional Conditions) whose Backtest"
         " backtest_draft_target reads; the Backtest saves nothing. save_target saves a Draft as a Target, only"
@@ -721,7 +732,7 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         "- **Saved Filter Set**: a named set of game-log filters that opens in the web app's Log Workspace."
         " save_filter_set saves one, only when the user asks; it holds no market, line, line date or Slate date.",
         "- **Backtest**: a Target's season against its opponent: every player who faced the opponent that"
-        " season and meets every Qualifier on his season Diet shares, his games against it and his mean"
+        " season and meets every Qualifier, his games against it and his mean"
         " difference from his own season average in each stat column.",
         "- **Conditions**: optional filters on the opponent's games (a date range, a defender's minutes) and on"
         " each player's own minutes in them.",
@@ -809,7 +820,7 @@ def _chaining_section(sheet_filters: bool) -> list[str]:
             " `sheet:<base>:<row key>`. Pass it to query_game_logs as `vs: [{row, ranks: [low, high]}]`: the"
             " game logs then rank the 30 opponents by that row's Season allowed per 48, the same metric and"
             " the same 1-30 scale as the Matchup rank (ties aside). A driver on a row with a readable label"
-            " (shot-zone makes and attempts, play-type possessions and five shot-type rows) also carries that"
+            " (shot-zone makes and attempts, play-type points and five shot-type rows) also carries that"
             " `filter`, which ranks the same row: pass either.",
             "",
             "Rebound types rows are the one exception: they have no game-log equivalent, so they always rank the closest metric, rebounds allowed per 48 (Traditional: Rebounds allowed, OPP_REB), and the answer says so.",

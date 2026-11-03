@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable
 from difflib import get_close_matches
 from typing import Any, Literal
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.resolve import (
     Candidate,
     PlayerMatch,
@@ -68,8 +70,9 @@ from statsplus_mcp.vocabulary import (
 )
 
 Market = Literal[
-    "PTS", "REB", "AST", "3PM", "PRA", "PA", "PR", "RA", "FGA", "FG2A", "FG3A", "STL", "BLK", "STKS", "TOV"
-]
+    "PTS", "REB", "AST", "3PM", "PRA", "PA", "PR", "RA", "FGA", "FGM", "FG2A", "FG2M", "FG3A", "FTA", "FTM",
+    "STL", "BLK", "STKS", "TOV",
+]  # fmt: skip
 
 _DESCRIPTION = (
     "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', and pass the Slate "
@@ -130,14 +133,19 @@ async def run(
     date: str | None,
     player: str | None,
     *,
+    cache: SharedCache,
     opponent: str | None = None,
     team: str | None = None,
     sheet_filters: bool = False,
     market: str | None = None,
     season: str | None = None,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> ToolOutput:
+    """With no `season` named, a Slate game reads CourtAI's default season for its day (`defaults`,
+    crf04/statsplus#348). An Unscheduled Matchup reads the Published Season, as the web app's does."""
+
     if game is None and date is None and opponent:
-        return await _unscheduled(api, player, team, opponent, sheet_filters, market, season)
+        return await _unscheduled(api, cache, player, team, opponent, sheet_filters, market, season)
     if game is None:
         game = " vs ".join(t for t in (team, opponent) if t)
     if not game:
@@ -146,9 +154,22 @@ async def run(
             "`date` for an Unscheduled Matchup."
         )
         return ToolOutput({}, [message], error=True)
-    slate = await api.slate(date, follow_next_game_day=True, season=season)
+    named = season
+    default_season = await defaults.for_date(date)
+    season = named or default_season
+    guess = cache.game_id(date, season, game)
+    early = asyncio.create_task(cache.matchup(api, guess, season, date=date)) if guess else None
+    if early is not None:
+        early.add_done_callback(lambda task: task.cancelled() or task.exception())
+    try:
+        slate = await cache.slate(api, date, season)
+    except BaseException:
+        if early is not None:
+            early.cancel()
+        raise
     slate_date = slate.get("slate_date") or date
-    note = fallback_note(slate.get("fallback") if date is None else None, slate_date)
+    fallback = slate.get("fallback") if date is None else None
+    note = fallback_note(fallback, slate_date)
     games = slate.get("games") or []
     match = resolve_game(game, games)
     if match.game is None:
@@ -163,18 +184,32 @@ async def run(
             ]
         if date is None:
             lines.append(RETRY_UNSCHEDULED)
-        return read_from(slate, ToolOutput(data, [*note, *lines]))
+        if early is not None:
+            early.cancel()
+        return read_from(slate, ToolOutput(data, [*note, *lines]), default_season)
 
-    matchup = await api.matchup(str(match.game["game_id"]), season)
+    game_id = str(match.game["game_id"])
+    cache.remember_game_id(date, season, game, game_id)
+    if fallback and (moved := await defaults.for_date(slate_date)) != default_season:
+        # The next game day is in another season: its game reads that day's default, as the web app does.
+        default_season = moved
+        if not named:
+            season, guess = moved, None
+    if early is not None and guess == game_id:
+        matchup = await early
+    else:
+        if early is not None:
+            early.cancel()
+        matchup = await cache.matchup(api, game_id, season, date=slate_date)
     header = {"label": game_label(match.game), "date": slate_date}
-    limits = matchup_limits(matchup, season_note=season_choice.departing(matchup) is None)
+    limits = matchup_limits(matchup, season_note=season_choice.departing(matchup, default_season) is None)
     if player:
         state = (match.game.get("status") or {}).get("state")
         output = _for_player(matchup, header, player, limits, sheet_filters, state, market)
     else:
         output = _for_game(matchup, {"game": header}, limits, sheet_filters)
     output.lines[:0] = note
-    return read_from(matchup, output)
+    return read_from(matchup, output, default_season)
 
 
 # --- Unscheduled Matchup -------------------------------------------------------
@@ -196,6 +231,7 @@ NOT_APPLICABLE = (
 
 async def _unscheduled(
     api: StatsPlusAPI,
+    cache: SharedCache,
     player: str | None,
     team: str | None,
     opponent: str,
@@ -214,7 +250,7 @@ async def _unscheduled(
     extra_limits: list[str] = []
     if player:
         query, player_team = split_team_suffix(player)
-        found = await _catalog_player(api, query)
+        found = _catalog_player(await cache.players(api), query)
         if isinstance(found, ToolOutput):
             return found
         found, names = found
@@ -355,7 +391,7 @@ def _team_not_found(query: str) -> ToolOutput:
     )
 
 
-async def _catalog_player(api: StatsPlusAPI, name: str) -> tuple[str, list[str]] | ToolOutput:
+def _catalog_player(catalog: list[str], name: str) -> tuple[str, list[str]] | ToolOutput:
     """The exact `/players` name for `name` (with the list), or what to tell the user instead.
 
     `/players` lists exactly the current-season players with Diets, the ones an
@@ -364,7 +400,7 @@ async def _catalog_player(api: StatsPlusAPI, name: str) -> tuple[str, list[str]]
     used and disclosed when it is not the name asked for.
     """
 
-    names = list(dict.fromkeys(await api.players()))
+    names = list(dict.fromkeys(catalog))
     found = resolve_player(name, [Candidate(n) for n in names])
     if found.player is not None:
         return found.player.name, names
@@ -528,10 +564,11 @@ def _player_output(
     markets = []
     # Every market goes to the card, which switches between them; with `only_market` the text states
     # only that one (crf04/statsplus#143), so the answer stays short while the card stays whole.
-    if only_market and only_market not in (row.get("scores") or {}):
+    scored = {m: s for m, s in (row.get("scores") or {}).items() if not _unscored(s)}
+    if only_market and only_market not in scored:
         limits = [*limits, f"{row['name']} has no {only_market} score in this Matchup."]
-    for market in sorted((row.get("scores") or {}).keys(), key=market_sort_key):
-        scores = row["scores"][market]
+    for market in sorted(scored, key=market_sort_key):
+        scores = scored[market]
         season_window = scores.get("season") or {}
         season = season_score(season_window)
         last15 = season_score(scores.get("last_15") or {})
@@ -589,6 +626,21 @@ def _player_output(
     if injury and injury[1]:
         data["injury_report_stale"] = True
     return ToolOutput(data, _player_lines(data), reading=READING_PLAYER, card=True)
+
+
+def _unscored(scores: dict[str, Any] | None) -> bool:
+    """A category the Matchup does not score (FTA, FTM, FGM, FG2M; crf04/statsplus#370): the backend still sends
+    its Season and Last 15 windows, each with no components, no Blend and no missing inputs. The web app drops
+    it from the scores, so its posted lines stand alone. A scored market missing an input keeps its entry."""
+
+    windows = [(scores or {}).get(w) for w in ("season", "last_15")]
+    return all(
+        isinstance(w, dict)
+        and not w.get("components")
+        and w.get("blend") is None
+        and not w.get("missing_inputs")
+        for w in windows
+    )
 
 
 def _posted_lines(

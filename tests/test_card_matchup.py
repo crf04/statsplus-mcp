@@ -9,6 +9,7 @@ import pytest
 
 from card_js import card_scripts, needs_node, render_card, run_js
 from fixture_api import FixtureTransport, load
+from test_shooting_markets import matchup_with_dabble
 
 pytestmark = [pytest.mark.anyio, needs_node]
 
@@ -276,3 +277,14 @@ async def test_rebound_rows_with_a_diet_still_draw_their_share_bars(call):
     assert rows[0] == ("DREB off 3PT misses", "38%", True)
     assert all(bar for _, _, bar in rows)
     assert "his Rebound types Diet is unavailable" not in html
+
+
+async def test_an_unscored_category_draws_no_tile_and_the_card_opens_on_pts(call):
+    """FTA, FTM, FGM and FG2M carry posted lines but no score (crf04/statsplus#370), so asking for one draws the
+    scored markets only and selects PTS."""
+
+    result = await call("get_matchup", {**GAME, "market": "FTA"}, via=matchup_with_dabble())
+    html = render_card("matchup", result.structured_content)
+    assert '<button type="button" class="tile mk on" data-market="PTS" aria-pressed="true">' in html
+    assert not {"FTA", "FTM", "FGM", "FG2M"} & set(re.findall(r'data-market="([^"]+)"', html))
+    assert "PTS Matchup Score" in html

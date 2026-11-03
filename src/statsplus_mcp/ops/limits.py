@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from statsplus_mcp.envutil import env_int
+from statsplus_mcp.ops.caller import web_caller
 from statsplus_mcp.results import ToolOutput
 
 # crf04/statsplus#90/#91: "the exact numbers are set from the rehearsal's measured
@@ -139,12 +140,14 @@ class RateLimiter:
 def caller_uid() -> str:
     """The calling Firebase uid over remote transport (carried as `uid` on the request's
     `AccessToken` by `remote.provider.StatsPlusAuthProvider`), or "owner" on stdio, where
-    `get_access_token()` returns None because no auth middleware ran. Never imports
-    `statsplus_mcp.remote`, so this module (and the stdio server that uses it) has no dependency
-    on the remote/OAuth stack."""
+    `get_access_token()` returns None because no auth middleware ran. A web route's verified
+    caller (`ops.caller`) comes first. Never imports `statsplus_mcp.remote`, so this module (and the
+    stdio server that uses it) has no dependency on the remote/OAuth stack."""
 
     from mcp.server.auth.middleware.auth_context import get_access_token
 
+    if (caller := web_caller()) is not None:
+        return caller.uid
     return getattr(get_access_token(), "uid", None) or "owner"
 
 

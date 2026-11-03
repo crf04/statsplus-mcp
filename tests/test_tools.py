@@ -126,10 +126,13 @@ async def test_parity_catches_one_drivers_filter_wording_dropped(call, key, shee
 async def test_parity_catches_one_drivers_nearest_reason_dropped(call):
     result = await call("get_matchup", CALLS["get_matchup"])
     text = text_of(result)
-    reason = "(PnR ball handler filter ranks points per possession; the Matchup ranked points allowed per 48)"
-    assert text.count(reason) == 2  # the PTS and PRA drivers share it
+    reason = (
+        "(Less Than 10 ft filter ranks 2PT makes allowed per 48; "
+        "the Matchup ranked Restricted area field goals made allowed per 48)"
+    )
+    assert text.count(reason) == 1
     dropped = text.replace(reason, "", 1)
-    assert "$.markets[0].drivers[0]: no line" in " ".join(
+    assert "$.markets[0].drivers[1]: no line" in " ".join(
         missing_from_text(result.structured_content, dropped)
     )
 
@@ -199,6 +202,7 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
         "get_injury_scenarios",
         "get_rotation",
         "get_season_stats",
+        "get_board",
         "save_target",
         "save_filter_set",
         "publish_report",
@@ -294,9 +298,7 @@ async def test_slate_shape_and_parallel_matchups(call, transport):
         "vs_league": "+14%",
         "diet_share": "37%",
         "filter": "Play type: PnR ball handler",
-        "filter_match": "nearest",
-        "nearest_reason": "PnR ball handler filter ranks points per possession; "
-        "the Matchup ranked points allowed per 48",
+        "filter_match": "exact",
     }
     text = text_of(result)
     assert "1. Cade Cunningham (DET away at CHA, DET @ CHA, 25.8 PPG): +8% vs league (favourable)." in text
@@ -570,13 +572,18 @@ async def test_slate_with_sheet_filters_carries_the_exact_row(call):
         "vs_league": "+14%",
         "diet_share": "37%",
         "row": "sheet:play_types:PRBallHandler:PTS",
+        "filter": "Play type: PnR ball handler",
         "filter_match": "exact",
     }
     assert _base(cade, "Shot zones")["driver"]["row"] == "sheet:shot_zones:Restricted Area:FGM"
     assert _base(cade, "Shot zones")["driver"]["filter"] == "Shot zone: Restricted Area Makes"
     drivers = [b["driver"] for e in top for b in e["bases"]]
     assert all(d["filter_match"] == "exact" for d in drivers)
-    assert all("filter" not in d for d in drivers if not d["row"].startswith("sheet:shot_zones:"))
+    assert all(
+        "filter" not in d
+        for d in drivers
+        if not d["row"].startswith(("sheet:shot_zones:", "sheet:play_types:"))
+    )
     text = text_of(result)
     assert "nearest" not in text
     assert "Top slice PnR ball handler (37% of his Diet, +14% vs league), opponent ranks 26 in " in text
@@ -661,9 +668,7 @@ async def test_matchup_player_shape(call):
         "vs_league": "+14%",
         "diet_share": "37%",
         "filter": "Play type: PnR ball handler",
-        "filter_match": "nearest",
-        "nearest_reason": "PnR ball handler filter ranks points per possession; "
-        "the Matchup ranked points allowed per 48",
+        "filter_match": "exact",
     }
     assert 1 <= len(pts["drivers"]) <= 2
     tov = next(m for m in data["markets"] if m["market"] == "TOV")
@@ -674,9 +679,10 @@ async def test_matchup_player_shape(call):
 
 async def test_matchup_driver_text_names_a_nearest_filter_and_its_reason(call):
     text = text_of(await call("get_matchup", CALLS["get_matchup"]))
+    assert "exact filter: Play type: PnR ball handler (ranks the same Season metric)" in text
     assert (
-        "nearest filter: Play type: PnR ball handler (PnR ball handler filter ranks points per possession; "
-        "the Matchup ranked points allowed per 48)"
+        "nearest filter: Shot type: Less Than 10 ft (Less Than 10 ft filter ranks 2PT makes allowed per 48; "
+        "the Matchup ranked Restricted area field goals made allowed per 48)"
     ) in text
     assert "game-log filter" not in text
 
@@ -685,9 +691,11 @@ async def test_matchup_with_sheet_filters_chains_on_the_exact_row(call):
     result = await call("get_matchup", CALLS["get_matchup"], sheet_filters=True)
     pts = result.structured_content["markets"][0]
     assert pts["drivers"][0]["row"] == "sheet:play_types:PRBallHandler:PTS"
-    assert pts["drivers"][0]["filter_match"] == "exact"
-    assert "filter" not in pts["drivers"][0] and "nearest_reason" not in pts["drivers"][0]
-    assert "exact filter: row sheet:play_types:PRBallHandler:PTS" in text_of(result)
+    assert pts["drivers"][0]["filter"] == "Play type: PnR ball handler"
+    assert pts["drivers"][0]["filter_match"] == "exact" and "nearest_reason" not in pts["drivers"][0]
+    assert "exact filter: Play type: PnR ball handler or row sheet:play_types:PRBallHandler:PTS" in text_of(
+        result
+    )
     game = (await call("get_matchup", CALLS["get_matchup_game"], sheet_filters=True)).structured_content
     assert all(s["row"].startswith("sheet:") for t in game["teams"] for s in t["opponent_softest"])
 
@@ -1164,7 +1172,7 @@ async def test_game_logs_shape_and_oldest_first(call):
     assert applied["filters"] == [
         {
             "filter": "Play type: PnR ball handler",
-            "metric": "points per possession",
+            "metric": "PnR ball handler points allowed per 48",
             "words": "ranked 1–8 of 30 in allowing PnR ball handler (the 8 that allow the least)",
             "ranks": [1, 8],
         }
@@ -1186,9 +1194,22 @@ async def test_game_logs_send_backend_positions_as_low_high(call, transport, ran
     }
     await call("query_game_logs", arguments)
     params = sent_params(transport)
-    assert ("teams_against[]", "PRBallHandler") in params
+    assert ("teams_against[]", "sheet:play_types:PRBallHandler:PTS") in params
     assert ("rank_filter[]", encoded) in params
     assert not any(v.startswith("-") for k, v in params if k == "rank_filter[]")  # never "-8"
+
+
+async def test_a_play_type_filter_ranks_points_allowed_never_points_per_possession(call, transport):
+    arguments = {**CALLS["query_game_logs"], "vs": [{"filter": "Play type: Transition", "ranks": [21, 30]}]}
+
+    result = await call("query_game_logs", arguments)
+
+    assert [v for k, v in sent_params(transport) if k == "teams_against[]"] == [
+        "sheet:play_types:Transition:PTS"
+    ]
+    assert result.structured_content["applied"]["filters"][0]["metric"] == "Transition points allowed per 48"
+    assert "Transition points allowed per 48" in text_of(result)
+    assert "per possession" not in text_of(result)
 
 
 async def test_game_logs_send_several_filters_in_order(call, transport):
@@ -1202,7 +1223,10 @@ async def test_game_logs_send_several_filters_in_order(call, transport):
     }
     await call("query_game_logs", arguments)
     params = sent_params(transport)
-    assert [v for k, v in params if k == "teams_against[]"] == ["PRBallHandler", "Less Than 10 ft"]
+    assert [v for k, v in params if k == "teams_against[]"] == [
+        "sheet:play_types:PRBallHandler:PTS",
+        "Less Than 10 ft",
+    ]
     assert [v for k, v in params if k == "rank_filter[]"] == ["23,30", "1,8"]
     assert ("game_filter", "20") in params
 
@@ -1374,7 +1398,7 @@ async def test_game_logs_let_the_backend_resolve_the_name(call, transport):
     result = await call("query_game_logs", {"player": "Cade Cunningham"})
     assert not result.is_error
     assert transport.game_log_params()[0][0] == ("player_name", "Cade Cunningham")
-    assert transport.paths() == ["/api/games/game_logs", "/api/players"]
+    assert transport.paths() == ["/api/games/seasons", "/api/games/game_logs", "/api/players"]
 
 
 NAME_DISCLOSURE = "CourtAI matched this name itself; these logs may be for the closest catalog name"

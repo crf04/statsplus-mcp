@@ -5,17 +5,30 @@ read that pairs a name with the NBA person id `/api/on_off` takes; ids never rea
 relabels and sorts only: per-36 rates are the backend's, and no sample threshold is applied, so the agent
 states each rate with its minutes. Stale and unavailable splits are data to say next to the numbers.
 
+Each answer names the source it carries (crf04/statsplus#410): `statsplus`, StatsPlus's own play-by-play
+for 2025-26 onward once a season is backfilled, never stale, and listing any `games_missing`; or
+`pbpstats`, whose words are kept as they were.
+
 Each call also reads the opposite lineup state to compare with (crf04/statsplus#229): the asked `off`
 players on the floor instead, or, with only `on` players, those players off it. Each teammate carries his
 comparison minutes, usage and per-36 rates, matched by id here; the card shows the change between them
 (display arithmetic), the server never computes it. Raw totals are not passed on: a total only restates
 minutes x rate.
+
+The backend spaces its PBPStats calls one slot apart and refuses a read that finds the slot taken, with the
+same `unavailable` answer an outage gets. Two uncached reads sent together therefore lose one side, so a
+side that comes back unavailable while the other may still answer fresh is read once more one slot after
+its refusal, alongside the other read and inside the time the two reads already had. That answer counts
+only when the other side ends fresh. In a genuine one-sided outage that costs one extra read.
 """
 
 from __future__ import annotations
 
+import asyncio
+import time
+from collections.abc import Awaitable, Callable
 from difflib import get_close_matches
-from typing import Any
+from typing import Any, Literal
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import (
@@ -31,9 +44,12 @@ from statsplus_mcp.tools.backtest import SEASONS
 
 MAX_ON = 5
 MAX_OFF = 15
+# The backend's on_off_min_interval_seconds default (ON_OFF_MIN_INTERVAL_SECONDS, statsplus-backend
+# app/config/settings.py): how long one PBPStats call holds the slot. The answer does not carry it.
+SLOT_SECONDS = 2.0
 DESCRIPTION = (
     "Use for how teammates produce while players are on or off the floor, e.g. 'how does Harris score when "
-    "Cade sits?'. A team's on/off-floor splits from PBPStats for one season: every teammate with minutes "
+    "Cade sits?'. A team's on/off-floor splits for one season (StatsPlus play-by-play or PBPStats; the result names its source): every teammate with minutes "
     "while all `on` players were on the floor together and all `off` players were off it (at least one player "
     f"in total; `on` takes at most {MAX_ON} names, `off` at most {MAX_OFF}, all from `team`), each compared with "
     "the opposite lineup state: the `off` players on the floor instead (or, with only `on` players, those "
@@ -75,7 +91,14 @@ def _names(names: list[str] | None) -> list[str]:
 
 
 async def run(
-    api: StatsPlusAPI, *, team: str, on: list[str] | None, off: list[str] | None, season: str | None
+    api: StatsPlusAPI,
+    *,
+    team: str,
+    on: list[str] | None,
+    off: list[str] | None,
+    season: str | None,
+    now: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> ToolOutput:
     tricode = resolve_team(team)
     if tricode is None:
@@ -113,9 +136,105 @@ async def run(
                 shown[side].append(found.player.name)
     if set(ids["on"]) & set(ids["off"]):
         return _error("A player cannot be both on and off the floor.")
-    body = await api.on_off(tricode, roster_season, ids["on"], ids["off"])
-    compare = await _compare(api, tricode, roster_season, ids, shown)
+    lineup, names = _flipped(ids), _flipped(shown)  # None together: too many on the floor
+
+    def read_asked() -> Awaitable[dict[str, Any]]:
+        return api.on_off(tricode, roster_season, ids["on"], ids["off"])
+
+    def read_comparison() -> Awaitable[dict[str, Any]]:
+        return api.on_off(tricode, roster_season, lineup["on"], lineup["off"])
+
+    body, other = await _read_both(
+        (read_asked(), _compare(read_comparison) if lineup else _no_comparison()),
+        (read_asked, read_comparison),
+        now() + api.settings.timeout_seconds,
+        now,
+        sleep,
+    )
+    compare = {"names": names, "body": other}
     return read_from(body, _output(body, tricode, roster_season, shown, compare))
+
+
+async def _no_comparison() -> None:
+    return None
+
+
+async def _compare(read: Callable[[], Awaitable[dict[str, Any]]]) -> dict[str, Any] | None:
+    """The comparison state's response: never a tool failure (crf04/statsplus#229 AC3), so any backend
+    error, an account refusal included, leaves the asked state's answer standing as None."""
+
+    try:
+        return await read()
+    except APIError:
+        return None
+
+
+async def _read_both(
+    first: tuple[Awaitable[dict[str, Any]], Awaitable[dict[str, Any] | None]],
+    reads: tuple[Callable[[], Awaitable[dict[str, Any]]], Callable[[], Awaitable[dict[str, Any]]]],
+    deadline: float,
+    now: Callable[[], float],
+    sleep: Callable[[float], Awaitable[None]],
+) -> list[Any]:
+    """The asked and comparison answers, read at once. A side that comes back unavailable while the other
+    is still out or fresh may be the busy slot's refusal, so it is read once more one slot later, alongside
+    the other read; that answer replaces the refusal only when the other side ends fresh. The asked split's
+    error is raised as soon as it arrives, so a stalled comparison is cancelled rather than waited for."""
+
+    tasks = [asyncio.create_task(read) for read in first]
+    again: dict[int, asyncio.Task[dict[str, Any]]] = {}
+    try:
+        pending = set(tasks)
+        while pending:
+            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            for side, task in enumerate(tasks):
+                sibling = tasks[1 - side]
+                if (
+                    task in done
+                    and _unavailable(task.result())
+                    and (not sibling.done() or _fresh(sibling.result()))
+                ):
+                    again[side] = asyncio.create_task(
+                        _read_again(reads[side], task.result(), deadline, now, sleep)
+                    )
+        answers = [task.result() for task in tasks]
+        for side, retry in again.items():
+            if _fresh(answers[1 - side]):
+                answers[side] = await retry
+        return answers
+    finally:
+        for task in (*tasks, *again.values()):
+            task.cancel()
+        await asyncio.gather(*tasks, *again.values(), return_exceptions=True)
+
+
+def _unavailable(body: dict[str, Any] | None) -> bool:
+    return body is not None and body.get("status") == "unavailable"
+
+
+def _fresh(body: dict[str, Any] | None) -> bool:
+    """Whether this read answered fresh: neither unavailable nor a stale copy (only a PBPStats read is
+    ever either). Both unavailable, or a stale sibling, is an outage rather than a busy slot."""
+
+    return body is not None and body.get("status") != "unavailable" and not body.get("stale")
+
+
+async def _read_again(
+    read: Callable[[], Awaitable[dict[str, Any]]],
+    body: dict[str, Any],
+    deadline: float,
+    now: Callable[[], float],
+    sleep: Callable[[float], Awaitable[None]],
+) -> dict[str, Any]:
+    """`read` once more after the slot frees, or `body` when that would not finish before `deadline`."""
+
+    if now() + SLOT_SECONDS >= deadline:
+        return body
+    await sleep(SLOT_SECONDS)
+    try:
+        return await asyncio.wait_for(read(), deadline - now())
+    except (APIError, TimeoutError):
+        return body
 
 
 def _flipped(ids: dict[str, list[Any]]) -> dict[str, list[Any]] | None:
@@ -126,27 +245,6 @@ def _flipped(ids: dict[str, list[Any]]) -> dict[str, list[Any]] | None:
         on = [*ids["on"], *ids["off"]]
         return {"on": on, "off": []} if len(on) <= MAX_ON else None
     return {"on": [], "off": list(ids["on"])}
-
-
-async def _compare(
-    api: StatsPlusAPI,
-    tricode: str,
-    season: str,
-    ids: dict[str, list[int]],
-    shown: dict[str, list[str]],
-) -> dict[str, Any]:
-    """The comparison state's request and response: never a tool failure (crf04/statsplus#229 AC3), so
-    any backend error, an account refusal included, leaves the asked state's answer standing. `body`
-    None = no comparison (`names` None: too many on the floor) or a failed read (`reason` "error")."""
-
-    lineup = _flipped(ids)
-    names = _flipped(shown)
-    if lineup is None or names is None:
-        return {"names": None, "body": None, "reason": "too_many_on"}
-    try:
-        return {"names": names, "body": await api.on_off(tricode, season, lineup["on"], lineup["off"])}
-    except APIError:
-        return {"names": names, "body": None, "reason": "error"}
 
 
 def _not_on_roster(name: str, tricode: str, season: str, roster: list[str]) -> ToolOutput:
@@ -185,6 +283,34 @@ def _player(row: dict[str, Any], against: dict[str, Any] | None) -> dict[str, An
     return player
 
 
+def missing_game(game: Any) -> str:
+    """'DET @ HOU, 2025-11-08', or 'a game' when the entry lacks its matchup or date."""
+    if isinstance(game, dict) and game.get("matchup") and game.get("game_date"):
+        return f"{game['matchup']}, {game['game_date']}"
+    return "a game"
+
+
+def _ours(body: dict[str, Any] | None) -> bool:
+    return (body or {}).get("source") == "statsplus"
+
+
+def _missing(body: dict[str, Any] | None) -> list[str]:
+    # Named by teams and date: the entry's game_id stays server-side (AGENTS.md).
+    return [missing_game(g) for g in (body or {}).get("games_missing") or []]
+
+
+def _games(games: list[str]) -> str:
+    return "1 game is" if len(games) == 1 else f"{len(games)} games are"
+
+
+def _minutes_word(ours: bool) -> str:
+    return "StatsPlus" if ours else "PBPStats'"
+
+
+def _usage_word(ours: bool) -> str:
+    return "StatsPlus" if ours else "PBPStats"
+
+
 def _output(
     body: dict[str, Any],
     tricode: str,
@@ -197,24 +323,63 @@ def _output(
     other = compare["body"]
     by_id = {p.get("player_id"): p for p in (other or {}).get("players") or []}
     players = [_player(p, by_id.get(p.get("player_id"))) for p in body.get("players") or []]
-    limits = [
-        "Per-36 rates are the backend's totals * 36 / minutes from PBPStats' whole-number minutes; no "
-        "minimum-minutes threshold is applied, so state each rate with its minutes."
-    ]
-    if status == "unavailable":
+    ours = _ours(body)
+    games_missing = _missing(body)
+    names = compare["names"]
+    words = _lineup(names["on"], names["off"]) if names is not None else ""
+    # Across a coverage transition the two reads can come from different sources (crf04/statsplus#410), so
+    # minutes and usage are then qualified per side; a PBPStats pair keeps its words and fields.
+    sourced = other is not None and (ours or _ours(other))
+    split = (
+        status != "unavailable"
+        and other is not None
+        and (other.get("status") or "ok") != "unavailable"
+        and ours != _ours(other)
+    )
+    if split:
+        limits = [
+            f"Per-36 rates are the backend's totals * 36 / minutes from {_minutes_word(ours)} whole-number "
+            f"minutes in the asked state and {_minutes_word(_ours(other))} whole-number minutes in the "
+            f"comparison with {words}; no minimum-minutes threshold is applied, so state each rate with its "
+            "minutes.",
+            f"Usage is {_usage_word(ours)} usage in the asked state and {_usage_word(_ours(other))} usage in "
+            f"the comparison with {words} (StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the "
+            "team's on-floor plays); they are different measures, so give each side's usage with its source.",
+        ]
+    else:
+        limits = [
+            f"Per-36 rates are the backend's totals * 36 / minutes from {_minutes_word(ours)} whole-number "
+            "minutes; no minimum-minutes threshold is applied, so state each rate with its minutes."
+        ]
+        if ours:
+            limits.append(
+                "Usage is StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the team's on-floor plays."
+            )
+    if games_missing:
+        limits.append(
+            f"{_games(games_missing)} missing from these splits (no StatsPlus play-by-play): "
+            f"{'; '.join(games_missing)}. Say so next to the numbers."
+        )
+    if status == "unavailable" and ours:
+        limits.append("On/off splits are unavailable; say so and do not estimate them.")
+    elif status == "unavailable":
         limits.append(
             "On/off splits are unavailable (PBPStats could not be reached and no cached copy exists); say so "
             "and do not estimate them."
         )
     else:
-        if stale:
+        if stale and ours:
+            limits.append(
+                f"Stale: this is the copy cached at {body.get('cached_at')}; state that date next to these "
+                "numbers."
+            )
+        elif stale:
             limits.append(
                 f"Stale: PBPStats could not be refreshed, so this is the copy cached at {body.get('cached_at')}; "
                 "state that date next to these numbers."
             )
         if not players:
             limits.append("No teammate has minutes in this lineup state.")
-    names = compare["names"]
     against: dict[str, Any] | None = None
     if names is not None:
         against = {"on": names["on"], "off": names["off"]}
@@ -224,9 +389,12 @@ def _output(
                 cached_at=other.get("cached_at"),
                 stale=bool(other.get("stale")),
             )
+            if sourced:
+                against["source"] = other.get("source")
+                if cmp_missing := _missing(other):
+                    against["games_missing"] = cmp_missing
         else:
             against["status"] = "unavailable"
-        words = _lineup(names["on"], names["off"])
         if against["status"] == "unavailable":
             limits.append(
                 f"The comparison with {words} is unavailable; give the asked state's numbers alone."
@@ -235,6 +403,12 @@ def _output(
             limits.append(
                 f"Stale: the comparison with {words} is the copy cached at {against['cached_at']}; state that "
                 "date next to its numbers."
+            )
+        # The same team-season usually misses the same games on both sides; a game both miss is stated once.
+        if alone := [g for g in against.get("games_missing") or [] if g not in games_missing]:
+            limits.append(
+                f"{_games(alone)} missing from the comparison with {words} (no StatsPlus "
+                f"play-by-play): {'; '.join(alone)}. Say so next to its numbers."
             )
     else:
         limits.append(
@@ -254,7 +428,14 @@ def _output(
         "players": players,
         "limits": limits,
     }
-    return ToolOutput(data, _lines(data), reading=READING, card=True)
+    if games_missing:
+        data["games_missing"] = games_missing
+    unavailable: Literal["part", "all"] | None = None
+    if status == "unavailable":
+        unavailable = "all"
+    elif against is not None and against["status"] == "unavailable":
+        unavailable = "part"
+    return ToolOutput(data, _lines(data), reading=READING, card=True, unavailable=unavailable)
 
 
 def _lineup(on: list[str], off: list[str]) -> str:
@@ -284,9 +465,10 @@ def _lines(d: dict[str, Any]) -> list[str]:
 def _against(c: dict[str, Any] | None) -> str:
     if c is None:
         return ""
+    source = f", source {c['source']}" if c.get("source") else ""
     cached = f", cached {c['cached_at']}" if c.get("cached_at") else ""
     stale = ", stale" if c.get("stale") else ""
-    return f", compared with {_lineup(c['on'], c['off'])} (status {c['status']}{cached}{stale})"
+    return f", compared with {_lineup(c['on'], c['off'])} (status {c['status']}{source}{cached}{stale})"
 
 
 def _count(players: list[dict[str, Any]]) -> str:

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from difflib import get_close_matches
 from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import (
@@ -25,7 +25,7 @@ from statsplus_mcp.resolve import (
 )
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools import backtest_record as record
-from statsplus_mcp.tools.targets import qualifier_display, share_display
+from statsplus_mcp.tools.targets import position_suffix, qualifier_display, qualifier_text, share_display
 from statsplus_mcp.vocabulary import (
     AssistLocationSlice,
     PlayTypeSlice,
@@ -37,15 +37,22 @@ from statsplus_mcp.vocabulary import (
 )
 
 DESCRIPTION = (
-    "Backtest one Draft Target, without saving it: an opponent plus 1-10 Qualifiers (Diet-share thresholds, "
-    "0-1, on a Base's slice; slice keys and labels are in statsplus://vocabulary) and optional Conditions "
-    "(a date range, a defender's minutes, each player's own minutes). Returns the season the Backtest covers, "
-    "every player who faced the opponent that season and meets every Qualifier on his season Diet shares, "
+    "Backtest one Draft Target, without saving it: an opponent plus 1-10 Qualifiers and optional Conditions "
+    "(a date range, a defender's minutes, each player's own minutes). A Qualifier is a rule a player must "
+    "meet, of one of three kinds, told apart by `base`: a Diet share (`shot_zones`, `play_types`, `shot_types` "
+    "or `assist_locations`, a threshold 0-1 on a slice; slice keys and labels are in statsplus://vocabulary), "
+    "a Position (`position` with `groups`, a non-empty subset of Guard, Wing and Big, mapped from the "
+    "player's NBA.com listed position; at most one per Target), or a season average (`season_average` with a "
+    "`stat` column, raw or /36, a comparator and a threshold of 0 or more, read from the same season as his "
+    "Diet shares). Returns the season the Backtest covers, "
+    "every player who faced the opponent that season and meets every Qualifier (each with his Position; "
+    "players NBA.com lists no Position for never fit a Position Qualifier and are counted as a limit), "
     "his games against it and his mean difference from his own season average in each stat column, the "
     "summary over all those games (the web app's Targets figures: /36 and % columns weighted by minutes and "
     "attempts, hit rate = games above his own average), how many of the opponent's games the Conditions kept, and how many "
     "opposing players fit on today's Slate. `season` is '2025-26' or '2026-27' (no other season is "
-    "available); omitted, the Backtest reads the 2025-26 default season, and says which season and why. A "
+    "available); omitted, the Backtest reads CourtAI's published season, 2025-26, as the web app's Target Lab "
+    "does, and says which season and why. A "
     "past-season Backtest uses that season's shares, games "
     "and averages throughout and says nothing about today's players. To tune a Draft, call again with one "
     "thing changed. Per-game "
@@ -56,6 +63,7 @@ DESCRIPTION = (
 
 Comparator = Literal["at_or_above", "at_or_below"]
 Threshold = Annotated[float, Field(ge=0, le=1, description="A Diet share, 0-1 (0.4 = 40%).")]
+PositionGroup = Literal["Guard", "Wing", "Big"]
 
 
 class ShotZoneQualifier(BaseModel):
@@ -86,10 +94,38 @@ class AssistLocationQualifier(BaseModel):
     threshold: Threshold
 
 
-Qualifier = Annotated[
-    ShotZoneQualifier | PlayTypeQualifier | ShotTypeQualifier | AssistLocationQualifier,
-    Field(discriminator="base"),
-]
+class PositionQualifier(BaseModel):
+    """A rule on the player's Position: he fits when his group is one of `groups`."""
+
+    base: Literal["position"]
+    groups: Annotated[
+        list[PositionGroup],
+        Field(min_length=1, max_length=3, description="Guard, Wing and/or Big, each at most once."),
+    ]
+
+    @field_validator("groups")
+    @classmethod
+    def _distinct(cls, groups: list[str]) -> list[str]:
+        if len(set(groups)) != len(groups):
+            raise ValueError("groups must not repeat a group")
+        return groups
+
+
+class SeasonAverageQualifier(BaseModel):
+    """A rule on the player's season average in one stat column, per game or per 36."""
+
+    base: Literal["season_average"]
+    stat: StatColumn
+    comparator: Comparator
+    threshold: Annotated[
+        float,
+        Field(ge=0, allow_inf_nan=False, description="The average, 0 or more (0.3 = 0.3 3PA a game)."),
+    ]
+
+
+DietQualifier = ShotZoneQualifier | PlayTypeQualifier | ShotTypeQualifier | AssistLocationQualifier
+AnyQualifier = DietQualifier | PositionQualifier | SeasonAverageQualifier
+Qualifier = Annotated[AnyQualifier, Field(discriminator="base")]
 
 
 class Defender(BaseModel):
@@ -138,7 +174,7 @@ async def build_draft(
     api: StatsPlusAPI,
     *,
     opponent: str,
-    qualifiers: list[ShotZoneQualifier | PlayTypeQualifier | ShotTypeQualifier | AssistLocationQualifier],
+    qualifiers: list[AnyQualifier],
     defender: Defender | None = None,
     from_date: str | None = None,
     to_date: str | None = None,
@@ -156,6 +192,8 @@ async def build_draft(
             return _error(f"{name} must be YYYY-MM-DD, got {value!r}.", name)
     if graded_by is not None and (not columns or graded_by not in columns):
         return _error("graded_by must be one of the `columns` given with it.", "graded_by")
+    if sum(isinstance(q, PositionQualifier) for q in qualifiers) > 1:
+        return _error("A Target holds at most one Position Qualifier; name every group in it.", "qualifiers")
     tricode = resolve_team(opponent)
     if tricode is None:
         teams = team_list()
@@ -197,7 +235,7 @@ async def run(
     api: StatsPlusAPI,
     *,
     opponent: str,
-    qualifiers: list[ShotZoneQualifier | PlayTypeQualifier | ShotTypeQualifier | AssistLocationQualifier],
+    qualifiers: list[AnyQualifier],
     defender: Defender | None = None,
     from_date: str | None = None,
     to_date: str | None = None,
@@ -235,26 +273,33 @@ async def run(
 
 
 def season_unavailable_cause(error: APIError) -> str:
-    """Why a `503 season_unavailable` has no answer, for any tool.
-
-    Its `details` name the season and the stream; when 2026-27 is unavailable, the 2025-26 default
-    season may still be read. 2025-26 has no earlier season to point to.
+    """Why a `503 season_unavailable` has no answer, for any tool: its `details` name the season and
+    the stream. It points to no other season, because what omitting `season` reads differs by tool
+    (crf04/statsplus-mcp#203); a Backtest adds its own pointer (`season_unavailable_text`).
     """
 
     details = error.details
     season, stream = details.get("season"), details.get("stream")
     if not (season and stream):
         return error.message
-    cause = f"CourtAI cannot read the {season} {stream} data."
+    return f"CourtAI cannot read the {season} {stream} data."
+
+
+def published_season_pointer(season: str | None) -> str | None:
+    """A tool that reads CourtAI's published season when `season` is omitted (a Backtest, on/off splits,
+    a defender's roster) points another offered season there. The published season has no earlier one."""
+
     if season != DEFAULT_SEASON and season in SEASONS:
-        cause += f" The {DEFAULT_SEASON} default season may be read by omitting `season`."
-    return cause
+        return f"CourtAI's published season, {DEFAULT_SEASON}, is available by omitting `season`."
+    return None
 
 
 def season_unavailable_text(error: APIError) -> str:
     """`503 season_unavailable` for a Backtest: unavailable is not empty (crf04/statsplus#104)."""
 
     cause = season_unavailable_cause(error)
+    if pointer := published_season_pointer(error.details.get("season")):
+        cause += f" {pointer}"
     return (
         f"That season's data is unavailable, so there is no Backtest to report: {cause} "
         "This is not a finding that nobody fits."
@@ -391,8 +436,11 @@ def _data(
             {
                 "name": player.get("name"),
                 "team": player.get("tricode"),
+                **({"position": player["position"]} if "position" in player else {}),
                 "games": len(player.get("games") or []),
-                "shares": [share_display(s) for s in player.get("shares") or []],
+                "shares": [
+                    share_display(s) for s in player.get("shares") or [] if s.get("slice_key") is not None
+                ],
                 "vs_own_average": [
                     {"column": c, "mean_difference": record.signed(aggregates[c])} for c in shown
                 ],
@@ -405,7 +453,9 @@ def _data(
 
     kept_played = body.get("games_considered") or {}
     today = body.get("today")
-    limits = _limits(season, opponent, kept_played, players)
+    summary_body = body.get("summary") or {}
+    without_position = summary_body.get("players_without_position")
+    limits = _limits(season, opponent, kept_played, players, without_position)
     basis, no_today = _season_words(season, body.get("season_reason"), body.get("published_season"), opponent)
     data: dict[str, Any] = {
         "season": season,
@@ -422,8 +472,9 @@ def _data(
         "columns": shown,
         "graded_by": graded,
         "summary": {
-            "players": (body.get("summary") or {}).get("players", len(players)),
-            "games": (body.get("summary") or {}).get("games", sum(p["games"] for p in players)),
+            "players": summary_body.get("players", len(players)),
+            "games": summary_body.get("games", sum(p["games"] for p in players)),
+            **({} if without_position is None else {"players_without_position": without_position}),
             "columns": [record.column_summary(rows, column) for column in shown],
         },
         "games_considered": {"played": kept_played.get("played"), "kept": kept_played.get("kept")},
@@ -439,6 +490,8 @@ def _data(
 def league_share(qualifier: dict[str, Any], players: list[dict[str, Any]]) -> str | None:
     """The league average share of a Qualifier's slice, from the first Backtest player carrying it."""
 
+    if "slice_key" not in qualifier:
+        return None  # a Position or Average Qualifier has no slice, so no league share
     for player in players:
         for share in player.get("shares") or []:
             same = (share.get("base"), share.get("slice_key")) == (qualifier["base"], qualifier["slice_key"])
@@ -463,11 +516,12 @@ def _limits(
     opponent: str | None,
     considered: dict[str, Any],
     players: list[dict[str, Any]],
+    without_position: int | None = None,
 ) -> list[str]:
     limits = []
     played = considered.get("played")
-    previous = f"the {DEFAULT_SEASON} default season is available by omitting `season`."
-    thin = season in SEASONS and season != DEFAULT_SEASON and (played or 0) < THIN_SEASON_GAMES
+    previous = published_season_pointer(season)
+    thin = previous is not None and (played or 0) < THIN_SEASON_GAMES
     if thin and played:
         limits.append(f"{opponent} has played {_count(played, 'game')} in {season}; {previous}")
     if not played:
@@ -482,10 +536,17 @@ def _limits(
             f"No player who faced {opponent} in {season} fits every Qualifier in the games kept, so the "
             "Backtest is empty."
         )
+    if without_position is not None:
+        limits.append(f"{no_position_text(without_position)}.")
     limits.append(
         "Players fit on their season Diet shares; players whose Diet is thin are left out, as in the Lab."
     )
     return limits
+
+
+def no_position_text(n: int) -> str:
+    verb = "was" if n == 1 else "were"
+    return f"{_count(n, 'player')} {verb} left out because NBA.com lists no Position for them"
 
 
 def _count(n: Any, noun: str) -> str:
@@ -496,8 +557,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
     draft, summary, considered = d["draft"], d["summary"], d["games_considered"]
     season, opponent = d["season"], draft["opponent"]
     rules = "; ".join(
-        f"{q['base']} {q['slice']} {q['rule']}"
-        + (f" (league average {q['league_share']})" if q["league_share"] else "")
+        qualifier_text(q) + (f" (league average {q['league_share']})" if q["league_share"] else "")
         for q in draft["qualifiers"]
     )
     conditions = "; ".join(draft["conditions"]) or "none"
@@ -505,8 +565,13 @@ def _lines(d: dict[str, Any]) -> list[str]:
         f"{season} Backtest of the Draft Target '{draft['title']}' (opponent {opponent}; Qualifiers: {rules}; "
         f"Conditions: {conditions}). Nothing was saved.",
         f"{d['season_basis']}: {_count(summary['players'], 'player')} fit, over {_count(summary['games'], 'game')} against "
-        f"{opponent}; "
-        f"{opponent} games: played {considered['played']}, kept {considered['kept']} by the Conditions.",
+        f"{opponent}"
+        + (
+            f" ({no_position_text(summary['players_without_position'])})"
+            if "players_without_position" in summary
+            else ""
+        )
+        + f"; {opponent} games: played {considered['played']}, kept {considered['kept']} by the Conditions.",
     ]
     if summary["columns"]:
         if any(c[k] is not None for c in summary["columns"] for k in ("mean_difference", "hit_rate")):
@@ -518,12 +583,12 @@ def _lines(d: dict[str, Any]) -> list[str]:
             f"{stats}."
         )
     for p in d["players"]:
-        shares = "; ".join(f"{s['slice']} {s['share']} (league {s['league_average']})" for s in p["shares"])
+        shares = "".join(f"{s['slice']} {s['share']} (league {s['league_average']}); " for s in p["shares"])
         margins = ", ".join(
             f"{m['column']} {m['mean_difference'] or 'no value'}" for m in p["vs_own_average"]
         )
         lines.append(
-            f"  {p['name']} ({p['team']}): {_count(p['games'], 'game')} vs {opponent} in {season}; {shares}; "
+            f"  {p['name']} ({p['team']}{position_suffix(p)}): {_count(p['games'], 'game')} vs {opponent} in {season}; {shares}"
             f"vs own {season} average: {margins}."
         )
     today = d["today"]
