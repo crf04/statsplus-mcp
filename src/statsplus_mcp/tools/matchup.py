@@ -629,7 +629,7 @@ def _player_output(
 
 
 def _unscored(scores: dict[str, Any] | None) -> bool:
-    """A category the Matchup does not score (FTA, FTM, FGM, FG2M; crf04/statsplus#370): the backend still sends
+    """A category the Matchup does not score (FTA, FTM, FGM, FG2M until crf04/statsplus#407; crf04/statsplus#370): the backend still sends
     its Season and Last 15 windows, each with no components, no Blend and no missing inputs. The web app drops
     it from the scores, so its posted lines stand alone. A scored market missing an input keeps its entry."""
 

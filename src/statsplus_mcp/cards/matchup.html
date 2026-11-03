@@ -273,7 +273,7 @@
       const c = m.components[b];
       return `<span class="cchip${c.thin ? " thin" : ""}" style="${wash(c.value)}">${esc(SHORT[b] || b)} <b>${pct(c.value)}</b>${c.thin ? "<em>low conf.</em>" : ""}</span>`;
     }).join("");
-    // A defensive market has no Blend: its score is its one Traditional component, already a chip.
+    // A defensive market from an older backend has no Blend: its score is its one Traditional component, already a chip.
     const blend = season && !season.no_blend_component
       ? `<span class="cchip blend${season.thin ? " thin" : ""}" style="${wash(season.value)}">Blend <b>${pct(season.value)}</b>${season.thin ? "<em>low conf.</em>" : ""}${m.last15 ? `<span class="l15">Last 15 <b>${pct(m.last15.value)}</b>${m.last15.thin ? "<em>low conf.</em>" : ""}</span>` : ""}</span>`
       : "";

@@ -104,9 +104,9 @@ def season_window(player: dict[str, Any], market: str) -> dict[str, Any]:
 def season_score(window: dict[str, Any]) -> dict[str, Any] | None:
     """The market's score cell: the Blend, or the single component a one-Base market carries.
 
-    Defensive markets (TOV, STL, BLK, STKS) omit `blend` because they have one
-    `traditional` component; that component is their score, unchanged, and the
-    cell's `no_blend_component` names it (the web app's Score Matrix shows no Blend there).
+    A backend before crf04/statsplus#407 omits `blend` on defensive markets (TOV, STL, BLK, STKS),
+    which have one `traditional` component; that component is their score, unchanged, and the
+    cell's `no_blend_component` names it. A later backend sends their `blend`, read like any other.
     """
 
     blend = window.get("blend")
