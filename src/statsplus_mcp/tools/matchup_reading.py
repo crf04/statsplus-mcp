@@ -13,6 +13,7 @@ from statsplus_mcp.vocabulary import (
     BASE_LABELS,
     BASES,
     DEFENSIVE_COLUMN_KEYS,
+    FORCED_PLAY_TYPE_STATS,
     OPTIONAL_BASES,
     SLICE_LABELS,
     chain_filter,
@@ -154,6 +155,9 @@ class Driver:
     share: float | None
     diet_thin: bool | None = None  # only the Rebound types Diet carries a thin flag in the tool's output
     his_mix: bool = False  # a shot-type slice read from his own mix of 2s and 3s, with no opponent rank
+    weighting: str | None = (
+        None  # `own_event_weighting`: the score weights slices by more than his Diet share
+    )
 
     @property
     def slice_key(self) -> str:
@@ -178,6 +182,7 @@ class Driver:
             "opponent_rank": matchup_rank(self.season.get("rank")),
             "vs_league": vs_league_text(self.season.get("percent_vs_league_average")),
             "diet_share": share_text(self.share),
+            **({"weighting": self.weighting} if self.weighting else {}),
             **thin,
             **chain_filter(self.base, self.row_key, sheet_filters=sheet_filters),
         }
@@ -223,6 +228,24 @@ def _mix_chain(base: str, row_key: str, sheet_filters: bool) -> dict[str, Any]:
         else f"the filter ranks team points allowed per 48, not {HIS_MIX}"
     )
     return chain
+
+
+# Markets whose Play types component weights each play type by his own events there (crf04/statsplus#416).
+# The backend keeps that split server-side, so his Diet shares, which count possessions, stand in for it.
+OWN_EVENT_MARKETS = {
+    "TOV": "turnovers",
+    "FTA": "free-throw trips",
+    "FTM": "free-throw trips (Synergy has no play-type free-throw makes)",
+}
+
+
+def own_event_weighting(base: str, market: str) -> str | None:
+    if base != "play_types" or market not in OWN_EVENT_MARKETS:
+        return None
+    return (
+        f"the score weights each play type by his own {OWN_EVENT_MARKETS[market]} there, which the backend "
+        "does not send; his Diet shares count possessions"
+    )
 
 
 def diet_shares(player: dict[str, Any], base: str) -> dict[str, float]:
@@ -315,7 +338,7 @@ def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, mark
         share = shares[top_slice]
     row = pick_slice_row(rows, market)
     thin = (player.get("diet_thin") or {}).get(base) if base == "rebound_types" else None
-    return Driver(base, row["key"], row["season"], share, thin)
+    return Driver(base, row["key"], row["season"], share, thin, weighting=own_event_weighting(base, market))
 
 
 def diet_order(player: dict[str, Any], base: str) -> list[str]:
@@ -462,7 +485,7 @@ def soft_and_tough(
             slice_key, stat_key = split_row_key(row["key"])
             if season.get("percent_vs_league_average") is None or season.get("rank") is None:
                 continue
-            if slice_key in DEFENSIVE_COLUMN_KEYS or stat_key == "POSS":
+            if slice_key in DEFENSIVE_COLUMN_KEYS or stat_key == "POSS" or stat_key in FORCED_PLAY_TYPE_STATS:
                 continue
             existing = entries.get((base, slice_key))
             if existing is None or abs(season["percent_vs_league_average"]) > abs(

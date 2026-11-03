@@ -50,6 +50,7 @@ from statsplus_mcp.tools.matchup_reading import (
     matchup_limits,
     opponent_of,
     opponent_slices,
+    own_event_weighting,
     season_score,
     soft_and_tough,
     trailing_of,
@@ -811,12 +812,14 @@ def _market_bases(
         slices = [
             {k: s[k] for k in ("slice", "opponent_rank", "vs_league", "his_mix") if k in s} for s in read
         ]
+        weighting = own_event_weighting(key, market)
         if slices:
             bases.append(
                 {
                     "base": label,
                     "slices": slices,
                     **({"his_mix": True} if any("his_mix" in s for s in read) else {}),
+                    **({"weighting": weighting} if weighting else {}),
                 }
             )
     # A Base with a side served from an earlier season says which (crf04/statsplus#304); the card shows it.
@@ -881,6 +884,8 @@ def _driver_text(d: dict[str, Any], opponent: str | None) -> str:
     text += (
         f", {d['diet_share']} of his {d['base']} Diet" if d["diet_share"] else ", no Diet share for this Base"
     )
+    if d.get("weighting"):
+        text += f" ({d['weighting']})"
     return f"{text}; {chain_text(d)}"
 
 
@@ -1010,6 +1015,8 @@ def _market_base_line(market: str, b: dict[str, Any], opponent: str | None) -> s
             f"({b['diet_unavailable']}): {'; '.join(slices)}."
         )
     diet = "his thin Diet (few rebounds per game)" if b.get("diet_thin") else "his Diet"
+    if b.get("weighting"):
+        diet += f" ({b['weighting']})"
     return f"  {market} {base}, {opponent} by slice of {diet}: {'; '.join(slices)}."
 
 

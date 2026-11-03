@@ -330,6 +330,12 @@ TRADITIONAL_FALLBACKS: dict[str, str] = {
     "OPP_FTM": "OPP_FTA",
 }
 
+# Play-type rows other than points (crf04/statsplus#416): their per-48 words, and the nearest named-token
+# filter, which ranks the same stat over every play type. Turnovers count for the defence, like OPP_TOV.
+PLAY_TYPE_STAT_METRICS: dict[str, str] = {"TOV": "turnovers forced per 48", "FTT": "FT trips allowed per 48"}
+PLAY_TYPE_FALLBACKS: dict[str, str] = {"TOV": "OPP_TOV", "FTT": "OPP_FTA"}
+FORCED_PLAY_TYPE_STATS = frozenset({"TOV"})
+
 # Stats the backend's defensive columns count *for* the defence, so "allows the
 # most" does not read as "softest" for them.
 DEFENSIVE_COLUMN_KEYS = frozenset({"OPP_TOV", "OPP_STL", "OPP_BLK"})
@@ -425,6 +431,8 @@ def row_metric(base: str, row_key: str, *, with_slice: bool = True) -> str:
         if slice_key in DEFENSIVE_COLUMN_KEYS:
             return f"{name.lower()} per 48"
         return f"{STAT_WORDS.get(slice_key.removeprefix('OPP_'), name.lower())} allowed per 48"
+    if base == "play_types" and stat_key in PLAY_TYPE_STAT_METRICS:
+        return f"{name} {PLAY_TYPE_STAT_METRICS[stat_key]}"
     stat = STAT_WORDS.get(stat_key, stat_key)
     return f"{name} {stat} allowed per 48" if with_slice else f"{stat} allowed per 48"
 
@@ -454,11 +462,14 @@ def filter_for_row(base: str, slice_key: str, stat_key: str) -> RowFilter | None
 
     `exact` is True only when the filter ranks the same Season allowed-per-48
     metric the Sheet row ranks, so a team's rank matches (up to ties). A play type's
-    filter ranks its points row, `Less Than 10 ft:PTS` has no points filter (the
+    filter ranks its points row (its turnover and FT-trip rows rank the Traditional total instead),
+    `Less Than 10 ft:PTS` has no points filter (the
     named one ranks 2PT makes), and shot zones have no named-token filter: those are nearest filters.
     """
 
-    if base == "play_types":
+    if base == "play_types" and stat_key in PLAY_TYPE_FALLBACKS:
+        token, exact = PLAY_TYPE_FALLBACKS[stat_key], False
+    elif base == "play_types":
         token, exact = sheet_reference(base, f"{slice_key}:PTS"), stat_key == "PTS"
     elif base == "assist_locations":
         # "Assists" is the assist-location ledger's total; OPP_AST ranks the
@@ -488,7 +499,11 @@ def filter_for_row(base: str, slice_key: str, stat_key: str) -> RowFilter | None
     if exact:
         return RowFilter(found.label, True)
     # A shot type's points row says its slice: "points" alone would read as the 2PT makes the filter ranks.
-    with_slice = base in ("shot_zones", "assist_locations") or (base == "shot_types" and stat_key == "PTS")
+    with_slice = (
+        base in ("shot_zones", "assist_locations")
+        or (base == "shot_types" and stat_key == "PTS")
+        or (base == "play_types" and stat_key in PLAY_TYPE_FALLBACKS)
+    )
     row_key = slice_key if slice_key == stat_key else f"{slice_key}:{stat_key}"
     reason = (
         f"{found.label.split(': ', 1)[-1]} filter ranks {found.metric}; "
@@ -825,7 +840,7 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
 
 
 _SAMPLE_ROWS: dict[str, tuple[str, ...]] = {
-    "play_types": ("PTS",),
+    "play_types": ("PTS", "TOV", "FTT"),
     "shot_types": ("FG2M", "FG2A", "FG3M", "FG3A", "PTS"),
     "shot_zones": ("FGM", "FGA"),
 }

@@ -23,6 +23,7 @@ from statsplus_mcp.tools.matchup_reading import (
     matchup_limits,
     merge_trailing,
     opponent_of,
+    own_event_weighting,
     season_score,
     season_window,
     trailing_note,
@@ -198,6 +199,9 @@ async def run(
         + (SLICE_MIX_LIMIT if _his_mix(top + bottom) else ""),
         SHEET_LIMIT if sheet_filters else NEAREST_LIMIT,
     ]
+    weighting = own_event_weighting("play_types", market)
+    if weighting and any(b["base"] == "Play types" for e in top + bottom for b in e["bases"]):
+        limits.append(f"Play types: {weighting}.")
     blocks = [None if isinstance(m, APIError) else block_of(m) for m in matchups]
     generation, game_reads = _matchup_reads(blocks)
     data = {
