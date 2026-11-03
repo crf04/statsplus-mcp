@@ -918,3 +918,290 @@ async def test_the_new_tools_are_read_only_and_say_what_they_cannot_answer(serve
     for name in ("get_injuries", "get_on_off"):
         assert tools[name].annotations.read_only_hint is True
         assert "Cannot answer: picks, predictions or probabilities" in tools[name].description
+
+
+# --- The split's source (crf04/statsplus#410) -----------------------------------
+
+
+def ours(body):
+    """A split served from StatsPlus's own play-by-play: never stale."""
+
+    body.update(source="statsplus", stale=False)
+
+
+def ours_missing(*games):
+    def mutate(body):
+        ours(body)
+        body["games_missing"] = list(games)
+
+    return mutate
+
+
+# Both lineup directions: the asked read is the Jokić-off fixture for `off`, the Jokić-on one for `on`.
+JOKIC = {"off": {"team": "DEN", "off": ["Jokic"]}, "on": {"team": "DEN", "on": ["Jokic"]}}
+CACHED = {"off": "2026-04-10T18:00:00+00:00", "on": "2026-04-10T18:05:00+00:00"}
+OTHER = {"off": "Nikola Jokić on the floor", "on": "Nikola Jokić off the floor"}
+
+
+def asked_and_compare(side, asked, compare):
+    """`on_off_with` with `asked` applied to the asked read and `compare` to the comparison, whichever
+    fixture each is for the `side` requested."""
+
+    return on_off_with(asked, compare=compare) if side == "off" else on_off_with(compare, compare=asked)
+
+
+@pytest.mark.parametrize("side", ["off", "on"])
+async def test_a_statsplus_split_names_its_minutes_and_usage_and_no_pbpstats(call, side):
+    result = await call("get_on_off", JOKIC[side], via=on_off_with(ours, compare=ours))
+
+    lines = lines_of(result)
+    assert f"(status ok, source statsplus, cached {CACHED[side]})" in lines[0]
+    assert [line for line in lines if line.startswith("Limit:")] == [
+        "Limit: Per-36 rates are the backend's totals * 36 / minutes from StatsPlus whole-number minutes; no "
+        "minimum-minutes threshold is applied, so state each rate with its minutes.",
+        "Limit: Usage is StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the team's on-floor plays.",
+    ]
+    assert "PBPStats" not in text_of(result)
+    assert "games_missing" not in result.structured_content
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+DET_HOU = {"game_id": "0022500123", "game_date": "2025-11-08", "matchup": "DET @ HOU"}
+LAL_DEN = {"game_id": "0022500456", "game_date": "2025-11-10", "matchup": "LAL @ DEN"}
+
+
+async def test_a_statsplus_split_names_each_missing_game_by_teams_and_date(call):
+    via = on_off_with(ours_missing(DET_HOU, LAL_DEN), compare=ours)
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=via)
+
+    assert (
+        "Limit: 2 games are missing from these splits (no StatsPlus play-by-play): DET @ HOU, 2025-11-08; "
+        "LAL @ DEN, 2025-11-10. Say so next to the numbers." in lines_of(result)
+    )
+    assert result.structured_content["games_missing"] == ["DET @ HOU, 2025-11-08", "LAL @ DEN, 2025-11-10"]
+    assert "00225" not in text_of(result)
+    assert "00225" not in json.dumps(result.structured_content)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+    one = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(ours_missing(DET_HOU)))
+    assert (
+        "Limit: 1 game is missing from these splits (no StatsPlus play-by-play): DET @ HOU, 2025-11-08. Say "
+        "so next to the numbers." in lines_of(one)
+    )
+
+
+async def test_a_missing_game_without_its_matchup_or_date_is_a_game_never_its_id(call):
+    no_matchup = {"game_id": "0022500789", "game_date": "2025-11-12"}
+    no_date = {"game_id": "0022500790", "matchup": "BOS @ NYK"}
+    via = on_off_with(ours_missing(DET_HOU, no_matchup, no_date, "0022500791"))
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=via)
+
+    assert (
+        "Limit: 4 games are missing from these splits (no StatsPlus play-by-play): DET @ HOU, 2025-11-08; "
+        "a game; a game; a game. Say so next to the numbers." in lines_of(result)
+    )
+    assert "00225" not in text_of(result)
+    assert "00225" not in json.dumps(result.structured_content)
+
+
+async def test_an_empty_games_missing_adds_no_limit(call):
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(ours_missing()))
+
+    assert not any("missing from these splits" in line for line in lines_of(result))
+
+
+async def test_an_unavailable_statsplus_split_blames_no_pbpstats_outage(call):
+    def unavailable(body):
+        ours(body)
+        body.update(status="unavailable", cached_at=None, players=[])
+
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(unavailable))
+
+    assert "Limit: On/off splits are unavailable; say so and do not estimate them." in lines_of(result)
+    assert "PBPStats" not in text_of(result)
+
+
+async def test_the_descriptions_no_longer_claim_pbpstats_for_every_season(server_for, transport):
+    tools = {t.name: t.description for t in await server_for(transport).list_tools()}
+
+    assert (
+        "splits for one season (StatsPlus play-by-play or PBPStats; the result names its source)"
+        in tools["get_on_off"]
+    )
+    assert "from PBPStats for one season" not in tools["get_on_off"]
+    assert "(StatsPlus or PBPStats on/off)" in tools["get_injury_scenarios"]
+    assert "(PBPStats on/off)" not in tools["get_injury_scenarios"]
+
+
+@pytest.mark.parametrize("side", ["off", "on"])
+async def test_a_stale_statsplus_split_states_its_copy_and_blames_no_pbpstats(call, side):
+    def stale(body):
+        body.update(source="statsplus", stale=True, cached_at="2026-04-09T18:00:00+00:00")
+
+    result = await call("get_on_off", JOKIC[side], via=on_off_with(stale, compare=stale))
+
+    lines = lines_of(result)
+    assert "(status ok, source statsplus, cached 2026-04-09T18:00:00+00:00, stale)" in lines[0]
+    assert (
+        "Limit: Stale: this is the copy cached at 2026-04-09T18:00:00+00:00; state that date next to these "
+        "numbers." in lines
+    )
+    assert (
+        f"Limit: Stale: the comparison with {OTHER[side]} is the copy cached at 2026-04-09T18:00:00+00:00; "
+        "state that date next to its numbers." in lines
+    )
+    assert "PBPStats" not in text_of(result)
+    assert result.structured_content["stale"] is True
+    assert result.structured_content["compare"]["stale"] is True
+
+
+@pytest.mark.parametrize("side", ["off", "on"])
+async def test_a_statsplus_comparison_beside_a_pbpstats_split_qualifies_each_side(call, side):
+    """Across a coverage transition the comparison can come from StatsPlus while the asked split is PBPStats'."""
+
+    result = await call("get_on_off", JOKIC[side], via=asked_and_compare(side, None, ours_missing(DET_HOU)))
+
+    lines = lines_of(result)
+    assert f", compared with {OTHER[side]} (status ok, source statsplus, cached " in lines[0]
+    assert [line for line in lines if line.startswith("Limit:")] == [
+        "Limit: Per-36 rates are the backend's totals * 36 / minutes from PBPStats' whole-number minutes in "
+        f"the asked state and StatsPlus whole-number minutes in the comparison with {OTHER[side]}; no "
+        "minimum-minutes threshold is applied, so state each rate with its minutes.",
+        f"Limit: Usage is PBPStats usage in the asked state and StatsPlus usage in the comparison with "
+        f"{OTHER[side]} (StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the team's on-floor plays); "
+        "they are different measures, so give each side's usage with its source.",
+        f"Limit: 1 game is missing from the comparison with {OTHER[side]} (no StatsPlus play-by-play): "
+        "DET @ HOU, 2025-11-08. Say so next to its numbers.",
+    ]
+    compare = result.structured_content["compare"]
+    assert compare["source"] == "statsplus"
+    assert compare["games_missing"] == ["DET @ HOU, 2025-11-08"]
+    assert "games_missing" not in result.structured_content
+    assert "00225" not in text_of(result)
+    assert "00225" not in json.dumps(result.structured_content)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+@pytest.mark.parametrize("side", ["off", "on"])
+async def test_a_pbpstats_comparison_beside_a_statsplus_split_qualifies_each_side(call, side):
+    result = await call("get_on_off", JOKIC[side], via=asked_and_compare(side, ours, None))
+
+    lines = lines_of(result)
+    assert f"(status ok, source statsplus, cached {CACHED[side]})" in lines[0]
+    assert f", compared with {OTHER[side]} (status ok, source pbpstats, cached " in lines[0]
+    assert [line for line in lines if line.startswith("Limit:")] == [
+        "Limit: Per-36 rates are the backend's totals * 36 / minutes from StatsPlus whole-number minutes in "
+        f"the asked state and PBPStats' whole-number minutes in the comparison with {OTHER[side]}; no "
+        "minimum-minutes threshold is applied, so state each rate with its minutes.",
+        f"Limit: Usage is StatsPlus usage in the asked state and PBPStats usage in the comparison with "
+        f"{OTHER[side]} (StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the team's on-floor plays); "
+        "they are different measures, so give each side's usage with its source.",
+    ]
+    assert result.structured_content["compare"]["source"] == "pbpstats"
+
+
+async def test_missing_games_both_sides_share_are_stated_once_and_others_per_side(call):
+    same = await call(
+        "get_on_off", JOKIC["off"], via=on_off_with(ours_missing(DET_HOU), compare=ours_missing(DET_HOU))
+    )
+    stated = [line for line in lines_of(same) if "missing from" in line]
+    assert stated == [
+        "Limit: 1 game is missing from these splits (no StatsPlus play-by-play): DET @ HOU, 2025-11-08. Say "
+        "so next to the numbers."
+    ]
+    assert same.structured_content["compare"]["games_missing"] == ["DET @ HOU, 2025-11-08"]
+
+    differ = await call(
+        "get_on_off", JOKIC["off"], via=on_off_with(ours_missing(DET_HOU), compare=ours_missing(LAL_DEN))
+    )
+    assert [line for line in lines_of(differ) if "missing from" in line] == [
+        "Limit: 1 game is missing from these splits (no StatsPlus play-by-play): DET @ HOU, 2025-11-08. Say "
+        "so next to the numbers.",
+        "Limit: 1 game is missing from the comparison with Nikola Jokić on the floor (no StatsPlus "
+        "play-by-play): LAL @ DEN, 2025-11-10. Say so next to its numbers.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("asked", "compare", "expected"),
+    [
+        # Asked [A], comparison [A, B]: A is stated once, B as the comparison's alone.
+        (
+            [DET_HOU],
+            [DET_HOU, LAL_DEN],
+            [
+                "Limit: 1 game is missing from these splits (no StatsPlus play-by-play): DET @ HOU, 2025-11-08. "
+                "Say so next to the numbers.",
+                "Limit: 1 game is missing from the comparison with Nikola Jokić on the floor (no StatsPlus "
+                "play-by-play): LAL @ DEN, 2025-11-10. Say so next to its numbers.",
+            ],
+        ),
+        # The same games in another order are the same games.
+        (
+            [DET_HOU, LAL_DEN],
+            [LAL_DEN, DET_HOU],
+            [
+                "Limit: 2 games are missing from these splits (no StatsPlus play-by-play): DET @ HOU, "
+                "2025-11-08; LAL @ DEN, 2025-11-10. Say so next to the numbers."
+            ],
+        ),
+    ],
+    ids=["partial overlap", "reordered"],
+)
+async def test_a_missing_game_both_sides_share_is_stated_once(call, asked, compare, expected):
+    via = on_off_with(ours_missing(*asked), compare=ours_missing(*compare))
+    result = await call("get_on_off", JOKIC["off"], via=via)
+
+    assert [line for line in lines_of(result) if "missing from" in line] == expected
+    assert result.structured_content["compare"]["games_missing"] == [
+        f"{g['matchup']}, {g['game_date']}" for g in compare
+    ]
+
+
+def unavailable(body):
+    body.update(status="unavailable", cached_at=None, players=[])
+
+
+def ours_unavailable(body):
+    ours(body)
+    unavailable(body)
+
+
+@pytest.mark.parametrize("side", ["off", "on"])
+@pytest.mark.parametrize(
+    ("asked", "compare", "expected"),
+    [
+        (
+            ours,
+            unavailable,
+            [
+                "Limit: Per-36 rates are the backend's totals * 36 / minutes from StatsPlus whole-number "
+                "minutes; no minimum-minutes threshold is applied, so state each rate with its minutes.",
+                "Limit: Usage is StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the team's on-floor "
+                "plays.",
+                "Limit: The comparison with {other} is unavailable; give the asked state's numbers alone.",
+            ],
+        ),
+        (
+            None,
+            ours_unavailable,
+            [
+                "Limit: Per-36 rates are the backend's totals * 36 / minutes from PBPStats' whole-number "
+                "minutes; no minimum-minutes threshold is applied, so state each rate with its minutes.",
+                "Limit: The comparison with {other} is unavailable; give the asked state's numbers alone.",
+            ],
+        ),
+    ],
+    ids=["statsplus beside unavailable pbpstats", "pbpstats beside unavailable statsplus"],
+)
+async def test_an_unavailable_comparison_from_the_other_source_mixes_no_measures(
+    call, side, asked, compare, expected
+):
+    """No comparison numbers are shown, so neither its minutes nor its usage is described."""
+
+    result = await call("get_on_off", JOKIC[side], via=asked_and_compare(side, asked, compare))
+
+    lines = [line for line in lines_of(result) if line.startswith("Limit:")]
+    assert lines == [line.replace("{other}", OTHER[side]) for line in expected]
+    assert "in the comparison with" not in text_of(result)
+    assert "different measures" not in text_of(result)
