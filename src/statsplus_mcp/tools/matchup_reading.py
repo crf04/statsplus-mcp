@@ -13,6 +13,7 @@ from statsplus_mcp.vocabulary import (
     BASE_LABELS,
     BASES,
     DEFENSIVE_COLUMN_KEYS,
+    FORCED_PLAY_TYPE_STATS,
     OPTIONAL_BASES,
     SLICE_LABELS,
     chain_filter,
@@ -225,6 +226,24 @@ def _mix_chain(base: str, row_key: str, sheet_filters: bool) -> dict[str, Any]:
     return chain
 
 
+# Markets whose Play types component weights each play type by his own events there (crf04/statsplus#416).
+# The backend keeps that split server-side, so no row can be named as the component's driver.
+OWN_EVENT_MARKETS = {
+    "TOV": "turnovers",
+    "FTA": "free-throw trips",
+    "FTM": "free-throw trips (Synergy has no play-type free-throw makes)",
+}
+
+
+def own_event_weighting(base: str, market: str) -> str | None:
+    if base != "play_types" or market not in OWN_EVENT_MARKETS:
+        return None
+    return (
+        f"the score weights each play type by his own {OWN_EVENT_MARKETS[market]} there, which the backend "
+        "does not send; his Diet shares count possessions"
+    )
+
+
 def diet_shares(player: dict[str, Any], base: str) -> dict[str, float]:
     shares = {}
     for fact in (player.get("diet_shares") or {}).get(base) or []:
@@ -285,8 +304,11 @@ def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, mark
     that Base (Traditional has no Diet, so its single matching row); within a
     slice, `pick_slice_row`'s row: the market's own points row when there is one, else
     the row that bears on the market and sits furthest from league average. Pure selection over backend values.
+    None for a component weighted by his own events (`own_event_weighting`): no row of his Diet stands for it.
     """
 
+    if own_event_weighting(base, market):
+        return None
     mix = shot_mix(player, market) if base == "shot_types" else None
     if mix is not None:
         # A slice the backend scored on his mix competes by Diet share with a slice read from its Points row.
@@ -462,7 +484,7 @@ def soft_and_tough(
             slice_key, stat_key = split_row_key(row["key"])
             if season.get("percent_vs_league_average") is None or season.get("rank") is None:
                 continue
-            if slice_key in DEFENSIVE_COLUMN_KEYS or stat_key == "POSS":
+            if slice_key in DEFENSIVE_COLUMN_KEYS or stat_key == "POSS" or stat_key in FORCED_PLAY_TYPE_STATS:
                 continue
             existing = entries.get((base, slice_key))
             if existing is None or abs(season["percent_vs_league_average"]) > abs(

@@ -50,6 +50,7 @@ from statsplus_mcp.tools.matchup_reading import (
     matchup_limits,
     opponent_of,
     opponent_slices,
+    own_event_weighting,
     season_score,
     soft_and_tough,
     trailing_of,
@@ -585,6 +586,9 @@ def _player_output(
             "drivers": _drivers(row, opponent, market, season_window, season, sheet_filters),
             "bases": _market_bases(row, opponent, market, season_window, bases, seasons),
         }
+        weighting = own_event_weighting("play_types", market)
+        if weighting and entry["components"].get(BASE_LABELS["play_types"]):
+            entry["no_driver"] = {"base": BASE_LABELS["play_types"], "reason": weighting}
         missing = season_window.get("missing_inputs") or []
         if missing:
             entry["missing_inputs"] = [_missing_words(m) for m in missing]
@@ -756,7 +760,11 @@ def _drivers(
         return []
     positive = season["value"] >= 0 if season else max(v for _, v in cells) >= -min(v for _, v in cells)
     cells.sort(key=lambda c: -c[1] if positive else c[1])
-    chosen = [cells[0]] + [c for c in cells[1:2] if (c[1] > 0) == positive and c[1] != 0]
+    pulls = [c for c in cells if (c[1] > 0) == positive and c[1] != 0]
+    chosen = [cells[0]] + [c for c in cells[1:2] if c in pulls]
+    if any(own_event_weighting(base, market) for base, _ in cells):
+        # That component names no row (`driver_for`) and may be what pulls: name another only when it pulls too.
+        chosen = [c for c in chosen if c in pulls]
     drivers = []
     for base, _ in chosen:
         found = driver_for(player, opponent, base, market)
@@ -811,12 +819,14 @@ def _market_bases(
         slices = [
             {k: s[k] for k in ("slice", "opponent_rank", "vs_league", "his_mix") if k in s} for s in read
         ]
+        weighting = own_event_weighting(key, market)
         if slices:
             bases.append(
                 {
                     "base": label,
                     "slices": slices,
                     **({"his_mix": True} if any("his_mix" in s for s in read) else {}),
+                    **({"weighting": weighting} if weighting else {}),
                 }
             )
     # A Base with a side served from an earlier season says which (crf04/statsplus#304); the card shows it.
@@ -943,6 +953,8 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
         line += f". By Base: {', '.join(parts)}"
         if m.get("missing_inputs"):
             line += f". Missing inputs: {', '.join(m['missing_inputs'])}"
+        if m.get("no_driver"):
+            line += f". {m['no_driver']['base']} names no driver row: {m['no_driver']['reason']}"
         lines.append(line + ".")
         # One line per driver, so each driver's filter wording and reason stay with that driver.
         lines += [f"  {m['market']} {_driver_text(drv, p['opponent'])}." for drv in m["drivers"]]
@@ -1010,6 +1022,8 @@ def _market_base_line(market: str, b: dict[str, Any], opponent: str | None) -> s
             f"({b['diet_unavailable']}): {'; '.join(slices)}."
         )
     diet = "his thin Diet (few rebounds per game)" if b.get("diet_thin") else "his Diet"
+    if b.get("weighting"):
+        diet += f" ({b['weighting']})"
     return f"  {market} {base}, {opponent} by slice of {diet}: {'; '.join(slices)}."
 
 
