@@ -90,7 +90,7 @@ def test_each_web_filter_becomes_its_query_game_logs_args(filter_set, args):
 
 # statsplus-frontend src/opponentFilters.js OPPONENT_FILTERS: every token the Team Filter offers.
 WEB_OPPONENT_TOKENS = [
-    "OPP_PTS", "OPP_REB", "OPP_AST", "OPP_STOCKS", "OPP_STL", "OPP_BLK", "OPP_FTA", "OPP_TOV",
+    "OPP_PTS", "OPP_REB", "OPP_AST", "OPP_STOCKS", "OPP_STL", "OPP_BLK", "OPP_FTA", "OPP_TOV", "DRTG",
     "sheet:shot_zones:Restricted Area:FGM", "sheet:shot_zones:Restricted Area:FGA",
     "sheet:shot_zones:In The Paint (Non-RA):FGM", "sheet:shot_zones:In The Paint (Non-RA):FGA",
     "sheet:shot_zones:Mid-Range:FGM", "sheet:shot_zones:Mid-Range:FGA",
