@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Literal, get_args
 
 from statsplus_mcp.api import APIError
 from statsplus_mcp.provenance import _stream_groups, chosen_words, raw_block
@@ -28,6 +28,10 @@ _FAMILY_STATES = ("serving", "trailing", "unavailable")
 _FAMILY_REASONS = ("window_not_ready", "season_not_composed", "readiness_not_met", "upstream_missing")
 
 _UNREAD = object()
+
+# The only seasons a Backtest reads (crf04/statsplus#104).
+BacktestSeason = Literal["2025-26", "2026-27"]
+BACKTEST_SEASONS = get_args(BacktestSeason)
 
 
 class DefaultSeasons:
@@ -53,6 +57,16 @@ class DefaultSeasons:
             except APIError:
                 self._seasons = None
         return page_default(self._seasons, season_for_date(date or self._today))
+
+    async def backtest_for_date(self, date: str | None) -> str | None:
+        """The season a Backtest about `date` names: CourtAI's default season, or the Published Season when
+        that is the default, so a Backtest never falls to the backend's own default while the fits read
+        another season (crf04/statsplus#446). None when it is not a Backtest season or none was read."""
+
+        chosen = await self.for_date(date)
+        if chosen is None and _offered(self._seasons) is not None:
+            chosen = self._seasons.get("default_season")
+        return chosen if chosen in BACKTEST_SEASONS else None
 
 
 # The Published Season as the default: the request names no season.
@@ -255,6 +269,26 @@ def unscheduled_text(error: APIError, selected: str) -> str | None:
         f"CourtAI can't read {selected} for an Unscheduled Matchup yet, so there is no {selected} answer, and "
         "none from another season in its place. Ask again without `season` for CourtAI's default season, or "
         f"name a scheduled game to read it with {selected} evidence."
+    )
+
+
+# The refusals a read on CourtAI's default season falls back from, read again with no season named
+# (crf04/statsplus#446): a default the backend cannot serve never breaks the tool.
+_REFUSED_DEFAULT = ("season_unavailable", "season_after_game")
+
+
+def refuses_default(error: APIError, sent: str | None) -> bool:
+    """Whether a read that named CourtAI's default season `sent` reads again with none named."""
+
+    return sent is not None and error.code in _REFUSED_DEFAULT
+
+
+def fallback_words(default: str, read: str, error: APIError) -> str:
+    """Why an answer reads `read` in place of CourtAI's default season, in its own text."""
+
+    return (
+        f"CourtAI's default season, {default}, could not be read ({error.message.rstrip('.')}), so this reads "
+        f"{read} instead."
     )
 
 

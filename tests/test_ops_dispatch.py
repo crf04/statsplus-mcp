@@ -70,10 +70,15 @@ async def test_get_matchup_is_also_served_from_the_shared_cache(call, transport)
 
 async def test_get_targets_is_never_served_from_the_shared_cache(call, transport):
     cache = SharedCache(clock=fixed_clock)
+
+    def targets_reads() -> list:
+        return [r for r in transport.requests if r.url.path.startswith("/api/user/targets")]
+
     await call("get_targets", {"date": DATE}, cache=cache)
-    made_once = len(transport.requests)
+    made_once = len(targets_reads())
     await call("get_targets", {"date": DATE}, cache=cache)
-    assert len(transport.requests) == made_once * 2  # every call still reaches the backend
+    # Every call still reaches the backend; only the seasons list CourtAI offers is shared.
+    assert len(targets_reads()) == made_once * 2
 
 
 async def test_query_game_logs_is_never_served_from_the_shared_cache(call, transport):

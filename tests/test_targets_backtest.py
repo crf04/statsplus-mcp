@@ -48,6 +48,7 @@ async def test_each_target_carries_its_backtest_in_the_web_apps_figures(call, tr
 
     # The batch read once; the single read only for the Target the batch reported uncached.
     assert transport.paths() == [
+        "/api/games/seasons",
         "/api/user/targets/resolve",
         "/api/teams/CHA/season-minutes",
         "/api/user/targets/backtests",
