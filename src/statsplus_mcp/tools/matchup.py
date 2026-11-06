@@ -888,9 +888,14 @@ def _driver_text(d: dict[str, Any], opponent: str | None) -> str:
     else:
         text = f"driven by {d['base']} ({d['slice']}): {opponent} ranks {d['opponent_rank']} in {d['metric']}"
         text += f" ({d['vs_league']} vs league)" if d["vs_league"] else " (% vs league not reported)"
-    text += (
-        f", {d['diet_share']} of his {d['base']} Diet" if d["diet_share"] else ", no Diet share for this Base"
-    )
+    if d.get("share_of"):
+        text += f", {d['diet_share']} of his {d['share_of']}"
+    else:
+        text += (
+            f", {d['diet_share']} of his {d['base']} Diet"
+            if d["diet_share"]
+            else ", no Diet share for this Base"
+        )
     return f"{text}; {chain_text(d)}"
 
 

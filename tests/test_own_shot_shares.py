@@ -1,0 +1,116 @@
+"""Single-stat shooting markets read his own share of that kind of shot per shot type (crf04/statsplus#437):
+the backend weighs each shot type by his own threes (or twos) there (crf04/statsplus#436), so a shot type
+where he takes none (threes inside 10 ft) never leads, and each share says what it is a share of."""
+
+from __future__ import annotations
+
+import pytest
+
+from fixture_api import FixtureTransport, load, with_shot_type_points
+
+pytestmark = pytest.mark.anyio
+
+GAME = {"game": "DET @ CHA", "date": "2026-04-10", "player": "Cade Cunningham"}
+
+# His attempts by shot type: 47% of all his shots are pull-ups and 35% inside 10 ft, but his threes are
+# 180 catch & shoot (60%) and 120 pull-ups (40%), none inside 10 ft.
+ATTEMPTS = {"Catch and Shoot": (36.0, 180.0), "Pullups": (444.0, 120.0), "Less Than 10 ft": (420.0, 0.0)}
+
+
+def _transport(*, shot_values: bool = True, shot_types_lead: bool = False) -> FixtureTransport:
+    matchup = with_shot_type_points(load("matchup-0022501151.json"))
+    cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
+    if shot_types_lead:
+        # Make Shot types the 3PM driver: its component is the largest.
+        cade["scores"]["3PM"]["season"]["components"]["shot_types"]["value"] = 0.2
+    for fact in cade["diet_shares"]["shot_types"]:
+        twos, threes = ATTEMPTS[fact["key"]]
+        fact["season"]["shot_values"] = (
+            {
+                "2": {"share": twos / 1200, "volume": twos, "sigma_deviation": 0.1},
+                "3": {"share": threes / 1200, "volume": threes, "sigma_deviation": 1.2 if threes else -0.4},
+            }
+            if shot_values
+            else None
+        )
+    transport = FixtureTransport()
+    transport.matchups["0022501151"] = matchup
+    return transport
+
+
+def _shot_types(result, market):
+    entry = next(m for m in result.structured_content["markets"] if m["market"] == market)
+    return next(b for b in entry["bases"] if b["base"] == "Shot types")
+
+
+def _cade(result):
+    return next(e for e in result.structured_content["top"] if e["player"] == "Cade Cunningham")
+
+
+async def test_the_slate_reads_his_share_of_threes_and_never_leads_with_threes_inside_10_ft(call):
+    data = await call("get_slate", {"date": "2026-04-10", "market": "3PM"}, via=_transport())
+    shot_types = next(b for b in _cade(data)["bases"] if b["base"] == "Shot types")
+
+    assert [(s["slice"], s["share"], s["share_of"], s["sd"]) for s in shot_types["slices"]] == [
+        ("Catch & shoot", "60%", "3PA", "+1.2 SD"),
+        ("Pull-ups", "40%", "3PA", "+1.2 SD"),
+        ("Less Than 10 ft", "0%", "3PA", "-0.4 SD"),
+    ]
+    # By his share of all shots (Pull-ups 47%) the driver was Pull-ups.
+    assert shot_types["driver"] == {
+        "slice": "Catch & shoot",
+        "metric": "Catch & shoot 3PT makes allowed per 48",
+        "opponent_rank": 15,
+        "vs_league": "-0.1%",
+        "diet_share": "60%",
+        "share_of": "3PA",
+        "filter": "Shot type: Catch & shoot 3s",
+        "filter_match": "exact",
+    }
+    assert (
+        "Shot types -2% vs league (unfavourable): Catch & shoot 60% of his 3PA (+1.2 SD; CHA ranks 15, "
+        "-0.1% vs league); Pull-ups 40% of his 3PA (+1.2 SD; CHA ranks 11, -6% vs league); Less Than 10 ft "
+        "0% of his 3PA (-0.4 SD; CHA ranks 22, +8% vs league). Top slice Catch & shoot (60% of his 3PA, "
+        "-0.1% vs league), opponent ranks 15 in Catch & shoot 3PT makes allowed per 48;"
+    ) in data.content[0].text
+
+
+async def test_the_matchup_driver_names_his_share_of_threes(call):
+    result = await call("get_matchup", {**GAME, "market": "3PM"}, via=_transport(shot_types_lead=True))
+    text = result.content[0].text
+
+    assert (
+        "  3PM driven by Shot types (Catch & shoot): CHA ranks 15 in Catch & shoot 3PT makes allowed per 48 "
+        "(-0.1% vs league), 60% of his 3PA;"
+    ) in text
+    assert (
+        "  3PM Shot types, CHA by slice of his Diet: Catch & shoot ranks 15, -0.1% vs league; "
+        "Pull-ups ranks 11, -6% vs league; Less Than 10 ft ranks 22, +8% vs league."
+    ) in text
+
+
+async def test_without_shot_values_the_shares_are_of_all_his_shots(call):
+    data = await call("get_slate", {"date": "2026-04-10", "market": "3PM"}, via=_transport(shot_values=False))
+    shot_types = next(b for b in _cade(data)["bases"] if b["base"] == "Shot types")
+
+    assert [(s["slice"], s["share"]) for s in shot_types["slices"]] == [
+        ("Pull-ups", "47%"),
+        ("Less Than 10 ft", "35%"),
+        ("Catch & shoot", "18%"),
+    ]
+    assert all("share_of" not in s for s in shot_types["slices"])
+    assert (shot_types["driver"]["slice"], shot_types["driver"]["diet_share"]) == ("Pull-ups", "47%")
+    assert "share_of" not in shot_types["driver"]
+    assert "Top slice Pull-ups (47% of his Diet, -6% vs league)" in data.content[0].text
+
+
+async def test_points_still_read_all_his_shots(call):
+    data = await call("get_slate", {"date": "2026-04-10"}, via=_transport())
+    shot_types = next(b for b in _cade(data)["bases"] if b["base"] == "Shot types")
+
+    assert [(s["slice"], s["share"]) for s in shot_types["slices"]] == [
+        ("Pull-ups", "47%"),
+        ("Less Than 10 ft", "35%"),
+        ("Catch & shoot", "18%"),
+    ]
+    assert all("share_of" not in s for s in shot_types["slices"])
