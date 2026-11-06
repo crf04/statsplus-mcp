@@ -613,14 +613,7 @@ def _player_output(
         "markets": markets,
         "limits": [
             *limits,
-            SLICE_LIMIT_MIX
-            if any(
-                b.get("his_mix")
-                for m in markets
-                if not only_market or m["market"] == only_market
-                for b in m["bases"]
-            )
-            else SLICE_LIMIT,
+            SLICE_LIMIT,
             *_no_blend_limit(m["season"] for m in markets if not only_market or m["market"] == only_market),
         ],
     }
@@ -716,14 +709,8 @@ def _posted_line_lines(d: dict[str, Any]) -> list[str]:
 
 SLICE_LIMIT = (
     "Each slice's opponent rank and % vs league come from its points row for a points market (PTS, PA, "
-    "PR, PRA), otherwise its row for that market (scored rows over possessions, then the furthest from "
-    "league average); a slice with no such row has none."
-)
-SLICE_LIMIT_MIX = (
-    SLICE_LIMIT
-    + " Exception: where the backend scores a Shot types slice on his own mix of 2s and 3s (points and "
-    "field-goal-attempt and field-goal-made markets), that slice shows its % vs league for that mix, with no opponent rank; "
-    "a Shot types slice it scored without his split keeps its opponent rank and % vs league."
+    "PR, PRA), its FGM or FGA row for those markets, otherwise its row for that market (scored rows over "
+    "possessions, then the furthest from league average); a slice with no such row has none."
 )
 NO_BLEND_LIMIT = (
     "The backend sends no Blend for defensive markets (TOV, STL, BLK, STKS); their score is the "
@@ -815,7 +802,6 @@ def _market_bases(
                 )
             continue
         read = diet_slices(player, opponent, key, market)
-        # A slice read from his mix of 2s and 3s (crf04/statsplus#332) carries no opponent rank and says so.
         # A share of his 3PA or 2PA (crf04/statsplus#437) rides each slice, since it is not his Diet share.
         share_of = next((s["share_of"] for s in read if "share_of" in s), None)
         kept = ("slice", "share", "share_of", "opponent_rank", "vs_league") if share_of else SLICE_KEYS
@@ -827,7 +813,6 @@ def _market_bases(
                     "base": label,
                     "slices": slices,
                     **({"share_of": share_of} if share_of else {}),
-                    **({"his_mix": True} if any("his_mix" in s for s in read) else {}),
                     **({"weighting": weighting} if weighting else {}),
                 }
             )
@@ -885,11 +870,8 @@ def _cell_text(cell: dict[str, Any] | None) -> str:
 def _driver_text(d: dict[str, Any], opponent: str | None) -> str:
     if d["base"] == BASE_LABELS["rebound_types"]:
         return _rebound_driver_text(d, opponent)
-    if d["opponent_rank"] is None:  # a shot-type slice read from his own mix: no opponent rank
-        text = f"driven by {d['base']} ({d['slice']}): {opponent} allows {d['vs_league']} vs league for {d['metric']}"
-    else:
-        text = f"driven by {d['base']} ({d['slice']}): {opponent} ranks {d['opponent_rank']} in {d['metric']}"
-        text += f" ({d['vs_league']} vs league)" if d["vs_league"] else " (% vs league not reported)"
+    text = f"driven by {d['base']} ({d['slice']}): {opponent} ranks {d['opponent_rank']} in {d['metric']}"
+    text += f" ({d['vs_league']} vs league)" if d["vs_league"] else " (% vs league not reported)"
     if d.get("share_of"):
         text += f", {d['diet_share']} of his {d['share_of']}"
     else:
@@ -1004,14 +986,12 @@ def _diet_lines(diet: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
-SLICE_KEYS = ("slice", "opponent_rank", "vs_league", "his_mix")
+SLICE_KEYS = ("slice", "opponent_rank", "vs_league")
 
 
 def _slice_words(s: dict[str, Any]) -> str:
     if s.get("share_of"):
         s = {**s, "slice": f"{s['slice']} {s['share']}"}
-    if s.get("his_mix"):
-        return f"{s['slice']} {s['vs_league']} vs league for his mix of 2s and 3s"
     if s["opponent_rank"] is None:
         return f"{s['slice']} no opponent row"
     return f"{s['slice']} ranks {s['opponent_rank']}, {s['vs_league']} vs league"

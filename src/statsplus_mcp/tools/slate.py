@@ -15,7 +15,7 @@ from statsplus_mcp.provenance import block_of, least_fresh, merged, raw_block, r
 from statsplus_mcp.resolve import game_label
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, limit_lines
 from statsplus_mcp.tools.matchup_reading import (
-    POINTS_MARKETS,
+    OWN_ROW_STATS,
     answer_season,
     diet_slices,
     driver_for,
@@ -85,11 +85,6 @@ MAX_CONCURRENCY = 6
 # Room under the result cap kept for the Reading line, the as-of footer and the provenance block.
 BUDGET = MAX_RESULT_CHARS - 10_000
 SHEET_LIMIT = "Each driver's row ranks game logs on exactly the Matchup row's Season metric."
-SLICE_MIX_LIMIT = (
-    " Exception: where the backend scores a Shot types slice on his own mix of 2s and 3s, that slice "
-    "shows its % vs league for that mix, with no opponent rank; a Shot types slice it scored without his "
-    "split keeps its opponent rank and % vs league."
-)
 NEAREST_LIMIT = (
     "Defense Sheet row filters are off: a driver marked nearest filter ranks a different metric in game "
     "logs than the Matchup row (shot zones, some shot types), so the same team can rank "
@@ -185,19 +180,20 @@ async def run(
 
     if any("injury_counts" in g for g in games):
         limits += _injury_limits(games)
+    own = OWN_ROW_STATS.get(market)
     limits += [
         f"Top {TOP_PLAYERS} players by favourable and bottom {BOTTOM_PLAYERS} by unfavourable Season "
         f"{_market_words(market)} Matchup Score; a score of exactly 0 is in neither; each other market is "
         "ranked by its own get_slate call (`market`).",
         "A low-confidence score is excluded from the ranking.",
         (
-            "Each slice's opponent rank and % vs league come from its points row (without one, scored rows "
-            "over possessions, then the furthest from league average); a slice with no such row has none."
-            if market in POINTS_MARKETS
+            f"Each slice's opponent rank and % vs league come from its {'points' if own == 'PTS' else own} row "
+            "(without one, scored rows over possessions, then the furthest from league average); a slice with "
+            "no such row has none."
+            if own
             else f"Each slice's opponent rank and % vs league come from its {market} rows: scored rows over "
             "possessions, then the furthest from league average; a slice with no such row has none."
-        )
-        + (SLICE_MIX_LIMIT if _his_mix(top + bottom) else ""),
+        ),
         SHEET_LIMIT if sheet_filters else NEAREST_LIMIT,
     ]
     weighting = own_event_weighting("play_types", market)
@@ -409,10 +405,6 @@ def _game(game: dict[str, Any], reads: dict[str, Any] | None) -> dict[str, Any]:
     return out
 
 
-def _his_mix(entries: list[dict[str, Any]]) -> bool:
-    return any(s.get("his_mix") for e in entries for b in e["bases"] for s in b["slices"])
-
-
 def _driver(full: dict[str, Any] | None) -> dict[str, Any] | None:
     if full is None:
         return None
@@ -507,16 +499,11 @@ def _base_line(b: dict[str, Any], opponent: str | None) -> str:
             facts.append(f"{drv['diet_share']} of his {drv.get('share_of', 'Diet')}")
         if drv.get("vs_league"):
             facts.append(f"{drv['vs_league']} vs league")
-        if drv["opponent_rank"] is None:  # a shot-type slice read from his own mix: no opponent rank
-            facts = [f for f in facts if not f.endswith("vs league")]
-            facts.append(f"{drv['vs_league']} vs league for {drv['metric']}")
-            line += f". Top slice {drv['slice']} ({', '.join(facts)}); {chain_text(drv)}"
-        else:
-            detail = f" ({', '.join(facts)})" if facts else ""
-            line += (
-                f". Top slice {drv['slice']}{detail}, opponent ranks {drv['opponent_rank']} in {drv['metric']}; "
-                f"{chain_text(drv)}"
-            )
+        detail = f" ({', '.join(facts)})" if facts else ""
+        line += (
+            f". Top slice {drv['slice']}{detail}, opponent ranks {drv['opponent_rank']} in {drv['metric']}; "
+            f"{chain_text(drv)}"
+        )
     return line + "."
 
 
@@ -525,13 +512,6 @@ def _slice_text(s: dict[str, Any], opponent: str | None) -> str:
     sd = f"{s['sd']}; " if s["sd"] else ""
     if s.get("share_of"):
         s = {**s, "share": f"{s['share']} of his {s['share_of']}"}
-    if s.get("his_mix"):
-        read = (
-            "not scored for his mix"
-            if s["vs_league"] is None
-            else f"{s['vs_league']} vs league for his mix of 2s and 3s"
-        )
-        return f"{s['slice']} {s['share']} ({sd}{read})"
     if s["opponent_rank"] is None:
         return f"{s['slice']} {s['share']} ({sd}no opponent row)"
     return (
