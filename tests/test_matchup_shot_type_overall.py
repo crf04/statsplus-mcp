@@ -29,13 +29,19 @@ POINTS_LINE = (
 FGA_ROWS = {"Pullups": (21, 2.6), "Less Than 10 ft": (30, 13.7), "Catch and Shoot": (9, -4.4)}
 
 
-def _matchup(*, shot_types_lead: bool = False, overall: str | None = None) -> dict:
+def _matchup(*, shot_types_lead: bool = False, overall: str | None = None, fgm: bool = False) -> dict:
     matchup = with_shot_type_mix(with_shot_type_points(load("matchup-0022501151.json")))
     cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
+    cha = next(t for t in matchup["teams"] if t["tricode"] == "CHA")
+    if fgm or overall == "FGM":
+        # The backend tags each half's makes row with FGM too, so the halves compete with the overall row.
+        cade["scores"]["FGM"] = deepcopy(cade["scores"]["FGA"])
+        for row in cha["defense_sheet"]["shot_types"]:
+            if row["key"].endswith((":FG2M", ":FG3M")):
+                row["markets"].append("FGM")
     if shot_types_lead:
         cade["scores"]["PTS"]["season"]["components"]["shot_types"]["value"] = 0.2
     if overall:
-        cha = next(t for t in matchup["teams"] if t["tricode"] == "CHA")
         for slice_key, (rank, percent) in FGA_ROWS.items():
             cha["defense_sheet"]["shot_types"].append(
                 {
@@ -46,8 +52,6 @@ def _matchup(*, shot_types_lead: bool = False, overall: str | None = None) -> di
                     "last_15": None,
                 }
             )
-        if overall == "FGM":
-            cade["scores"]["FGM"] = deepcopy(cade["scores"]["FGA"])
     return matchup
 
 
@@ -126,6 +130,15 @@ async def test_an_fgm_market_names_each_slice_fgm_row(call):
         {"slice": "Pull-ups", "opponent_rank": 21, "vs_league": "+3%"},
         {"slice": "Less Than 10 ft", "opponent_rank": 30, "vs_league": "+14%"},
         {"slice": "Catch & shoot", "opponent_rank": 9, "vs_league": "-4%"},
+    ]
+
+
+async def test_without_an_fgm_row_each_slice_reads_its_ranked_makes_row(call):
+    result = await call("get_matchup", {**GAME, "market": "FGM"}, via=_transport(fgm=True))
+    assert _shot_types(result, "FGM")["slices"] == [
+        {"slice": "Pull-ups", "opponent_rank": 4, "vs_league": "-15%"},
+        {"slice": "Less Than 10 ft", "opponent_rank": 22, "vs_league": "+8%"},
+        {"slice": "Catch & shoot", "opponent_rank": 25, "vs_league": "+15%"},
     ]
 
 
