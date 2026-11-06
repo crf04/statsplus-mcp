@@ -47,7 +47,8 @@ _DESCRIPTION = (
     "listed player appears once, with his game, home or away, season scoring (PPG, points only) and, for "
     "each Base the market has a component in (for points: Shot types, Shot zones, Play types), its component "
     "score, every slice of his Diet in that Base, largest share first (only his largest slices when the "
-    "whole Diet would not fit the result, stated as a limit), with the opponent's rank on a 1-30 "
+    "whole Diet would not fit the result, stated as a limit; for FG3A, 3PM, FG2A and FG2M a Shot types share "
+    "is of his 3PA or 2PA), with the opponent's rank on a 1-30 "
     "scale where 30 = allows the most and its % vs league for that slice's row, then the Base's top slice "
     "(Traditional, which has no Diet: its one row) with the opponent's "
     "metric and rank, and {chain} A low-confidence score is excluded and counted. `date` is the Slate date "
@@ -421,6 +422,7 @@ def _driver(full: dict[str, Any] | None) -> dict[str, Any] | None:
         "opponent_rank",
         "vs_league",
         "diet_share",
+        "share_of",
         "row",
         "filter",
         "filter_match",
@@ -502,7 +504,7 @@ def _base_line(b: dict[str, Any], opponent: str | None) -> str:
     if drv:
         facts = []
         if drv.get("diet_share"):
-            facts.append(f"{drv['diet_share']} of his Diet")
+            facts.append(f"{drv['diet_share']} of his {drv.get('share_of', 'Diet')}")
         if drv.get("vs_league"):
             facts.append(f"{drv['vs_league']} vs league")
         if drv["opponent_rank"] is None:  # a shot-type slice read from his own mix: no opponent rank
@@ -521,6 +523,8 @@ def _base_line(b: dict[str, Any], opponent: str | None) -> str:
 def _slice_text(s: dict[str, Any], opponent: str | None) -> str:
     # His usage SD sits next to his share, before the opponent's numbers, so it is never read as theirs.
     sd = f"{s['sd']}; " if s["sd"] else ""
+    if s.get("share_of"):
+        s = {**s, "share": f"{s['share']} of his {s['share_of']}"}
     if s.get("his_mix"):
         read = (
             "not scored for his mix"
