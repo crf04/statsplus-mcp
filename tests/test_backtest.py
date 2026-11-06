@@ -61,6 +61,7 @@ async def test_a_draft_with_one_qualifier_and_a_defender_reads_as_its_backtest(c
     ]
     # The defender name became the opponent's canonical id, and the write-free preview is the only POST.
     assert [(r.method, r.url.path) for r in transport.requests] == [
+        ("GET", "/api/games/seasons"),
         ("GET", "/api/teams/OKC/season-minutes"),
         ("POST", "/api/user/targets/preview"),
     ]
@@ -88,7 +89,7 @@ async def test_a_draft_without_conditions_sends_none_and_reads_no_roster(call, t
 
     assert not result.is_error
     assert transport.preview_bodies() == [{"opponent": "OKC", "qualifiers": [CORNER_3]}]
-    assert transport.paths() == ["/api/user/targets/preview"]
+    assert transport.paths() == ["/api/games/seasons", "/api/user/targets/preview"]
 
 
 async def test_date_and_player_minute_conditions_pass_through_and_read_in_words(call, transport):
@@ -569,7 +570,7 @@ async def test_an_explicit_season_is_passed_through(call, transport):
     await call("backtest_draft_target", {**NO_DEFENDER, "season": "2025-26"})
 
     assert transport.preview_bodies() == [{**NO_DEFENDER, "season": "2025-26"}]
-    assert transport.paths() == ["/api/user/targets/preview"]
+    assert transport.paths() == ["/api/games/seasons", "/api/user/targets/preview"]
 
 
 async def test_a_requested_season_also_selects_the_defender_roster(call, transport):
@@ -632,7 +633,7 @@ async def test_season_unavailable_is_an_error_never_an_empty_backtest(call, path
 
 
 @pytest.mark.parametrize("published", ["2025-26", "2026-27"])
-async def test_an_unavailable_2026_27_points_to_the_default_season(call, published):
+async def test_an_unavailable_2026_27_points_to_the_2025_26_backtest(call, published):
     via = FixtureTransport({"/user/targets/preview": lambda request: _unavailable("2026-27", published)})
 
     result = await call("backtest_draft_target", {**NO_DEFENDER, "season": "2026-27"}, via=via)
@@ -640,8 +641,8 @@ async def test_an_unavailable_2026_27_points_to_the_default_season(call, publish
     assert result.is_error
     assert text_of(result) == (
         "That season's data is unavailable, so there is no Backtest to report: CourtAI cannot read the "
-        "2026-27 grouped_shot_types data. CourtAI's published season, 2025-26, is available by omitting "
-        "`season`. This is not a finding that nobody fits."
+        "2026-27 grouped_shot_types data. Its 2025-26 Backtest is available with `season` '2025-26'. This is "
+        "not a finding that nobody fits."
     )
 
 
@@ -684,7 +685,7 @@ async def test_the_tool_offers_only_the_fixed_season_pair(server_for, transport)
     season = tool.input_schema["properties"]["season"]
 
     assert [option.get("enum") for option in season["anyOf"] if "enum" in option] == [["2025-26", "2026-27"]]
-    assert "published season, 2025-26" in tool.description
+    assert "CourtAI's default season, the newest season it offers" in tool.description
     assert "2024-25" not in json.dumps(tool.input_schema) + tool.description
 
 
@@ -701,7 +702,7 @@ async def test_the_tool_offers_only_the_fixed_season_pair(server_for, transport)
         ("2025-26", 9, False),
     ],
 )
-async def test_a_thin_2026_27_points_to_the_published_season(call, season, played, thin):
+async def test_a_thin_2026_27_points_to_the_2025_26_backtest(call, season, played, thin):
     preview = _preview(
         season=season,
         season_reason="requested",
@@ -711,14 +712,14 @@ async def test_a_thin_2026_27_points_to_the_published_season(call, season, playe
 
     result = await call("backtest_draft_target", {**NO_DEFENDER, "season": season}, via=_transport(preview))
 
-    hint = "CourtAI's published season, 2025-26, is available by omitting `season`."
+    hint = "its 2025-26 Backtest is available with `season` '2025-26'."
     text = text_of(result)
     lines = text.splitlines()
     assert (f"Limit: OKC has played {played} games in {season}; {hint}" in lines) is (thin and played > 0)
     if played == 0:
         empty = f"Limit: OKC has played no Regular Season games in {season} yet, so the Backtest is empty"
         assert (empty + (f"; {hint}" if thin else ".")) in lines
-    assert ("published season, 2025-26, is available" in text) is thin
+    assert ("2025-26 Backtest is available" in text) is thin
     assert "2024-25" not in text
 
 

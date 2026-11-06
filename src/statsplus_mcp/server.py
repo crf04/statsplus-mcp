@@ -107,7 +107,8 @@ _INSTRUCTIONS = (
     "Over and Under price and every sportsbook's line and prices; quote a price as posted, in American odds "
     "with its provider or book (a provider with no per-pick price, such as PrizePicks, has only its line), "
     "and never turn it into an implied probability, a 'value' or an 'edge', or relate it to a Matchup Score. "
-    "With no `season`, get_matchup, get_slate and query_game_logs read CourtAI's default season, as the web app "
+    "With no `season`, get_matchup, get_slate, query_game_logs, get_targets and backtest_draft_target read "
+    "CourtAI's default season, as the web app "
     "does: the newest season CourtAI offers, never after the game's or Slate date's season (today's for game "
     "logs). Pass `season` only when the user names one. When the answer names its season (CourtAI's default "
     "while it is not the published season, or one chosen in its place), say so and give each input still read "
@@ -253,8 +254,16 @@ DraftGradedBy = Annotated[
 DraftSeason = Annotated[
     backtest.Season | None,
     Field(
-        description="'2025-26' or '2026-27'; no other season is available. Omit for CourtAI's published "
-        "season, 2025-26, as the web app's Target Lab reads it. A past season says nothing about today's players.",
+        description="'2025-26' or '2026-27'; no other season is available. Omit for CourtAI's default season, "
+        "the newest it offers (2026-27 once it is offered), as the web app's Target Lab reads it. A season "
+        "before the default is the past season and says nothing about today's players.",
+    ),
+]
+SaveSeason = Annotated[
+    backtest.Season | None,
+    Field(
+        description="'2025-26' or '2026-27'; no other season is available. Used only to find a defender "
+        "Condition's player; omit it for CourtAI's published season's roster, 2025-26.",
     ),
 ]
 
@@ -855,8 +864,11 @@ def build_server(
 
     async def get_targets(ctx: Context, date: DateArg = None) -> CallToolResult:
         # Per-user (the caller's own Targets); never put in the shared cache.
+        call_api = api_per_call()
+
         async def work() -> ToolOutput:
-            return await targets.run(await api(), date)
+            # The Targets page's default: the newest offered season not after the Slate date's.
+            return await targets.run(await call_api(), date, defaults(cache.resolve_date(None), call_api))
 
         return await call(ctx, date, tool="get_targets", arguments={"date": date}, work=work)
 
@@ -873,9 +885,11 @@ def build_server(
         season: DraftSeason = None,
     ) -> CallToolResult:
         # Per-user and uncached, like the Lab's previews; nothing is saved (`save_target` saves).
+        call_api = api_per_call()
+
         async def work() -> ToolOutput:
             return await backtest.run(
-                await api(),
+                await call_api(),
                 opponent=opponent,
                 qualifiers=qualifiers,
                 defender=defender,
@@ -885,6 +899,8 @@ def build_server(
                 columns=columns,
                 graded_by=graded_by,
                 season=season,
+                # The Target Lab's default: the newest offered season not after today's.
+                defaults=defaults(cache.resolve_date(None), call_api),
             )
 
         return await call(
@@ -915,7 +931,7 @@ def build_server(
         player_minutes: DraftPlayerMinutes = None,
         columns: DraftColumns = None,
         graded_by: DraftGradedBy = None,
-        season: DraftSeason = None,
+        season: SaveSeason = None,
         note: Annotated[
             str | None,
             Field(

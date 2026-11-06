@@ -342,21 +342,23 @@ class StatsPlusAPI:
 
         return await self.get("/players/season_stats", [("season", season)])
 
-    async def targets_resolve(self, date: str | None) -> dict[str, Any]:
-        return await self.get("/user/targets/resolve", [("date", date)] if date else [])
+    async def targets_resolve(self, date: str | None, season: str | None = None) -> dict[str, Any]:
+        return await self.get(
+            "/user/targets/resolve", [*([("date", date)] if date else []), *_season(season)]
+        )
 
-    async def target_backtests(self) -> dict[str, Any]:
-        """Every Target's Backtest the backend's result cache holds, in its default season; a Target
-        not held comes back `uncached` (read it with `target_backtest`)."""
+    async def target_backtests(self, season: str | None = None) -> dict[str, Any]:
+        """Every Target's Backtest the backend's result cache holds, in `season` (the backend's default
+        when None); a Target not held comes back `uncached` (read it with `target_backtest`)."""
 
-        return await self.get("/user/targets/backtests")
+        return await self.get("/user/targets/backtests", _season(season))
 
-    async def target_backtest(self, target_id: int) -> dict[str, Any]:
-        """One saved Target's Backtest, in the backend's default season."""
+    async def target_backtest(self, target_id: int, season: str | None = None) -> dict[str, Any]:
+        """One saved Target's Backtest, in `season` (the backend's default when None)."""
 
         if isinstance(target_id, bool) or not isinstance(target_id, int):
             raise EndpointNotAllowed(f"A Target id must be an integer, got {target_id!r}.")
-        return await self.get(f"/user/targets/{target_id}/backtest")
+        return await self.get(f"/user/targets/{target_id}/backtest", _season(season))
 
     async def team_season_minutes(self, tricode: str, season: str | None = None) -> dict[str, Any]:
         return await self.get(f"/teams/{tricode}/season-minutes", [("season", season)] if season else [])

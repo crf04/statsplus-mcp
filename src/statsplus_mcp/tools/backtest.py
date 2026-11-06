@@ -3,7 +3,9 @@
 The backend backtests the Draft without saving it (`POST /api/user/targets/preview`).
 A defender Condition is given by name and resolved against the opponent's season
 roster (`GET /api/teams/<tricode>/season-minutes`), the list the Lab's defender
-picker reads.
+picker reads. With no `season` named, both read CourtAI's default season, the newest it offers
+(crf04/statsplus#446), as the Lab does; a default the backend refuses is read again with no season
+named, and the answer says so.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from typing import Annotated, Any, Literal, get_args
 
 from pydantic import BaseModel, Field, field_validator
 
+from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import (
     Candidate,
@@ -53,10 +56,10 @@ DESCRIPTION = (
     "summary over all those games (the web app's Targets figures: /36 and % columns weighted by minutes and "
     "attempts, hit rate = games above his own average), how many of the opponent's games the Conditions kept, and how many "
     "opposing players fit on today's Slate. `season` is '2025-26' or '2026-27' (no other season is "
-    "available); omitted, the Backtest reads CourtAI's published season, 2025-26, as the web app's Target Lab "
-    "does, and says which season and why. A "
-    "past-season Backtest uses that season's shares, games "
-    "and averages throughout and says nothing about today's players. To tune a Draft, call again with one "
+    "available); omitted, the Backtest reads CourtAI's default season, the newest season it offers (2026-27 "
+    "once it is offered), as the web app's Target Lab does, and says which season and why. A Backtest of a "
+    "season before the default (2025-26 while 2026-27 is the default) is the past season: it uses that "
+    "season's shares, games and averages throughout and says nothing about today's players. To tune a Draft, call again with one "
     "thing changed. Per-game "
     "rows are drawn on the card only, never in the text; use query_game_logs for them. Cannot answer: picks, predictions or "
     "probabilities; editing or deleting Targets; sweeping or ranking many Drafts (one Draft per "
@@ -170,6 +173,7 @@ class DraftBody:
     roster: dict[str, Any]
     columns: list[str] | None  # with each column's twin, as sent
     graded_by: str | None
+    default_season: str | None = None  # CourtAI's default season, when it is not the Published Season
 
 
 async def build_draft(
@@ -184,10 +188,12 @@ async def build_draft(
     columns: list[str] | None = None,
     graded_by: str | None = None,
     season: str | None = None,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> DraftBody | ToolOutput:
     """The one Draft-building path, shared by `backtest_draft_target` (preview) and `save_target`
     (create): validates the inputs, resolves the opponent and the defender, and builds the body the
-    backend reads, or returns what to say instead."""
+    backend reads, or returns what to say instead. With no `season`, `defaults` names the season read
+    (`save_target` passes none, so its defender is found in the backend's default roster)."""
 
     for name, value in (("from_date", from_date), ("to_date", to_date)):
         if not valid_date(value):
@@ -203,6 +209,8 @@ async def build_draft(
             {"team_not_found": opponent, "valid_teams": teams},
             [f'"{opponent}" does not name one NBA team. Teams: {", ".join(teams)}.'],
         )
+    default_season = await defaults.for_date(None)
+    season = season or default_season
 
     conditions: dict[str, Any] = {"from": from_date, "to": to_date, "player_minutes": player_minutes}
     defender_name = None
@@ -230,7 +238,7 @@ async def build_draft(
     pinned = season or roster.get("season")
     if pinned:
         draft["season"] = pinned
-    return DraftBody(draft, tricode, defender_name, roster, columns, graded_by)
+    return DraftBody(draft, tricode, defender_name, roster, columns, graded_by, default_season)
 
 
 async def run(
@@ -245,30 +253,56 @@ async def run(
     columns: list[str] | None = None,
     graded_by: str | None = None,
     season: str | None = None,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> ToolOutput:
-    built = await build_draft(
-        api,
-        opponent=opponent,
-        qualifiers=qualifiers,
-        defender=defender,
-        from_date=from_date,
-        to_date=to_date,
-        player_minutes=player_minutes,
-        columns=columns,
-        graded_by=graded_by,
-        season=season,
-    )
+    draft_args: dict[str, Any] = {
+        "opponent": opponent,
+        "qualifiers": qualifiers,
+        "defender": defender,
+        "from_date": from_date,
+        "to_date": to_date,
+        "player_minutes": player_minutes,
+        "columns": columns,
+        "graded_by": graded_by,
+    }
+    try:
+        return await _run(api, draft_args, season, defaults)
+    except APIError as error:
+        default_season = None if season else await defaults.for_date(None)
+        if not season_choice.refuses_default(error, default_season):
+            raise
+        return await _run(api, draft_args, None, season_choice.PUBLISHED, (default_season, error))
+
+
+async def _run(
+    api: StatsPlusAPI,
+    draft_args: dict[str, Any],
+    season: str | None,
+    defaults: season_choice.DefaultSeasons,
+    refused: tuple[str, APIError] | None = None,
+) -> ToolOutput:
+    """One Backtest read; `refused` is CourtAI's default season and why it could not be read, when this
+    read names no season in its place."""
+
+    built = await build_draft(api, **draft_args, season=season, defaults=defaults)
     if isinstance(built, ToolOutput):
         return built
     draft, defender_name, roster = built.body, built.defender_name, built.roster
     columns, graded_by = built.columns, built.graded_by
     body = await api.target_preview(draft)
-    if not season and roster.get("season") == body.get("season") and roster.get("season_reason"):
+    if not season and built.default_season and body.get("season") == built.default_season:
+        body = {**body, "season_reason": "default"}
+    elif not season and roster.get("season") == body.get("season") and roster.get("season_reason"):
         body = {**body, "season_reason": roster["season_reason"]}
         body.setdefault("published_season", roster.get("published_season"))
     shown, _ = record.shown_columns(body, columns, graded_by)
     rows = record.record_rows(body, shown)
-    data = _data(body, defender_name, columns, graded_by, rows)
+    default_season = refused[0] if refused else built.default_season
+    data = _data(body, defender_name, columns, graded_by, rows, default_season)
+    if refused:
+        data["season_fallback"] = season_choice.fallback_words(
+            refused[0], body.get("season") or "CourtAI's default Backtest season", refused[1]
+        )
     output = read_from(body, ToolOutput(data, _lines(data), card=True))
     output.meta = {record.META_KEY: record.card_record(rows, shown)}
     return output
@@ -288,11 +322,22 @@ def season_unavailable_cause(error: APIError) -> str:
 
 
 def published_season_pointer(season: str | None) -> str | None:
-    """A tool that reads CourtAI's published season when `season` is omitted (a Backtest, on/off splits,
-    a defender's roster) points another offered season there. The published season has no earlier one."""
+    """A tool that reads CourtAI's published season when `season` is omitted (on/off splits, a saved
+    Target's defender roster) points another offered season there. The published season has no earlier
+    one."""
 
-    if season != DEFAULT_SEASON and season in SEASONS:
-        return f"CourtAI's published season, {DEFAULT_SEASON}, is available by omitting `season`."
+    if season != PUBLISHED_SEASON and season in SEASONS:
+        return f"CourtAI's published season, {PUBLISHED_SEASON}, is available by omitting `season`."
+    return None
+
+
+def earlier_season_pointer(season: str | None) -> str | None:
+    """A Backtest season with an earlier one points to it by name: omitting `season` reads CourtAI's
+    default, which may be this very season. The first Backtest season has no earlier one."""
+
+    if season in SEASONS[1:]:
+        earlier = SEASONS[SEASONS.index(season) - 1]
+        return f"its {earlier} Backtest is available with `season` '{earlier}'."
     return None
 
 
@@ -300,8 +345,8 @@ def season_unavailable_text(error: APIError) -> str:
     """`503 season_unavailable` for a Backtest: unavailable is not empty (crf04/statsplus#104)."""
 
     cause = season_unavailable_cause(error)
-    if pointer := published_season_pointer(error.details.get("season")):
-        cause += f" {pointer}"
+    if pointer := earlier_season_pointer(error.details.get("season")):
+        cause += f" {pointer[0].upper()}{pointer[1:]}"
     return (
         f"That season's data is unavailable, so there is no Backtest to report: {cause} "
         "This is not a finding that nobody fits."
@@ -317,8 +362,8 @@ async def _defender(
 ) -> tuple[int, str, dict[str, Any]] | ToolOutput:
     """The defender's canonical id and name on the opponent's roster, with the roster, or what to say instead.
 
-    The roster takes the Backtest's season rule (crf04/statsplus#104): the requested season, else the
-    2025-26 default season.
+    The roster takes the Backtest's season rule (crf04/statsplus#104): the requested season, else
+    CourtAI's default season, else the backend's default roster season.
     """
 
     roster = await api.team_season_minutes(tricode, requested)
@@ -373,20 +418,21 @@ def _condition_words(
     return words
 
 
-# The only seasons a Backtest reads, and the one it reads when none is requested (crf04/statsplus#104,
-# amended by the user's "just have 2025-26 and 26-27 ... default to 25-26 for now").
+# The only seasons a Backtest reads (crf04/statsplus#104), and CourtAI's published season, which on/off
+# splits and a saved Target's defender roster read when none is requested. A Backtest with none requested
+# reads CourtAI's default season instead (crf04/statsplus#446).
 Season = Literal["2025-26", "2026-27"]
 SEASONS = get_args(Season)
-DEFAULT_SEASON = "2025-26"
+PUBLISHED_SEASON = "2025-26"
 
-# Fewer opponent games than this in 2026-27 is a thin season: the limit line says the 2025-26 default
-# season can be read instead. A thin 2025-26 has no other season to point to.
+# Fewer opponent games than this in 2026-27 is a thin season: the limit line says the 2025-26 Backtest
+# can be read instead. A thin 2025-26 has no other season to point to.
 THIN_SEASON_GAMES = 10
 
 
 # Per `season_reason`: how the season opens the sentence holding the numbers, and why `today` is null.
-# The backend nulls `today` for an idle opponent and for any past or retained read; only a past
-# season (a fallback, or a season other than `published_season`) names the cause.
+# The backend nulls `today` for an idle opponent and for any read but the published season's; a past
+# season (one before the published or the default season) and the next season name their own cause.
 _NO_TODAY = (
     "CourtAI sent no fit count ({opponent} may have no game on the current Slate, or this Backtest read "
     "retained data, which says nothing about today's players)"
@@ -402,16 +448,26 @@ _SEASON_WORDS: dict[str | None, tuple[str, str]] = {
     "published": ("{season} record (the published season)", _NO_TODAY),
     "requested": ("{season} record, as requested", _NO_TODAY),
 }
+_NEXT_NO_TODAY = (
+    "CourtAI sent no fit count ({opponent} may have no game on the current Slate, or CourtAI does not count "
+    "today's fits for a {season} Backtest yet)"
+)
 
 
 def _season_words(
-    season: str | None, reason: str | None, published: str | None, opponent: str | None
+    season: str | None,
+    reason: str | None,
+    published: str | None,
+    opponent: str | None,
+    default: str | None = None,
 ) -> tuple[str, str]:
     """(the season and why, opening the sentence that states the numbers; why there is no fit count)."""
 
     basis, no_today = _SEASON_WORDS.get(reason, ("{season} record", _NO_TODAY))
-    if published and season != published:
+    if season and season < max(filter(None, (published, default, season))):
         no_today = _SEASON_WORDS["fallback_no_games"][1]  # a past season, whatever chose it
+    elif season and published and season > published:
+        no_today = _NEXT_NO_TODAY
     values = {"season": season, "next_season": published or "the next season", "opponent": opponent}
     return basis.format(**values), no_today.format(**values)
 
@@ -422,6 +478,7 @@ def _data(
     columns: list[str] | None,
     graded_by: str | None,
     rows: list[record.Row],
+    default_season: str | None = None,
 ) -> dict[str, Any]:
     target = body.get("target") or {}
     season = body.get("season")
@@ -460,7 +517,9 @@ def _data(
     limits = _limits(
         season, opponent, kept_played, players, without_position, _fallback_season(season, raw_players)
     )
-    basis, no_today = _season_words(season, body.get("season_reason"), body.get("published_season"), opponent)
+    basis, no_today = _season_words(
+        season, body.get("season_reason"), body.get("published_season"), opponent, default_season
+    )
     data: dict[str, Any] = {
         "season": season,
         "season_basis": basis,
@@ -553,7 +612,7 @@ def _limits(
 ) -> list[str]:
     limits = []
     played = considered.get("played")
-    previous = published_season_pointer(season)
+    previous = earlier_season_pointer(season)
     thin = previous is not None and (played or 0) < THIN_SEASON_GAMES
     if thin and played:
         limits.append(f"{opponent} has played {_count(played, 'game')} in {season}; {previous}")
@@ -603,6 +662,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
     lines = [
         f"{season} Backtest of the Draft Target '{draft['title']}' (opponent {opponent}; Qualifiers: {rules}; "
         f"Conditions: {conditions}). Nothing was saved.",
+        *([d["season_fallback"]] if "season_fallback" in d else []),
         f"{d['season_basis']}: {_count(summary['players'], 'player')} fit, over {_count(summary['games'], 'game')} against "
         f"{opponent}"
         + (

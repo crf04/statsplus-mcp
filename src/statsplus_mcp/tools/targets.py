@@ -4,6 +4,10 @@ The Backtests are the saved-Target reads the web app's Targets page makes (crf04
 `GET /user/targets/backtests` for every Backtest the backend's result cache holds, then
 `GET /user/targets/<id>/backtest` for each `uncached` Target, at most four at a time. A Target whose
 Backtest fails says so with the backend's message; no other Target is blanked.
+
+With no date's season named, the fits and the Backtests read CourtAI's default season, the newest it offers
+up to the Slate date's (crf04/statsplus#446), as the Slate does. A default the backend refuses is read again
+with no season named, and the answer says so.
 """
 
 from __future__ import annotations
@@ -12,6 +16,7 @@ import asyncio
 from decimal import Decimal
 from typing import Any
 
+from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.fan_out import all_or_first_failure
 from statsplus_mcp.provenance import block_of, merged
@@ -37,7 +42,9 @@ DESCRIPTION = (
     "30 = allows the most). `date` is the Slate date (YYYY-MM-DD); omit it for today. Cannot answer: picks, "
     "predictions or probabilities; editing or deleting Targets (save a Draft with save_target; the web app edits and deletes). Each Target also shows its "
     "Conditions and stat preferences; its player-minutes Condition narrows Backtests only, not these Fits. "
-    "Each Target also carries its Backtest over CourtAI's published season, 2025-26 (the web app's Targets figures for "
+    "The fits and each Target's Backtest read CourtAI's default season, the newest season it offers up to the "
+    "Slate date's (2026-27 once it is offered), as the web app's Targets page does, and the answer names it. "
+    "Each Backtest gives the web app's Targets figures for "
     "every stat-preference column: mean difference from each player's own season average, /36 and % columns "
     "weighted by minutes and attempts, relative difference and hit rate = player-games above his own "
     "average). Per-game rows are drawn on the card only; use query_game_logs for them."
@@ -58,15 +65,37 @@ DEFENDER_UNNAMED = "a defender (name not available)"
 PLAYER_MINUTES_NOT_RESOLVED = "(narrows Backtests only, not these Fits: a future game's minutes are unknown)"
 
 
-async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
-    body = await api.targets_resolve(date)
+async def run(
+    api: StatsPlusAPI, date: str | None, defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED
+) -> ToolOutput:
+    default_season = await defaults.for_date(date)
+    season, fallbacks = default_season, []
+    try:
+        body = await api.targets_resolve(date, season)
+    except APIError as error:
+        if not season_choice.refuses_default(error, season):
+            raise
+        body = await api.targets_resolve(date)
+        season = None
+        fallbacks.append(season_choice.fallback_words(default_season, "CourtAI's published season", error))
     items = body.get("targets") or []
     rosters = await _defender_rosters(api, items)
-    backtests = await _backtests(api, items)
+    try:
+        backtests = await _backtests(api, items, season)
+    except APIError as error:
+        if not season_choice.refuses_default(error, season):
+            raise
+        backtests = await _backtests(api, items, None)
+        season = None
+        fallbacks.append(
+            season_choice.fallback_words(default_season, "the season each Backtest line names", error)
+        )
     targets, records = [], []
     for item in items:
         target = _target(item, rosters)
-        target["backtest"], rows_record = _backtest(backtests.get((item.get("target") or {}).get("id")))
+        target["backtest"], rows_record = _backtest(
+            backtests.get((item.get("target") or {}).get("id")), season
+        )
         targets.append(target)
         records.append(rows_record)
     limits = ["Fits use each player's Season Diet share; low-confidence players are flagged, never removed."]
@@ -81,6 +110,10 @@ async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
         "targets": targets,
         "limits": limits,
     }
+    if (choice := season_choice.for_selection(body, default_season)) is not None:
+        data["season_choice"] = choice
+    if fallbacks:
+        data["season_fallback"] = fallbacks
     output = read_from(body, ToolOutput(data, _lines(data), card=True))
     # The footer covers every read the answer used: Resolve and each Backtest it read (one stale
     # Backtest stream must not hide behind a fresh Resolve), merged as get_slate merges its Matchups.
@@ -93,21 +126,25 @@ async def run(api: StatsPlusAPI, date: str | None) -> ToolOutput:
     return output
 
 
-async def _backtests(api: StatsPlusAPI, items: list[dict[str, Any]]) -> dict[int, dict[str, Any] | str]:
-    """Each Target's Backtest body by Target id, or the backend's message for why it is unavailable.
+async def _backtests(
+    api: StatsPlusAPI, items: list[dict[str, Any]], season: str | None
+) -> dict[int, dict[str, Any] | str]:
+    """Each Target's Backtest body by Target id in `season`, or the backend's message for why it is
+    unavailable.
 
     The batch read serves what the backend's result cache holds; an `uncached` Target, one the batch
     does not list, or every Target when the batch itself fails (a backend from before the route answers
-    404) is read through the single-Target route, at most `MAX_CONCURRENCY` at a time.
+    404) is read through the single-Target route, at most `MAX_CONCURRENCY` at a time. A refused
+    `season` is raised, so the caller reads every Backtest again with none named.
     """
 
     ids = [i for item in items if isinstance(i := (item.get("target") or {}).get("id"), int)]
     if not ids:
         return {}
     try:
-        listed = {e.get("target_id"): e for e in (await api.target_backtests()).get("backtests") or []}
+        listed = {e.get("target_id"): e for e in (await api.target_backtests(season)).get("backtests") or []}
     except APIError as error:
-        if error.refuses_the_account:
+        if error.refuses_the_account or season_choice.refuses_default(error, season):
             raise
         listed = {}
     found: dict[int, dict[str, Any] | str] = {}
@@ -124,9 +161,9 @@ async def _backtests(api: StatsPlusAPI, items: list[dict[str, Any]]) -> dict[int
     async def single(target_id: int) -> None:
         async with semaphore:
             try:
-                found[target_id] = await api.target_backtest(target_id)
+                found[target_id] = await api.target_backtest(target_id, season)
             except APIError as error:
-                if error.refuses_the_account:
+                if error.refuses_the_account or season_choice.refuses_default(error, season):
                     raise
                 found[target_id] = (
                     error.message or f"CourtAI returned an error ({error.status} {error.code})."
@@ -136,8 +173,11 @@ async def _backtests(api: StatsPlusAPI, items: list[dict[str, Any]]) -> dict[int
     return found
 
 
-def _backtest(body: dict[str, Any] | str | None) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    """A Target's Backtest summary for the structured content and text, and its card-only record."""
+def _backtest(
+    body: dict[str, Any] | str | None, default_season: str | None
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """A Target's Backtest summary for the structured content and text, and its card-only record. A
+    Backtest read on CourtAI's `default_season` is that default, not a season the user requested."""
 
     if not isinstance(body, dict):
         return {"unavailable": body or "CourtAI returned no Backtest for this Target."}, None
@@ -147,7 +187,9 @@ def _backtest(body: dict[str, Any] | str | None) -> tuple[dict[str, Any], dict[s
     without_position = (body.get("summary") or {}).get("players_without_position")
     summary = {
         "season": body.get("season"),
-        "season_reason": body.get("season_reason"),
+        "season_reason": "default"
+        if default_season and body.get("season") == default_season
+        else body.get("season_reason"),
         "games_considered": {"played": considered.get("played"), "kept": considered.get("kept")},
         "proxy": body.get("proxy"),
         "columns": columns,
@@ -336,6 +378,9 @@ def _lines(d: dict[str, Any]) -> list[str]:
     lines = [
         f"{d['date']} Slate: {len(d['targets'])} Targets, {d['live_count']} live. Opponent ranks: {d['rank_scale']}."
     ]
+    if d.get("season_choice"):
+        lines += d["season_choice"]["words"]
+    lines += d.get("season_fallback", [])
     if not d["targets"]:
         lines.append("The user has no Targets.")
     for t in d["targets"]:

@@ -258,6 +258,26 @@ def unscheduled_text(error: APIError, selected: str) -> str | None:
     )
 
 
+# The refusals a read on CourtAI's default season falls back from, read again with no season named
+# (crf04/statsplus#446): a default the backend cannot serve never breaks the tool.
+_REFUSED_DEFAULT = ("season_unavailable", "season_after_game")
+
+
+def refuses_default(error: APIError, sent: str | None) -> bool:
+    """Whether a read that named CourtAI's default season `sent` reads again with none named."""
+
+    return sent is not None and error.code in _REFUSED_DEFAULT
+
+
+def fallback_words(default: str, read: str, error: APIError) -> str:
+    """Why an answer reads `read` in place of CourtAI's default season, in its own text."""
+
+    return (
+        f"CourtAI's default season, {default}, could not be read ({error.message.rstrip('.')}), so this reads "
+        f"{read} instead."
+    )
+
+
 def after_game_text(error: APIError) -> str | None:
     """`400 season_after_game`, in words: a later season's evidence never scores an earlier season's game,
     and no other season answers in its place. None for any other refusal."""
