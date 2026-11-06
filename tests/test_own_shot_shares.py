@@ -163,3 +163,18 @@ async def test_points_still_read_all_his_shots(call):
         ("Catch & shoot", "18%"),
     ]
     assert all("share_of" not in s for s in shot_types["slices"])
+
+
+@needs_node
+async def test_the_matchup_card_says_the_shot_types_share_is_his_threes(call):
+    result = await call("get_matchup", {**GAME, "market": "3PM"}, via=_transport())
+    card = {
+        **result.structured_content,
+        "markets": [m for m in result.structured_content["markets"] if m["market"] == "3PM"],
+    }
+    html = render_card("matchup", card)
+
+    # No league tick: the league share is of all shots, not of threes.
+    assert '<span class="lab" title="Catch &amp; shoot: 60% of his 3PA · CHA 15th (-0.1% vs league)">' in html
+    assert '<span class="hd l">His 3PA</span>' in html
+    assert "Catch &amp; shoot: 60% of his Diet" not in html
