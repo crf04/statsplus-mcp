@@ -85,6 +85,15 @@
   /* Games counted against their own closing line: a tick across each bar (dashed where the game fell back to the season average). */
   .chart .tick { stroke: var(--gold); stroke-width: 2.5; }
   .chart .tick.avg { stroke-width: 1.5; stroke-dasharray: 4 3; }
+  /* A full-height hit area per game, so a short bar is as easy to hover as a tall one. */
+  .chart .hit { fill: transparent; }
+  .chart .hot { filter: brightness(1.18); }
+  .tip { position: absolute; z-index: 2; min-width: 120px; font: 500 11px/1.45 var(--mono); color: var(--fg); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 6px; padding: 6px 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); white-space: nowrap; pointer-events: none; }
+  .tip .tip-h { font-weight: 700; margin-bottom: 2px; }
+  .tip .tip-v b { font-size: 13px; }
+  .tip .over { color: var(--up); }
+  .tip .under { color: var(--down); }
+  .tip .tip-o { color: var(--muted); }
   .tag { position: absolute; max-width: calc(100% - 40px); overflow: hidden; text-overflow: ellipsis; font: 600 10px var(--mono); color: var(--gold); background: var(--surface); border: 1px solid var(--gold); border-radius: 4px; padding: 2px 6px; white-space: nowrap; pointer-events: none; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 11px; color: var(--muted); }
   .legend i { display: inline-block; vertical-align: middle; margin-right: 5px; width: 18px; }
@@ -146,8 +155,27 @@
 
   const lineOf = (g, line) => (g.closing_line ? g.closing_line.value : line);
 
+  // The hover card for one game: its opponent, the charted stat against the line it is counted against, then the rest of its row.
+  function tip(g, stat, line, others, perGame) {
+    const { day, esc } = window.sp;
+    const v = g[stat], lv = lineOf(g, line);
+    let vs = "";
+    if (lv != null && v != null) {
+      const side = v > lv ? "over" : v < lv ? "under" : "";
+      const whose = g.closing_line ? ` · ${esc(g.closing_line.book)} close` : perGame ? " · season avg" : "";
+      vs = ` · <span class="${side}">${side ? side[0].toUpperCase() + side.slice(1) : "At"} ${lv}</span>${whose}`;
+    }
+    const rank = g.opp_rank != null ? ` · rank ${g.opp_rank}` : "";
+    const rest = ["MIN", ...others].filter((k) => g[k] !== undefined)
+      .map((k) => `${k} ${/_PCT$/.test(k) && g[k] != null ? `${Math.round(g[k] * 100)}%` : fmt(g[k])}`);
+    return `<div class="tip-h">${day(g.date)} · ${g.home ? "vs" : "@"} ${esc(g.opp)}${rank}</div>`
+      + `<div class="tip-v"><b class="${v > (lv || 0) ? "over" : "under"}">${fmt(v)}</b> ${esc(stat)}${vs}</div>`
+      + `<div class="tip-o">${rest.join(" · ")}</div>`;
+  }
+
   // `line` is the one line every game is counted against; a game with a closing_line is counted against that.
-  function chart(games, stat, line, tag, el) {
+  // `others` are the other stats of each game's row, listed in its hover card.
+  function chart(games, stat, line, tag, el, others = []) {
     const { day, esc } = window.sp;
     const perGame = games.some((g) => g.closing_line);
     const W = Math.max(260, el.clientWidth || 600), H = 190, L = 28, B = 20, T = 10;
@@ -159,17 +187,18 @@
     const y = (v) => T + (H - T - B) * (1 - v / ymax);
     const slot = (W - L) / games.length, bw = Math.min(44, Math.max(2, slot * 0.72));
     const left = (i) => L + slot * i + (slot - bw) / 2;
-    let s = "";
+    let s = "", hits = "";
     for (let t = 0; t <= ymax && t <= 100000; t += step) s += `<line class="grid" x1="${L}" x2="${W}" y1="${y(t)}" y2="${y(t)}"/><text x="${L - 6}" y="${y(t) + 3}" text-anchor="end">${t}</text>`;
     games.forEach((g, i) => {
       const x = left(i), v = g[stat] ?? 0, base = y(0), h = base - y(v), r = Math.min(6, bw / 4);
-      const rank = g.opp_rank != null ? `rank ${g.opp_rank}` : "rank not reported";
+      const rank = g.opp_rank != null ? ` (rank ${g.opp_rank})` : "";
       const own = g.closing_line ? `, ${esc(g.closing_line.book)} closing line ${g.closing_line.value}` : "";
       // Rounded at the top only, as the web app's bars are.
       const d = h > r
         ? `M${x.toFixed(1)},${base.toFixed(1)}V${(y(v) + r).toFixed(1)}Q${x.toFixed(1)},${y(v).toFixed(1)} ${(x + r).toFixed(1)},${y(v).toFixed(1)}H${(x + bw - r).toFixed(1)}Q${(x + bw).toFixed(1)},${y(v).toFixed(1)} ${(x + bw).toFixed(1)},${(y(v) + r).toFixed(1)}V${base.toFixed(1)}Z`
         : `M${x.toFixed(1)},${base.toFixed(1)}V${y(v).toFixed(1)}H${(x + bw).toFixed(1)}V${base.toFixed(1)}Z`;
-      s += `<path class="${v > (lineOf(g, line) || 0) ? "over" : "under"}" d="${d}"><title>${day(g.date)} ${g.home ? "vs" : "@"} ${esc(g.opp)} (${rank}): ${fmt(g[stat])} ${stat}, ${fmt(g.MIN)} MIN${own}</title></path>`;
+      s += `<path class="${v > (lineOf(g, line) || 0) ? "over" : "under"}" data-i="${i}" d="${d}"/>`;
+      hits += `<rect class="hit" data-i="${i}" x="${(L + slot * i).toFixed(1)}" y="${T}" width="${slot.toFixed(1)}" height="${H - T - B}" aria-label="${day(g.date)} ${g.home ? "vs" : "@"} ${esc(g.opp)}${rank}: ${fmt(g[stat])} ${stat}, ${fmt(g.MIN)} MIN${own}"/>`;
     });
     for (const { i, x } of dateLabels(games.map((_, i) => left(i) + bw / 2), L + 16, W - 16)) {
       s += `<text class="day" x="${x.toFixed(1)}" y="${H - 4}" text-anchor="middle">${md(games[i].date)}</text>`;
@@ -187,8 +216,30 @@
       // The tag sits just above the line, or just below it when the line is near the top.
       if (tag) label = `<div class="tag" style="left:${L + 6}px;top:${(y(line) > 26 ? y(line) - 22 : y(line) + 4).toFixed(1)}px">${tag}</div>`;
     }
-    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${stat} by game against the chart line">${s}</svg>${label}`;
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${stat} by game against the chart line">${s}${hits}</svg>${label}<div class="tip" hidden></div>`;
+    // Hover (or tap) a game's column to see its card beside the bar, kept inside the chart's width.
+    const show = (e) => {
+      const hit = e.target.closest && e.target.closest(".hit");
+      const box = el.querySelector(".tip");
+      el.querySelectorAll(".hot").forEach((b) => b.classList.remove("hot"));
+      if (!hit) { box.hidden = true; return; }
+      const i = Number(hit.dataset.i), bar = el.querySelector(`path[data-i="${i}"]`);
+      if (bar) bar.classList.add("hot");
+      box.innerHTML = tip(games[i], stat, line, others, perGame);
+      box.hidden = false;
+      // Above the bar when it fits there, otherwise beside it (right, or left near the edge), so it never hides the bar.
+      const scale = el.clientWidth / W, tw = box.offsetWidth, th = box.offsetHeight;
+      const x0 = left(i) * scale, x1 = (left(i) + bw) * scale, above = y(games[i][stat] ?? 0) * scale - th - 8;
+      const fit = (x) => Math.max(0, Math.min(el.clientWidth - tw, x));
+      const bx = above >= 0 ? fit((x0 + x1 - tw) / 2) : x1 + 8 + tw <= el.clientWidth ? x1 + 8 : fit(x0 - 8 - tw);
+      box.style.left = `${bx.toFixed(1)}px`;
+      box.style.top = `${Math.max(0, above).toFixed(1)}px`;
+    };
+    el.onpointermove = show;
+    el.onpointerdown = show;
+    el.onpointerleave = () => show({ target: el });
   }
+  window.gameTip = tip;
 
   // What the chart's one line is called on it: the source and game of a posted line, a named line as given.
   function lineTag(d, view) {
@@ -338,7 +389,7 @@
 
   let last = null, chosen = null, openLine = null;
   window.chooseLineSource = (i) => { chosen = i; window.renderCard(last); };
-  const drawChart = (d, el) => { const view = lineView(d, chosen); chart(d.games, d.chart_stat, view.line, lineTag(d, view), el); };
+  const drawChart = (d, el) => { const view = lineView(d, chosen); chart(d.games, d.chart_stat, view.line, lineTag(d, view), el, [...d.markets.filter((k) => k !== d.chart_stat), ...(d.companions || [])]); };
   window.renderCard = function (d) {
     const { esc } = window.sp;
     const root = document.getElementById("root");

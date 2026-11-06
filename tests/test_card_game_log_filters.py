@@ -248,11 +248,32 @@ async def test_a_closing_line_bar_names_its_line_and_book_in_its_tooltip(call):
         )
     ).structured_content
     svg = chart_svg(structured)
-    assert "(rank not reported): 33.0 PTS, 34.0 MIN, DraftKings closing line 30.5</title>" in svg
-    assert "36.0 PTS, 37.0 MIN, FanDuel closing line 33.5</title>" in svg
-    assert "28.0 PTS, 36.0 MIN, DraftKings closing line 28</title>" in svg
+    assert ': 33.0 PTS, 34.0 MIN, DraftKings closing line 30.5"' in svg
+    assert '36.0 PTS, 37.0 MIN, FanDuel closing line 33.5"' in svg
+    assert '28.0 PTS, 36.0 MIN, DraftKings closing line 28"' in svg
+    assert "rank not reported" not in svg
     # The season-average games carry no line of their own to name.
     assert svg.count("closing line") == 8
+
+
+async def test_hovering_a_bar_shows_its_opponent_its_line_and_the_rest_of_its_row(call):
+    structured = (
+        await call(
+            "query_game_logs",
+            {"player": "Cade Cunningham"},
+            via=game_logs_with_closing(MIXED_CLOSING_LINES),
+        )
+    ).structured_content
+    tip = "window.gameTip(input.games[input.i], 'PTS', 25.8, ['REB', 'AST'], true)"
+    closing, fallback = (run_js(card_scripts("game-logs"), tip, {**structured, "i": i}) for i in (10, 1))
+    assert closing == (
+        '<div class="tip-h">Apr 12 · @ UTA</div>'
+        '<div class="tip-v"><b class="over">33.0</b> PTS · <span class="over">Over 30.5</span> · DraftKings close</div>'
+        '<div class="tip-o">MIN 34.0 · REB 5.0 · AST 11.0</div>'
+    )
+    # A game without its own closing line is counted against the season average, and says so.
+    assert '<b class="over">29.0</b> PTS · <span class="over">Over 25.8</span> · season avg</div>' in fallback
+    assert '<div class="tip-h">Dec 12 · vs UTA</div>' in fallback
 
 
 async def test_every_game_with_a_closing_line_shows_no_season_average_entry(call):
