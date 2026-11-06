@@ -155,6 +155,7 @@ class Driver:
     share: float | None
     diet_thin: bool | None = None  # only the Rebound types Diet carries a thin flag in the tool's output
     his_mix: bool = False  # a shot-type slice read from his own mix of 2s and 3s, with no opponent rank
+    share_of: str | None = None  # "3PA"/"2PA" when `share` is his share of those shots (`own_shot_shares`)
 
     @property
     def slice_key(self) -> str:
@@ -179,6 +180,7 @@ class Driver:
             "opponent_rank": matchup_rank(self.season.get("rank")),
             "vs_league": vs_league_text(self.season.get("percent_vs_league_average")),
             "diet_share": share_text(self.share),
+            **({"share_of": self.share_of} if self.share_of else {}),
             **thin,
             **chain_filter(self.base, self.row_key, sheet_filters=sheet_filters),
         }
@@ -251,6 +253,41 @@ def diet_shares(player: dict[str, Any], base: str) -> dict[str, float]:
         if season.get("share") is not None:
             shares[fact["key"]] = float(season["share"])
     return shares
+
+
+# Single-stat shooting markets: the backend weighs each shot type by his own threes (or twos) there
+# (crf04/statsplus#436), so the slices read his share of them from the Diet's `shot_values`. The wire
+# carries attempts only, so 3PM and FG2M read attempts too (crf04/statsplus#437).
+OWN_SHOT_KINDS = {"FG3A": ("3", "3PA"), "3PM": ("3", "3PA"), "FG2A": ("2", "2PA"), "FG2M": ("2", "2PA")}
+
+
+def own_shot_shares(player: dict[str, Any], base: str, market: str) -> tuple[dict[str, float], str] | None:
+    """His share of the market's kind of shot in each shot type, with what it is a share of ("3PA"),
+    for FG3A, 3PM, FG2A and FG2M. None for any other market or Base, or when a slice has no
+    `shot_values` or he has none of that kind of shot."""
+
+    if base != "shot_types" or market not in OWN_SHOT_KINDS:
+        return None
+    kind, label = OWN_SHOT_KINDS[market]
+    volumes = {}
+    for fact in (player.get("diet_shares") or {}).get(base) or []:
+        values = ((fact.get("season") or {}).get("shot_values") or {}).get(kind) or {}
+        if values.get("volume") is None:
+            return None
+        volumes[fact["key"]] = float(values["volume"])
+    total = sum(volumes.values())
+    if total <= 0:
+        return None
+    return {key: volume / total for key, volume in volumes.items()}, label
+
+
+def _own_shot_sds(player: dict[str, Any], market: str) -> dict[str, str | None]:
+    kind = OWN_SHOT_KINDS[market][0]
+    sds = {}
+    for fact in (player.get("diet_shares") or {}).get("shot_types") or []:
+        sigma = (((fact.get("season") or {}).get("shot_values") or {}).get(kind) or {}).get("sigma_deviation")
+        sds[fact["key"]] = sd_text(None if sigma is None else float(sigma))
+    return sds
 
 
 def diet_sds(player: dict[str, Any], base: str) -> dict[str, str | None]:
@@ -327,8 +364,14 @@ def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, mark
     if not rows:
         return None
     share = None
+    share_of = None
     if base != "traditional":
-        shares = diet_shares(player, base)
+        own = own_shot_shares(player, base, market)
+        if own is not None:
+            # A shot type where he takes none of the market's shots weighs nothing in the score.
+            shares, share_of = {k: v for k, v in own[0].items() if v > 0}, own[1]
+        else:
+            shares = diet_shares(player, base)
         by_slice = [r for r in rows if split_row_key(r["key"])[0] in shares]
         if not by_slice:
             return None
@@ -337,7 +380,7 @@ def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, mark
         share = shares[top_slice]
     row = pick_slice_row(rows, market)
     thin = (player.get("diet_thin") or {}).get(base) if base == "rebound_types" else None
-    return Driver(base, row["key"], row["season"], share, thin)
+    return Driver(base, row["key"], row["season"], share, thin, share_of=share_of)
 
 
 def diet_order(player: dict[str, Any], base: str) -> list[str]:
@@ -418,10 +461,19 @@ def diet_slices(
 
     mix = shot_mix(player, market) if base == "shot_types" else None
     rows = _market_rows(opponent, base, market) if opponent else []
-    shares = diet_shares(player, base)
-    sds = diet_sds(player, base)
+    own = own_shot_shares(player, base, market)
+    if own is not None:
+        # His share of the market's kind of shot, largest first; the SD is the backend's for that kind.
+        shares, share_of = own
+        sds = _own_shot_sds(player, market)
+        order = sorted(shares, key=lambda key: -shares[key])
+    else:
+        shares, share_of = diet_shares(player, base), None
+        sds = diet_sds(player, base)
+        order = diet_order(player, base)
+    of = {"share_of": share_of} if share_of else {}
     slices = []
-    for key in diet_order(player, base):
+    for key in order:
         if mix is not None and key in mix:
             # His own mix of 2s and 3s: the slice's % vs league as the backend scored it, no opponent rank.
             slices.append(
@@ -440,6 +492,7 @@ def diet_slices(
             {
                 "slice": slice_label(base, key),
                 "share": share_text(shares[key]),
+                **of,
                 "sd": sds[key],
                 "opponent_rank": matchup_rank(row["season"]["rank"]) if row else None,
                 "vs_league": vs_league_text(row["season"]["percent_vs_league_average"]) if row else None,

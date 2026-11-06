@@ -93,14 +93,14 @@
       const share = num(s.share), vs = num(s.vs_league);
       const rank = s.his_mix ? `${esc(s.vs_league)} vs league for his mix of 2s and 3s` : s.opponent_rank == null ? "no opponent row" : `${esc(opp)} ${ordinal(s.opponent_rank)} (${esc(s.vs_league)} vs league)`;
       const label = share > LABEL_MIN_SHARE ? `<i>${esc(SLICE_SHORT[s.slice] || s.slice.split(" ")[0])} ${esc(s.share)}</i>` : "";
-      return `<span style="flex:${share};background:${soft(vs)}" data-tip="${esc(s.slice)}: ${esc(s.share)} of his Diet · ${rank}">${label}</span>`;
+      return `<span style="flex:${share};background:${soft(vs)}" data-tip="${esc(s.slice)}: ${esc(s.share)} of his ${esc(s.share_of || "Diet")} · ${rank}">${label}</span>`;
     };
     // A trimmed answer (d.diet_slices) lists only his largest slices: the rest of his Diet is one neutral segment.
     const rest = (slices) => {
       const left = +(100 - slices.reduce((sum, s) => sum + num(s.share), 0)).toFixed(1);
       if (!d.diet_slices || !(left > 0)) return "";
       const label = left > LABEL_MIN_SHARE ? `<i>other ${left}%</i>` : "";
-      return `<span class="rest" style="flex:${left}" data-tip="Other slices: ${left}% of his Diet, not listed">${label}</span>`;
+      return `<span class="rest" style="flex:${left}" data-tip="Other slices: ${left}% of his ${esc(slices[0].share_of || "Diet")}, not listed">${label}</span>`;
     };
     const items = (list) => list.map((t, i) => {
       const strips = t.bases.filter((b) => b.slices.length).map((b) => `<div class="strip"><span class="bl">${esc(SHORT[b.base] || b.base)}</span><div class="seg">${b.slices.map((s) => seg(s, t.opponent)).join("")}${rest(b.slices)}</div></div>`).join("");
@@ -114,13 +114,15 @@
         <span class="pill" style="${wash(t.score.value)}" title="${esc(t.score.label)}">${pct(t.score.value)}</span>
       </li>`;
     }).join("");
+    // FG3A/3PM/FG2A/FG2M: the Shot types bar is his share of 3PA or 2PA (crf04/statsplus#437).
+    const shareOf = [...d.top, ...bottom].flatMap((t) => t.bases.flatMap((b) => b.slices)).find((s) => s.share_of)?.share_of;
     const section = (title, list) => `<div class="col"><div class="sub section">${title}</div>${list.length ? `<ol class="list">${items(list)}</ol>` : ""}</div>`;
     root.innerHTML = `
       <div class="head">
         <div class="title">${esc(day(d.date))} Slate <span class="sub">${d.game_count} games</span></div>
         <div class="brand">CourtAI</div>
       </div>${window.sp.seasonChoice(d)}
-      <div class="sub">${esc(d.score_window)} ${esc(d.market)} Matchup Score · each bar is his Diet in that Base</div>
+      <div class="sub">${esc(d.score_window)} ${esc(d.market)} Matchup Score · each bar is his Diet in that Base${shareOf ? ` (Shot types: his ${esc(shareOf)})` : ""}</div>
       <div class="legend"><span>Width = his share · colour = opponent allows</span><span>less</span><span class="grad"></span><span>more than league</span>${d.diet_slices ? `<span>· his ${d.diet_slices} largest slices per Base; blank = the rest of his Diet</span>` : ""}</div>
       <div class="lists">
         ${section(d.top.length ? `Most favourable · top ${d.top.length}` : "Most favourable · none", d.top)}
