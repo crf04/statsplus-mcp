@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 
+from card_js import needs_node, render_card
 from fixture_api import FixtureTransport, load, with_shot_type_points
 
 pytestmark = pytest.mark.anyio
@@ -17,9 +18,15 @@ GAME = {"game": "DET @ CHA", "date": "2026-04-10", "player": "Cade Cunningham"}
 ATTEMPTS = {"Catch and Shoot": (36.0, 180.0), "Pullups": (444.0, 120.0), "Less Than 10 ft": (420.0, 0.0)}
 
 
-def _transport(*, shot_values: bool = True, shot_types_lead: bool = False) -> FixtureTransport:
+def _transport(
+    *, shot_values: bool = True, shot_types_lead: bool = False, unranked: tuple[str, ...] = ()
+) -> FixtureTransport:
     matchup = with_shot_type_points(load("matchup-0022501151.json"))
     cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
+    cha = next(t for t in matchup["teams"] if t["tricode"] == "CHA")
+    for row in cha["defense_sheet"]["shot_types"]:
+        if row["key"] in unranked:
+            row["season"]["rank"] = None
     if shot_types_lead:
         # Make Shot types the 3PM driver: its component is the largest.
         cade["scores"]["3PM"]["season"]["components"]["shot_types"]["value"] = 0.2
@@ -84,9 +91,51 @@ async def test_the_matchup_driver_names_his_share_of_threes(call):
         "(-0.1% vs league), 60% of his 3PA;"
     ) in text
     assert (
-        "  3PM Shot types, CHA by slice of his Diet: Catch & shoot ranks 15, -0.1% vs league; "
-        "Pull-ups ranks 11, -6% vs league; Less Than 10 ft ranks 22, +8% vs league."
+        "  3PM Shot types, CHA by slice of his 3PA: Catch & shoot 60% ranks 15, -0.1% vs league; "
+        "Pull-ups 40% ranks 11, -6% vs league; Less Than 10 ft 0% ranks 22, +8% vs league."
     ) in text
+    entry = next(m for m in result.structured_content["markets"] if m["market"] == "3PM")
+    assert next(b for b in entry["bases"] if b["base"] == "Shot types") == {
+        "base": "Shot types",
+        "share_of": "3PA",
+        "slices": [
+            {
+                "slice": "Catch & shoot",
+                "share": "60%",
+                "share_of": "3PA",
+                "opponent_rank": 15,
+                "vs_league": "-0.1%",
+            },
+            {"slice": "Pull-ups", "share": "40%", "share_of": "3PA", "opponent_rank": 11, "vs_league": "-6%"},
+            {
+                "slice": "Less Than 10 ft",
+                "share": "0%",
+                "share_of": "3PA",
+                "opponent_rank": 22,
+                "vs_league": "+8%",
+            },
+        ],
+    }
+
+
+async def test_a_shot_type_where_he_takes_no_threes_never_drives(call):
+    # Only the inside-10-ft row is ranked: no slice he shoots threes from has a row, so no Shot types driver.
+    unranked = ("Catch and Shoot:FG3M", "Pullups:FG3M")
+    data = await call("get_slate", {"date": "2026-04-10", "market": "3PM"}, via=_transport(unranked=unranked))
+    shot_types = next(b for b in _cade(data)["bases"] if b["base"] == "Shot types")
+
+    assert shot_types.get("driver") is None
+    assert "Top slice Less Than 10 ft" not in data.content[0].text
+
+
+@needs_node
+async def test_the_slate_card_says_the_shot_types_bar_is_his_threes(call):
+    data = await call("get_slate", {"date": "2026-04-10", "market": "3PM"}, via=_transport())
+    html = render_card("slate", data.structured_content)
+
+    assert 'data-tip="Catch &amp; shoot: 60% of his 3PA · CHA 15th (-0.1% vs league)"' in html
+    assert "each bar is his Diet in that Base (Shot types: his 3PA)" in html
+    assert "Catch &amp; shoot: 18% of his Diet" not in html
 
 
 async def test_without_shot_values_the_shares_are_of_all_his_shots(call):

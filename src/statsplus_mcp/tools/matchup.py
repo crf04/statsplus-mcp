@@ -816,15 +816,17 @@ def _market_bases(
             continue
         read = diet_slices(player, opponent, key, market)
         # A slice read from his mix of 2s and 3s (crf04/statsplus#332) carries no opponent rank and says so.
-        slices = [
-            {k: s[k] for k in ("slice", "opponent_rank", "vs_league", "his_mix") if k in s} for s in read
-        ]
+        # A share of his 3PA or 2PA (crf04/statsplus#437) rides each slice, since it is not his Diet share.
+        share_of = next((s["share_of"] for s in read if "share_of" in s), None)
+        kept = ("slice", "share", "share_of", "opponent_rank", "vs_league") if share_of else SLICE_KEYS
+        slices = [{k: s[k] for k in kept if k in s} for s in read]
         weighting = own_event_weighting(key, market)
         if slices:
             bases.append(
                 {
                     "base": label,
                     "slices": slices,
+                    **({"share_of": share_of} if share_of else {}),
                     **({"his_mix": True} if any("his_mix" in s for s in read) else {}),
                     **({"weighting": weighting} if weighting else {}),
                 }
@@ -1002,7 +1004,12 @@ def _diet_lines(diet: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+SLICE_KEYS = ("slice", "opponent_rank", "vs_league", "his_mix")
+
+
 def _slice_words(s: dict[str, Any]) -> str:
+    if s.get("share_of"):
+        s = {**s, "slice": f"{s['slice']} {s['share']}"}
     if s.get("his_mix"):
         return f"{s['slice']} {s['vs_league']} vs league for his mix of 2s and 3s"
     if s["opponent_rank"] is None:
@@ -1026,7 +1033,9 @@ def _market_base_line(market: str, b: dict[str, Any], opponent: str | None) -> s
             f"  {market} {base}, {opponent} by slice, Defense Sheet order "
             f"({b['diet_unavailable']}): {'; '.join(slices)}."
         )
-    diet = "his thin Diet (few rebounds per game)" if b.get("diet_thin") else "his Diet"
+    diet = (
+        "his thin Diet (few rebounds per game)" if b.get("diet_thin") else f"his {b.get('share_of', 'Diet')}"
+    )
     if b.get("weighting"):
         diet += f" ({b['weighting']})"
     return f"  {market} {base}, {opponent} by slice of {diet}: {'; '.join(slices)}."
