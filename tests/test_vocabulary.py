@@ -6,13 +6,13 @@ import pytest
 
 from statsplus_mcp import vocabulary as v
 
-# The backend's SUPPORTED_TEAM_FILTERS (statsplus-backend app/models/catalogs.py at c57c4fa).
+# The backend's SUPPORTED_TEAM_FILTERS (statsplus-backend app/models/catalogs.py at c57c4fa, plus DRTG from crf04/statsplus#433).
 BARE_PLAY_TYPES = {
     *("Transition", "Isolation", "PRBallHandler", "PRRollMan", "OffRebound", "Spotup", "Cut", "Handoff"),
     *("OffScreen", "Misc", "Postup"),
 }
 BACKEND_TEAM_FILTERS = {
-    *("OPP_PTS", "OPP_REB", "OPP_AST", "OPP_STOCKS", "OPP_FTA", "OPP_TOV", "OPP_BLK", "OPP_STL"),
+    *("OPP_PTS", "OPP_REB", "OPP_AST", "OPP_STOCKS", "OPP_FTA", "OPP_TOV", "OPP_BLK", "OPP_STL", "DRTG"),
     *("OPP_FG3M", "OPP_FG3A", "C&S 3s", "C&S PTS", "C&S 3A", "PU 2s", "PU 3s", "PU PTS", "Less Than 10 ft"),
     *BARE_PLAY_TYPES,
     *("TwoPtAssists", "ThreePtAssists", "Arc3Assists", "Corner3Assists"),

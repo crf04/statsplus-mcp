@@ -47,6 +47,7 @@ _PLAY_TYPES = (
 def _filters() -> tuple[OpponentFilter, ...]:
     traditional = [
         ("Points allowed", "OPP_PTS", "allowing", "points allowed per 48"),
+        ("Defensive Rating", "DRTG", "allowing", "points allowed per 100 possessions"),
         ("Rebounds allowed", "OPP_REB", "allowing", "rebounds allowed per 48"),
         ("Assists allowed", "OPP_AST", "allowing", "assists allowed per 48 (traditional box score)"),
         ("Steals + blocks", "OPP_STOCKS", "allowing", "steals + blocks per 48"),
@@ -147,6 +148,7 @@ def _sheet_filters() -> tuple[OpponentFilter, ...]:
 # Defense Sheet row filters (SHEET_LABEL_FILTERS).
 FilterLabel = Literal[
     "Traditional: Points allowed",
+    "Traditional: Defensive Rating",
     "Traditional: Rebounds allowed",
     "Traditional: Assists allowed",
     "Traditional: Steals + blocks",
