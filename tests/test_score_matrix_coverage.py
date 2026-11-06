@@ -297,9 +297,10 @@ async def test_a_two_point_makes_score_renders(call):
     assert "has no FG2M score" not in text
 
 
-async def test_field_goal_makes_read_his_mix_of_2s_and_3s(call):
-    """The contract's FGM shot types are his mix of 2s and 3s: CHA allows 20% fewer 2PT makes (rank 4) and
-    20% more 3PT makes (rank 26), so a 25/75 split of his makes reads +10%, not the 2PT row's -20%."""
+async def test_field_goal_makes_without_an_fgm_row_read_the_ranked_makes_row(call):
+    """Before the backend sends `<slice>:FGM` (crf04/statsplus#454), each FGM shot type reads its ranked FG2M or
+    FG3M row furthest from league average: CHA allows 20% fewer 2PT makes (rank 4) and 25% more 3PT makes
+    (rank 26). The score cell's `slices` for his mix ride along unread."""
 
     transport = new_payload()
     matchup = transport.matchups["0022501151"]
@@ -318,32 +319,26 @@ async def test_field_goal_makes_read_his_mix_of_2s_and_3s(call):
         stat = sheet_row["key"].rsplit(":", 1)[-1]
         if stat in {"FG2M", "FG3M"}:
             sheet_row["markets"].append("FGM")
-            sheet_row["season"]["percent_vs_league_average"] = -20.0 if stat == "FG2M" else 20.0
+            sheet_row["season"]["percent_vs_league_average"] = -20.0 if stat == "FG2M" else 25.0
             sheet_row["season"]["rank"] = 4 if stat == "FG2M" else 26
     result = await call("get_matchup", {**GAME, **PLAYER, "market": "FGM"}, via=transport, sheet_filters=True)
     market, text = market_of(result.structured_content, "FGM"), text_of(result)
     assert next(d for d in market["drivers"] if d["base"] == "Shot types") == {
         "base": "Shot types",
         "slice": "Pull-ups",
-        "metric": "his mix of 2s and 3s",
-        "opponent_rank": None,
-        "vs_league": "+10%",
+        "metric": "Pull-ups 3PT makes allowed per 48",
+        "opponent_rank": 26,
+        "vs_league": "+25%",
         "diet_share": "47%",
-        "row": "sheet:shot_types:Pullups:PTS",
-        "filter_match": "nearest",
-        "nearest_reason": "the filter ranks team points allowed per 48, not his mix of 2s and 3s",
+        "row": "sheet:shot_types:Pullups:FG3M",
+        "filter_match": "exact",
     }
     assert next(b for b in market["bases"] if b["base"] == "Shot types") == {
         "base": "Shot types",
         "slices": [
-            {"slice": "Pull-ups", "opponent_rank": None, "vs_league": "+10%", "his_mix": True},
-            {"slice": "Less Than 10 ft", "opponent_rank": None, "vs_league": "+10%", "his_mix": True},
-            {"slice": "Catch & shoot", "opponent_rank": None, "vs_league": "+10%", "his_mix": True},
+            {"slice": "Pull-ups", "opponent_rank": 26, "vs_league": "+25%"},
+            {"slice": "Less Than 10 ft", "opponent_rank": 26, "vs_league": "+25%"},
+            {"slice": "Catch & shoot", "opponent_rank": 26, "vs_league": "+25%"},
         ],
-        "his_mix": True,
     }
-    assert (
-        "  FGM driven by Shot types (Pull-ups): CHA allows +10% vs league for his mix of 2s and 3s, 47% of his "
-        "Shot types Diet; nearest filter: row sheet:shot_types:Pullups:PTS (the filter ranks team points allowed "
-        "per 48, not his mix of 2s and 3s)."
-    ) in text.splitlines()
+    assert "his mix" not in text
