@@ -99,11 +99,13 @@ async def test_get_targets_reads_the_default_season_for_fits_and_backtests(call)
     assert "2025-26 Backtest" not in text_of(result)
 
 
-async def test_get_targets_names_no_season_while_2026_27_is_not_offered(call, transport):
+async def test_get_targets_names_the_published_season_on_backtests_while_2026_27_is_not_offered(
+    call, transport
+):
     result = await call("get_targets", {}, **IN_OCTOBER)
 
     assert params(transport, "/user/targets/resolve") == [{}]
-    assert params(transport, "/user/targets/backtests") == [{}]
+    assert params(transport, "/user/targets/backtests") == [{"season": "2025-26"}]
     assert "2025-26 Backtest (season reason: default)" in text_of(result)
     assert "default season" not in text_of(result).splitlines()[1]
 
@@ -228,8 +230,8 @@ async def test_a_requested_2025_26_is_the_past_season_while_2026_27_is_the_defau
 
     assert via.preview_bodies() == [{**DRAFT, "season": "2025-26"}]
     lines = text_of(result).splitlines()
-    assert lines[1].startswith("2025-26 record, as requested: 2 players fit")
-    # The published season still has today's Slate count; the past season is said only when it is missing.
+    assert lines[1].startswith("2025-26 (the past season) record, as requested: 2 players fit")
+    # The published season still has today's Slate count, and the record still says it is the past season.
     assert (
         "Today: OKC plays in LAL @ OKC (scheduled, 7:30 PM ET); 1 opposing player fitting every Qualifier."
         in lines
@@ -264,7 +266,7 @@ async def test_a_refused_default_draft_backtest_reads_again_with_no_season(call)
         "CourtAI's default season, 2026-27, could not be read (The 2026-27 season is unavailable: no retained "
         "grouped_shot_types Publication can be read), so this reads 2025-26 instead."
     )
-    assert lines[2].startswith("2025-26 default season record: 2 players fit")
+    assert lines[2].startswith("2025-26 (the past season) default season record: 2 players fit")
 
 
 async def test_a_refused_requested_2026_27_is_an_error_never_another_season(call):
@@ -278,4 +280,89 @@ async def test_a_refused_requested_2026_27_is_an_error_never_another_season(call
         "That season's data is unavailable, so there is no Backtest to report: CourtAI cannot read the 2026-27 "
         "grouped_shot_types data. Its 2025-26 Backtest is available with `season` '2025-26'. This is not a "
         "finding that nobody fits."
+    )
+
+
+# --- once 2026-27 is the Published Season ----------------------------------------------------------
+
+PUBLISHED_2026_27 = {
+    "seasons": ["2026-27", "2025-26"],
+    "default_season": "2026-27",
+    "choices": [
+        {
+            "season": "2026-27",
+            "mode": "published",
+            "families": {"game_logs": {"served_season": "2026-27", "state": "serving"}},
+        },
+        {
+            "season": "2025-26",
+            "mode": "retained",
+            "families": {"game_logs": {"served_season": "2025-26", "state": "serving"}},
+        },
+    ],
+}
+
+
+def published_2026_27(transport: FixtureTransport) -> FixtureTransport:
+    transport.overrides["/games/seasons"] = lambda request: httpx.Response(200, json=PUBLISHED_2026_27)
+    return transport
+
+
+async def test_get_targets_names_the_published_2026_27_on_every_backtest(call):
+    via = published_2026_27(targets_by_season())
+
+    result = await call("get_targets", {}, via=via, **IN_OCTOBER)
+
+    assert params(via, "/user/targets/resolve") == [{}]
+    assert params(via, "/user/targets/backtests") == [{"season": "2026-27"}]
+    assert params(via, "/user/targets/8/backtest") == [{"season": "2026-27"}]
+    assert "2026-27 Backtest (season reason: default)" in text_of(result)
+    assert "2025-26 Backtest" not in text_of(result)
+
+
+def published_preview(today_missing: bool) -> FixtureTransport:
+    """The preview once 2026-27 is published: the published season's echo, `today` nulled if asked."""
+
+    def preview(request: httpx.Request) -> httpx.Response:
+        season = json.loads(request.content).get("season")
+        body = {**in_season(load("targets-preview-okc.json"), season), "published_season": "2026-27"}
+        if today_missing:
+            body["today"] = None
+        return httpx.Response(200, json=body)
+
+    return published_2026_27(FixtureTransport({"/user/targets/preview": preview}))
+
+
+async def test_a_draft_names_the_published_2026_27_on_its_preview_and_roster(call):
+    via = published_preview(today_missing=False)
+    draft = {**DRAFT, "defender": {"name": "Chet Holmgren", "comparator": "under", "minutes": 20}}
+
+    await call("backtest_draft_target", draft, via=via, **IN_OCTOBER)
+
+    assert params(via, "/teams/OKC/season-minutes") == [{"season": "2026-27"}]
+    assert via.preview_bodies()[0]["season"] == "2026-27"
+
+
+async def test_a_published_2026_27_draft_without_a_fit_count_never_calls_it_retained(call):
+    via = published_preview(today_missing=True)
+
+    result = await call("backtest_draft_target", DRAFT, via=via, **IN_OCTOBER)
+
+    lines = text_of(result).splitlines()
+    assert lines[1].startswith("2026-27 default season record: 2 players fit")
+    assert "Today: CourtAI sent no fit count (OKC may have no game on the current Slate)." in lines
+    assert "retained data" not in text_of(result)
+    assert "nothing about today's players" not in text_of(result)
+
+
+async def test_a_requested_2025_26_is_the_past_season_once_2026_27_is_published(call):
+    via = published_preview(today_missing=False)
+
+    result = await call("backtest_draft_target", {**DRAFT, "season": "2025-26"}, via=via, **IN_OCTOBER)
+
+    assert via.preview_bodies() == [{**DRAFT, "season": "2025-26"}]
+    assert (
+        text_of(result)
+        .splitlines()[1]
+        .startswith("2025-26 (the past season) record, as requested: 2 players fit")
     )

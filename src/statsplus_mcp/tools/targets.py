@@ -69,32 +69,33 @@ async def run(
     api: StatsPlusAPI, date: str | None, defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED
 ) -> ToolOutput:
     default_season = await defaults.for_date(date)
-    season, fallbacks = default_season, []
+    backtest_season = await defaults.backtest_for_date(date)
+    fallbacks = []
     try:
-        body = await api.targets_resolve(date, season)
+        body = await api.targets_resolve(date, default_season)
     except APIError as error:
-        if not season_choice.refuses_default(error, season):
+        if not season_choice.refuses_default(error, default_season):
             raise
         body = await api.targets_resolve(date)
-        season = None
+        backtest_season = None
         fallbacks.append(season_choice.fallback_words(default_season, "CourtAI's published season", error))
     items = body.get("targets") or []
     rosters = await _defender_rosters(api, items)
     try:
-        backtests = await _backtests(api, items, season)
+        backtests = await _backtests(api, items, backtest_season)
     except APIError as error:
-        if not season_choice.refuses_default(error, season):
+        if not season_choice.refuses_default(error, backtest_season):
             raise
         backtests = await _backtests(api, items, None)
-        season = None
         fallbacks.append(
-            season_choice.fallback_words(default_season, "the season each Backtest line names", error)
+            season_choice.fallback_words(backtest_season, "the season each Backtest line names", error)
         )
+        backtest_season = None
     targets, records = [], []
     for item in items:
         target = _target(item, rosters)
         target["backtest"], rows_record = _backtest(
-            backtests.get((item.get("target") or {}).get("id")), season
+            backtests.get((item.get("target") or {}).get("id")), backtest_season
         )
         targets.append(target)
         records.append(rows_record)

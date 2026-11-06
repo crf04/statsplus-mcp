@@ -173,7 +173,7 @@ class DraftBody:
     roster: dict[str, Any]
     columns: list[str] | None  # with each column's twin, as sent
     graded_by: str | None
-    default_season: str | None = None  # CourtAI's default season, when it is not the Published Season
+    default_season: str | None = None  # the Backtest season CourtAI's default names, as sent
 
 
 async def build_draft(
@@ -209,7 +209,7 @@ async def build_draft(
             {"team_not_found": opponent, "valid_teams": teams},
             [f'"{opponent}" does not name one NBA team. Teams: {", ".join(teams)}.'],
         )
-    default_season = await defaults.for_date(None)
+    default_season = await defaults.backtest_for_date(None)
     season = season or default_season
 
     conditions: dict[str, Any] = {"from": from_date, "to": to_date, "player_minutes": player_minutes}
@@ -268,7 +268,7 @@ async def run(
     try:
         return await _run(api, draft_args, season, defaults)
     except APIError as error:
-        default_season = None if season else await defaults.for_date(None)
+        default_season = None if season else await defaults.backtest_for_date(None)
         if not season_choice.refuses_default(error, default_season):
             raise
         return await _run(api, draft_args, None, season_choice.PUBLISHED, (default_season, error))
@@ -421,8 +421,8 @@ def _condition_words(
 # The only seasons a Backtest reads (crf04/statsplus#104), and CourtAI's published season, which on/off
 # splits and a saved Target's defender roster read when none is requested. A Backtest with none requested
 # reads CourtAI's default season instead (crf04/statsplus#446).
-Season = Literal["2025-26", "2026-27"]
-SEASONS = get_args(Season)
+Season = season_choice.BacktestSeason
+SEASONS = season_choice.BACKTEST_SEASONS
 PUBLISHED_SEASON = "2025-26"
 
 # Fewer opponent games than this in 2026-27 is a thin season: the limit line says the 2025-26 Backtest
@@ -431,8 +431,9 @@ THIN_SEASON_GAMES = 10
 
 
 # Per `season_reason`: how the season opens the sentence holding the numbers, and why `today` is null.
-# The backend nulls `today` for an idle opponent and for any read but the published season's; a past
-# season (one before the published or the default season) and the next season name their own cause.
+# The backend nulls `today` for an idle opponent and for any read but the published season's. Once the
+# published season is known, the season's place against the newest of it and the default names the cause
+# instead: a past season, the next season, or the published season, whose only cause is an idle opponent.
 _NO_TODAY = (
     "CourtAI sent no fit count ({opponent} may have no game on the current Slate, or this Backtest read "
     "retained data, which says nothing about today's players)"
@@ -452,6 +453,7 @@ _NEXT_NO_TODAY = (
     "CourtAI sent no fit count ({opponent} may have no game on the current Slate, or CourtAI does not count "
     "today's fits for a {season} Backtest yet)"
 )
+_IDLE_NO_TODAY = "CourtAI sent no fit count ({opponent} may have no game on the current Slate)"
 
 
 def _season_words(
@@ -464,12 +466,15 @@ def _season_words(
     """(the season and why, opening the sentence that states the numbers; why there is no fit count)."""
 
     basis, no_today = _SEASON_WORDS.get(reason, ("{season} record", _NO_TODAY))
-    if season and season < max(filter(None, (published, default, season))):
+    newest = max(filter(None, (published, default, season)), default=None)
+    label = season
+    if season and season < newest:
+        label = f"{season} (the past season)"
         no_today = _SEASON_WORDS["fallback_no_games"][1]  # a past season, whatever chose it
-    elif season and published and season > published:
-        no_today = _NEXT_NO_TODAY
+    elif season and published:
+        no_today = _NEXT_NO_TODAY if season > published else _IDLE_NO_TODAY
     values = {"season": season, "next_season": published or "the next season", "opponent": opponent}
-    return basis.format(**values), no_today.format(**values)
+    return basis.format(**{**values, "season": label}), no_today.format(**values)
 
 
 def _data(
