@@ -218,10 +218,12 @@ gate when a card changes.
 These are backend facts, not MCP choices. Never fill them with invented values;
 the text and `limits` state them (card work in crf04/statsplus-mcp#2 must too).
 
-- `games[].opp_rank` is always null: the backend returns no per-game opponent
-  rank, and game-log rankings are whole-season as of today. The Slate and Matchup
-  Defense Sheet ranks are Season ranks for only the teams on that Slate, taken at
-  that date's snapshot, so they are not the game-log ranking and are not copied in.
+- `games[].opp_rank` is the opponent's whole-season rank as of today in the
+  charted stat only (`opponent_ranks`, crf04/statsplus-mcp#226), never a past
+  date's or a `vs` filter's rank, and null for a combo or a backend without
+  `opponent_ranks`. The Slate and Matchup Defense Sheet ranks are Season ranks
+  for only the teams on that Slate, taken at that date's snapshot, so they are
+  not the game-log ranking and are not copied in.
 - `applied.teams_matched` lists only the matched opponents he faced; the backend
   does not return the matched teams he did not face.
 - `/games/game_logs` does not echo whom it resolved `player_name` to, so the MCP

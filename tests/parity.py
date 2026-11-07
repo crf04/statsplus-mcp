@@ -22,6 +22,7 @@ from statsplus_mcp.vocabulary import percent_text
 # A key not listed needs its own name right before the value ("PTS 31", "MIN 38").
 INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "opponent_rank": (r"\branks? {v}(?![\d.\-–])",),
+    "opp_rank": (r"\bopp rank {v}(?![\d.\-–])",),
     "rank_in_base": (r"\(#{v} in ",),
     "game_count": (r"\b{v} games\b",),
     "games": (r"(?<![\d.]){v} games?\b",),

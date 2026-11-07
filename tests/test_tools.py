@@ -1566,7 +1566,7 @@ async def test_game_logs_say_what_the_backend_does_not_report(call):
     result = await call("query_game_logs", CALLS["query_game_logs"])
     data = result.structured_content
     assert all(g["opp_rank"] is None for g in data["games"])
-    assert any("does not report each game's opponent rank (opp_rank is null)" in x for x in data["limits"])
+    assert any("does not report the matched teams he did not face" in x for x in data["limits"])
     assert "None" not in text_of(result)
 
 
@@ -1870,12 +1870,6 @@ async def test_a_filter_line_states_its_rank_range_once(call):
     result = await call("query_game_logs", CALLS["query_game_logs"])
     line = next(x for x in text_of(result).splitlines() if x.startswith("Filter "))
     assert line.count("1–8") + line.count("1-8") == 1
-
-
-async def test_game_rows_do_not_repeat_the_missing_opponent_rank(call):
-    result = await call("query_game_logs", CALLS["query_game_logs"])
-    assert "opponent rank not reported" not in text_of(result)
-    assert any("opp_rank is null" in x for x in result.structured_content["limits"])
 
 
 async def test_a_final_game_states_its_status_once(call):
