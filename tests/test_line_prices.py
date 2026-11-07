@@ -164,16 +164,46 @@ async def test_matchup_reads_an_asked_market_with_book_quotes_but_no_score(call)
         "  DraftKings 5.5: Over -120, Under +100 (best Under).",
         "  FanDuel 5.5: Over -105, Under -115 (best Over).",
     ]
-    assert "no provider or sportsbook has posted" not in text
+    assert "has no line for" not in text
 
 
-async def test_matchup_says_when_the_asked_market_has_no_posted_line(call):
+async def test_matchup_says_courtai_has_no_line_for_the_asked_market(call):
     result = await call("get_matchup", {**GAME, **PLAYER, "market": "AST"}, via=matchup_via())
-    assert result.structured_content["posted_lines"] == []
+    data, text = result.structured_content, text_of(result)
+    assert data["posted_lines"] == []
+    assert "Lines: CourtAI has no line for his AST in this game; CourtAI does not carry every book." in text
+    assert "posted a line" not in text
+    assert [m["market"] for m in data["markets"] if m.get("no_line")] == ["AST", "TOV"]
+
+
+async def test_matchup_names_each_scored_market_courtai_has_no_line_for(call):
+    result = await call("get_matchup", {**GAME, **PLAYER}, via=matchup_via())
+    data, text = result.structured_content, text_of(result)
+    assert [(m["market"], m.get("no_line", False)) for m in data["markets"]] == [
+        ("PTS", False),
+        ("REB", False),
+        ("AST", True),
+        ("3PM", False),
+        ("PRA", False),
+        ("TOV", True),
+    ]
     assert (
-        "Posted lines: none; no provider or sportsbook has posted a line for his AST in this game."
-        in text_of(result)
+        "Lines: CourtAI has no line for his AST, TOV in this game; CourtAI does not carry every book."
+        in text.splitlines()
     )
+
+
+async def test_matchup_with_no_line_at_all_says_courtai_has_none(call):
+    def no_lines(matchup):
+        for p in matchup["players"]:
+            p.update(lines={}, line_prices={}, book_lines={})
+
+    result = await call("get_matchup", {**GAME, **PLAYER}, via=matchup_via(no_lines))
+    data, text = result.structured_content, text_of(result)
+    assert data["posted_lines"] == []
+    assert "Lines: CourtAI has no line for him in this game; CourtAI does not carry every book." in text
+    assert "posted a line" not in text
+    assert all(m["no_line"] for m in data["markets"])
 
 
 async def test_matchup_best_prices_follow_the_backends_flags_for_a_one_sided_book(call):

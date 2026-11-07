@@ -127,6 +127,13 @@ async def build() -> None:
     _write(
         "matchup.json", await matchup.run(api, GAME, DATE, PLAYER, cache=SharedCache(), sheet_filters=False)
     )
+    # crf04/statsplus#457: a scheduled Matchup with posted lines, where AST and TOV have no line in CourtAI's data.
+    lined = FixtureTransport()
+    lined.matchups["0022501151"] = load("matchup-injuries-0022501151.json")
+    _write(
+        "matchup-no-line.json",
+        await matchup.run(make_api(lined), GAME, DATE, PLAYER, cache=SharedCache(), sheet_filters=False),
+    )
     # The Unscheduled Matchup variant (crf04/statsplus-mcp#8), with a typo so the closest-match line shows.
     _write(
         "matchup-unscheduled.json",

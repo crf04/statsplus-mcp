@@ -160,6 +160,22 @@ async def test_a_one_base_defensive_market_ranks_by_its_single_component(call):
     assert missing_from_text(data, text) == []
 
 
+async def test_a_player_with_a_blk_score_but_no_blk_line_ranks_for_blk(call):
+    matchup = load("matchup-injuries-0022501151.json")
+    cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
+    assert "BLK" not in cade["posted_markets"]
+    cade["scores"]["BLK"] = {
+        "season": {"components": {"traditional": {"value": 0.06, "thin": False}}, "missing_inputs": []},
+        "last_15": {"components": {}, "missing_inputs": ["team_defense:traditional"]},
+    }
+    transport = FixtureTransport()
+    transport.matchups["0022501151"] = matchup
+    data = (await call("get_slate", {"date": DATE, "market": "BLK"}, via=transport)).structured_content
+    assert [(e["player"], e["score"]) for e in data["top"]] == [
+        ("Cade Cunningham", {"value": 0.06, "label": "+6% vs league (favourable)"})
+    ]
+
+
 async def test_two_markets_on_one_date_read_each_games_matchup_once(call, transport):
     cache = SharedCache()
     reb = (await call("get_slate", {"date": DATE, "market": "REB"}, cache=cache)).structured_content

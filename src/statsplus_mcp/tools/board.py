@@ -272,7 +272,7 @@ async def _index(read: Read, board: Board, *, filtered: bool, now: datetime) -> 
             for m in markets
         ]
     else:
-        lines.append(f"No source posts a line for {day} yet.")
+        lines.append(f"CourtAI has no line for {day} yet; CourtAI does not carry every book.")
     data = {"date": day, "games": len(games), "markets": markets, "sources": columns}
     return _finish(body, ToolOutput(data, lines, reading=READING))
 
@@ -333,7 +333,9 @@ async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
         elif named:
             header.append(f"No named player has a {board.market} line for these games and filters.")
         else:
-            header.append(f"No source posts a {board.market} line for these games and filters.")
+            header.append(
+                f"CourtAI has no {board.market} line for these games and filters; CourtAI does not carry every book."
+            )
         data |= {"shown": 0, "omitted": 0, "disagreements": 0, "cursor": None}
         header += ["", _closing(0, 0, 0, [], 0, None, _unnamed_text(data))]
         return _finish(body, ToolOutput(data, header, reading=READING))
@@ -343,7 +345,9 @@ async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
     lines = [*header, LEGEND]
     unposted = [g["label"] for g in games if not g.get("players")]
     if unposted and not (board.game or board.team or board.sources):
-        absent = f"No named player has a {board.market} line" if named else f"No {board.market} line posted"
+        absent = (
+            f"No named player has a {board.market} line" if named else f"CourtAI has no {board.market} line"
+        )
         lines.append(f"{absent}: {', '.join(unposted)}.")
     page = rows[start : start + PAGE_SIZE]
     order = _columns([row for _, row in rows])
