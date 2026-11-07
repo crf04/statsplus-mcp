@@ -108,7 +108,9 @@ PTS_LINE = (
 
 
 async def test_points_score_is_unchanged_beside_the_unscored_categories(call):
-    plain = await call("get_matchup", {**GAME, **PLAYER, "market": "PTS"})
+    unchanged = FixtureTransport()
+    unchanged.matchups["0022501151"] = load("matchup-injuries-0022501151.json")
+    plain = await call("get_matchup", {**GAME, **PLAYER, "market": "PTS"}, via=unchanged)
     result = await call("get_matchup", {**GAME, **PLAYER, "market": "PTS"}, via=matchup_with_dabble())
     data, text = result.structured_content, text_of(result)
     assert data["markets"][0]["season"] == {

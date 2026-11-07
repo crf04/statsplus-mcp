@@ -95,7 +95,9 @@ _DESCRIPTION = (
     "every market. Ignored without a `player` (the team view). With `player` the answer also lists, per market "
     "shown, every provider's posted line with its Over and Under price (a provider with no per-pick price, "
     "such as PrizePicks, says so), then every sportsbook's line and prices with the best Over and best Under "
-    "marked and the books' as_of; a Historical or Unscheduled Matchup says it has no posted lines. Quote a "
+    "marked and the books' as_of; a Historical or Unscheduled Matchup says it has no posted lines. A scored market "
+    "with no line in CourtAI's data says CourtAI has no line for it: CourtAI does not carry every book, so never "
+    "say the market is not posted or offered. Quote a "
     "price as posted (American odds, with its provider or book); never as a probability, value or edge, and "
     "never against a Matchup Score."
 )
@@ -619,7 +621,7 @@ def _player_output(
     }
     if only_market:
         data["asked_market"] = only_market
-    data.update(_posted_lines(row, context, matchup, only_market))
+    data.update(_posted_lines(row, context, matchup, only_market, markets))
     if injury and injury[1]:
         data["injury_report_stale"] = True
     return ToolOutput(data, _player_lines(data), reading=READING_PLAYER, card=True)
@@ -645,10 +647,13 @@ def _posted_lines(
     context: dict[str, Any],
     matchup: dict[str, Any],
     only_market: str | None,
+    markets: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """The player's posted provider lines and sportsbook lines with their prices, per market shown
     (crf04/statsplus#265), or why there are none. A row with none of the three fields comes from a backend
-    that does not send them, and says nothing."""
+    that does not send them, and says nothing. On a scheduled game each scored market with no line in
+    CourtAI's data is marked `no_line`: CourtAI does not carry every book, so it never says the market went
+    unposted (crf04/statsplus#457)."""
 
     keys = ("lines", "line_prices", "book_lines")
     if not any(k in row for k in keys):
@@ -659,36 +664,43 @@ def _posted_lines(
         m for by_market in (row.get("lines") or {}).values() if isinstance(by_market, dict) for m in by_market
     }
     quoted |= set(row.get("book_lines") or {}) if isinstance(row.get("book_lines"), dict) else set()
-    posted = []
-    for market in [only_market] if only_market else sorted(quoted, key=market_sort_key):
+    lined = {}
+    for market in sorted(quoted, key=market_sort_key):
         providers = provider_entries(row.get("lines"), row.get("line_prices"), market)
         books = book_entries(row.get("book_lines"), market)
         if providers or books:
-            posted.append(
-                {
-                    "market": market,
-                    "books_as_of": books["as_of"] if books else None,
-                    "books_closing": books["closing"] if books else None,
-                    "providers": providers,
-                    "books": books["books"] if books else [],
-                }
-            )
-    if posted:
-        return {"posted_lines": posted}
+            lined[market] = {
+                "market": market,
+                "books_as_of": books["as_of"] if books else None,
+                "books_closing": books["closing"] if books else None,
+                "providers": providers,
+                "books": books["books"] if books else [],
+            }
+    posted = [e for m, e in lined.items() if not only_market or m == only_market]
     mode = (
         "unscheduled"
         if context.get("mode") == "unscheduled"
         else (matchup.get("experience") or {}).get("mode")
     )
+    if mode not in ("historical", "unscheduled"):
+        for m in markets:
+            if m["market"] not in lined:
+                m["no_line"] = True
+    if posted:
+        return {"posted_lines": posted}
     if mode in ("historical", "unscheduled"):
         why = (
             "a Historical Matchup has no posted lines"
             if mode == "historical"
             else "an Unscheduled Matchup has no posted lines"
         )
-    else:
-        why = f"no provider or sportsbook has posted a line for {'his ' + only_market if only_market else 'him'} in this game"
-    return {"posted_lines": [], "no_posted_lines": f"Posted lines: none; {why}."}
+        return {"posted_lines": [], "no_posted_lines": f"Posted lines: none; {why}."}
+    return {"posted_lines": [], "no_posted_lines": _no_line_text([only_market] if only_market else [])}
+
+
+def _no_line_text(markets: list[str]) -> str:
+    subject = f"his {', '.join(markets)}" if markets else "him"
+    return f"Lines: CourtAI has no line for {subject} in this game; CourtAI does not carry every book."
 
 
 def _posted_line_lines(d: dict[str, Any]) -> list[str]:
@@ -704,6 +716,10 @@ def _posted_line_lines(d: dict[str, Any]) -> list[str]:
         subject = f"{m['market']} posted lines, American odds as posted"
         lines.append(price_header(subject, m["providers"], books))
         lines += price_lines(m["providers"], books)
+    asked = d.get("asked_market")
+    unlined = [m["market"] for m in d["markets"] if m.get("no_line") and (not asked or m["market"] == asked)]
+    if lines and unlined:
+        lines.append(_no_line_text(unlined))
     return lines
 
 

@@ -288,3 +288,12 @@ async def test_an_unscored_category_draws_no_tile_and_the_card_opens_on_pts(call
     assert '<button type="button" class="tile mk on" data-market="PTS" aria-pressed="true">' in html
     assert not {"FTA", "FTM", "FGM", "FG2M"} & set(re.findall(r'data-market="([^"]+)"', html))
     assert "PTS Matchup Score" in html
+
+
+async def test_a_market_courtai_has_no_line_for_reads_no_line_on_its_tile(call):
+    transport = FixtureTransport()
+    transport.matchups["0022501151"] = load("matchup-injuries-0022501151.json")
+    html = render_card("matchup", (await call("get_matchup", GAME, via=transport)).structured_content)
+    tiles = dict(re.findall(r'data-market="([^"]+)"[^>]*>(.*?)</button>', html, re.S))
+    assert [m for m, tile in tiles.items() if '<span class="nl">no line</span>' in tile] == ["AST", "TOV"]
+    assert len(tiles) == 6
