@@ -83,7 +83,7 @@ ROTATION_RULE = (
     "which spots are flagged."
 )
 ROW_LIMIT_WORDS = {
-    "no_line": "no posted line for this market today",
+    "no_line": "CourtAI has no line for this market today (it does not carry every book)",
     "insufficient": "insufficient (under 3 games without him or under 150 off-floor minutes, so never flagged)",
     "stale_report": "the injury report is stale (not refreshed for over 45 minutes before tip-off)",
     "no_baseline": "no baseline with him to compare against",

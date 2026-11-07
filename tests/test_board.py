@@ -206,7 +206,7 @@ async def test_a_game_with_no_line_for_the_market_is_named(board):
         "FG3A board for 2026-10-29: 3 players in 3 games. Prices are American odds as posted.",
         SOURCES,
         LEGEND,
-        "No FG3A line posted: DET @ CHA.",
+        "CourtAI has no FG3A line: DET @ CHA.",
     ]
 
 
@@ -1094,7 +1094,10 @@ async def test_a_market_only_unnamed_players_are_quoted_for_never_says_no_source
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
     named = await board({"date": DATE, "market": "REB"}, via=board_api({"REB": body | {"omitted": {}}}))
-    assert lines_of(named)[2] == "No source posts a REB line for these games and filters."
+    assert (
+        lines_of(named)[2]
+        == "CourtAI has no REB line for these games and filters; CourtAI does not carry every book."
+    )
 
 
 async def test_a_game_whose_only_quotes_may_be_unnamed_is_not_called_unposted(board):

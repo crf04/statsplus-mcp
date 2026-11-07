@@ -134,8 +134,8 @@ async def test_every_unflagged_scored_row_keeps_its_evidence_and_limits(call):
     )
     assert rows[3] == (
         "Ausar Thompson PTS, not flagged: avg 11.4 in 4 games without him (2025-26) vs 11 in 28 games with him "
-        "(2025-26); per 36 n/a in 0 off-floor minutes vs 13.8 in 900 on-floor minutes (2025-26); no posted line "
-        "for this market today; the on/off split is not fetched for a whole Slate or game."
+        "(2025-26); per 36 n/a in 0 off-floor minutes vs 13.8 in 900 on-floor minutes (2025-26); CourtAI has no line "
+        "for this market today (it does not carry every book); the on/off split is not fetched for a whole Slate or game."
     )
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
@@ -230,7 +230,7 @@ async def test_a_stale_report_and_a_missing_line_are_stated_on_the_spot_line(cal
         "Tobias Harris PTS, if Cade Cunningham (Questionable) sits: avg 19.2 in 5 games without him (2025-26) "
         "vs 15.1 in 30 games with him (2025-26), +27%; per 36 21.4 in 420 off-floor minutes (2025-26) vs 17 "
         "in 1200 on-floor minutes (2025-26), +26%; context MIN 27.9 with him vs 31.4 without, FGA 11.2 with "
-        "him vs 13.8 without, usage 21.5% on floor vs 24.8% off floor; no posted line for this market today; "
+        "him vs 13.8 without, usage 21.5% on floor vs 24.8% off floor; CourtAI has no line for this market today (it does not carry every book); "
         "the injury report is stale (not refreshed for over 45 minutes before tip-off)." in lines
     )
     cade = next(line for line in lines if line.startswith("Cade Cunningham ("))
@@ -515,7 +515,7 @@ async def test_a_null_shift_with_no_baseline_keeps_the_row_and_its_limit(call):
     assert (
         "Tobias Harris 3PM, not flagged: avg 1.9 in 5 games without him (2025-26) vs 0 in 30 games with him "
         "(2025-26); per 36 2.1 in 420 off-floor minutes (2025-26) vs 2 in 1200 on-floor minutes (2025-26); "
-        "shifts: full-game no shift (no baseline), on/off +5%; no posted line for this market today; no "
+        "shifts: full-game no shift (no baseline), on/off +5%; CourtAI has no line for this market today (it does not carry every book); no "
         "baseline with him to compare against." in lines_of(result)
     )
     cade = next(
