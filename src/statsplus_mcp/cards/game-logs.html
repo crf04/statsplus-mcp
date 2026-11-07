@@ -154,9 +154,11 @@
   }
 
   const lineOf = (g, line) => (g.closing_line ? g.closing_line.value : line);
+  // The opponent's season rank in the charted stat, worded as the web app's tooltip words it.
+  const rankOf = (g, metric) => (g.opp_rank != null && metric ? `${window.sp.ordinal(g.opp_rank)} of 30 ${window.sp.esc(metric)}` : "");
 
   // The hover card for one game: its opponent, the charted stat against the line it is counted against, then the rest of its row.
-  function tip(g, stat, line, others, perGame) {
+  function tip(g, stat, line, others, perGame, metric) {
     const { day, esc } = window.sp;
     const v = g[stat], lv = lineOf(g, line);
     let vs = "";
@@ -165,7 +167,7 @@
       const whose = g.closing_line ? ` · ${esc(g.closing_line.book)} close` : perGame ? " · season avg" : "";
       vs = ` · <span class="${side}">${side ? side[0].toUpperCase() + side.slice(1) : "At"} ${lv}</span>${whose}`;
     }
-    const rank = g.opp_rank != null ? ` · rank ${g.opp_rank}` : "";
+    const rank = rankOf(g, metric) && ` · ${rankOf(g, metric)}`;
     const rest = ["MIN", ...others].filter((k) => g[k] !== undefined)
       .map((k) => `${k} ${/_PCT$/.test(k) && g[k] != null ? `${Math.round(g[k] * 100)}%` : fmt(g[k])}`);
     return `<div class="tip-h">${day(g.date)} · ${g.home ? "vs" : "@"} ${esc(g.opp)}${rank}</div>`
@@ -175,7 +177,7 @@
 
   // `line` is the one line every game is counted against; a game with a closing_line is counted against that.
   // `others` are the other stats of each game's row, listed in its hover card.
-  function chart(games, stat, line, tag, el, others = []) {
+  function chart(games, stat, line, tag, el, others = [], metric = null) {
     const { day, esc } = window.sp;
     const perGame = games.some((g) => g.closing_line);
     const W = Math.max(260, el.clientWidth || 600), H = 190, L = 28, B = 20, T = 10;
@@ -191,7 +193,7 @@
     for (let t = 0; t <= ymax && t <= 100000; t += step) s += `<line class="grid" x1="${L}" x2="${W}" y1="${y(t)}" y2="${y(t)}"/><text x="${L - 6}" y="${y(t) + 3}" text-anchor="end">${t}</text>`;
     games.forEach((g, i) => {
       const x = left(i), v = g[stat] ?? 0, base = y(0), h = base - y(v), r = Math.min(6, bw / 4);
-      const rank = g.opp_rank != null ? ` (rank ${g.opp_rank})` : "";
+      const rank = rankOf(g, metric) && ` (${rankOf(g, metric)})`;
       const own = g.closing_line ? `, ${esc(g.closing_line.book)} closing line ${g.closing_line.value}` : "";
       // Rounded at the top only, as the web app's bars are.
       const d = h > r
@@ -225,7 +227,7 @@
       if (!hit) { box.hidden = true; return; }
       const i = Number(hit.dataset.i), bar = el.querySelector(`path[data-i="${i}"]`);
       if (bar) bar.classList.add("hot");
-      box.innerHTML = tip(games[i], stat, line, others, perGame);
+      box.innerHTML = tip(games[i], stat, line, others, perGame, metric);
       box.hidden = false;
       // Above the bar when it fits there, otherwise beside it (right, or left near the edge), so it never hides the bar.
       const scale = el.clientWidth / W, tw = box.offsetWidth, th = box.offsetHeight;
@@ -389,7 +391,7 @@
 
   let last = null, chosen = null, openLine = null;
   window.chooseLineSource = (i) => { chosen = i; window.renderCard(last); };
-  const drawChart = (d, el) => { const view = lineView(d, chosen); chart(d.games, d.chart_stat, view.line, lineTag(d, view), el, [...d.markets.filter((k) => k !== d.chart_stat), ...(d.companions || [])]); };
+  const drawChart = (d, el) => { const view = lineView(d, chosen); chart(d.games, d.chart_stat, view.line, lineTag(d, view), el, [...d.markets.filter((k) => k !== d.chart_stat), ...(d.companions || [])], d.opp_rank_metric); };
   window.renderCard = function (d) {
     const { esc } = window.sp;
     const root = document.getElementById("root");

@@ -106,7 +106,7 @@ _DESCRIPTION = (
     "filters in the web app on the charted stat and a named `line`; offer it when the user wants to see or "
     "share the logs, with any limit stated beside it (a line day or a stat the web app cannot chart). "
     "Cannot answer: picks, predictions or probabilities; sportsbook lines for any other game or market; opponent "
-    "ranks as of a past date (ranks are whole-season as of today); each game's opponent rank."
+    "ranks as of a past date (ranks are whole-season as of today)."
 )
 CHAIN_SHEET = (
     f"{SHEET_LABEL_WORDS[0].upper()}{SHEET_LABEL_WORDS[1:]} each rank one Defense Sheet row's Season allowed "
@@ -627,7 +627,10 @@ async def run(
 
     markets = [chart, *(m for m in DEFAULT_MARKETS if m != chart)]
     companions = list(COMPANIONS.get(chart, ()))
-    games = [_game(r, markets, bool(filters), companions) for r in rows]
+    # The opponent's whole-season rank in the charted stat, as the web app's Game Logs tooltip shows it
+    # (crf04/statsplus#456): keyed by the web app's line type, with no entry for combos.
+    opp_ranks = (body.get("opponent_ranks") or {}).get(line_type(chart)) or {}
+    games = [_game(r, markets, opp_ranks.get("ranks") or {}, companions) for r in rows]
     team = _team(rows)
     _, wanted_team = split_team_suffix(player)
     # A traded player's rows carry every team he played for; only a team he never
@@ -646,7 +649,7 @@ async def run(
     if filters:
         limits.append(
             f"Opponent ranks use the whole season as of {rankings_as_of}, not as of the Slate date. The backend "
-            "does not report each game's opponent rank (opp_rank is null) or the matched teams he did not face."
+            "does not report the matched teams he did not face."
         )
     if end:
         limits.append(f"The season averages also stop at {through} (inclusive), like the logs.")
@@ -778,8 +781,9 @@ async def run(
             "through_words": _through_words(through, date, cutoff, end),
             "last_n": last_n,
             **extra,
-            "rankings_as_of": rankings_as_of if filters else None,
+            "rankings_as_of": rankings_as_of if filters or opp_ranks else None,
         },
+        "opp_rank_metric": opp_ranks.get("label"),
         "rank_scale": RANK_SCALE,
         "markets": markets,
         "chart_stat": chart,
@@ -1102,22 +1106,20 @@ def _teams(rows: list[dict[str, Any]]) -> set[str]:
 
 
 def _game(
-    row: dict[str, Any], markets: list[str], filtered: bool, companions: list[str] | None = None
+    row: dict[str, Any], markets: list[str], opp_ranks: dict[str, int], companions: list[str] | None = None
 ) -> dict[str, Any]:
     opp, home = _opponent(str(row.get("MATCHUP", "")))
     game = {
         "date": str(row.get("GAME_DATE")),
         "opp": opp,
         "home": home,
-        "opp_rank": None,  # the backend reports no per-game opponent rank
+        "opp_rank": opp_ranks.get(opp),
         "MIN": row.get("MIN"),
     }
     for market in markets:
         game[market] = row.get(MARKET_COLUMNS[market])
     for stat in companions or ():
         game[stat] = row.get(stat)
-    if not filtered:
-        del game["opp_rank"]
     return game
 
 
@@ -1511,6 +1513,12 @@ def _lines(d: dict[str, Any]) -> list[str]:
             f"Teams matched that he faced: {', '.join(a['teams_matched']) or 'none'}. "
             f"Rankings as of {a['rankings_as_of']}."
         )
+    if d["opp_rank_metric"]:
+        lines.append(
+            f"Opp rank: each game's opponent's whole-season rank in {d['opp_rank_metric']} as of "
+            f"{a['rankings_as_of']}, 1-30 (30 = allows the most), for the charted stat {d['chart_stat']} only"
+            + ("; it is not the filter's rank." if a["filters"] else ".")
+        )
     for key, label in (("minutes", "Minutes"), ("location", "Location"), ("opponent", "Opponent")):
         if key in a:
             lines.append(f"{label} filter: {a[key]['words']}.")
@@ -1581,7 +1589,8 @@ def _lines(d: dict[str, Any]) -> list[str]:
         lines.append("Games, oldest first:")
     for g in games:
         where = "vs" if g["home"] else "@"
-        game = f"{g['date']} {where} {g['opp']}: " + ", ".join(f"{k} {_fmt(g[k])}" for k in stats)
+        rank = f" (opp rank {g['opp_rank']})" if g["opp_rank"] is not None else ""
+        game = f"{g['date']} {where} {g['opp']}{rank}: " + ", ".join(f"{k} {_fmt(g[k])}" for k in stats)
         if g.get("closing_line"):
             game += f", closing line {_line_text(g['closing_line']['value'])} ({g['closing_line']['book']})"
         lines.append(game)
