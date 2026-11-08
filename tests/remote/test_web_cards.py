@@ -13,7 +13,7 @@ from cryptography.fernet import Fernet
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
-from fixture_api import NOW, TODAY, FixtureTransport, load
+from fixture_api import NOW, TODAY, FixtureTransport, full_season, load
 from remote.test_firebase import PROJECT_ID, _jwk, _token, keypair  # noqa: F401
 from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
 from statsplus_mcp.remote.app import build_remote_server
@@ -266,9 +266,9 @@ def is_path(path: str) -> Callable[[httpx.Request], bool]:
 
 
 def is_on_off_comparison(request: httpx.Request) -> bool:
-    """get_on_off's second read, Jokić on the floor, which the tool answers around when it fails."""
+    """get_on_off's second read, the full season, which the tool answers around when it fails."""
 
-    return request.url.path == "/api/on_off" and request.url.params.get_list("on[]") == ["203999"]
+    return request.url.path == "/api/on_off" and full_season(request)
 
 
 @pytest.mark.parametrize(

@@ -7,8 +7,8 @@
 <style>
 /*SHARED_CSS*/
   /* get_on_off as a sortable heat table (crf04/statsplus#229, prototype B): each stat cell is the asked
-     lineup state's per-36 rate, with its change against the comparison state underneath, shaded by the
-     size of that change. The change is display arithmetic; the tool text states both rates. */
+     lineup state's per-36 rate, with its change against his full season underneath (crf04/statsplus#460),
+     shaded by the size of that change. The change is display arithmetic; the tool text states both rates. */
   .sortbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 10px; font-size: 11.5px; color: var(--muted); }
   .sortbar .by { color: var(--faint); }
   .toggle { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; }
@@ -85,7 +85,7 @@
   const view = { col: "minutes", by: "change", dir: -1, data: null };
 
   const rate = (p, k) => (k === "usage" ? p.usage : p.per36 && p.per36[k]);
-  // The comparison's value for the same column, or null when he had no minutes there.
+  // His full-season value for the same column, or null when he had no minutes there.
   const base = (p, k) => (p.compare ? (k === "usage" ? p.compare.usage : p.compare.per36[k]) : null);
   const change = (p, k) => {
     const a = rate(p, k), b = base(p, k);
@@ -151,16 +151,15 @@
     const sub = [d.team_name || d.team, d.season, "per 36 minutes", ours ? "StatsPlus on/off" : "PBPStats on/off"].map(esc).join(" · ");
     // The comparison's state is said whatever the asked state holds (#229 AC3).
     const notes = [];
-    if (!cmp) notes.push(`<p class="warn">No comparison: putting every named player on the floor together would be more than 5 players.</p>`);
-    else if (!cmpOk) notes.push(`<p class="warn">The comparison with ${esc(lineup(cmp.on, cmp.off))} is unavailable, so no change is shown.</p>`);
-    else if (cmp.stale) notes.push(`<p class="warn">The comparison is a stale copy cached at ${esc(cmp.cached_at)}.</p>`);
+    if (!cmpOk) notes.push(`<p class="warn">Comparison unavailable: his full season could not be read, so no change is shown.</p>`);
+    else if (cmp.stale) notes.push(`<p class="warn">The full-season comparison is a stale copy cached at ${esc(cmp.cached_at)}.</p>`);
     const games = (n) => (n === 1 ? "1 game is" : `${n} games are`);
     const missing = d.games_missing || [];
     if (missing.length) notes.push(`<p class="warn">${games(missing.length)} missing from these splits (no StatsPlus play-by-play): ${esc(missing.join("; "))}.</p>`);
     // The comparison carries its own source and missing games only when StatsPlus serves either side.
     // A game both sides miss is stated once.
     const cmpMissing = ((cmp && cmp.games_missing) || []).filter((g) => !missing.includes(g));
-    if (cmpMissing.length) notes.push(`<p class="warn">${games(cmpMissing.length)} missing from the comparison (no StatsPlus play-by-play): ${esc(cmpMissing.join("; "))}.</p>`);
+    if (cmpMissing.length) notes.push(`<p class="warn">${games(cmpMissing.length)} missing from the full-season comparison (no StatsPlus play-by-play): ${esc(cmpMissing.join("; "))}.</p>`);
     if (d.status === "unavailable") {
       root.className = "card";
       root.innerHTML = `<div class="head"><div class="title">${esc(title)}</div><div class="brand">CourtAI</div></div>
@@ -178,20 +177,20 @@
     const order = view.col === "name" ? (view.dir > 0 ? "A to Z" : "Z to A") : view.dir < 0 ? "high to low" : "low to high";
     const head = `<thead><tr>${th("name", "Teammate")}${th("minutes", minsLabel(d))}${COLS.map(([k, l]) => th(k, l)).join("")}</tr></thead>`;
     if (d.stale) notes.push(ours ? `<p class="warn">Stale: this is the copy cached at ${esc(d.cached_at)}.</p>` : `<p class="warn">Stale: PBPStats could not be refreshed, so this is the copy cached at ${esc(d.cached_at)}.</p>`);
-    notes.push(`<p>Per 36 from ${ours ? "StatsPlus" : "PBPStats'"} whole-number minutes. Under ${MIN_MINUTES} minutes is too few to lean on: those rows are folded, and a change resting on under ${MIN_MINUTES} comparison minutes is faded.</p>`);
+    notes.push(`<p>Per 36 from ${ours ? "StatsPlus" : "PBPStats'"} whole-number minutes. Under ${MIN_MINUTES} minutes is too few to lean on: those rows are folded, and a change resting on under ${MIN_MINUTES} full-season minutes is faded.</p>`);
     if (ours) notes.push(`<p>USG% is StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the team's on-floor plays.</p>`);
     const cmpOurs = cmpOk && cmp.source === "statsplus";
-    if (cmpOk && cmp.source && cmpOurs !== ours) notes.push(`<p class="warn">The comparison is from ${cmpOurs ? "StatsPlus" : "PBPStats"} on/off: its minutes are ${cmpOurs ? "StatsPlus" : "PBPStats'"} whole-number minutes and its USG% is ${cmpOurs ? "StatsPlus usage (his FGA + 0.44·FTA + TOV as a share of the team's on-floor plays)" : "PBPStats usage"}, so a USG% change compares two measures.</p>`);
+    if (cmpOk && cmp.source && cmpOurs !== ours) notes.push(`<p class="warn">The full-season comparison is from ${cmpOurs ? "StatsPlus" : "PBPStats"} on/off: its minutes are ${cmpOurs ? "StatsPlus" : "PBPStats'"} whole-number minutes and its USG% is ${cmpOurs ? "StatsPlus usage (his FGA + 0.44·FTA + TOV as a share of the team's on-floor plays)" : "PBPStats usage"}, so a USG% change compares two measures.</p>`);
     notes.push(`<p>Off-floor minutes are not games he missed; bench units often face the other team's bench.</p>`);
     root.className = "card";
     root.innerHTML = `
       <div class="head"><div class="title">${esc(title)}</div><div class="brand">CourtAI</div></div>
-      <div class="sub">${sub}${cmpOk ? ` · change vs ${esc(lineup(cmp.on, cmp.off))}` : ""}</div>
+      <div class="sub">${sub}${cmpOk ? " · change vs his full season" : ""}</div>
       ${d.players.length ? `
       <div class="sortbar"><span>Sort stat columns by</span><span class="toggle"><button data-by="change" class="${view.by === "change" ? "sel" : ""}">Change</button><button data-by="rate" class="${view.by === "rate" ? "sel" : ""}">Per 36</button></span><span class="by">${esc(by)}, ${order}</span></div>
       <table class="tbl">${head}<tbody>${big.map((p) => row(p, cmpOk, short)).join("")}</tbody></table>
       ${small.length ? `<details class="more"><summary>${small.length} more with under ${MIN_MINUTES} min</summary><table class="tbl">${head}<tbody class="low">${small.map((p) => row(p, cmpOk, short)).join("")}</tbody></table></details>` : ""}
-      <div class="key">Tap a column to sort; tap again to flip. Big number = per 36 in this lineup${cmpOk ? "; small = change vs the comparison. Shading scales with the change" : ""}.</div>`
+      <div class="key">Tap a column to sort; tap again to flip. Big number = per 36 in this lineup${cmpOk ? "; small = change vs his full season. Shading scales with the change" : ""}.</div>`
       : `<p class="sub">No teammate has minutes in this lineup state.</p>`}
       <div class="notes rule">${notes.join("")}</div>
       ${window.sp.asOf(d)}`;

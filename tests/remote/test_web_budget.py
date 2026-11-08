@@ -31,7 +31,7 @@ from statsplus_mcp.remote.grants import InMemoryGrantStore
 from statsplus_mcp.remote.issued_tokens import InMemoryIssuedTokenStore
 from statsplus_mcp.remote.settings import RemoteSettings
 from statsplus_mcp.tools import on_off
-from test_on_off_slot import HANG, OFF, ON, UNAVAILABLE, Splits, VirtualTimeLoop
+from test_on_off_slot import HANG, OFF, SEASON, UNAVAILABLE, Splits, VirtualTimeLoop
 from test_reports import CALLS
 
 pytestmark = pytest.mark.anyio
@@ -50,7 +50,7 @@ async def tool_clock(monkeypatch):
 
 
 def slow_reread(seconds: float) -> Splits:
-    return Splits([OFF], [UNAVAILABLE, (seconds, ON)])
+    return Splits([OFF], [UNAVAILABLE, (seconds, SEASON)])
 
 
 def comparison(body: dict) -> str:
@@ -81,7 +81,7 @@ async def test_a_web_preview_waits_past_twenty_seconds_for_a_slow_reread_and_dra
     body, seconds = await preview(keypair, transport)
 
     assert comparison(body) == "whole"
-    assert [(side, at) for side, at in transport.reads] == [("off", 0.0), ("on", 0.0), ("on", 2.0)]
+    assert [(side, at) for side, at in transport.reads] == [("off", 0.0), ("season", 0.0), ("season", 2.0)]
     assert seconds == pytest.approx(27.0, abs=0.5)
 
 
@@ -136,8 +136,8 @@ async def test_an_assistants_tool_call_still_gives_up_on_the_slow_reread_at_twen
         seconds = loop.time() - start
 
     assert not result.is_error
-    assert transport.reads == [("off", 0.0), ("on", 0.0), ("on", 2.0)]
-    assert "compared with Nikola Jokić on the floor (status unavailable)" in result.content[0].text
+    assert transport.reads == [("off", 0.0), ("season", 0.0), ("season", 2.0)]
+    assert "compared with each player's full season (status unavailable)" in result.content[0].text
     assert seconds == pytest.approx(20.0, abs=0.5)
 
 

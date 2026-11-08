@@ -10,7 +10,7 @@ import pytest
 from mcp import Client
 
 from conftest import APPS
-from fixture_api import NOW, FixtureTransport, load, make_api
+from fixture_api import NOW, FixtureTransport, full_season, load, make_api
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.ops.limits import LimitDecision, LimiterSettings, RateLimiter
@@ -337,10 +337,10 @@ async def test_card_meta_is_posted_with_its_call(transport):
 
 
 def on_off_unavailable(*, comparison_only: bool) -> dict:
-    """PBPStats unreachable with no cached copy, for the comparison state only or for every split."""
+    """PBPStats unreachable with no cached copy, for the full-season comparison only or for every split."""
 
     def respond(request: httpx.Request) -> httpx.Response | None:
-        if comparison_only and not request.url.params.get_list("on[]"):
+        if comparison_only and not full_season(request):
             return None
         split = load("on-off-den-jokic-off.json") | {
             "status": "unavailable",

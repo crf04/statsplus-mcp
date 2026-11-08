@@ -1,0 +1,93 @@
+{
+  "status": "ok",
+  "source": "pbpstats",
+  "team": "DEN",
+  "season": "2025-26",
+  "on": [],
+  "off": [],
+  "cached_at": "2026-04-10T18:10:00+00:00",
+  "stale": false,
+  "players": [
+    {
+      "player_id": 203999,
+      "name": "Nikola Jokić",
+      "minutes": 2210,
+      "possessions": 4450,
+      "usage": 30.11,
+      "totals": {
+        "pts": 1611,
+        "reb": 768,
+        "ast": 590,
+        "fg3m": 120,
+        "fga": 1150,
+        "fg3a": 205,
+        "tov": 160,
+        "fta": 330
+      },
+      "per36": {
+        "pts": 26.24,
+        "reb": 12.51,
+        "ast": 9.61,
+        "fg3m": 1.95,
+        "fga": 18.73,
+        "fg3a": 3.34,
+        "tov": 2.61,
+        "fta": 5.38
+      }
+    },
+    {
+      "player_id": 1627750,
+      "name": "Jamal Murray",
+      "minutes": 2648,
+      "possessions": 5276,
+      "usage": 26.7,
+      "totals": {
+        "pts": 1680,
+        "reb": 301,
+        "ast": 524,
+        "fg3m": 215,
+        "fga": 1283,
+        "fg3a": 563,
+        "tov": 193,
+        "fta": 350
+      },
+      "per36": {
+        "pts": 22.84,
+        "reb": 4.09,
+        "ast": 7.13,
+        "fg3m": 2.92,
+        "fga": 17.44,
+        "fg3a": 7.65,
+        "tov": 2.62,
+        "fta": 4.76
+      }
+    },
+    {
+      "player_id": 203932,
+      "name": "Aaron Gordon",
+      "minutes": 1743,
+      "possessions": 3490,
+      "usage": 17.3,
+      "totals": {
+        "pts": 860,
+        "reb": 365,
+        "ast": 185,
+        "fg3m": 80,
+        "fga": 620,
+        "fg3a": 206,
+        "tov": 90,
+        "fta": 170
+      },
+      "per36": {
+        "pts": 17.76,
+        "reb": 7.54,
+        "ast": 3.82,
+        "fg3m": 1.66,
+        "fga": 12.81,
+        "fg3a": 4.25,
+        "tov": 1.86,
+        "fta": 3.51
+      }
+    }
+  ]
+}

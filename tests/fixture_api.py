@@ -538,22 +538,29 @@ def _injury_scenarios(request: httpx.Request) -> httpx.Response:
 
 
 def _on_off(request: httpx.Request) -> httpx.Response:
-    """`GET /api/on_off`: Denver's Jokić-off splits for exactly `off[]=203999` and no `on[]`, and its
-    Jokić-on comparison for exactly `on[]=203999` and no `off[]`; any other lineup state has no player
-    with minutes. A lineup with no id on either side is a 400."""
+    """`GET /api/on_off`: Denver's Jokić-off splits for exactly `off[]=203999` and no `on[]`, its Jokić-on
+    splits for exactly `on[]=203999` and no `off[]`, and its full season for a request with no player on
+    either side (crf04/statsplus#460); any other lineup has no player with minutes."""
 
     params = request.url.params
     on, off = params.get_list("on[]"), params.get_list("off[]")
-    if not on and not off:
-        message = "Give at least one player in on[] or off[]."
-        return httpx.Response(400, json={"error": {"code": "invalid_input", "message": message}})
-    jokic_on = (on, off) == (["203999"], [])
-    body = load("on-off-den-jokic-on.json" if jokic_on else "on-off-den-jokic-off.json")
+    lineup = (on, off)
+    if full_season(request):
+        body = load("on-off-den-season.json")
+    else:
+        body = load("on-off-den-jokic-on.json" if lineup == (["203999"], []) else "on-off-den-jokic-off.json")
+        if lineup not in ((["203999"], []), ([], ["203999"])):
+            body["players"] = []
     body["season"] = params["season"]
     body["on"], body["off"] = [int(i) for i in on], [int(i) for i in off]
-    if not jokic_on and (on, off) != ([], ["203999"]):
-        body["players"] = []
     return httpx.Response(200, json=body)
+
+
+def full_season(request: httpx.Request) -> bool:
+    """Whether an `/api/on_off` request is get_on_off's comparison read: the full season, no players."""
+
+    params = request.url.params
+    return not params.get_list("on[]") and not params.get_list("off[]")
 
 
 def _not_found(message: str, reason: str | None = None) -> httpx.Response:

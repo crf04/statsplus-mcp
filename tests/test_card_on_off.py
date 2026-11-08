@@ -13,8 +13,6 @@ from test_injuries_on_off import (
     DET_HOU,
     JOKIC,
     LAL_DEN,
-    OTHER,
-    asked_and_compare,
     on_off_with,
     ours,
     ours_missing,
@@ -42,13 +40,11 @@ async def test_each_cell_is_the_asked_rate_over_its_change_shaded_by_size(call):
     html = render(result.structured_content)
 
     assert '<div class="title">With Nikola Jokić off the floor</div>' in html
+    assert "Denver Nuggets · 2025-26 · per 36 minutes · PBPStats on/off · change vs his full season" in html
+    assert "Big number = per 36 in this lineup; small = change vs his full season." in html
+    # Murray PTS: 25.76 with Jokić off, 22.84 over his full season: +2.92, shaded by 2.92 / 22.84 of the 0.6 cap.
     assert (
-        "Denver Nuggets · 2025-26 · per 36 minutes · PBPStats on/off · change vs Nikola Jokić on the floor"
-        in html
-    )
-    # Murray PTS: 25.76 with Jokić off, 21.22 with him on: +4.54, shaded by 4.54 / 21.22 of the 0.6 cap.
-    assert (
-        '<td class="c" style="background:rgba(var(--up-rgb), 0.100)"><b>25.8</b><i class="up">+4.5</i></td>'
+        '<td class="c" style="background:rgba(var(--up-rgb), 0.060)"><b>25.8</b><i class="up">+2.9</i></td>'
         in html
     )
     # The stat columns: 3PA replaced 3PM, and TOV and FTA were added (crf04/statsplus#229 follow-up).
@@ -63,19 +59,19 @@ async def test_each_cell_is_the_asked_rate_over_its_change_shaded_by_size(call):
         "TOV",
         "FTA",
     ]
-    # Murray TOV: 3.35 against 2.22, +1.13 over the 2.22 comparison, shaded green (more is favourable for TOV).
+    # Murray TOV: 3.35 against 2.62, +0.73 over his full season, shaded green (more is favourable for TOV).
     assert (
-        '<td class="c" style="background:rgba(var(--up-rgb), 0.238)"><b>3.4</b><i class="up">+1.1</i></td>'
+        '<td class="c" style="background:rgba(var(--up-rgb), 0.130)"><b>3.4</b><i class="up">+0.7</i></td>'
         in html
     )
-    # Murray 3PA: 6.74 against 8.16, fewer attempts with Jokić off.
+    # Murray 3PA: 6.74 against 7.65, fewer attempts with Jokić off.
     assert (
-        '<td class="c" style="background:rgba(var(--down-rgb), 0.081)"><b>6.7</b><i class="down">−1.4</i></td>'
+        '<td class="c" style="background:rgba(var(--down-rgb), 0.056)"><b>6.7</b><i class="down">−0.9</i></td>'
         in html
     )
-    # Usage is a column like the rates: 18.4 against 17.02.
+    # Usage is a column like the rates: Gordon's 18.4 against 17.3.
     assert (
-        '<td class="c" style="background:rgba(var(--up-rgb), 0.038)"><b>18.4</b><i class="up">+1.4</i></td>'
+        '<td class="c" style="background:rgba(var(--up-rgb), 0.030)"><b>18.4</b><i class="up">+1.1</i></td>'
         in html
     )
     assert "totals" not in html
@@ -87,7 +83,7 @@ async def test_headers_sort_by_change_or_by_rate_and_a_second_tap_flips(call):
 
     assert names(render(data)) == ["Jamal Murray", "Aaron Gordon"]  # default: most minutes first
     assert "minutes off, high to low" in render(data)
-    # 3PA by change: Gordon +1.79 beats Murray -1.42; by rate Murray's 6.74 beats Gordon's 5.68.
+    # 3PA by change: Gordon +1.43 beats Murray -0.91; by rate Murray's 6.74 beats Gordon's 5.68.
     assert names(render(data, 'sortBy("3PA")')) == ["Aaron Gordon", "Jamal Murray"]
     assert "change in 3PA, high to low" in render(data, 'sortBy("3PA")')
     assert names(render(data, 'sortBy("3PA")', 'rankBy("rate")')) == ["Jamal Murray", "Aaron Gordon"]
@@ -101,32 +97,14 @@ async def test_thin_rows_fold_away_and_thin_comparisons_fade(call):
     result = await call("get_on_off", JOKIC_OFF)
     data = deepcopy(result.structured_content)
     data["players"][1]["minutes"] = 120  # Gordon: under 150 minutes in the asked state
-    data["players"][0]["compare"]["minutes"] = 90  # Murray: under 150 minutes in the comparison
+    data["players"][0]["compare"]["minutes"] = 90  # Murray: under 150 minutes in his full season
 
     html = render(data)
 
     table, fold = html.split('<details class="more">')
     assert names(table) == ["Jamal Murray"] and names(fold) == ["Aaron Gordon"]
     assert "<summary>1 more with under 150 min</summary>" in fold
-    assert '<i class="up thin">+4.5</i>' in table
-
-
-async def test_without_a_comparison_the_rates_stand_alone_and_the_card_says_why(call):
-    result = await call("get_on_off", JOKIC_OFF)
-    data = deepcopy(result.structured_content)
-    data["compare"] = None
-    for p in data["players"]:
-        p["compare"] = None
-
-    html = render(data)
-
-    # No comparison at all: the rates stand alone, with no change line under any of them.
-    assert '<td class="c"><b>25.8</b></td>' in html
-    assert "<i" not in html.split("<tbody>")[1].split("</tbody>")[0]
-    assert "would be more than 5 players" in html
-    assert "change vs" not in html
-    # Sorting by change has nothing to sort by, so the order stays as it was.
-    assert names(render(data, 'sortBy("PTS")')) == ["Jamal Murray", "Aaron Gordon"]
+    assert '<i class="up thin">+2.9</i>' in table
 
 
 async def test_one_teammate_without_comparison_minutes_shows_a_dash(call):
@@ -137,7 +115,7 @@ async def test_one_teammate_without_comparison_minutes_shows_a_dash(call):
     html = render(data)
 
     assert '<td class="c"><b>21.3</b><i class="">—</i></td>' in html
-    assert '<i class="up">+4.5</i>' in html
+    assert '<i class="up">+2.9</i>' in html
 
 
 async def test_an_unavailable_split_shows_no_table_but_still_states_its_comparison(call):
@@ -150,7 +128,10 @@ async def test_an_unavailable_split_shows_no_table_but_still_states_its_comparis
 
     assert "<table" not in html
     assert "On/off splits are unavailable right now" in html
-    assert '<p class="warn">The comparison is a stale copy cached at 2026-04-08T18:00:00+00:00.</p>' in html
+    assert (
+        '<p class="warn">The full-season comparison is a stale copy cached at 2026-04-08T18:00:00+00:00.</p>'
+        in html
+    )
 
 
 async def test_an_unavailable_comparison_is_said_and_shows_no_change(call):
@@ -163,10 +144,15 @@ async def test_an_unavailable_comparison_is_said_and_shows_no_change(call):
     html = render(data)
 
     assert (
-        '<p class="warn">The comparison with Nikola Jokić on the floor is unavailable, so no change is shown.</p>'
+        '<p class="warn">Comparison unavailable: his full season could not be read, so no change is shown.</p>'
         in html
     )
+    # The rates stand alone, with no change line under any of them, and no sub-line names a comparison.
     assert '<td class="c"><b>25.8</b></td>' in html
+    assert "<i" not in html.split("<tbody>")[1].split("</tbody>")[0]
+    assert "change vs" not in html
+    # Sorting by change has nothing to sort by, so the order stays as it was.
+    assert names(render(data, 'sortBy("PTS")')) == ["Jamal Murray", "Aaron Gordon"]
 
 
 async def test_a_change_that_rounds_to_zero_reads_plus_minus_zero_and_is_unshaded(call):
@@ -212,7 +198,7 @@ async def test_a_tiny_turnover_rate_cannot_paint_a_large_change(call):
 
 PBPSTATS_PER36 = (
     "<p>Per 36 from PBPStats' whole-number minutes. Under 150 minutes is too few to lean on: those rows are "
-    "folded, and a change resting on under 150 comparison minutes is faded.</p>"
+    "folded, and a change resting on under 150 full-season minutes is faded.</p>"
 )
 
 
@@ -230,10 +216,10 @@ async def test_a_statsplus_card_names_its_source_minutes_and_usage(call, side):
 
     html = render(result.structured_content)
 
-    assert f"Denver Nuggets · 2025-26 · per 36 minutes · StatsPlus on/off · change vs {OTHER[side]}" in html
+    assert "Denver Nuggets · 2025-26 · per 36 minutes · StatsPlus on/off · change vs his full season" in html
     assert (
         "<p>Per 36 from StatsPlus whole-number minutes. Under 150 minutes is too few to lean on: those rows are "
-        "folded, and a change resting on under 150 comparison minutes is faded.</p>" in html
+        "folded, and a change resting on under 150 full-season minutes is faded.</p>" in html
     )
     assert (
         "<p>USG% is StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the team's on-floor plays.</p>"
@@ -280,7 +266,7 @@ async def test_an_unavailable_statsplus_card_blames_no_pbpstats_outage(call, sid
         ours(body)
         body.update(status="unavailable", cached_at=None, players=[])
 
-    result = await call("get_on_off", JOKIC[side], via=asked_and_compare(side, unavailable, ours))
+    result = await call("get_on_off", JOKIC[side], via=on_off_with(unavailable, compare=ours))
 
     html = render(result.structured_content)
 
@@ -290,7 +276,7 @@ async def test_an_unavailable_statsplus_card_blames_no_pbpstats_outage(call, sid
 
 PER36 = (
     "<p>Per 36 from {} whole-number minutes. Under 150 minutes is too few to lean on: those rows are "
-    "folded, and a change resting on under 150 comparison minutes is faded.</p>"
+    "folded, and a change resting on under 150 full-season minutes is faded.</p>"
 )
 BENCH = "<p>Off-floor minutes are not games he missed; bench units often face the other team's bench.</p>"
 USG = "<p>USG% is StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the team's on-floor plays.</p>"
@@ -328,14 +314,14 @@ def notes(html: str) -> str:
         (
             None,
             stale,
-            '<p class="warn">The comparison is a stale copy cached at 2026-04-09T18:00:00+00:00.</p>'
+            '<p class="warn">The full-season comparison is a stale copy cached at 2026-04-09T18:00:00+00:00.</p>'
             + PER36.format("PBPStats'")
             + BENCH,
         ),
         (
             None,
             unavailable,
-            '<p class="warn">The comparison with {other} is unavailable, so no change is shown.</p>'
+            '<p class="warn">Comparison unavailable: his full season could not be read, so no change is shown.</p>'
             + PER36.format("PBPStats'")
             + BENCH,
         ),
@@ -343,9 +329,9 @@ def notes(html: str) -> str:
     ids=["normal", "stale", "unavailable", "stale comparison", "unavailable comparison"],
 )
 async def test_a_pbpstats_card_keeps_every_warning_word_for_word(call, side, asked, compare, expected):
-    result = await call("get_on_off", JOKIC[side], via=asked_and_compare(side, asked, compare))
+    result = await call("get_on_off", JOKIC[side], via=on_off_with(asked, compare=compare))
 
-    assert notes(render(result.structured_content)) == expected.replace("{other}", OTHER[side])
+    assert notes(render(result.structured_content)) == expected
 
 
 @pytest.mark.parametrize("side", ["off", "on"])
@@ -357,7 +343,7 @@ async def test_a_stale_statsplus_card_blames_no_pbpstats(call, side):
     result = await call("get_on_off", JOKIC[side], via=on_off_with(ours_stale, compare=ours_stale))
 
     assert notes(render(result.structured_content)) == (
-        '<p class="warn">The comparison is a stale copy cached at 2026-04-09T18:00:00+00:00.</p>'
+        '<p class="warn">The full-season comparison is a stale copy cached at 2026-04-09T18:00:00+00:00.</p>'
         '<p class="warn">Stale: this is the copy cached at 2026-04-09T18:00:00+00:00.</p>'
         + PER36.format("StatsPlus")
         + USG
@@ -368,22 +354,22 @@ async def test_a_stale_statsplus_card_blames_no_pbpstats(call, side):
 @pytest.mark.parametrize("side", ["off", "on"])
 async def test_a_card_whose_sides_come_from_different_sources_says_so(call, side):
     pbpstats_asked = await call(
-        "get_on_off", JOKIC[side], via=asked_and_compare(side, None, ours_missing(DET_HOU))
+        "get_on_off", JOKIC[side], via=on_off_with(None, compare=ours_missing(DET_HOU))
     )
     assert notes(render(pbpstats_asked.structured_content)) == (
-        '<p class="warn">1 game is missing from the comparison (no StatsPlus play-by-play): DET @ HOU, '
+        '<p class="warn">1 game is missing from the full-season comparison (no StatsPlus play-by-play): DET @ HOU, '
         "2025-11-08.</p>"
         + PER36.format("PBPStats'")
-        + '<p class="warn">The comparison is from StatsPlus on/off: its minutes are StatsPlus whole-number '
+        + '<p class="warn">The full-season comparison is from StatsPlus on/off: its minutes are StatsPlus whole-number '
         "minutes and its USG% is StatsPlus usage (his FGA + 0.44·FTA + TOV as a share of the team's on-floor "
         "plays), so a USG% change compares two measures.</p>" + BENCH
     )
 
-    statsplus_asked = await call("get_on_off", JOKIC[side], via=asked_and_compare(side, ours, None))
+    statsplus_asked = await call("get_on_off", JOKIC[side], via=on_off_with(ours))
     assert notes(render(statsplus_asked.structured_content)) == (
         PER36.format("StatsPlus")
         + USG
-        + '<p class="warn">The comparison is from PBPStats on/off: its minutes are PBPStats\' whole-number '
+        + '<p class="warn">The full-season comparison is from PBPStats on/off: its minutes are PBPStats\' whole-number '
         "minutes and its USG% is PBPStats usage, so a USG% change compares two measures.</p>" + BENCH
     )
 
@@ -409,7 +395,7 @@ async def test_a_missing_game_both_card_sides_share_is_listed_once(call, asked, 
     result = await call("get_on_off", JOKIC["off"], via=via)
 
     stated = re.findall(
-        r"missing from the comparison \(no StatsPlus play-by-play\): ([^<]*)\.</p>",
+        r"missing from the full-season comparison \(no StatsPlus play-by-play\): ([^<]*)\.</p>",
         render(result.structured_content),
     )
     assert stated == ([expected] if expected else [])
@@ -428,7 +414,7 @@ def ours_unavailable(body):
         (
             ours,
             unavailable,
-            '<p class="warn">The comparison with {other} is unavailable, so no change is shown.</p>'
+            '<p class="warn">Comparison unavailable: his full season could not be read, so no change is shown.</p>'
             + PER36.format("StatsPlus")
             + USG
             + BENCH,
@@ -436,7 +422,7 @@ def ours_unavailable(body):
         (
             None,
             ours_unavailable,
-            '<p class="warn">The comparison with {other} is unavailable, so no change is shown.</p>'
+            '<p class="warn">Comparison unavailable: his full season could not be read, so no change is shown.</p>'
             + PER36.format("PBPStats'")
             + BENCH,
         ),
@@ -446,8 +432,8 @@ def ours_unavailable(body):
 async def test_an_unavailable_card_comparison_from_the_other_source_mixes_no_measures(
     call, side, asked, compare, expected
 ):
-    result = await call("get_on_off", JOKIC[side], via=asked_and_compare(side, asked, compare))
+    result = await call("get_on_off", JOKIC[side], via=on_off_with(asked, compare=compare))
 
     html = notes(render(result.structured_content))
-    assert html == expected.replace("{other}", OTHER[side])
+    assert html == expected
     assert "compares two measures" not in html
