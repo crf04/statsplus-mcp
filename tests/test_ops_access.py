@@ -16,7 +16,7 @@ from mcp.server.auth.middleware.auth_context import auth_context_var
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.provider import AccessToken
 
-from fixture_api import NOW, TODAY, FixtureTransport, load
+from fixture_api import NOW, TODAY, FixtureTransport, full_season, load
 from statsplus_mcp.api import Settings, StatsPlusAPI
 from statsplus_mcp.ops.access import DEFAULT_ACCESS_TTL_SECONDS, AccessMemo, waitlisted
 from statsplus_mcp.ops.cache import DEFAULT_TODAY_TTL_SECONDS, PAST_TTL_SECONDS, SharedCache
@@ -315,7 +315,7 @@ async def test_a_waitlist_a_tool_answers_around_still_ends_the_accounts_admissio
     must still stop the cache serving the account."""
 
     def comparison(request: httpx.Request) -> httpx.Response | None:
-        if request.url.params.get_list("on[]") == ["203999"]:
+        if full_season(request):
             WAITLISTED.add("user-d")
         return gate(request)
 

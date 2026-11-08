@@ -9,11 +9,11 @@ Each answer names the source it carries (crf04/statsplus#410): `statsplus`, Stat
 for 2025-26 onward once a season is backfilled, never stale, and listing any `games_missing`; or
 `pbpstats`, whose words are kept as they were.
 
-Each call also reads the opposite lineup state to compare with (crf04/statsplus#229): the asked `off`
-players on the floor instead, or, with only `on` players, those players off it. Each teammate carries his
-comparison minutes, usage and per-36 rates, matched by id here; the card shows the change between them
-(display arithmetic), the server never computes it. Raw totals are not passed on: a total only restates
-minutes x rate.
+Each call also reads the team's full season to compare with (crf04/statsplus#229, crf04/statsplus#460):
+`/on_off` with no players, every minute each teammate played for the team that season, whatever the
+lineup, the asked lineup's own minutes included. Each teammate carries his full-season minutes, usage and
+per-36 rates, matched by id here; the card shows the change between them (display arithmetic), the server
+never computes it. Raw totals are not passed on: a total only restates minutes x rate.
 
 The backend spaces its PBPStats calls one slot apart and refuses a read that finds the slot taken, with the
 same `unavailable` answer an outage gets. Two uncached reads sent together therefore lose one side, so a
@@ -47,14 +47,16 @@ MAX_OFF = 15
 # The backend's on_off_min_interval_seconds default (ON_OFF_MIN_INTERVAL_SECONDS, statsplus-backend
 # app/config/settings.py): how long one PBPStats call holds the slot. The answer does not carry it.
 SLOT_SECONDS = 2.0
+# What every teammate is compared with (crf04/statsplus#460): his whole season with the team.
+FULL_SEASON = "each player's full season"
 DESCRIPTION = (
     "Use for how teammates produce while players are on or off the floor, e.g. 'how does Harris score when "
     "Cade sits?'. A team's on/off-floor splits for one season (StatsPlus play-by-play or PBPStats; the result names its source): every teammate with minutes "
     "while all `on` players were on the floor together and all `off` players were off it (at least one player "
     f"in total; `on` takes at most {MAX_ON} names, `off` at most {MAX_OFF}, all from `team`), each compared with "
-    "the opposite lineup state: the `off` players on the floor instead (or, with only `on` players, those "
-    "players off it). Each teammate comes with his minutes, possessions, usage and per-36 rates (PTS, REB, "
-    "AST, 3PM, FGA, 3PA, TOV, FTA) in the asked state, and his minutes, usage and per-36 rates in the comparison, so you can "
+    "his full season: every minute he played for `team` that season, whatever the lineup (the asked minutes "
+    "included). Each teammate comes with his minutes, possessions, usage and per-36 rates (PTS, REB, "
+    "AST, 3PM, FGA, 3PA, TOV, FTA) in the asked state, and his full-season minutes, usage and per-36 rates, so you can "
     "apply your own sample thresholds; the result says when a split is stale (a cached copy served after a "
     "failed refresh) or unavailable. Off-floor minutes are not the same sample as the games a player missed "
     "(use query_game_logs `without` for those). `season` is 'YYYY-YY'; omit it for the default season. "
@@ -63,8 +65,8 @@ DESCRIPTION = (
 )
 READING = (
     "Reading: state the lineup (team, season, who was on or off the floor), then the asked teammate's rate "
-    "for the asked market per 36 with his minutes in that state, beside his rate and minutes in the comparison "
-    "state; the other teammates are reference. Say it when either split is stale or unavailable. Report what "
+    "for the asked market per 36 with his minutes in that state, beside his full-season rate and minutes; "
+    "the other teammates are reference. Say it when either split is stale or unavailable. Report what "
     "happened in those minutes, never what will happen. End by offering one next step. Under 120 words, no "
     "extra sections."
 )
@@ -136,32 +138,28 @@ async def run(
                 shown[side].append(found.player.name)
     if set(ids["on"]) & set(ids["off"]):
         return _error("A player cannot be both on and off the floor.")
-    lineup, names = _flipped(ids), _flipped(shown)  # None together: too many on the floor
 
     def read_asked() -> Awaitable[dict[str, Any]]:
         return api.on_off(tricode, roster_season, ids["on"], ids["off"])
 
     def read_comparison() -> Awaitable[dict[str, Any]]:
-        return api.on_off(tricode, roster_season, lineup["on"], lineup["off"])
+        # No players: the team's full season (crf04/statsplus#460).
+        return api.on_off(tricode, roster_season)
 
     body, other = await _read_both(
-        (read_asked(), _compare(read_comparison) if lineup else _no_comparison()),
+        (read_asked(), _compare(read_comparison)),
         (read_asked, read_comparison),
         now() + api.settings.timeout_seconds,
         now,
         sleep,
     )
-    compare = {"names": names, "body": other}
-    return read_from(body, _output(body, tricode, roster_season, shown, compare))
-
-
-async def _no_comparison() -> None:
-    return None
+    return read_from(body, _output(body, tricode, roster_season, shown, other))
 
 
 async def _compare(read: Callable[[], Awaitable[dict[str, Any]]]) -> dict[str, Any] | None:
-    """The comparison state's response: never a tool failure (crf04/statsplus#229 AC3), so any backend
-    error, an account refusal included, leaves the asked state's answer standing as None."""
+    """The full-season response: never a tool failure (crf04/statsplus#229 AC3), so any backend error, an
+    account refusal or a backend that still refuses the empty request included, leaves the asked state's
+    answer standing as None."""
 
     try:
         return await read()
@@ -237,16 +235,6 @@ async def _read_again(
         return body
 
 
-def _flipped(ids: dict[str, list[Any]]) -> dict[str, list[Any]] | None:
-    """The comparison lineup: the `off` players on the floor with the `on` ones, or, with no `off`
-    players, the `on` players off it. None when that would put more than MAX_ON players on."""
-
-    if ids["off"]:
-        on = [*ids["on"], *ids["off"]]
-        return {"on": on, "off": []} if len(on) <= MAX_ON else None
-    return {"on": [], "off": list(ids["on"])}
-
-
 def _not_on_roster(name: str, tricode: str, season: str, roster: list[str]) -> ToolOutput:
     limit = (
         f"Couldn't resolve {name} to a player on {tricode}'s {season} roster (players appear once they've "
@@ -316,17 +304,14 @@ def _output(
     tricode: str,
     season: str,
     shown: dict[str, list[str]],
-    compare: dict[str, Any],
+    other: dict[str, Any] | None,
 ) -> ToolOutput:
     status = body.get("status") or "ok"
     stale = bool(body.get("stale"))
-    other = compare["body"]
     by_id = {p.get("player_id"): p for p in (other or {}).get("players") or []}
     players = [_player(p, by_id.get(p.get("player_id"))) for p in body.get("players") or []]
     ours = _ours(body)
     games_missing = _missing(body)
-    names = compare["names"]
-    words = _lineup(names["on"], names["off"]) if names is not None else ""
     # Across a coverage transition the two reads can come from different sources (crf04/statsplus#410), so
     # minutes and usage are then qualified per side; a PBPStats pair keeps its words and fields.
     sourced = other is not None and (ours or _ours(other))
@@ -340,10 +325,10 @@ def _output(
         limits = [
             f"Per-36 rates are the backend's totals * 36 / minutes from {_minutes_word(ours)} whole-number "
             f"minutes in the asked state and {_minutes_word(_ours(other))} whole-number minutes in the "
-            f"comparison with {words}; no minimum-minutes threshold is applied, so state each rate with its "
+            f"comparison with {FULL_SEASON}; no minimum-minutes threshold is applied, so state each rate with its "
             "minutes.",
             f"Usage is {_usage_word(ours)} usage in the asked state and {_usage_word(_ours(other))} usage in "
-            f"the comparison with {words} (StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the "
+            f"the comparison with {FULL_SEASON} (StatsPlus usage: his FGA + 0.44·FTA + TOV as a share of the "
             "team's on-floor plays); they are different measures, so give each side's usage with its source.",
         ]
     else:
@@ -380,39 +365,31 @@ def _output(
             )
         if not players:
             limits.append("No teammate has minutes in this lineup state.")
-    against: dict[str, Any] | None = None
-    if names is not None:
-        against = {"on": names["on"], "off": names["off"]}
-        if other is not None:
-            against.update(
-                status=other.get("status") or "ok",
-                cached_at=other.get("cached_at"),
-                stale=bool(other.get("stale")),
-            )
-            if sourced:
-                against["source"] = other.get("source")
-                if cmp_missing := _missing(other):
-                    against["games_missing"] = cmp_missing
-        else:
-            against["status"] = "unavailable"
-        if against["status"] == "unavailable":
-            limits.append(
-                f"The comparison with {words} is unavailable; give the asked state's numbers alone."
-            )
-        elif against.get("stale"):
-            limits.append(
-                f"Stale: the comparison with {words} is the copy cached at {against['cached_at']}; state that "
-                "date next to its numbers."
-            )
-        # The same team-season usually misses the same games on both sides; a game both miss is stated once.
-        if alone := [g for g in against.get("games_missing") or [] if g not in games_missing]:
-            limits.append(
-                f"{_games(alone)} missing from the comparison with {words} (no StatsPlus "
-                f"play-by-play): {'; '.join(alone)}. Say so next to its numbers."
-            )
-    else:
+    against: dict[str, Any] = {"status": "unavailable"}
+    if other is not None:
+        against = {
+            "status": other.get("status") or "ok",
+            "cached_at": other.get("cached_at"),
+            "stale": bool(other.get("stale")),
+        }
+        if sourced:
+            against["source"] = other.get("source")
+            if cmp_missing := _missing(other):
+                against["games_missing"] = cmp_missing
+    if against["status"] == "unavailable":
         limits.append(
-            f"No comparison: putting every named player on the floor together would be more than {MAX_ON} players."
+            f"The comparison with {FULL_SEASON} is unavailable; give the asked state's numbers alone."
+        )
+    elif against.get("stale"):
+        limits.append(
+            f"Stale: the comparison with {FULL_SEASON} is the copy cached at {against['cached_at']}; state that "
+            "date next to its numbers."
+        )
+    # The same team-season usually misses the same games on both sides; a game both miss is stated once.
+    if alone := [g for g in against.get("games_missing") or [] if g not in games_missing]:
+        limits.append(
+            f"{_games(alone)} missing from the comparison with {FULL_SEASON} (no StatsPlus "
+            f"play-by-play): {'; '.join(alone)}. Say so next to its numbers."
         )
     data: dict[str, Any] = {
         "team": tricode,
@@ -433,7 +410,7 @@ def _output(
     unavailable: Literal["part", "all"] | None = None
     if status == "unavailable":
         unavailable = "all"
-    elif against is not None and against["status"] == "unavailable":
+    elif against["status"] == "unavailable":
         unavailable = "part"
     return ToolOutput(data, _lines(data), reading=READING, card=True, unavailable=unavailable)
 
@@ -462,13 +439,11 @@ def _lines(d: dict[str, Any]) -> list[str]:
     return lines + limit_lines(d["limits"])
 
 
-def _against(c: dict[str, Any] | None) -> str:
-    if c is None:
-        return ""
+def _against(c: dict[str, Any]) -> str:
     source = f", source {c['source']}" if c.get("source") else ""
     cached = f", cached {c['cached_at']}" if c.get("cached_at") else ""
     stale = ", stale" if c.get("stale") else ""
-    return f", compared with {_lineup(c['on'], c['off'])} (status {c['status']}{source}{cached}{stale})"
+    return f", compared with {FULL_SEASON} (status {c['status']}{source}{cached}{stale})"
 
 
 def _count(players: list[dict[str, Any]]) -> str:
@@ -487,15 +462,14 @@ def _usage(value: Any) -> str:
     return "" if value is None else f", usage {_num(value)}%"
 
 
-def _player_line(p: dict[str, Any], against: dict[str, Any] | None) -> str:
+def _player_line(p: dict[str, Any], against: dict[str, Any]) -> str:
     line = (
         f"{p['name']}: minutes {p['minutes']}, possessions {p['possessions']}{_usage(p['usage'])}; "
         f"per 36 {_per36(p['per36'])}"
     )
-    if against is None or against["status"] != "ok":
+    if against["status"] != "ok":
         return f"{line}."
-    words = _lineup(against["on"], against["off"])
     c = p["compare"]
     if c is None:
-        return f"{line} | with {words}: no minutes."
-    return f"{line} | with {words}: minutes {c['minutes']}{_usage(c['usage'])}; per 36 {_per36(c['per36'])}."
+        return f"{line} | full season: no minutes."
+    return f"{line} | full season: minutes {c['minutes']}{_usage(c['usage'])}; per 36 {_per36(c['per36'])}."

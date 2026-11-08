@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, make_api
+from fixture_api import FixtureTransport, full_season, load, make_api
 from statsplus_mcp.tools import on_off
 
 pytestmark = pytest.mark.anyio
@@ -66,25 +66,25 @@ def stamped(name: str, seconds_after_t0: float, **changes) -> dict:
 
 
 OFF = load("on-off-den-jokic-off.json")
-ON = load("on-off-den-jokic-on.json")
+SEASON = load("on-off-den-season.json")
 STALE_OFF = stamped("on-off-den-jokic-off.json", -86400 - 60, stale=True)
-STALE_ON = stamped("on-off-den-jokic-on.json", -86400 - 60, stale=True)
+STALE_SEASON = stamped("on-off-den-season.json", -86400 - 60, stale=True)
 
 
 class Splits(FixtureTransport):
-    """/on_off answering the Jokić-off split from `asked` and the Jokić-on comparison from `compared`, each
+    """/on_off answering the Jokić-off split from `asked` and the full-season comparison from `compared`, each
     a list used in turn. An answer is a body sent at once, a `(seconds, body)` sent that long after the
     request, or `(seconds, HANG)`, which never answers."""
 
     def __init__(self, asked: list, compared: list) -> None:
         super().__init__()
-        self.answers = {"off": list(asked), "on": list(compared)}
+        self.answers = {"off": list(asked), "season": list(compared)}
         self.reads: list[tuple[str, float]] = []
 
     async def _handle(self, request: httpx.Request) -> httpx.Response:
         if request.url.path != "/api/on_off":
             return await super()._handle(request)
-        side = "on" if request.url.params.get_list("on[]") else "off"
+        side = "season" if full_season(request) else "off"
         self.reads.append((side, asyncio.get_running_loop().time()))
         answer = self.answers[side].pop(0)
         seconds, answer = answer if isinstance(answer, tuple) else (0.0, answer)
@@ -114,30 +114,28 @@ async def get_jokic_off(transport: Splits):
 
 
 async def test_a_comparison_refused_beside_a_fresh_asked_split_is_read_again_one_slot_after_the_refusal():
-    transport = Splits([(1.5, OFF)], [UNAVAILABLE, stamped("on-off-den-jokic-on.json", 2.0)])
+    transport = Splits([(1.5, OFF)], [UNAVAILABLE, stamped("on-off-den-season.json", 2.0)])
 
     result, arrived = await get_jokic_off(transport)
 
     assert result.unavailable is None
-    assert transport.reads == [("off", 0.0), ("on", 0.0), ("on", 2.0)]
+    assert transport.reads == [("off", 0.0), ("season", 0.0), ("season", 2.0)]
     assert arrived == 2.0
     assert result.data["compare"] == {
-        "on": ["Nikola Jokić"],
-        "off": [],
         "status": "ok",
         "cached_at": "2026-04-10T18:00:02+00:00",
         "stale": False,
     }
-    assert result.data["players"][0]["compare"]["minutes"] == 1702
+    assert result.data["players"][0]["compare"]["minutes"] == 2648
 
 
 async def test_an_asked_split_refused_beside_a_fresh_comparison_is_read_again_one_slot_after_the_refusal():
-    transport = Splits([UNAVAILABLE, OFF], [(0.4, ON)])
+    transport = Splits([UNAVAILABLE, OFF], [(0.4, SEASON)])
 
     result, arrived = await get_jokic_off(transport)
 
     assert result.unavailable is None
-    assert transport.reads == [("off", 0.0), ("on", 0.0), ("off", 2.0)]
+    assert transport.reads == [("off", 0.0), ("season", 0.0), ("off", 2.0)]
     assert arrived == 2.0
     assert result.data["status"] == "ok"
     assert result.data["players"][0]["minutes"] == 946
@@ -147,8 +145,8 @@ async def test_an_asked_split_refused_beside_a_fresh_comparison_is_read_again_on
 @pytest.mark.parametrize(
     ("asked", "compared", "reread"),
     [
-        ([(12.0, OFF)], [UNAVAILABLE, (1.0, ON)], ("on", 2.0)),
-        ([UNAVAILABLE, (1.0, OFF)], [(12.0, ON)], ("off", 2.0)),
+        ([(12.0, OFF)], [UNAVAILABLE, (1.0, SEASON)], ("season", 2.0)),
+        ([UNAVAILABLE, (1.0, OFF)], [(12.0, SEASON)], ("off", 2.0)),
     ],
     ids=["comparison refused", "asked split refused"],
 )
@@ -160,20 +158,20 @@ async def test_a_refusal_beside_a_slow_read_is_read_again_alongside_it_and_the_a
     result, arrived = await get_jokic_off(transport)
 
     assert result.unavailable is None
-    assert transport.reads == [("off", 0.0), ("on", 0.0), reread]
+    assert transport.reads == [("off", 0.0), ("season", 0.0), reread]
     assert arrived == 12.0
     assert result.data["status"] == "ok"
     assert result.data["compare"]["status"] == "ok"
-    assert result.data["players"][0]["compare"]["minutes"] == 1702
+    assert result.data["players"][0]["compare"]["minutes"] == 2648
 
 
 @pytest.mark.parametrize(
     ("asked", "compared", "unavailable", "statuses"),
     [
-        ([(12.0, UNAVAILABLE)], [UNAVAILABLE, (1.0, ON)], "all", ("unavailable", "unavailable")),
+        ([(12.0, UNAVAILABLE)], [UNAVAILABLE, (1.0, SEASON)], "all", ("unavailable", "unavailable")),
         ([UNAVAILABLE, (1.0, OFF)], [(12.0, UNAVAILABLE)], "all", ("unavailable", "unavailable")),
-        ([(12.0, STALE_OFF)], [UNAVAILABLE, (1.0, ON)], "part", ("ok", "unavailable")),
-        ([UNAVAILABLE, (1.0, OFF)], [(12.0, STALE_ON)], "all", ("unavailable", "ok")),
+        ([(12.0, STALE_OFF)], [UNAVAILABLE, (1.0, SEASON)], "part", ("ok", "unavailable")),
+        ([UNAVAILABLE, (1.0, OFF)], [(12.0, STALE_SEASON)], "all", ("unavailable", "ok")),
     ],
     ids=[
         "asked split slow then unavailable",
@@ -201,12 +199,12 @@ async def test_a_reread_that_answered_is_dropped_when_the_slow_side_ends_unavail
     ids=["a day old", "an hour old", "3 s behind", "now", "3 s ahead", "an hour ahead"],
 )
 async def test_whatever_the_fresh_sides_cached_at_the_refused_side_is_read_again_once(seconds_after_t0):
-    transport = Splits([stamped("on-off-den-jokic-off.json", seconds_after_t0)], [UNAVAILABLE, ON])
+    transport = Splits([stamped("on-off-den-jokic-off.json", seconds_after_t0)], [UNAVAILABLE, SEASON])
 
     result, _ = await get_jokic_off(transport)
 
     assert result.unavailable is None
-    assert transport.reads == [("off", 0.0), ("on", 0.0), ("on", 2.0)]
+    assert transport.reads == [("off", 0.0), ("season", 0.0), ("season", 2.0)]
     assert result.data["compare"]["status"] == "ok"
 
 
@@ -216,13 +214,13 @@ async def test_an_outage_on_both_splits_is_not_read_again():
     result, arrived = await get_jokic_off(transport)
 
     assert result.unavailable == "all"
-    assert transport.reads == [("off", 0.0), ("on", 0.0)]
+    assert transport.reads == [("off", 0.0), ("season", 0.0)]
     assert arrived == 0.0
 
 
 @pytest.mark.parametrize(
     ("asked", "compared", "unavailable"),
-    [([STALE_OFF], [UNAVAILABLE], "part"), ([UNAVAILABLE], [STALE_ON], "all")],
+    [([STALE_OFF], [UNAVAILABLE], "part"), ([UNAVAILABLE], [STALE_SEASON], "all")],
     ids=["comparison refused beside a stale asked split", "asked split refused beside a stale comparison"],
 )
 async def test_a_split_unavailable_beside_a_stale_copy_is_not_read_again(asked, compared, unavailable):
@@ -231,7 +229,7 @@ async def test_a_split_unavailable_beside_a_stale_copy_is_not_read_again(asked, 
     result, arrived = await get_jokic_off(transport)
 
     assert result.unavailable == unavailable
-    assert transport.reads == [("off", 0.0), ("on", 0.0)]
+    assert transport.reads == [("off", 0.0), ("season", 0.0)]
     assert arrived == 0.0
 
 
@@ -244,19 +242,19 @@ async def test_a_refused_side_is_read_again_once_even_when_the_reread_is_refused
     result, _ = await get_jokic_off(transport)
 
     assert result.unavailable == "part"
-    assert transport.reads == [("off", 0.0), ("on", 0.0), ("on", 2.0)]
+    assert transport.reads == [("off", 0.0), ("season", 0.0), ("season", 2.0)]
     assert result.data["compare"]["status"] == "unavailable"
 
 
 async def test_two_fresh_splits_answer_without_waiting():
     transport = Splits(
-        [stamped("on-off-den-jokic-off.json", -3600)], [stamped("on-off-den-jokic-on.json", -3000)]
+        [stamped("on-off-den-jokic-off.json", -3600)], [stamped("on-off-den-season.json", -3000)]
     )
 
     result, arrived = await get_jokic_off(transport)
 
     assert result.unavailable is None
-    assert transport.reads == [("off", 0.0), ("on", 0.0)]
+    assert transport.reads == [("off", 0.0), ("season", 0.0)]
     assert arrived == 0.0
 
 
@@ -267,7 +265,7 @@ async def test_a_refusal_with_less_than_a_slot_left_stays_partly_unavailable():
     result, arrived = await get_jokic_off(transport)
 
     assert result.unavailable == "part"
-    assert transport.reads == [("off", 0.0), ("on", 0.0)]
+    assert transport.reads == [("off", 0.0), ("season", 0.0)]
     assert arrived == 18.5
 
 
@@ -277,7 +275,7 @@ async def test_a_reread_still_out_at_twenty_seconds_leaves_the_partly_unavailabl
     result, arrived = await get_jokic_off(transport)
 
     assert result.unavailable == "part"
-    assert transport.reads == [("off", 0.0), ("on", 0.0), ("on", 2.0)]
+    assert transport.reads == [("off", 0.0), ("season", 0.0), ("season", 2.0)]
     assert arrived == 20.0
 
 
@@ -292,6 +290,6 @@ async def test_cancelling_the_tool_while_a_reread_is_out_cancels_both_reads_and_
     with pytest.raises(asyncio.CancelledError):
         await call
 
-    assert transport.reads == [("off", 0.0), ("on", 0.0), ("on", 2.0)]
+    assert transport.reads == [("off", 0.0), ("season", 0.0), ("season", 2.0)]
     assert loop.time() == 3.0
     assert asyncio.all_tasks() - before == set()

@@ -34,7 +34,7 @@ class ToolOutput:
     error: bool = False  # an invalid argument: returned as a tool error, like an invalid date
     # Data a transient backend problem kept out of the answer: "all" when there is none to show (the injury
     # provider did not answer), "part" when it answered without some (get_slate's Matchup for one game,
-    # get_on_off's comparison state). Not a tool error, but ops.cache never holds onto it, since the next call
+    # get_on_off's full-season comparison). Not a tool error, but ops.cache never holds onto it, since the next call
     # might not hit the same problem (crf04/statsplus-mcp review O1), and no report publishes it, since a
     # report keeps its cards for good (crf04/statsplus#382).
     unavailable: Literal["part", "all"] | None = None
