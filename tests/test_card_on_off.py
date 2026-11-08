@@ -41,6 +41,7 @@ async def test_each_cell_is_the_asked_rate_over_its_change_shaded_by_size(call):
 
     assert '<div class="title">With Nikola Jokić off the floor</div>' in html
     assert "Denver Nuggets · 2025-26 · per 36 minutes · PBPStats on/off · change vs his full season" in html
+    assert "Big number = per 36 in this lineup; small = change vs his full season." in html
     # Murray PTS: 25.76 with Jokić off, 22.84 over his full season: +2.92, shaded by 2.92 / 22.84 of the 0.6 cap.
     assert (
         '<td class="c" style="background:rgba(var(--up-rgb), 0.060)"><b>25.8</b><i class="up">+2.9</i></td>'
