@@ -41,6 +41,11 @@
    "players": [
     {
      "games": 2,
+     "minutes": {
+      "per_game": "34.0",
+      "season_per_game": "34.0",
+      "total": "68.0"
+     },
      "name": "LeBron James",
      "shares": [
       {
@@ -52,18 +57,22 @@
      "team": "LAL",
      "vs_own_average": [
       {
+       "change": "raw",
        "column": "PTS",
        "mean_difference": "+1.0"
       },
       {
+       "change": "per-36",
        "column": "PTS/36",
        "mean_difference": "+1.1"
       },
       {
+       "change": "raw",
        "column": "3PA",
        "mean_difference": "+0.5"
       },
       {
+       "change": "per-36",
        "column": "3PA/36",
        "mean_difference": "+0.5"
       }
@@ -71,6 +80,11 @@
     },
     {
      "games": 1,
+     "minutes": {
+      "per_game": "30.0",
+      "season_per_game": "32.0",
+      "total": "30.0"
+     },
      "name": "Desmond Bane",
      "shares": [
       {
@@ -82,18 +96,22 @@
      "team": "MEM",
      "vs_own_average": [
       {
+       "change": "raw",
        "column": "PTS",
        "mean_difference": "-2.0"
       },
       {
+       "change": "per-36",
        "column": "PTS/36",
        "mean_difference": "-1.1"
       },
       {
+       "change": "raw",
        "column": "3PA",
        "mean_difference": "+2.4"
       },
       {
+       "change": "per-36",
        "column": "3PA/36",
        "mean_difference": "+3.4"
       }
@@ -390,24 +408,32 @@
    "summary": {
     "columns": [
      {
+      "baseline": "his own season PTS a game",
+      "change": "raw",
       "column": "PTS",
       "hit_rate": "33%",
       "mean_difference": "0.0",
       "relative_difference": "0%"
      },
      {
+      "baseline": "his own season PTS per 36 minutes, weighted by minutes",
+      "change": "per-36",
       "column": "PTS/36",
       "hit_rate": "33%",
       "mean_difference": "+0.4",
       "relative_difference": "+1.7%"
      },
      {
+      "baseline": "his own season 3PA a game",
+      "change": "raw",
       "column": "3PA",
       "hit_rate": "67%",
       "mean_difference": "+1.1",
       "relative_difference": "+18.3%"
      },
      {
+      "baseline": "his own season 3PA per 36 minutes, weighted by minutes",
+      "change": "per-36",
       "column": "3PA/36",
       "hit_rate": "67%",
       "mean_difference": "+1.4",
@@ -426,7 +452,7 @@
    "today_missing": null
   },
   "text": [
-   "2025-26 Backtest of the Draft Target 'OKC vs Corner 3 ≥ 40%' (opponent OKC; Qualifiers: Shot zones Corner 3 ≥ 40% (league average 20%); Conditions: OKC games where Chet Holmgren played under 20 minutes). Nothing was saved.\n2025-26 default season record: 2 players fit, over 3 games against OKC; OKC games: played 12, kept 3 by the Conditions.\n2025-26 summary (graded by PTS; columns PTS, PTS/36, 3PA, 3PA/36; hit rate = the share of player-games above his own season average): PTS 0.0 vs own average (0% vs baseline; hit rate 33%); PTS/36 +0.4 vs own average (+1.7% vs baseline; hit rate 33%); 3PA +1.1 vs own average (+18.3% vs baseline; hit rate 67%); 3PA/36 +1.4 vs own average (+21% vs baseline; hit rate 67%).\n  LeBron James (LAL): 2 games vs OKC in 2025-26; Corner 3 42% (league 20%); vs own 2025-26 average: PTS +1.0, PTS/36 +1.1, 3PA +0.5, 3PA/36 +0.5.\n  Desmond Bane (MEM): 1 game vs OKC in 2025-26; Corner 3 40% (league 20%); vs own 2025-26 average: PTS -2.0, PTS/36 -1.1, 3PA +2.4, 3PA/36 +3.4.\nToday: OKC plays in LAL @ OKC (scheduled, 7:30 PM ET); 1 opposing player fitting every Qualifier.\nProxy: Outcomes are box-score proxies for the Qualifier slices, not slice-level results. Base columns are whole-game box-score stats, and /36 columns are derived from minutes. A Corner 3 Qualifier therefore reads as points and three-point attempts rather than as corner threes.\nThe per-game record (each player-game's value and margin) is drawn on the card, not listed here: use query_game_logs for a player's game rows.\nLimit: Players fit on their season Diet shares; players whose Diet is thin are left out, as in the Lab.\nData as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the 2026-09-22 play-type defense, shot-zone defense and shot-type defense. Sources outside Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago (freshness not reported), injuries retrieved 1 hour ago."
+   "2025-26 Backtest of the Draft Target 'OKC vs Corner 3 ≥ 40%' (opponent OKC; Qualifiers: Shot zones Corner 3 ≥ 40% (league average 20%); Conditions: OKC games where Chet Holmgren played under 20 minutes). Nothing was saved.\n2025-26 default season record: 2 players fit, over 3 games against OKC; OKC games: played 12, kept 3 by the Conditions.\n2025-26 summary (graded by PTS; columns PTS, PTS/36, 3PA, 3PA/36; hit rate = the share of player-games above his own season average): PTS raw change 0.0 vs his own season PTS a game (0% vs that baseline; hit rate 33%); PTS/36 per-36 change +0.4 vs his own season PTS per 36 minutes, weighted by minutes (+1.7% vs that baseline; hit rate 33%); 3PA raw change +1.1 vs his own season 3PA a game (+18.3% vs that baseline; hit rate 67%); 3PA/36 per-36 change +1.4 vs his own season 3PA per 36 minutes, weighted by minutes (+21% vs that baseline; hit rate 67%).\n  LeBron James (LAL): 2 games, 68.0 minutes (34.0 a game; season 34.0 a game) vs OKC in 2025-26; Corner 3 42% (league 20%); change vs his own 2025-26 season: PTS raw +1.0, PTS/36 per-36 +1.1, 3PA raw +0.5, 3PA/36 per-36 +0.5.\n  Desmond Bane (MEM): 1 game, 30.0 minutes (30.0 a game; season 32.0 a game) vs OKC in 2025-26; Corner 3 40% (league 20%); change vs his own 2025-26 season: PTS raw -2.0, PTS/36 per-36 -1.1, 3PA raw +2.4, 3PA/36 per-36 +3.4.\nToday: OKC plays in LAL @ OKC (scheduled, 7:30 PM ET); 1 opposing player fitting every Qualifier.\nProxy: Outcomes are box-score proxies for the Qualifier slices, not slice-level results. Base columns are whole-game box-score stats, and /36 columns are derived from minutes. A Corner 3 Qualifier therefore reads as points and three-point attempts rather than as corner threes.\nThe per-game record (each player-game's value and margin) is drawn on the card, not listed here: use query_game_logs for a player's game rows.\nLimit: Players fit on their season Diet shares; players whose Diet is thin are left out, as in the Lab.\nData as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the 2026-09-22 play-type defense, shot-zone defense and shot-type defense. Sources outside Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago (freshness not reported), injuries retrieved 1 hour ago."
   ]
  },
  "mixed-pool:get_injuries": {
@@ -9065,12 +9091,16 @@
       "season_reason": "default",
       "summary": [
        {
+        "baseline": "his own season PTS per 36 minutes, weighted by minutes",
+        "change": "per-36",
         "column": "PTS/36",
         "hit_rate": "87%",
         "mean_difference": "+6.5",
         "relative_difference": "+26.5%"
        },
        {
+        "baseline": "his own season TS%, weighted by true shooting attempts",
+        "change": "percentage-point",
         "column": "TS%",
         "hit_rate": "47%",
         "mean_difference": "+2.1",
@@ -9161,24 +9191,32 @@
       "season_reason": "default",
       "summary": [
        {
+        "baseline": "his own season PTS a game",
+        "change": "raw",
         "column": "PTS",
         "hit_rate": "33%",
         "mean_difference": "-2.4",
         "relative_difference": "-18.8%"
        },
        {
+        "baseline": "his own season FGA a game",
+        "change": "raw",
         "column": "FGA",
         "hit_rate": "42%",
         "mean_difference": "-0.6",
         "relative_difference": "-6.6%"
        },
        {
+        "baseline": "his own season PTS per 36 minutes, weighted by minutes",
+        "change": "per-36",
         "column": "PTS/36",
         "hit_rate": "50%",
         "mean_difference": "-2.3",
         "relative_difference": "-13.5%"
        },
        {
+        "baseline": "his own season FGA per 36 minutes, weighted by minutes",
+        "change": "per-36",
         "column": "FGA/36",
         "hit_rate": "67%",
         "mean_difference": "-0.1",
@@ -9208,7 +9246,7 @@
    ]
   },
   "text": [
-   "2026-04-10 Slate: 2 Targets, 1 live. Opponent ranks: 1-30, 30 = allows the most of the metric (1 = allows the fewest).\nTarget 'CHA vs P&R ball handler ≥ 30%' (opponent CHA; Qualifiers: Play types PnR ball handler ≥ 30%), note: Leaks PnR; Conditions: CHA games on or after 2026-01-01; CHA games where Miles Bridges played at least 25 minutes (a game he missed counts as 0); a player's games of more than 10 minutes (narrows Backtests only, not these Fits: a future game's minutes are unknown); stat preferences: columns PTS/36, TS%, graded_by PTS/36: live in DET @ CHA (final); opposing team DET; evidence available. 2025-26 Backtest (season reason: default): 15 player-games; CHA games played 82, kept 29; graded by PTS/36; proxy: Outcomes are box-score proxies for the Qualifier slices, not slice-level results. Base columns are whole-game box-score stats, and /36 columns are derived from minutes. A Corner 3 Qualifier therefore reads as points and three-point attempts rather than as corner threes.\n  CHA on PnR ball handler (PnR ball handler possessions allowed per 48): rank 22, +8% vs league.\n  CHA on PnR ball handler (PnR ball handler points allowed per 48): rank 26, +14% vs league.\n  Fit: Cade Cunningham (DET): PnR ball handler 37% (league 32%); posted markets none.\n  Backtest PTS/36 +6.5 vs own average (+26.5% vs baseline; hit rate 87%).\n  Backtest TS% +2.1 vs own average (+3.5% vs baseline; hit rate 47%).\nTarget 'MIA vs Transition ≥ 20%' (opponent MIA; Qualifiers: Play types Transition ≥ 20%): idle, the opponent does not play that date; evidence unavailable. 2025-26 Backtest (season reason: default): 12 player-games; MIA games played 82, kept 82; graded by PTS; proxy: Outcomes are box-score proxies for the Qualifier slices, not slice-level results. Base columns are whole-game box-score stats, and /36 columns are derived from minutes. A Corner 3 Qualifier therefore reads as points and three-point attempts rather than as corner threes.\n  Backtest PTS -2.4 vs own average (-18.8% vs baseline; hit rate 33%).\n  Backtest FGA -0.6 vs own average (-6.6% vs baseline; hit rate 42%).\n  Backtest PTS/36 -2.3 vs own average (-13.5% vs baseline; hit rate 50%).\n  Backtest FGA/36 -0.1 vs own average (-0.9% vs baseline; hit rate 67%).\nThe per-game record (each player-game's value and margin) is drawn on the card, not listed here: use query_game_logs for a player's game rows.\nLimit: Fits use each player's Season Diet share; low-confidence players are flagged, never removed.\nLimit: Backtest hit rate = the share of player-games above his own season average.\nData as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the 2026-09-22 play-type defense, shot-zone defense and shot-type defense. Sources outside Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago (freshness not reported), injuries retrieved 1 hour ago."
+   "2026-04-10 Slate: 2 Targets, 1 live. Opponent ranks: 1-30, 30 = allows the most of the metric (1 = allows the fewest).\nTarget 'CHA vs P&R ball handler ≥ 30%' (opponent CHA; Qualifiers: Play types PnR ball handler ≥ 30%), note: Leaks PnR; Conditions: CHA games on or after 2026-01-01; CHA games where Miles Bridges played at least 25 minutes (a game he missed counts as 0); a player's games of more than 10 minutes (narrows Backtests only, not these Fits: a future game's minutes are unknown); stat preferences: columns PTS/36, TS%, graded_by PTS/36: live in DET @ CHA (final); opposing team DET; evidence available. 2025-26 Backtest (season reason: default): 15 player-games; CHA games played 82, kept 29; graded by PTS/36; proxy: Outcomes are box-score proxies for the Qualifier slices, not slice-level results. Base columns are whole-game box-score stats, and /36 columns are derived from minutes. A Corner 3 Qualifier therefore reads as points and three-point attempts rather than as corner threes.\n  CHA on PnR ball handler (PnR ball handler possessions allowed per 48): rank 22, +8% vs league.\n  CHA on PnR ball handler (PnR ball handler points allowed per 48): rank 26, +14% vs league.\n  Fit: Cade Cunningham (DET): PnR ball handler 37% (league 32%); posted markets none.\n  Backtest PTS/36 per-36 change +6.5 vs his own season PTS per 36 minutes, weighted by minutes (+26.5% vs that baseline; hit rate 87%).\n  Backtest TS% percentage-point change +2.1 vs his own season TS%, weighted by true shooting attempts (+3.5% vs that baseline; hit rate 47%).\nTarget 'MIA vs Transition ≥ 20%' (opponent MIA; Qualifiers: Play types Transition ≥ 20%): idle, the opponent does not play that date; evidence unavailable. 2025-26 Backtest (season reason: default): 12 player-games; MIA games played 82, kept 82; graded by PTS; proxy: Outcomes are box-score proxies for the Qualifier slices, not slice-level results. Base columns are whole-game box-score stats, and /36 columns are derived from minutes. A Corner 3 Qualifier therefore reads as points and three-point attempts rather than as corner threes.\n  Backtest PTS raw change -2.4 vs his own season PTS a game (-18.8% vs that baseline; hit rate 33%).\n  Backtest FGA raw change -0.6 vs his own season FGA a game (-6.6% vs that baseline; hit rate 42%).\n  Backtest PTS/36 per-36 change -2.3 vs his own season PTS per 36 minutes, weighted by minutes (-13.5% vs that baseline; hit rate 50%).\n  Backtest FGA/36 per-36 change -0.1 vs his own season FGA per 36 minutes, weighted by minutes (-0.9% vs that baseline; hit rate 67%).\nThe per-game record (each player-game's value and margin) is drawn on the card, not listed here: use query_game_logs for a player's game rows.\nLimit: Fits use each player's Season Diet share; low-confidence players are flagged, never removed.\nLimit: Backtest hit rate = the share of player-games above his own season average.\nData as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the 2026-09-22 play-type defense, shot-zone defense and shot-type defense. Sources outside Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago (freshness not reported), injuries retrieved 1 hour ago."
   ]
  },
  "mixed-pool:query_game_logs": {
