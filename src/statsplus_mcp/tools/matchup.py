@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Iterable
 from difflib import get_close_matches
 from typing import Any, Literal
@@ -10,6 +11,7 @@ from typing import Any, Literal
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.ops.cache import SharedCache
+from statsplus_mcp.provenance import raw_block
 from statsplus_mcp.resolve import (
     Candidate,
     PlayerMatch,
@@ -22,7 +24,7 @@ from statsplus_mcp.resolve import (
     split_team_suffix,
     team_list,
 )
-from statsplus_mcp.results import ToolOutput, limit_lines, read_from
+from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.game_logs import _suggestions
 from statsplus_mcp.tools.line_prices import (
     book_entries,
@@ -67,6 +69,7 @@ from statsplus_mcp.vocabulary import (
     matchup_rank,
     percent_text,
     row_metric,
+    score_label,
     slice_label,
     vs_league_text,
 )
@@ -97,7 +100,11 @@ _DESCRIPTION = (
     "Matchup carries each player's status on the official NBA injury report (the Slate carries only each game's counts by status): when one is "
     "given, state it in your opening sentence. A player listed Out has no row; the result says so. "
     "Pass `market` with a `player` to get only that market's block (his minutes and Diet stay); omit it for "
-    "every market. Ignored without a `player` (the team view). With `player` the answer also lists, per market "
+    "every market. Without `player`, pass `all_players` true for all the Matchup Scores in the game: the team "
+    "view plus every listed player's Season score in every market, combos included, grouped by team, each with "
+    "its Last 15 agreement, low-confidence flag and injury status (one call, never one get_matchup per player); "
+    "`market` then narrows that grid to one market, and is otherwise ignored by the team view. With `player` "
+    "the answer also lists, per market "
     "shown, every provider's posted line with its Over and Under price (a provider with no per-pick price, "
     "such as PrizePicks, says so), then every sportsbook's line and prices with the best Over and best Under "
     "marked and the books' as_of; a Historical or Unscheduled Matchup says it has no posted lines. A scored market "
@@ -148,12 +155,15 @@ async def run(
     market: str | None = None,
     season: str | None = None,
     defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
+    all_players: bool = False,
 ) -> ToolOutput:
     """With no `season` named, a Slate game reads CourtAI's default season for its day (`defaults`,
     crf04/statsplus#348). An Unscheduled Matchup reads the Published Season, as the web app's does."""
 
     if game is None and date is None and opponent:
-        return await _unscheduled(api, cache, player, team, opponent, sheet_filters, market, season)
+        return await _unscheduled(
+            api, cache, player, team, opponent, sheet_filters, market, season, all_players=all_players
+        )
     if game is None:
         game = " vs ".join(t for t in (team, opponent) if t)
     if not game:
@@ -215,7 +225,9 @@ async def run(
         state = (match.game.get("status") or {}).get("state")
         output = _for_player(matchup, header, player, limits, sheet_filters, state, market)
     else:
-        output = _for_game(matchup, {"game": header}, limits, sheet_filters)
+        output = _for_game(
+            matchup, {"game": header}, limits, sheet_filters, all_players=all_players, market=market
+        )
     _add_game_context(output, matchup)
     output.lines[:0] = note
     return read_from(matchup, output, default_season)
@@ -247,6 +259,8 @@ async def _unscheduled(
     sheet_filters: bool,
     market: str | None = None,
     season: str | None = None,
+    *,
+    all_players: bool = False,
 ) -> ToolOutput:
     """A player, or a team's players, against one opponent's latest Defense Sheet, with no Slate game."""
 
@@ -340,7 +354,10 @@ async def _unscheduled(
         basis = (matchup.get("experience") or {}).get("participants_basis")
         if basis:
             context["participants_basis"] = _basis_words(basis)
-        return read_from(matchup, _for_game(matchup, context, limits, sheet_filters, only=subject))
+        output = _for_game(
+            matchup, context, limits, sheet_filters, only=subject, all_players=all_players, market=market
+        )
+        return read_from(matchup, output)
 
     players = matchup.get("players") or []
     row = next((p for p in players if normalize(p["name"]) == normalize(found)), None)
@@ -1055,7 +1072,10 @@ def _for_game(
     sheet_filters: bool,
     *,
     only: str | None = None,
+    all_players: bool = False,
+    market: str | None = None,
 ) -> ToolOutput:
+    grid_market = market  # the top-score loop below reuses the name
     teams = []
     report = injury_report(matchup)
     for team in matchup.get("teams") or []:
@@ -1106,7 +1126,228 @@ def _for_game(
     }
     if report is not None:
         data["injury_report"] = {"stale": report.stale, "pregame": report.pregame}
-    return ToolOutput(data, _game_lines(data), reading=READING_TEAM)
+    if not all_players:
+        return ToolOutput(data, _game_lines(data), reading=READING_TEAM)
+    rows = _grid_rows(matchup, [t["team"] for t in teams], report, grid_market)
+    if any(c.get("no_blend_component") for _, row in rows for c in row["scores"]):
+        data["limits"] = [*limits, TEAM_SLICE_LIMIT, NO_BLEND_LIMIT]
+    data["all_players"] = _grid(matchup, data, report, grid_market, rows)
+    return ToolOutput(data, _game_lines(data), reading=READING_ALL_PLAYERS)
+
+
+# --- Every player's scores (crf04/statsplus#471) ---------------------------------
+
+# Room the whole answer may fill before the grid stops adding players: under the result cap, less what the
+# as-of footer (in the text and `data_as_of`), the team context and the season words take. The 2026-11-09
+# production games came to 97-110k with their grids, a 27k provenance block included.
+GRID_BUDGET = MAX_RESULT_CHARS - 20_000
+READING_ALL_PLAYERS = (
+    "Reading: the user asked for every player's scores: give them per team, players by markets, saying "
+    "which cells are low confidence and each player's injury status; the headline scores and slices are "
+    "reference. End by offering one next step."
+)
+GRID_OUT = "Listed Out on the official NBA injury report, so the Matchup has no row for them"
+
+
+def _json_size(value: Any) -> int:
+    return len(json.dumps(value)) if value else 0
+
+
+def _grid_cell(market: str, scores: dict[str, Any]) -> dict[str, Any]:
+    """One market's Season score and whether Last 15 agrees, as the player view reads them; like the card, it
+    carries the Last 15 score only when it disagrees, which keeps a whole game's grid well under the cap."""
+
+    season = season_score((scores or {}).get("season") or {})
+    last15 = season_score((scores or {}).get("last_15") or {})
+    cell: dict[str, Any] = {"market": market, "season": season and season["value"]}
+    if season and season["thin"]:
+        cell["thin"] = True
+    if season and season.get("no_blend_component"):
+        cell["no_blend_component"] = season["no_blend_component"]
+    if season and last15:
+        cell["last15_agrees"] = _same_direction(season["value"], last15["value"])
+        if not cell["last15_agrees"]:
+            cell["last15"] = last15["value"]
+            if last15["thin"]:
+                cell["last15_thin"] = True
+    return cell
+
+
+def _grid_rows(
+    matchup: dict[str, Any], tricodes: list[str], report: InjuryReport | None, market: str | None
+) -> list[tuple[str, dict[str, Any]]]:
+    """Each team's players in payload order, teams in the view's order, with every scored market (or `market`)."""
+
+    rows = []
+    for tricode in tricodes:
+        for player in matchup.get("players") or []:
+            if player.get("tricode") != tricode:
+                continue
+            scored = {m: s for m, s in (player.get("scores") or {}).items() if not _unscored(s)}
+            markets = [m for m in sorted(scored, key=market_sort_key) if market is None or m == market]
+            row: dict[str, Any] = {"player": player["name"]}
+            badge = _badge(report, player)
+            if badge:
+                row["injury"] = badge[0]
+            row["scores"] = [_grid_cell(m, scored[m]) for m in markets]
+            rows.append((tricode, row))
+    return rows
+
+
+def _grid(
+    matchup: dict[str, Any],
+    data: dict[str, Any],
+    report: InjuryReport | None,
+    market: str | None,
+    rows: list[tuple[str, dict[str, Any]]],
+) -> dict[str, Any]:
+    """Whole players in team order while the measured answer, with every player left out named, fits under
+    `GRID_BUDGET`. Only when no shown player leaves room to name them all is each name past the room counted
+    per team instead. Never part of a player, and never left out silently."""
+
+    teams = []
+    for t in data["teams"]:
+        entry: dict[str, Any] = {"team": t["team"], "opponent": t["opponent"], "players": []}
+        out = _out_without_row(matchup, report, t["team"])
+        if out:
+            entry["out"] = out
+        teams.append(entry)
+    # The answer as to_result counts it: the text, the structured data and the provenance block it carries.
+    fixed = _json_size(raw_block(matchup))
+
+    def build(shown: int, named: int | None = None) -> dict[str, Any]:
+        """`shown` players whole, then the rest left out: the first `named` of them named (all when None)."""
+
+        grid: dict[str, Any] = {"market": market} if market else {}
+        if report is not None:
+            grid["injury_badges"] = not report.historical
+        by_team = {t["team"]: {**t, "players": []} for t in teams}
+        for tricode, row in rows[:shown]:
+            by_team[tricode]["players"].append(row)
+        grid["teams"] = list(by_team.values())
+        grid.update(_omission(rows[shown:], named))
+        return grid
+
+    def fits(grid: dict[str, Any]) -> bool:
+        candidate = {**data, "all_players": grid}
+        return len("\n".join(_game_lines(candidate))) + _json_size(candidate) + fixed <= GRID_BUDGET
+
+    def most(fitting: Any, high: int) -> int:
+        """The largest n in [0, high] with fitting(n), given fitting(0) (each n is measured)."""
+
+        low = 0
+        while low < high:
+            mid = (low + high + 1) // 2
+            if fitting(mid):
+                low = mid
+            else:
+                high = mid - 1
+        return low
+
+    if fits(grid := build(len(rows))):
+        return grid
+    if fits(build(0)):
+        return build(most(lambda n: fits(build(n)), len(rows) - 1))
+    # Not even every name fits beside the rest of the answer: name as many as fit, and count the rest. With
+    # no room for any name, the counts alone stand: the smallest grid there is.
+    return build(0, most(lambda n: fits(build(0, n)), len(rows) - 1))
+
+
+def _omission(left: list[tuple[str, dict[str, Any]]], named: int | None) -> dict[str, Any]:
+    """The players left out: the first `named` named in team order (every one when None), the rest counted
+    per team."""
+
+    if not left:
+        return {}
+    cut = len(left) if named is None else named
+    omission: dict[str, Any] = {"left_out": [{"player": row["player"], "team": t} for t, row in left[:cut]]}
+    unnamed: dict[str, int] = {}
+    for tricode, _ in left[cut:]:
+        unnamed[tricode] = unnamed.get(tricode, 0) + 1
+    if unnamed:
+        omission["left_out_unnamed"] = [{"team": team, "players_unnamed": n} for team, n in unnamed.items()]
+    return omission
+
+
+def _out_without_row(
+    matchup: dict[str, Any], report: InjuryReport | None, tricode: str
+) -> list[dict[str, Any]]:
+    """The team's players the report lists Out and the Matchup has no row for, as the player view says of one."""
+
+    if report is None or report.historical:
+        return []
+    rows = {normalize(p["name"]) for p in matchup.get("players") or [] if p.get("tricode") == tricode}
+    return [
+        {"player": e["source_player_name"], "reason": e.get("reason")}
+        for e in report.teams.get(tricode) or []
+        if e.get("canonical_status") == "Out"
+        and e.get("source_player_name")
+        and normalize(e["source_player_name"]) not in rows
+    ]
+
+
+def _grid_cell_text(c: dict[str, Any]) -> str:
+    def cell(value: float, thin: bool, component: str | None = None) -> dict[str, Any]:
+        return {"label": score_label(value), "thin": thin, "no_blend_component": component}
+
+    if c["season"] is None:
+        return f"{c['market']} no score"
+    text = f"{c['market']} {_cell_text(cell(c['season'], c.get('thin', False), c.get('no_blend_component')))}"
+    if c.get("last15_agrees"):
+        text += "; Last 15 agrees"
+    elif "last15" in c:
+        text += f"; Last 15 disagrees: {_cell_text(cell(c['last15'], c.get('last15_thin', False)))}"
+    return text
+
+
+def _grid_player_line(row: dict[str, Any], market: str | None) -> str:
+    injury = row.get("injury")
+    name = f"{row['player']}, {injury_words(injury['status'], injury['reason'])}" if injury else row["player"]
+    if not row["scores"]:
+        return f"  - {name}: no {market} score." if market else f"  - {name}: no scored market."
+    return f"  - {name}: {' | '.join(_grid_cell_text(c) for c in row['scores'])}."
+
+
+def _grid_lines(d: dict[str, Any]) -> list[str]:
+    grid = d["all_players"]
+    market = grid.get("market")
+    lines = [
+        f"Every player's Season Matchup Score (all_players), {market} only."
+        if market
+        else "Every player's Season Matchup Score (all_players) in every market he is scored in, combos included."
+    ]
+    if grid.get("injury_badges"):
+        lines[0] += " A player named with no injury status is not listed on the injury report."
+    elif "injury_badges" in grid:
+        lines[0] += (
+            " A past game marks no player's injury status here; each team's pregame injury report is listed "
+            "above."
+        )
+    for t in grid["teams"]:
+        lines.append(
+            f"{t['team']} players vs {t['opponent']}, Season Matchup Score per market (Last 15 score given only "
+            "when it disagrees; low-confidence cells listed and flagged):"
+        )
+        if t.get("out"):
+            named = "; ".join(
+                f"{o['player']} ({o['reason']})" if o["reason"] else o["player"] for o in t["out"]
+            )
+            lines.append(f"  {GRID_OUT}: {named}.")
+        lines += [_grid_player_line(row, market) for row in t["players"]]
+        if not t["players"]:
+            lines.append("  none.")
+    if "left_out" in grid:
+        items = [f"{e['player']} ({e['team']})" for e in grid["left_out"]]
+        more = "more " if items else ""
+        for u in grid.get("left_out_unnamed", []):
+            n = u["players_unnamed"]
+            items.append(f"{'and ' if items else ''}{n} {more}{u['team']} player{'s' if n != 1 else ''}")
+        named = ", ".join(items)
+        lines.append(
+            f"Left out to keep this answer under its size limit: {named}; call get_matchup with `player` for "
+            "each, or with `all_players` and `market` for one market across every player."
+        )
+    return lines
 
 
 # --- Team context (crf04/statsplus#466) ----------------------------------------
@@ -1302,4 +1543,6 @@ def _game_lines(d: dict[str, Any]) -> list[str]:
         for b in t["opponent_sheet"]:
             lines.append(f"  {b['base']}:" + ("" if b["slices"] else " none."))
             lines += [f"    - {_sheet_slice_text(s)}." for s in b["slices"]]
+    if "all_players" in d:
+        lines += _grid_lines(d)
     return lines + limit_lines(d["limits"])
