@@ -2,7 +2,7 @@
 
 This repository is the StatsPlus MCP server. It answers Claude's questions about a
 Slate, a player's Matchup, his game logs, his past seasons' stats, rotations and minutes, the injury report and its Injury
-Scenarios, on/off splits, every posted line for one market across a Slate, the
+Scenarios, on/off splits, every posted line for one market across a Slate or every market in one game, the
 user's Targets and their Backtests, and Draft Target Backtests. It reads the
 StatsPlus backend `/api` and turns those payloads into short, relabelled tool
 results. The server trims, sorts and relabels; it never computes a statistic. Its
@@ -71,7 +71,7 @@ simpler; ask for one only when a number would otherwise be wrong.
   method and path: GET `/games/slate`, `/games/matchup`, `/games/game_logs`,
   `/games/rotation` (crf04/statsplus#223), `/games/seasons` (the seasons CourtAI offers, crf04/statsplus#348), `/games/board` (`get_board`, crf04/statsplus#373; every posted line for one market across a Slate, or for one game in every market), `/players/season_stats` (crf04/statsplus#277), `/user/profile` (the access probe, `api.ACCESS_PROBE`, behind `ops/access.py`), `/matchups/unscheduled`, `/players`, `/user/targets/resolve`,
   `/user/targets/backtests` and `/user/targets/<id>/backtest` (an integer id; the saved-Target Backtests,
-  crf04/statsplus#154), `/teams/<tricode>/season-minutes` (the defender roster, and the name-to-id table `get_on_off` resolves players against), `/injuries` (the stored official injury report), `/injury_scenarios` (the Injury Scenarios built from it; the server relabels and counts, and never computes a shift or a flag) and `/on_off` (PBPStats on/off splits; ids are NBA person ids that never reach a result) and four POSTs: `/user/targets/preview`, which backtests a Draft Target and writes nothing
+  crf04/statsplus#154), `/teams/<tricode>/season-minutes` (the defender roster, and the name-to-id table `get_on_off` resolves players against), `/injuries` (the stored official injury report), `/injury_scenarios` (the Injury Scenarios built from it; the server relabels and counts, and never computes a shift or a flag) and `/on_off` (on/off splits from StatsPlus play-by-play, or PBPStats for a season not served from it, crf04/statsplus#410; ids are NBA person ids that never reach a result) and four POSTs: `/user/targets/preview`, which backtests a Draft Target and writes nothing
   (crf04/statsplus#103), and the three creates `/user/targets` (`save_target`), `/user/saved-filter-sets`
   (`save_filter_set`) and `/user/reports` (`publish_report`, crf04/statsplus#342), the only writes
   (crf04/statsplus#255): one item per call, only when the user asks, never
