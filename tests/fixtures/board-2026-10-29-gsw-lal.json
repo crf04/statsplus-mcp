@@ -1,0 +1,86 @@
+{
+  "date": "2026-10-29",
+  "season": "2026-27",
+  "games": [
+    {
+      "game_id": "0022600123",
+      "label": "GSW @ LAL",
+      "tip": "2026-10-30T02:00:00Z",
+      "status": "scheduled"
+    }
+  ],
+  "sources": [
+    {
+      "source": "prizepicks",
+      "kind": "provider",
+      "status": "stale-served",
+      "retrieved_at": "2026-10-29T19:26:00Z"
+    },
+    {
+      "source": "underdog",
+      "kind": "provider",
+      "status": "fresh",
+      "retrieved_at": "2026-10-29T22:48:00Z"
+    },
+    {
+      "source": "dabble",
+      "kind": "provider",
+      "status": "fresh",
+      "retrieved_at": "2026-10-29T22:50:00Z"
+    },
+    {
+      "source": "polymarket",
+      "kind": "provider",
+      "status": "fresh",
+      "retrieved_at": "2026-10-29T22:45:00Z"
+    },
+    {
+      "source": "kalshi",
+      "kind": "provider",
+      "status": "missing",
+      "retrieved_at": null
+    },
+    {
+      "source": "novig",
+      "kind": "provider",
+      "status": "fresh",
+      "retrieved_at": "2026-10-29T22:59:00Z"
+    },
+    {
+      "source": "draftkings",
+      "kind": "sportsbook",
+      "status": "fresh",
+      "retrieved_at": "2026-10-29T22:58:00Z"
+    },
+    {
+      "source": "fanduel",
+      "kind": "sportsbook",
+      "status": "fresh",
+      "retrieved_at": "2026-10-29T22:59:00Z"
+    }
+  ],
+  "markets": [
+    {
+      "market": "PTS",
+      "players": 2,
+      "book_only_unnamed": 0,
+      "sources": [
+        "prizepicks",
+        "underdog",
+        "dabble",
+        "novig",
+        "draftkings",
+        "fanduel"
+      ]
+    },
+    {
+      "market": "FG3A",
+      "players": 2,
+      "book_only_unnamed": 0,
+      "sources": [
+        "prizepicks",
+        "underdog"
+      ]
+    }
+  ]
+}
