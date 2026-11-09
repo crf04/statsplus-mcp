@@ -1237,7 +1237,7 @@ async def test_only_disagreements_names_a_market_where_every_source_agrees(board
     ]
     assert lines_of(result)[9:12] == [
         "",
-        "No player's sources post different lines in: FG3A.",
+        "FG3A: No player's sources post different lines.",
         "Every market for this game is in this one answer: no cursor.",
     ]
     assert result.structured_content["left_out"] == 3
@@ -1332,3 +1332,49 @@ async def test_markets_past_the_size_budget_are_named_to_read_one_by_one(board, 
     ]
     assert result.structured_content["markets_left_for_size"] == ["FG3A"]
     assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_market_with_only_unnamed_players_keeps_their_count_and_says_why(board):
+    pts = load(BODIES["PTS"])
+    for game in pts["games"]:
+        game["players"] = []
+    pts["omitted"] = {"book_only_unnamed": 7}
+    result = await board(
+        {"date": DATE, "game": "GSW @ LAL"},
+        via=game_api({**{m: load(n) for m, n in BODIES.items()}, "PTS": pts}),
+    )
+
+    lines = lines_of(result)
+    assert lines[lines.index(DONCIC_FG3A) + 1 : lines.index(DONCIC_FG3A) + 4] == [
+        "",
+        "PTS: No named player has a line for these filters. 7 players with sportsbook lines aren't shown because "
+        "CourtAI's player catalog can't name them.",
+        "Every market for this game is in this one answer: no cursor.",
+    ]
+    assert result.structured_content["markets_without_rows"] == [{"market": "PTS", "book_only_unnamed": 7}]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+def with_dabble(status: str, retrieved_at: str) -> FixtureTransport:
+    pts = load(BODIES["PTS"])
+    dabble = next(s for s in pts["sources"] if s["source"] == "dabble")
+    dabble.update(status=status, retrieved_at=retrieved_at)
+    return game_api({**{m: load(n) for m, n in BODIES.items()}, "PTS": pts})
+
+
+async def test_of_two_reads_with_one_status_the_older_is_stated(board):
+    # The game index read Dabble fresh at 22:50; the PTS read reports it fresh at 22:30.
+    result = await board(
+        {"date": DATE, "game": "GSW @ LAL"}, via=with_dabble("fresh", "2026-10-29T22:30:00Z")
+    )
+
+    assert "; Dabble fresh, 30 min old; " in lines_of(result)[1]
+
+
+async def test_a_newer_stale_read_outranks_an_older_fresh_one(board):
+    # The game index read Dabble fresh at 22:50; the PTS read reports it stale-served at 22:55.
+    result = await board(
+        {"date": DATE, "game": "GSW @ LAL"}, via=with_dabble("stale-served", "2026-10-29T22:55:00Z")
+    )
+
+    assert "; Dabble stale-served, 5 min old; " in lines_of(result)[1]

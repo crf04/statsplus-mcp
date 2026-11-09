@@ -430,12 +430,11 @@ async def _one_game(read: Read, board: Board, now: datetime) -> ToolOutput:
 
     sections: list[str] = []
     shown: list[dict[str, Any]] = []
-    empty: list[str] = []
+    empty: list[dict[str, Any]] = []
     failed: list[str] = []
     too_big: list[str] = []
     size = 0
     agreed = 0
-    unnamed_anywhere = False
     for market, body in zip(markets, bodies, strict=True):
         if isinstance(body, APIError):
             failed.append(f"{market} ({body.status} {body.code})")
@@ -449,9 +448,7 @@ async def _one_game(read: Read, board: Board, now: datetime) -> ToolOutput:
             kept = [row for row in rows if row.differs]
             agreed, rows = agreed + len(rows) - len(kept), kept
         if not rows:
-            # With players the catalog cannot name, an empty table says nothing about whether a source quotes one.
-            unnamed_anywhere = unnamed_anywhere or bool(unnamed)
-            empty.append(market)
+            empty.append({"market": market} | unnamed)
             continue
         entry = {"market": market, "players": len(rows)} | unnamed
         order = _columns(rows)
@@ -485,13 +482,16 @@ async def _one_game(read: Read, board: Board, now: datetime) -> ToolOutput:
     lines += sections
     lines.append("")
     if empty:
-        named = "named " if unnamed_anywhere else ""
+        data["markets_without_rows"] = empty
+    for entry in empty:
+        # With players the catalog cannot name, an empty table says nothing about whether a source quotes one.
+        named = "named " if "book_only_unnamed" in entry else ""
         absent = (
             f"No {named}player's sources post different lines"
             if board.only == "disagreements"
             else f"No {named}player has a line for these filters"
         )
-        lines.append(f"{absent} in: {', '.join(empty)}.")
+        lines.append(f"{entry['market']}: {absent}.{_unnamed_text(entry)}")
     if failed:
         data["markets_unavailable"] = [f.split(" ")[0] for f in failed]
         lines.append(f"Unavailable (CourtAI returned an error): {', '.join(failed)}.")
