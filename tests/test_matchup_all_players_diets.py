@@ -418,3 +418,15 @@ async def test_an_unscheduled_team_matchup_lists_its_own_players_diets(call, tra
     assert text.splitlines()[1].startswith("Unscheduled Matchup (no scheduled game), data as of ")
     assert "Limit: Not applicable to an unscheduled matchup (no game): injuries, posted lines, participants and head-to-head rows." in text.splitlines()  # fmt: skip
     assert transport.unscheduled_params() == [{"team": "DET", "opponent": "CHA"}]
+
+
+async def test_the_server_tells_the_model_when_to_ask_for_every_players_diet(server_for, transport):
+    async with Client(server_for(transport)) as client:
+        instructions = client.instructions
+        tool = next(t for t in (await client.list_tools()).tools if t.name == "get_matchup")
+    assert (
+        "For every player's Diet shares in one game, call get_matchup once with that `game`, no `player` and "
+        "`all_players_diets` true, never get_matchup once per player."
+    ) in instructions
+    assert tool.input_schema["properties"]["all_players_diets"]["default"] is False
+    assert "pass `all_players_diets` true for every player's Diet in the game" in tool.description

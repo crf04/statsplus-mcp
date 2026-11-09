@@ -100,6 +100,8 @@ _INSTRUCTIONS = (
     "`metric` for one row, never get_matchup once per team. "
     "For all the Matchup Scores in one game (every player, every market), call get_matchup once with that "
     "`game`, no `player` and `all_players` true, never get_matchup once per player. "
+    "For every player's Diet shares in one game, call get_matchup once with that `game`, no `player` and "
+    "`all_players_diets` true, never get_matchup once per player. "
     "For the user's own Targets and which opposing players fit them on a Slate, call get_targets. To test a "
     "Target idea without saving it (a Draft: an opponent plus Qualifiers), call backtest_draft_target, one "
     "Draft per call, changing one thing per call to tune it. Only when the user asks to save, call save_target "
@@ -725,7 +727,7 @@ def build_server(
             Field(
                 description="With `player`: return only this market's block (his minutes and Diet stay). "
                 "With `all_players` and no `player`: narrow the grid to this one market. Omit for every market. "
-                "Ignored by the team view without `all_players`."
+                "Ignored by the team view without `all_players`; refused with `all_players_diets`."
             ),
         ] = None,
         season: EvidenceSeason = None,
