@@ -446,14 +446,16 @@ def soft_and_tough(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """A defence's slices that allow the most / the least vs league (Season window).
 
-    One entry per (Base, slice), the row furthest from league average. Forced-stat
-    columns (turnovers, steals, blocks) are left out: allowing the most of those
-    is not the soft end. The two lists never share a slice: with fewer than
-    `2 * count` slices, the softer half (the middle one included) is softest and
-    the rest toughest.
+    One entry per (Base, slice), read by `pick_slice_row`'s row for points: the slice's
+    points row when the defence has one, else the row furthest from league average, so
+    a low-volume FT-trips or 2PT row never stands for a slice (crf04/statsplus#461).
+    Forced-stat columns (turnovers, steals, blocks) are left out: allowing the most of
+    those is not the soft end. The two lists never share a slice: with fewer than
+    `2 * count` slices, the softer half (the middle one included) is softest and the
+    rest toughest.
     """
 
-    entries: dict[tuple[str, str], dict[str, Any]] = {}
+    by_slice: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for base, _ in BASES:
         for row in (team.get("defense_sheet") or {}).get(base) or []:
             season = row.get("season") or {}
@@ -462,11 +464,11 @@ def soft_and_tough(
                 continue
             if slice_key in DEFENSIVE_COLUMN_KEYS or stat_key == "POSS" or stat_key in FORCED_PLAY_TYPE_STATS:
                 continue
-            existing = entries.get((base, slice_key))
-            if existing is None or abs(season["percent_vs_league_average"]) > abs(
-                existing["row"]["season"]["percent_vs_league_average"]
-            ):
-                entries[(base, slice_key)] = {"row": row, "base": base, "slice": slice_key}
+            by_slice.setdefault((base, slice_key), []).append(row)
+    entries = {
+        (base, slice_key): {"row": pick_slice_row(rows, "PTS"), "base": base, "slice": slice_key}
+        for (base, slice_key), rows in by_slice.items()
+    }
 
     def describe(entry: dict[str, Any]) -> dict[str, Any]:
         row, base, slice_key = entry["row"], entry["base"], entry["slice"]
