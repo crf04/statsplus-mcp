@@ -1451,6 +1451,8 @@ def _for_diets(
         ]
         teams.append(entry)
     data: dict[str, Any] = {**context, "teams": teams, "limits": limits}
+    if (matchup.get("experience") or {}).get("player_source") == "player_pool":
+        data["player_pool"] = True
     if report is not None:
         data["injury_report"] = {"stale": report.stale, "pregame": report.pregame}
         data["injury_badges"] = not report.historical
@@ -1484,7 +1486,7 @@ def _diet_slice_text(label: str, s: dict[str, Any]) -> str:
 
 
 def _diets_lines(d: dict[str, Any]) -> list[str]:
-    pool = DIETS_POOL if "game" in d else ""
+    pool = DIETS_POOL if d.get("player_pool") else ""
     lines = [f"{_view_head(d)} {DIETS_HEAD}{pool}{_badge_words(d)}"]
     for t in d["teams"]:
         lines.append(

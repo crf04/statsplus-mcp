@@ -29,8 +29,11 @@ HEAD = (
     "league-average share in every slice of every Base, largest share first, as whole percents, each marked "
     "above, below or equal to the league's before rounding; a Base marked thin rests on a small sample. This "
     "view has no Matchup Scores, softest or toughest slices or Defense Sheet: call get_matchup without "
-    "`all_players_diets` for those. Players are the game's Player Pool, the players with a posted line, so a "
-    "rotation player with no posted line is not listed."
+    "`all_players_diets` for those."
+)
+POOL = (
+    " Players are the game's Player Pool, the players with a posted line, so a rotation player with no posted "
+    "line is not listed."
 )
 CADE = [
     "  - Cade Cunningham, Questionable (Left ankle soreness): last-10 minutes average 35.3.",
@@ -126,7 +129,9 @@ async def test_two_slices_with_one_label_fail_loudly_in_the_player_view(call):
 async def test_one_call_lists_every_player_of_both_teams_with_his_whole_diet(call):
     result = await read(call, injuries_fixture())
     lines = text_of(result).splitlines()
-    assert lines[1] == f"{HEAD} A player named with no injury status is not listed on the injury report."
+    assert (
+        lines[1] == f"{HEAD}{POOL} A player named with no injury status is not listed on the injury report."
+    )
     det = lines.index(
         "DET players vs CHA, each with his minutes averaged over his last 10 games and his Diet by Base:"
     )
@@ -286,6 +291,7 @@ async def test_a_past_game_keeps_the_grids_historical_wording(call):
         f"{HEAD} A past game marks no player's injury status here; each team's pregame injury report is listed "
         "above."
     )
+    assert result.structured_content.get("player_pool") is None
     assert "DET pregame injury report: Cade Cunningham (Questionable, Left ankle soreness); Jalen Duren (Out, Right knee sprain)." in lines  # fmt: skip
     assert "  - Cade Cunningham: last-10 minutes average 35.3." in lines
     assert "Listed Out on the official NBA injury report" not in text_of(result)
@@ -385,7 +391,7 @@ async def test_twenty_six_players_with_full_diets_fit_with_production_provenance
 
 async def test_a_diet_view_over_the_budget_is_an_error_with_no_player(call):
     matchup = dense(13)
-    matchup["provenance"] = production_provenance(60_000)
+    matchup["provenance"] = production_provenance(40_000)
     result = await call("get_matchup", DIETS, via=served(matchup))
     assert result.is_error
     assert text_of(result) == (
