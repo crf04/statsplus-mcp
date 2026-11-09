@@ -1116,9 +1116,15 @@ SAME_METRIC = " (ranks the same Season metric)"
 
 
 def _sheet_slice_text(s: dict[str, Any]) -> str:
-    # The heading says once what an exact filter ranks, so each of the sheet's lines can leave it out.
+    # The heading says once what "% vs league", "exact" and "nearest" mean, so each line is the slice's
+    # metric (named with the slice unless the metric already names it), rank, % and filter alone.
+    name = s["metric"] if s["slice"] in s["metric"] else f"{s['slice']} ({s['metric']})"
+    vs = s["vs_league"] or "comparison unavailable"
     chain = chain_text(s).removesuffix(SAME_METRIC)
-    return f"{s['slice']} ({s['metric']}): rank {s['opponent_rank']}, {s['vs_league']} vs league; {chain}"
+    for words, short in (("exact filter: ", "exact "), ("nearest filter: ", "nearest ")):
+        if chain.startswith(words):
+            chain = short + chain.removeprefix(words)
+    return f"{name}: rank {s['opponent_rank']}, {vs}; {chain}"
 
 
 def _game_lines(d: dict[str, Any]) -> list[str]:
@@ -1160,8 +1166,9 @@ def _game_lines(d: dict[str, Any]) -> list[str]:
             # One line per slice, so each slice's filter wording and reason stay with that slice.
             lines += [f"  - {_slice_text(s)}." for s in slices]
         lines.append(
-            f"{t['opponent']} Defense Sheet, every slice by Base, most allowed vs league first "
-            "(an exact filter ranks the same Season metric):"
+            f"{t['opponent']} Defense Sheet, every slice by Base, most allowed vs league first; each line "
+            "reads metric: rank, % vs league; game-log filter, exact (ranks the same Season metric) or nearest "
+            "(reason given):"
         )
         for b in t["opponent_sheet"]:
             lines.append(f"  {b['base']}:" + ("" if b["slices"] else " none."))

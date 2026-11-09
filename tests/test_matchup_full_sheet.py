@@ -13,6 +13,10 @@ pytestmark = pytest.mark.anyio
 
 TEAM_VIEW = {"game": "DET @ CHA", "date": "2026-04-10"}
 UNSCHEDULED_TEAM = {"team": "Pistons", "opponent": "Hornets"}
+SHEET_HEADING = (
+    "CHA Defense Sheet, every slice by Base, most allowed vs league first; each line reads metric: rank, "
+    "% vs league; game-log filter, exact (ranks the same Season metric) or nearest (reason given):"
+)
 CORE_BASES = ["Shot types", "Shot zones", "Play types", "Assist locations", "Traditional"]
 
 
@@ -70,6 +74,36 @@ async def test_rebound_types_is_listed_when_the_payload_sends_it(call):
     ]
 
 
+async def test_a_slice_with_no_comparison_is_listed_last_in_its_base(call):
+    # The backend sends a null % vs league when the league average is zero; the slice keeps its rank.
+    transport = FixtureTransport()
+    matchup = load("matchup-rebound-types-0022501151.json")
+    cha = next(t for t in matchup["teams"] if t["tricode"] == "CHA")
+    ft_off = next(r for r in cha["defense_sheet"]["rebound_types"] if r["key"] == "FTOffRebounds")
+    ft_off["season"].update(percent_vs_league_average=None, rank=1)
+    transport.matchups["0022501151"] = matchup
+    result = await call("get_matchup", TEAM_VIEW, via=transport)
+    rebounds = sheet_of(result, "CHA")["Rebound types"]
+    assert [(s["slice"], s["opponent_rank"], s["vs_league"]) for s in rebounds] == [
+        ("DREB off 3PT misses", 27, "+5%"),
+        ("DREB off FT misses", 13, "-4%"),
+        ("DREB off 2PT misses", 7, "-11%"),
+        ("OREB off 3PT misses", 10, "-11%"),
+        ("OREB off 2PT misses", 6, "-20%"),
+        ("OREB off FT misses", 1, None),
+    ]
+    text = result.content[0].text
+    assert any(
+        line.startswith("    - OREB off FT misses") and ": rank 1, comparison unavailable; " in line
+        for line in text.splitlines()
+    )
+    # The headline still ranks only slices with a comparison.
+    cha_team = next(t for t in result.structured_content["teams"] if t["opponent"] == "CHA")
+    headline = cha_team["opponent_softest"] + cha_team["opponent_toughest"]
+    assert "OREB off FT misses" not in [s["slice"] for s in headline]
+    assert missing_from_text(result.structured_content, text) == []
+
+
 async def test_a_play_type_with_an_extreme_ft_trips_row_is_listed_by_its_points_row(call):
     # CHA's Post up points row reads -6% (rank 11); its FT-trips row, far further from league average,
     # must not stand in for the slice.
@@ -87,7 +121,7 @@ async def test_a_play_type_with_an_extreme_ft_trips_row_is_listed_by_its_points_
         }
     ]
     assert (
-        "    - Post up (Post up points allowed per 48): rank 11, -6% vs league; exact filter: Play type: Post up."
+        "    - Post up points allowed per 48: rank 11, -6%; exact Play type: Post up."
         in result.content[0].text.splitlines()
     )
     assert "FT trips" not in result.content[0].text
@@ -120,9 +154,32 @@ async def test_slices_run_from_most_to_least_allowed_within_each_base(call):
 
 async def test_turnover_steal_block_and_possession_rows_are_left_out(call):
     # Far above league: each would sit first in its Base if forced-stat or possessions rows counted.
-    transport = with_cha_rows(sheet_row("Postup:TOV", ["TOV"], 95.0, 30))
+    # Cut keeps only its possessions row and Transition only a turnovers row, so neither slice has a
+    # row to be read by.
+    transport = with_cha_rows(
+        sheet_row("Postup:TOV", ["TOV"], 95.0, 30), sheet_row("Transition:TOV", ["TOV"], 90.0, 30)
+    )
+    cha = next(t for t in transport.matchups["0022501151"]["teams"] if t["tricode"] == "CHA")
+    play_types = cha["defense_sheet"]["play_types"]
+    play_types[:] = [
+        r for r in play_types if r["key"] not in ("Cut:PTS", "Transition:PTS", "Transition:POSS")
+    ]
+    next(r for r in play_types if r["key"] == "Cut:POSS")["season"].update(
+        percent_vs_league_average=80.0, rank=30
+    )
     result = await call("get_matchup", TEAM_VIEW, via=transport)
     sheet = sheet_of(result, "CHA")
+    assert [s["slice"] for s in sheet["Play types"]] == [
+        "Handoff",
+        "PnR ball handler",
+        "Isolation",
+        "Misc",
+        "Putback",
+        "Spot up",
+        "Post up",
+        "PnR roll man",
+        "Off screen",
+    ]
     assert [(s["slice"], s["metric"]) for s in sheet["Traditional"]] == [
         ("Rebounds", "rebounds allowed per 48")
     ]
@@ -130,7 +187,6 @@ async def test_turnover_steal_block_and_possession_rows_are_left_out(call):
     assert not [
         m for m in metrics if "turnovers" in m or "steals" in m or "blocks" in m or "possessions" in m
     ]
-    assert sheet["Play types"][0]["slice"] == "Handoff"
 
 
 async def test_the_headline_softest_and_toughest_stay_three_each(call):
@@ -183,19 +239,26 @@ async def test_the_unscheduled_team_matchup_lists_the_opponents_full_sheet(call)
         },
     ]
     lines = result.content[0].text.splitlines()
-    start = lines.index(
-        "CHA Defense Sheet, every slice by Base, most allowed vs league first "
-        "(an exact filter ranks the same Season metric):"
-    )
+    start = lines.index(SHEET_HEADING)
     assert lines[start + 1 : start + 5] == [
         "  Shot types:",
-        "    - Less Than 10 ft (Less Than 10 ft 2PT attempts allowed per 48): rank 27, +15% vs league; "
-        "exact filter: Shot type: Inside 10 ft 2PA or row sheet:shot_types:Less Than 10 ft:FG2A.",
-        "    - Catch & shoot (Catch & shoot 2PT attempts allowed per 48): rank 24, +11% vs league; "
-        "exact filter: Shot type: Catch & Shoot 2PA or row sheet:shot_types:Catch and Shoot:FG2A.",
-        "    - Pull-ups (Pull-ups 3PT attempts allowed per 48): rank 3, -16% vs league; "
-        "exact filter: Shot type: Pull-Up 3PA or row sheet:shot_types:Pullups:FG3A.",
+        "    - Less Than 10 ft 2PT attempts allowed per 48: rank 27, +15%; "
+        "exact Shot type: Inside 10 ft 2PA or row sheet:shot_types:Less Than 10 ft:FG2A.",
+        "    - Catch & shoot 2PT attempts allowed per 48: rank 24, +11%; "
+        "exact Shot type: Catch & Shoot 2PA or row sheet:shot_types:Catch and Shoot:FG2A.",
+        "    - Pull-ups 3PT attempts allowed per 48: rank 3, -16%; "
+        "exact Shot type: Pull-Up 3PA or row sheet:shot_types:Pullups:FG3A.",
     ]
+
+
+async def test_a_metric_that_does_not_name_its_slice_keeps_the_slice_and_nearest_reasons_stay(call):
+    lines = (await call("get_matchup", TEAM_VIEW)).content[0].text.splitlines()
+    assert "    - Arc 3 (arc 3 assists allowed per 48): rank 27, +15%; exact Assist location: Arc 3." in lines
+    assert (
+        "    - Corner 3 field goals made allowed per 48: rank 2, -18%; nearest Shot type: Catch & shoot 3s "
+        "(Catch & shoot 3s filter ranks 3PT makes allowed per 48; the Matchup ranked Corner 3 field goals "
+        "made allowed per 48)."
+    ) in lines
 
 
 @pytest.mark.parametrize("sheet_filters", [False, True])
