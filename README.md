@@ -3,7 +3,7 @@
 A Python MCP server that answers CourtAI questions in Claude or ChatGPT from
 your own CourtAI account. It covers a Slate, a player's Matchup, his game logs
 against defenses like that one, rotations and minutes, the injury report and its Injury Scenarios,
-on/off splits, past seasons' stats, every posted line in a market across a Slate (or every market in one game), and your Targets. It reads the CourtAI backend `/api`
+on/off splits, past seasons' stats, every posted line in a market across a Slate (or every market in one game), every team's defense ranks in one Defense Sheet Base, and your Targets. It reads the CourtAI backend `/api`
 and returns short, relabelled results, and it never computes statistics of its own. It can also
 save a Target or a Saved Filter Set when you ask (`save_target`, `save_filter_set`), and publish an
 assistant's finished report as a public page with CourtAI's cards (`publish_report`); it never edits or
@@ -27,11 +27,11 @@ developers.
 
 ## Tools
 
-Every tool except `backtest_draft_target`, `get_on_off`, `get_season_stats`, `save_target`, `save_filter_set` and `publish_report` takes an optional Slate `date`
+Every tool except `backtest_draft_target`, `get_on_off`, `get_season_stats`, `get_defense_ranks`, `save_target`, `save_filter_set` and `publish_report` takes an optional Slate `date`
 (`YYYY-MM-DD`, US Eastern) and defaults to today, except that `get_slate` and `get_matchup` with a `game` follow the next
 game day when today has no games (the last one if none is scheduled) and say so, and `get_matchup` with
 `opponent` and neither `game` nor `date` answers an Unscheduled Matchup, which
-needs no Slate. A Backtest and on/off splits cover a season, so neither takes a `date`. `get_slate` and `get_matchup` take an optional `season` (`2025-26` or `2026-27`; crf04/statsplus#330): chosen, it is sent on every Slate, Matchup and Unscheduled Matchup request, the answer and card say it was chosen and name each input that still trails on another season with its games per team, and a season CourtAI cannot serve is refused in words, never answered from another season. Omitted, they read CourtAI's default season as the web app's Matchups pages do (crf04/statsplus#348): the newest season `GET /games/seasons` offers not after the date's season, named on every request only when it is not the Published Season, and then said to be CourtAI's default; `query_game_logs` and `save_filter_set`'s player lookup do the same up to today's season, as the Log Workspace does. A failed `/games/seasons` read, or only the Published Season offered, sends every request as before. `get_targets` (its fits and Backtests) and `backtest_draft_target` do the same up to the date's season, as the Targets page and Target Lab do (crf04/statsplus#446); a default the backend refuses (`season_unavailable`, `season_after_game`) is read again with no season named, and the answer says so. An Unscheduled Matchup stays on the Published Season. `get_rotation` takes one only with `game`, to name the Slate the game is on (a player's or team's rotation covers recent games, no date).
+needs no Slate. A Backtest, on/off splits and defense ranks cover a season, so none takes a `date`. `get_slate` and `get_matchup` take an optional `season` (`2025-26` or `2026-27`; crf04/statsplus#330): chosen, it is sent on every Slate, Matchup and Unscheduled Matchup request, the answer and card say it was chosen and name each input that still trails on another season with its games per team, and a season CourtAI cannot serve is refused in words, never answered from another season. Omitted, they read CourtAI's default season as the web app's Matchups pages do (crf04/statsplus#348): the newest season `GET /games/seasons` offers not after the date's season, named on every request only when it is not the Published Season, and then said to be CourtAI's default; `query_game_logs` and `save_filter_set`'s player lookup do the same up to today's season, as the Log Workspace does. A failed `/games/seasons` read, or only the Published Season offered, sends every request as before. `get_targets` (its fits and Backtests) and `backtest_draft_target` do the same up to the date's season, as the Targets page and Target Lab do (crf04/statsplus#446); a default the backend refuses (`season_unavailable`, `season_after_game`) is read again with no season named, and the answer says so. An Unscheduled Matchup stays on the Published Season. `get_rotation` takes one only with `game`, to name the Slate the game is on (a player's or team's rotation covers recent games, no date).
 
 | Tool | Answers |
 | --- | --- |
@@ -210,7 +210,7 @@ Add the server under `mcpServers`, using absolute paths:
 }
 ```
 
-Reopen Desktop and check that the fourteen StatsPlus tools appear in the tools menu.
+Reopen Desktop and check that every tool in the [Tools](#tools) table appears in the tools menu.
 Then try:
 
 1. "What's on the April 10 slate?"

@@ -2,8 +2,8 @@
 
 This repository is the StatsPlus MCP server. It answers Claude's questions about a
 Slate, a player's Matchup, his game logs, his past seasons' stats, rotations and minutes, the injury report and its Injury
-Scenarios, on/off splits, every posted line for one market across a Slate or every market in one game, the
-user's Targets and their Backtests, and Draft Target Backtests. It reads the
+Scenarios, on/off splits, every posted line for one market across a Slate or every market in one game, every
+team's defense ranks in one Defense Sheet Base, the user's Targets and their Backtests, and Draft Target Backtests. It reads the
 StatsPlus backend `/api` and turns those payloads into short, relabelled tool
 results. The server trims, sorts and relabels; it never computes a statistic. Its
 only writes are three creates, `save_target` and `save_filter_set`, each one item
@@ -241,6 +241,30 @@ the text and `limits` state them (card work in crf04/statsplus-mcp#2 must too).
 4. Update [README.md](README.md) when configuration or the tool surface changes.
 5. Run `./scripts/check.sh`. The change is complete only when the whole command
    passes.
+
+### Adding a tool
+
+A new tool lands in every one of these places. `tests/test_tool_docs.py` fails
+when a registered tool is missing from the README table or the server
+instructions; the rest are checked only by review.
+
+- Registration in `src/statsplus_mcp/server.py`: through `apps.tool(...)`
+  before `MCPServer(...)` when it has a card, otherwise added to the built
+  server (see the module docstring's SDK traps).
+- One routing sentence in the server instructions (`_INSTRUCTIONS` in
+  `server.py`) saying which questions call it, worded from its description.
+- Its row in the README [Tools](README.md#tools) table, and its place in the
+  README's list of tools that render a card and tools that stay text-only.
+  Name it in the README's `date` exceptions when it takes no Slate `date`.
+- Each backend route it reads in `ALLOWED_ENDPOINTS` in
+  `src/statsplus_mcp/api.py`.
+- A fixture from a real backend response, served by `tests/fixture_api.py` and
+  indexed in [tests/fixtures/README.md](tests/fixtures/README.md).
+- Its call in `CALLS` in `tests/test_tools.py`, so the parity and size tests
+  cover it.
+- The tool set and count in `tests/test_smoke_stdio.py`.
+- The web app's Connect page, `src/connect/capabilityData.js` in
+  crf04/statsplus-frontend, in a pull request of its own there.
 
 ## Gate and run
 
