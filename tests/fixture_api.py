@@ -953,3 +953,76 @@ def selection_api() -> FixtureTransport:
             lambda name=name: load(name), lambda name=name: _chosen(load(name))
         )
     return FixtureTransport(overrides)
+
+
+def _ratings(games: int, possession_games: int, pace, offensive, defensive, net) -> dict[str, Any]:
+    return {
+        "games": games,
+        "possession_games": possession_games,
+        "pace": pace,
+        "offensive_rating": offensive,
+        "defensive_rating": defensive,
+        "net_rating": net,
+    }
+
+
+def _result(game_date: str, opponent: str, is_home: bool, points: int, allowed: int) -> dict[str, Any]:
+    margin = points - allowed
+    return {
+        "game_date": game_date,
+        "opponent_tricode": opponent,
+        "is_home": is_home,
+        "points": points,
+        "opponent_points": allowed,
+        "result": "W" if margin > 0 else "L",
+        "margin": margin,
+    }
+
+
+#: `game_context` for DET @ CHA on 2026-04-10 as a backend that ships crf04/statsplus#466 sends it (the
+#: issue's contract, not recorded). DET is on a back-to-back and one of CHA's Season games has no stored
+#: possessions; the numbers are invented.
+GAME_CONTEXT: dict[str, Any] = {
+    "status": "available",
+    "computed_at": "2026-04-10T14:15:00+00:00",
+    "teams": [
+        {
+            "team_id": 1610612765,
+            "tricode": "DET",
+            "is_home": False,
+            "season": "2025-26",
+            "through_game_date": "2026-04-09",
+            "rest": {"previous_game_date": "2026-04-09", "rest_days": 0, "back_to_back": True},
+            "ratings": {
+                "season": _ratings(78, 78, 99.4, 117.2, 111.9, 5.3),
+                "last_10": _ratings(10, 10, 101.0, 119.5, 112.4, 7.1),
+            },
+            "last_5": [
+                _result("2026-04-09", "MIL", True, 121, 113),
+                _result("2026-04-07", "NYK", False, 104, 110),
+                _result("2026-04-05", "TOR", True, 130, 98),
+                _result("2026-04-03", "IND", False, 115, 112),
+                _result("2026-04-01", "BOS", True, 101, 118),
+            ],
+        },
+        {
+            "team_id": 1610612766,
+            "tricode": "CHA",
+            "is_home": True,
+            "season": "2025-26",
+            "through_game_date": "2026-04-08",
+            "rest": {"previous_game_date": "2026-04-08", "rest_days": 1, "back_to_back": False},
+            "ratings": {
+                "season": _ratings(78, 77, 98.1, 110.0, 116.6, -6.6),
+                "last_10": _ratings(10, 10, 97.7, 108.3, 117.0, -8.7),
+            },
+            "last_5": [_result("2026-04-08", "ORL", False, 99, 107)],
+        },
+    ],
+}
+
+
+def with_game_context(matchup: dict[str, Any], block: dict[str, Any] | None = None) -> dict[str, Any]:
+    """`matchup` as a backend that ships crf04/statsplus#466 sends it: `GAME_CONTEXT`, or `block`."""
+
+    return {**matchup, "game_context": deepcopy(GAME_CONTEXT if block is None else block)}
