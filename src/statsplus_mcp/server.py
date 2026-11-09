@@ -90,6 +90,8 @@ _INSTRUCTIONS = (
     "with query_game_logs. For every posted line in one market across a slate (a board scan: which "
     "players each provider and sportsbook posts, at what line and price, and where sources post different "
     "lines), call get_board once per market and page with its cursor, never get_matchup per player. "
+    "For one game's posted lines in every market (a one-game deep dive), call get_board once with that `game` "
+    "and no `market`, never once per market. "
     "For the Slate's best or worst matchups in a stat category, call get_slate with that `market`, once per "
     "category, never get_matchup per game. "
     "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
@@ -1185,12 +1187,20 @@ def build_server(
         market: Annotated[
             str | None,
             Field(
-                description="One market, e.g. 'PTS', 'REB', 'FG3A' or 'PRA'. Omit for the day's market index."
+                description=(
+                    "One market, e.g. 'PTS', 'REB', 'FG3A' or 'PRA'. Omit with `game` for that game's every "
+                    "market; omit without `game` for the day's market index."
+                )
             ),
         ] = None,
         game: Annotated[
             str | None,
-            Field(description="Only this Slate game by its teams, e.g. 'GSW @ LAL' or 'Warriors at Lakers'."),
+            Field(
+                description=(
+                    "Only this Slate game by its teams, e.g. 'GSW @ LAL' or 'Warriors at Lakers'. Without "
+                    "`market`, every market's lines for this game in one call."
+                )
+            ),
         ] = None,
         team: Annotated[
             str | None, Field(description="Only this team's players, e.g. 'LAL' or 'Lakers'.")

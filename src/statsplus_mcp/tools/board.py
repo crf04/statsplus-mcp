@@ -8,10 +8,16 @@ its source: never an implied probability, a value, an edge, a consensus line or 
 never reach the text. The opaque cursor carries the slate's game order as page 1 read it (game ids) and the key
 of the last row a page showed, so the next page starts after that row however the board's lines or tip times
 changed in between.
+
+With `game` and no `market`, it is one game's board in every market (crf04/statsplus#465): the game's own index
+names the markets posted in it, each market's board for that game is read side by side, and each renders as the
+same table the market mode draws, with no cursor: a realistic game is about a quarter of the result cap, and a
+market past `GAME_BUDGET` is named, to read with `market` and `game`.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import json
@@ -21,10 +27,11 @@ from datetime import datetime
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from statsplus_mcp.api import Params
-from statsplus_mcp.provenance import merged
+from statsplus_mcp.api import APIError, Params
+from statsplus_mcp.fan_out import all_or_first_failure
+from statsplus_mcp.provenance import _less_fresh, merged
 from statsplus_mcp.resolve import normalize, resolve_game, resolve_team, valid_date
-from statsplus_mcp.results import ToolOutput, read_from
+from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, read_from
 from statsplus_mcp.tools.line_prices import (
     BOOK_NAMES,
     PROVIDER_NAMES,
@@ -38,15 +45,17 @@ DESCRIPTION = (
     "Every posted line for one `market` (PTS, REB, AST, FG3A, PRA, ...) across a Slate date (YYYY-MM-DD, US "
     "Eastern; omit for today), in one call: one table per game with a column per source posting that market "
     "(DFS providers such as PrizePicks, Underdog and Dabble, prediction markets, then sportsbooks), each cell "
-    "'line over/under' in American odds as posted. Without `market` it lists the markets posted that day, with "
-    "each one's player count and sources. Each source's status (fresh, stale-served or missing, or closing "
+    "'line over/under' in American odds as posted. With `game` and no `market` it is that one game's lines in "
+    "every market posted for it, one table per market, in one call with no cursor: use this for a single game "
+    "(a one-game deep dive) instead of one call per market. Without `market` or `game` it lists the markets "
+    "posted that day, with each one's player count and sources. Each source's status (fresh, stale-served or missing, or closing "
     "lines once every game it posts has started) and age is stated once. Filter with `game` ('GSW @ LAL'), "
     "`team` ('LAL' or 'Lakers'), `sources` (names such as 'Dabble', 'DraftKings'; the index then counts only "
     "their lines) and `only='disagreements'` (players whose sources post different lines). About "
     "60 players per page; pass the returned `cursor` for the next page. "
     "Cannot answer: picks, predictions or probabilities; which side or price is better, an implied "
-    "probability, an edge, a consensus line or a median; several markets at once (call once per market); a "
-    "player's game logs (query_game_logs) or Matchup (get_matchup)."
+    "probability, an edge, a consensus line or a median; several markets across a whole slate at once (call "
+    "once per market, or once per game with `game`); a player's game logs (query_game_logs) or Matchup (get_matchup)."
 )
 READING = (
     "Reading: quote each line and price as posted, in American odds with its source; never an implied "
@@ -54,6 +63,11 @@ READING = (
     "same sentence as the lines it affects. Page with the cursor before saying a player has no line."
 )
 PAGE_SIZE = 60
+# One game's market boards read side by side, as get_slate reads its Matchups.
+MAX_CONCURRENCY = 6
+# Room the one-game tables may fill: under the result cap, less what the header, footer and structuredContent
+# take. A realistic game is about a quarter of it; a market past it is named, to read with `market` and `game`.
+GAME_BUDGET = MAX_RESULT_CHARS - 20_000
 Only = Literal["all", "disagreements"]
 EASTERN = ZoneInfo("America/New_York")
 SOURCE_NAMES = {**PROVIDER_NAMES, **BOOK_NAMES}
@@ -186,8 +200,10 @@ async def run(
         asked = held
     elif game:
         asked = Board(asked.date, asked.market, game, asked.team, asked.sources, asked.only)
+    if not asked.market and asked.game:
+        return await _one_game(read, asked, now)
     if not asked.market:
-        return await _index(read, asked, filtered=bool(game or team or only == "disagreements"), now=now)
+        return await _index(read, asked, filtered=bool(team or only == "disagreements"), now=now)
     return await _market(read, asked, now)
 
 
@@ -264,7 +280,9 @@ async def _index(read: Read, board: Board, *, filtered: bool, now: datetime) -> 
         _sources_line(columns),
     ]
     if filtered:
-        lines.append("`game`, `team` and `only` apply to a market's table; this index is the whole slate.")
+        lines.append(
+            "`team` and `only` apply to a market's table or a game's board; this index is the whole slate."
+        )
     if markets:
         lines.append("Markets (players with a line; sources posting it):")
         lines += [
@@ -372,6 +390,140 @@ async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
         _closing(start, len(page), len(rows), later, disagreements, next_cursor, _unnamed_text(data)),
     ]
     return _finish(body, ToolOutput(data, lines, reading=READING))
+
+
+async def _one_game(read: Read, board: Board, now: datetime) -> ToolOutput:
+    """One game's board in every market posted for it (crf04/statsplus#465): the game's index, then each market's
+    board for the game, side by side. Each market's table is the market mode's, so a cell is the same numbers."""
+
+    index = await read([("date", board.date)])
+    found = _game_id(board.game or "", index)
+    if isinstance(found, list):
+        return _no_such_game(board.game or "", index.get("date") or board.date, found, index)
+    game_id, label = found
+    board = replace(board, game=label)
+    sources = [("sources", ",".join(board.sources))] if board.sources else []
+    game_index = await read([("date", board.date), ("game", game_id), *sources])
+    day = game_index.get("date") or board.date
+    game = next((g for g in game_index.get("games") or [] if _game_key(g) == game_id), None)
+    if game is None:
+        return _no_such_game(label, day, [str(g.get("label")) for g in index.get("games") or []], index)
+    markets = [str(m["market"]) for m in game_index.get("markets") or []]
+    team = [("team", board.team)] if board.team else []
+    semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
+
+    async def fetch(market: str) -> dict[str, Any] | APIError:
+        async with semaphore:
+            try:
+                return await read(
+                    [("date", board.date), ("market", market), ("game", game_id), *team, *sources]
+                )
+            except APIError as error:
+                if error.refuses_the_account:
+                    raise
+                return error
+
+    bodies = await all_or_first_failure(fetch(market) for market in markets)
+    read_bodies = [game_index] + [b for b in bodies if not isinstance(b, APIError)]
+    merged_body = {**game_index, "sources": _least_fresh_sources(read_bodies)}
+    columns = _source_rows(merged_body, now)
+
+    sections: list[str] = []
+    shown: list[dict[str, Any]] = []
+    empty: list[dict[str, Any]] = []
+    failed: list[str] = []
+    too_big: list[str] = []
+    size = 0
+    agreed = 0
+    for market, body in zip(markets, bodies, strict=True):
+        if isinstance(body, APIError):
+            failed.append(f"{market} ({body.status} {body.code})")
+            continue
+        unnamed = _unnamed((body.get("omitted") or {}).get("book_only_unnamed"))
+        players = next(
+            (g.get("players") or [] for g in body.get("games") or [] if _game_key(g) == game_id), []
+        )
+        rows = sorted((_row(0, game, player, market) for player in players), key=lambda row: row.key)
+        if board.only == "disagreements":
+            kept = [row for row in rows if row.differs]
+            agreed, rows = agreed + len(rows) - len(kept), kept
+        if not rows:
+            empty.append({"market": market} | unnamed)
+            continue
+        entry = {"market": market, "players": len(rows)} | unnamed
+        order = _columns(rows)
+        differing = sum(row.differs for row in rows)
+        section = [
+            "",
+            f"## {market}: {_count(len(rows), 'player')}, ≠ on {differing}.{_unnamed_text(entry)}",
+            _head(order),
+            "|" + "---|" * (len(order) + 2),
+            *(_table_row(row, order) for row in rows),
+        ]
+        section_size = sum(len(line) + 1 for line in section)
+        if too_big or size + section_size > GAME_BUDGET:
+            too_big.append(market)
+            continue
+        size += section_size
+        shown.append(entry)
+        sections += section
+
+    lines = [
+        f"{label} board for {day} ({_tip(game)}): {_count(len(shown), 'market')} with lines shown of "
+        f"{len(markets)} posted for this game. Prices are American odds as posted.",
+        *_filter_lines(replace(board, game=None), agreed),
+        _sources_line(columns),
+    ]
+    data: dict[str, Any] = {"date": day, "game": label, "sources": columns, "markets": shown}
+    if board.only == "disagreements":
+        data["left_out"] = agreed
+    if shown:
+        lines.append(LEGEND)
+    lines += sections
+    lines.append("")
+    if empty:
+        data["markets_without_rows"] = empty
+    for entry in empty:
+        # With players the catalog cannot name, an empty table says nothing about whether a source quotes one.
+        named = "named " if "book_only_unnamed" in entry else ""
+        absent = (
+            f"No {named}player's sources post different lines"
+            if board.only == "disagreements"
+            else f"No {named}player has a line for these filters"
+        )
+        lines.append(f"{entry['market']}: {absent}.{_unnamed_text(entry)}")
+    if failed:
+        data["markets_unavailable"] = [f.split(" ")[0] for f in failed]
+        lines.append(f"Unavailable (CourtAI returned an error): {', '.join(failed)}.")
+    if not markets:
+        lines.append(f"CourtAI has no line for {label} on {day} yet; CourtAI does not carry every book.")
+    if too_big:
+        data["markets_left_for_size"] = too_big
+        lines.append(
+            f"Left out to keep this answer under its size limit: {', '.join(too_big)}; call get_board with "
+            "`market` and `game` for each."
+        )
+    elif not failed:
+        lines.append("Every market for this game is in this one answer: no cursor.")
+    output = ToolOutput(data, lines, reading=READING, unavailable="part" if failed else None)
+    return _finish(merged_body, output)
+
+
+def _least_fresh_sources(bodies: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each source as the least fresh read of it reported it (worse status, then older retrieval; the first read on
+    a tie), as `provenance.merged` picks for the footer: an answer never claims fresher lines than it read."""
+
+    kept: dict[str, dict[str, Any]] = {}
+    for body in bodies:
+        for source in body.get("sources") or []:
+            key = str(source.get("source"))
+            if key not in kept or _staleness(source) > _staleness(kept[key]):
+                kept[key] = source
+    return list(kept.values())
+
+
+def _staleness(source: dict[str, Any]) -> tuple[int, float]:
+    return _less_fresh({**source, "status": FOOTER_STATUS.get(source.get("status"), source.get("status"))})
 
 
 def _game_key(game: dict[str, Any]) -> str:
