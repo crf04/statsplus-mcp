@@ -331,37 +331,78 @@ def diet_order(player: dict[str, Any], base: str) -> list[str]:
     return sorted(shares, key=lambda key: -shares[key])
 
 
-def diet_of(player: dict[str, Any], bases: tuple[tuple[str, str], ...] = CORE_BASES) -> list[dict[str, Any]]:
-    """His whole Diet in every Base that has one, each slice with his share and the league-average share.
+@dataclass(frozen=True)
+class DietSlice:
+    label: str
+    share: float
+    league: float | None
+    sigma: float | None
 
-    Traditional has no Diet. Bases follow `BASES`; slices run largest share first, the order
-    `diet_slices` uses for the same Base, so a market's per-slice reads line up with these.
+
+@dataclass(frozen=True)
+class DietBase:
+    key: str
+    label: str
+    thin: bool
+    slices: list[DietSlice]
+
+
+def diet_bases(player: dict[str, Any], bases: tuple[tuple[str, str], ...]) -> list[DietBase]:
+    """His Diet in each of `bases` that has one, as the backend sends it: Bases in `bases` order (Traditional
+    has no Diet), slices in `diet_order` with their `slice_label`, a null share left out.
+
+    Two slices of one Base that read as the same label raise: a reader matching slices by label would
+    otherwise take one for the other.
     """
 
-    diet = []
+    out = []
     for base, label in bases:
         if base == "traditional":
             continue
-        league = {
-            fact["key"]: (fact.get("season") or {}).get("league_average_share")
-            for fact in (player.get("diet_shares") or {}).get(base) or []
-        }
+        seasons = {f["key"]: f.get("season") or {} for f in (player.get("diet_shares") or {}).get(base) or []}
         shares = diet_shares(player, base)
-        sds = diet_sds(player, base)
+        slices = []
+        for key in diet_order(player, base):
+            name = slice_label(base, key)
+            if any(s.label == name for s in slices):
+                raise ValueError(f"Two {label} Diet slices read as {name!r}.")
+            league, sigma = seasons[key].get("league_average_share"), seasons[key].get("sigma_deviation")
+            slices.append(
+                DietSlice(
+                    name,
+                    shares[key],
+                    None if league is None else float(league),
+                    None if sigma is None else float(sigma),
+                )
+            )
+        if slices:
+            thin = bool((player.get("diet_thin") or {}).get(base))
+            out.append(DietBase(base, label, thin, slices))
+    return out
+
+
+def diet_of(player: dict[str, Any], bases: tuple[tuple[str, str], ...] = CORE_BASES) -> list[dict[str, Any]]:
+    """His whole Diet in every Base that has one, each slice with his share and the league-average share.
+
+    Bases follow `BASES`; slices run largest share first, the order `diet_slices` uses for the same
+    Base, so a market's per-slice reads line up with these.
+    """
+
+    diet = []
+    for b in diet_bases(player, bases):
         slices = [
             {
-                "slice": slice_label(base, key),
-                "share": share_text(shares[key]),
-                "league_share": share_text(None if league[key] is None else float(league[key])),
-                "sd": sds[key],
+                "slice": s.label,
+                "share": share_text(s.share),
+                "league_share": share_text(s.league),
+                "sd": sd_text(s.sigma),
             }
-            for key in diet_order(player, base)
+            for s in b.slices
         ]
-        if slices:
-            entry: dict[str, Any] = {"base": label, "slices": slices}
-            if base == "rebound_types" and (player.get("diet_thin") or {}).get(base):
-                entry["thin"] = True
-            diet.append(entry)
+        entry: dict[str, Any] = {"base": b.label, "slices": slices}
+        if b.key == "rebound_types" and b.thin:
+            entry["thin"] = True
+        diet.append(entry)
     return diet
 
 
