@@ -3,6 +3,8 @@ Defense Sheet Base, in one call, worded and chained as get_matchup words and cha
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 
@@ -15,7 +17,6 @@ pytestmark = pytest.mark.anyio
 
 SHOT_ZONES = {"base": "Shot zones"}
 RA_FGM = "sheet:shot_zones:Restricted Area:FGM"
-TEAMS = load("defense-ranks-shot-zones.json")["rows"][0]["teams"]
 
 
 def text_of(result) -> str:
@@ -33,7 +34,15 @@ def row_of(result, reference: str) -> dict:
 @pytest.mark.parametrize("sheet_filters", [False, True])
 @pytest.mark.parametrize(
     "arguments",
-    [SHOT_ZONES, {**SHOT_ZONES, "metric": "FGM"}, {"base": "Play types"}],
+    [
+        SHOT_ZONES,
+        {**SHOT_ZONES, "metric": "FGM"},
+        {"base": "Play types"},
+        {"base": "Traditional"},
+        {"base": "Assist locations"},
+        {"base": "Rebound types"},
+        {"base": "Shot types"},
+    ],
 )
 async def test_every_structured_value_appears_in_the_text(call, arguments, sheet_filters):
     result = await call("get_defense_ranks", arguments, sheet_filters=sheet_filters)
@@ -54,7 +63,7 @@ async def test_one_call_ranks_every_row_of_the_base_for_every_team(call, transpo
     assert [r["reference"].removeprefix("sheet:shot_zones:") for r in data["rows"]] == [
         f"{zone}:{stat}"
         for zone in ("Restricted Area", "In The Paint (Non-RA)", "Mid-Range", "Corner 3", "Above the Break 3")
-        for stat in ("FGM", "FGA", "FG_PCT")
+        for stat in ("FGM", "FGA")
     ]
     first = data["rows"][0]
     assert {k: v for k, v in first.items() if k != "teams"} == {
@@ -87,28 +96,6 @@ async def test_one_call_ranks_every_row_of_the_base_for_every_team(call, transpo
     )
 
 
-async def test_a_percentage_row_keeps_the_backend_label_and_unit(call):
-    result = await call("get_defense_ranks", {**SHOT_ZONES, "metric": "FG_PCT"})
-    row = row_of(result, "sheet:shot_zones:Restricted Area:FG_PCT")
-    assert (row["metric"], row["unit"], row["league_average"]) == (
-        "Restricted Area FG% allowed",
-        "percentage",
-        0.452,
-    )
-    assert row["nearest_reason"] == (
-        "Less Than 10 ft filter ranks 2PT makes allowed per 48; the Matchup ranked Restricted Area FG% allowed"
-    )
-
-
-async def test_a_team_with_no_rate_is_left_out_of_the_row_never_zero(call):
-    result = await call("get_defense_ranks", {**SHOT_ZONES, "metric": "sheet:shot_zones:Mid-Range:FGM"})
-    (row,) = result.structured_content["rows"]
-    assert "MIA" not in {t["team"] for t in row["teams"]}
-    assert (len(row["teams"]), row["no_rate_teams"]) == (29, 1)
-    assert "1 team with no rate for this row left out (not zero)" in text_of(result)
-    assert "MIA" not in text_of(result)
-
-
 async def test_metric_is_sent_to_the_backend_and_narrows_the_answer(call, transport):
     one = await call("get_defense_ranks", {**SHOT_ZONES, "metric": RA_FGM})
     assert ranks_params(transport) == [{"base": "shot_zones", "metric": RA_FGM}]
@@ -123,14 +110,19 @@ async def test_metric_is_sent_to_the_backend_and_narrows_the_answer(call, transp
     ]
 
 
-async def test_an_unknown_metric_is_the_backends_refusal(call):
-    result = await call("get_defense_ranks", {**SHOT_ZONES, "metric": "XYZ"})
+@pytest.mark.parametrize("metric", ["XYZ", "FG_PCT"])
+async def test_a_metric_that_is_no_sheet_row_is_the_backends_refusal(call, metric):
+    """FG% is on the team-stats panel, not the Defense Sheet, so the backend refuses it like any unknown stat."""
+
+    result = await call("get_defense_ranks", {**SHOT_ZONES, "metric": metric})
     assert result.is_error
-    assert text_of(result) == "CourtAI returned an error (400 invalid_input): Unknown metric."
+    assert text_of(result) == (
+        f"CourtAI returned an error (400 invalid_input): Unsupported defense ranks metric for shot_zones: {metric}."
+    )
 
 
 async def test_an_unpublished_league_says_so_and_ranks_no_team(call):
-    result = await call("get_defense_ranks", {"base": "Play types"})
+    result = await call("get_defense_ranks", {"base": "Shot types"})
     assert not result.is_error
     data = result.structured_content
     assert (data["status"], data["reason"], "rows" in data) == ("unavailable", "unpublished", False)
@@ -140,56 +132,132 @@ async def test_an_unpublished_league_says_so_and_ranks_no_team(call):
     )
 
 
-def _play_types_league() -> dict:
-    """Eleven play types with five 30-team rows each: more than one answer can hold."""
+@pytest.mark.parametrize(
+    ("sheet_filters", "left_out"),
+    [
+        (
+            False,
+            [
+                "sheet:play_types:Transition:POSS",
+                "sheet:play_types:Transition:PTS",
+                "sheet:play_types:Transition:TOV",
+            ],
+        ),
+        (True, ["sheet:play_types:Transition:TOV"]),
+    ],
+)
+async def test_the_whole_play_types_base_names_the_rows_past_the_budget(call, sheet_filters, left_out):
+    """The backend's Play types response (11 play types x 4 rows x 30 teams) is over one answer's budget."""
 
-    play_types = load("defense-ranks-shot-zones.json") | {"base": "play_types"}
-    keys = ("Transition", "Isolation", "PRBallHandler", "PRRollMan", "Postup", "Spotup")
-    keys += ("Handoff", "Cut", "OffScreen", "OffRebound", "Misc")
-    stats = (
-        ("POSS", "per48"),
-        ("PTS", "per48"),
-        ("PPP", "per_possession"),
-        ("TOV", "per48"),
-        ("FTT", "per48"),
-    )
-    teams = [
-        {"tricode": t["tricode"], "value": 12.345678, "rank": t["rank"], "vs_league": 0.123} for t in TEAMS
-    ]
-    rows = [
-        {
-            "row": f"sheet:play_types:{key}:{stat}",
-            "slice": key,
-            "metric": stat,
-            "label": f"{key} {stat} allowed",
-            "unit": unit,
-            "league_average": 1.234567,
-            "teams": teams,
-        }
-        for key in keys
-        for stat, unit in stats
-    ]
-    # Small enough to fit after the cut: it is still left out, so the answer never skips a row.
-    rows[-1] = {**rows[-1], "teams": teams[:1]}
-    play_types["rows"] = rows
-    return play_types
-
-
-async def test_an_over_budget_base_renders_whole_rows_and_names_the_rest(call):
-    league = _play_types_league()
-    via = FixtureTransport({"/teams/defense-ranks": lambda request: httpx.Response(200, json=league)})
-    result = await call("get_defense_ranks", {"base": "Play types"}, via=via)
+    result = await call("get_defense_ranks", {"base": "Play types"}, sheet_filters=sheet_filters)
     data, text = result.structured_content, text_of(result)
-    shown, left_out = data["rows"], data["rows_left_out"]
-    assert len(text) + len(str(data)) < MAX_RESULT_CHARS
-    assert shown and left_out
-    assert [r["reference"] for r in shown] + left_out == [r["row"] for r in league["rows"]]
-    assert all(len(r["teams"]) == 30 for r in shown)
+    assert len(text) + len(json.dumps(data)) < MAX_RESULT_CHARS
+    assert data["rows_left_out"] == left_out
+    assert len(data["rows"]) == 44 - len(left_out)
     assert (
         f"Left out to fit the size cap ({len(left_out)} rows): {', '.join(left_out)}. Read each with `metric` "
         "set to its reference."
     ) in text
+
+
+async def test_an_over_budget_base_renders_whole_rows_and_names_the_rest(call):
+    league = load("defense-ranks-play-types.json")
+    # Small enough to fit after the cut: it is still left out, so the answer never skips a row.
+    league["rows"][-1]["teams"] = league["rows"][-1]["teams"][:1]
+    via = FixtureTransport({"/teams/defense-ranks": lambda request: httpx.Response(200, json=league)})
+    result = await call("get_defense_ranks", {"base": "Play types"}, via=via)
+    data, text = result.structured_content, text_of(result)
+    shown, left_out = data["rows"], data["rows_left_out"]
+    assert len(text) + len(json.dumps(data)) < MAX_RESULT_CHARS
+    assert shown and left_out[-1] == "sheet:play_types:Transition:TOV"
+    assert [r["reference"] for r in shown] + left_out == [r["row"] for r in league["rows"]]
+    assert all(len(r["teams"]) == 30 for r in shown)
     assert missing_from_text(data, text) == []
+
+
+@pytest.mark.parametrize("sheet_filters", [False, True])
+async def test_traditional_rows_have_no_slice_and_include_turnovers_steals_and_blocks(call, sheet_filters):
+    result = await call("get_defense_ranks", {"base": "Traditional"}, sheet_filters=sheet_filters)
+    rows = result.structured_content["rows"]
+    assert [r["reference"].removeprefix("sheet:traditional:") for r in rows] == [
+        "OPP_AST",
+        "OPP_BLK",
+        "OPP_FG3A",
+        "OPP_FG3M",
+        "OPP_FGA",
+        "OPP_FGM",
+        "OPP_FTA",
+        "OPP_FTM",
+        "OPP_PTS",
+        "OPP_REB",
+        "OPP_STL",
+        "OPP_TOV",
+    ]
+    assert {r["slice"] for r in rows} == {None}
+    turnovers = row_of(result, "sheet:traditional:OPP_TOV")
+    assert (turnovers["metric"], turnovers["filter_match"]) == ("turnovers forced per 48", "exact")
+    assert turnovers["teams"][0] == {"team": "CHA", "rank": 30, "value": 31.0, "vs_league": "+88%"}
+    chain = "row sheet:traditional:OPP_TOV" if sheet_filters else "Traditional: Turnovers forced"
+    assert (
+        f"- turnovers forced per 48; unit per 48; league average 16.5; exact filter: {chain} (ranks the same "
+        "Season metric); reference sheet:traditional:OPP_TOV."
+    ) in text_of(result).splitlines()
+
+
+async def test_assist_location_rows_chain_to_their_assist_location_filter(call):
+    result = await call("get_defense_ranks", {"base": "Assist locations"})
+    rows = result.structured_content["rows"]
+    assert [(r["slice"], r["metric"], r["filter"], r["filter_match"]) for r in rows] == [
+        (None, "arc 3 assists allowed per 48", "Assist location: Arc 3", "exact"),
+        (None, "assists (assist locations) allowed per 48", "Traditional: Assists allowed", "nearest"),
+        (None, "rim assists allowed per 48", "Assist location: Rim", "exact"),
+        (None, "corner 3 assists allowed per 48", "Assist location: Corner 3", "exact"),
+        (None, "long mid-range assists allowed per 48", "Assist location: Long mid-range", "exact"),
+        (None, "short mid-range assists allowed per 48", "Assist location: Short mid-range", "exact"),
+    ]
+    assert rows[0]["teams"][:2] == [
+        {"team": "BKN", "rank": 30, "value": 30.0, "vs_league": "+94%"},
+        {"team": "CHA", "rank": 29, "value": 29.0, "vs_league": "+87%"},
+    ]
+
+
+@pytest.mark.parametrize("sheet_filters", [False, True])
+async def test_rebound_type_rows_chain_to_rebounds_allowed_never_a_rebound_types_row(
+    call, transport, sheet_filters
+):
+    """query_game_logs takes no `sheet:rebound_types:*` row (crf04/statsplus#234), even with Sheet filters on."""
+
+    result = await call("get_defense_ranks", {"base": "Rebound types"}, sheet_filters=sheet_filters)
+    rows = result.structured_content["rows"]
+    assert len(rows) == 6
+    for row in rows:
+        assert "row" not in row
+        assert (row["slice"], row["filter"], row["filter_match"]) == (
+            None,
+            "Traditional: Rebounds allowed",
+            "nearest",
+        )
+        assert row["nearest_reason"] == (
+            f"Rebounds allowed filter ranks rebounds allowed per 48; the Matchup ranked {row['metric']}"
+        )
+
+    logs = await call(
+        "query_game_logs",
+        {
+            "player": "Cade Cunningham",
+            "market": "REB",
+            "vs": [{"filter": rows[0]["filter"], "ranks": [21, 30]}],
+        },
+        sheet_filters=sheet_filters,
+    )
+    assert not logs.is_error, text_of(logs)
+    (request,) = [r for r in transport.requests if r.url.path == "/api/games/game_logs"]
+    params = request.url.params.multi_items()
+    assert [(k, v) for k, v in params if k in ("teams_against[]", "rank_filter[]")] == [
+        ("teams_against[]", "OPP_REB"),
+        ("rank_filter[]", "1,10"),
+    ]
+    assert not any(v.startswith("sheet:rebound_types:") for _, v in params)
 
 
 @pytest.mark.parametrize("sheet_filters", [False, True])

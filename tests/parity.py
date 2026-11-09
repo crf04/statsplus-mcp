@@ -76,7 +76,6 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "possession_games": (r"(?<![\d.]){v} with possessions\b",),
     "rest_days": (r"(?<![\d.]){v} days? of rest\b",),
     "margin": (r"\bmargin \+?{v}(?!\d)",),
-    "no_rate_teams": (r"(?<![\d.]){v} teams? with no rate\b",),
     "book_only_unnamed": (r"(?<![\d.]){v} players? with (?:a )?sportsbook lines? (?:isn't|aren't) shown\b",),
 }
 

@@ -1,0 +1,8394 @@
+{
+ "as_of": "2026-01-10",
+ "base": "play_types",
+ "provenance": {
+  "generation": [
+   {
+    "age_seconds": 0,
+    "coverage_cutoff": "2026-01-10T12:00:00+00:00",
+    "event_catalog_checksum": null,
+    "event_catalog_publication_id": null,
+    "fence": null,
+    "freshness": "fresh",
+    "legacy_fallback_allowed": false,
+    "manifest_id": null,
+    "payload_checksum": null,
+    "publication_id": "publication-1",
+    "retrieved_at": "2026-01-10T12:00:00+00:00",
+    "season": "2025-26",
+    "source": "database",
+    "status": "active",
+    "stream_key": "synergy_play_types_opponent_season",
+    "unavailable_reason": null,
+    "version": 1
+   }
+  ],
+  "sources": {}
+ },
+ "reason": null,
+ "rows": [
+  {
+   "label": "Cut FTT",
+   "league_average": 15.5,
+   "metric": "FTT",
+   "row": "sheet:play_types:Cut:FTT",
+   "slice": "Cut",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "CHA",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "DET",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "WAS",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "MEM",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "UTA",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "TOR",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "OKC",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "SAS",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "SAC",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "POR",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "PHX",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "PHI",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "IND",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "ORL",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "NYK",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "BKN",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "MIN",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "MIL",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "MIA",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "LAL",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "LAC",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "HOU",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "GSW",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "DEN",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "DAL",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "CHI",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "NOP",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "CLE",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "BOS",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "ATL",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Cut POSS",
+   "league_average": 15.5,
+   "metric": "POSS",
+   "row": "sheet:play_types:Cut:POSS",
+   "slice": "Cut",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "BKN",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "CHA",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "MIN",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "DET",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "MIL",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "WAS",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "MIA",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "MEM",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "LAL",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "UTA",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "LAC",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "TOR",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "HOU",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "OKC",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "GSW",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "SAS",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "DEN",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "SAC",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "DAL",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "POR",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "CHI",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "PHX",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "NOP",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "PHI",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "CLE",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "IND",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "BOS",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "ORL",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "ATL",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "NYK",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Cut PTS",
+   "league_average": 15.5,
+   "metric": "PTS",
+   "row": "sheet:play_types:Cut:PTS",
+   "slice": "Cut",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "LAC",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "PHX",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "CHA",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "HOU",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "PHI",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "DET",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "GSW",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "IND",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "WAS",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "DEN",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "ORL",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "MEM",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "DAL",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "NYK",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "UTA",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "CHI",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "BKN",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "TOR",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "NOP",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "MIN",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "OKC",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "CLE",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "MIL",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "SAS",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "BOS",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "MIA",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "SAC",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "ATL",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "LAL",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "POR",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Cut TOV",
+   "league_average": 15.5,
+   "metric": "TOV",
+   "row": "sheet:play_types:Cut:TOV",
+   "slice": "Cut",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "SAS",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "BKN",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "DEN",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "CHA",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "SAC",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "MIN",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "DAL",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "DET",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "POR",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "MIL",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "CHI",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "WAS",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "PHX",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "MIA",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "NOP",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "MEM",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "PHI",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "LAL",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "CLE",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "UTA",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "IND",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "LAC",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "BOS",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "TOR",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "ORL",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "HOU",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "ATL",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "OKC",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "NYK",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "GSW",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Handoff FTT",
+   "league_average": 15.5,
+   "metric": "FTT",
+   "row": "sheet:play_types:Handoff:FTT",
+   "slice": "Handoff",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "DAL",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "MIA",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "IND",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "OKC",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "CHA",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "CHI",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "LAL",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "ORL",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "SAS",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "DET",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "NOP",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "LAC",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "NYK",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "SAC",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "WAS",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "CLE",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "HOU",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "BKN",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "POR",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "MEM",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "BOS",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "GSW",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "MIN",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "PHX",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "UTA",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "ATL",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "DEN",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "MIL",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "PHI",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "TOR",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Handoff POSS",
+   "league_average": 15.5,
+   "metric": "POSS",
+   "row": "sheet:play_types:Handoff:POSS",
+   "slice": "Handoff",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "CHI",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "LAC",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "BKN",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "PHX",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "TOR",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "CHA",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "NOP",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "HOU",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "MIN",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "PHI",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "OKC",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "DET",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "CLE",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "GSW",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "MIL",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "IND",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "SAS",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "WAS",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "BOS",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "DEN",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "MIA",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "ORL",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "SAC",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "MEM",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "ATL",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "DAL",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "LAL",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "NYK",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "POR",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "UTA",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Handoff PTS",
+   "league_average": 15.5,
+   "metric": "PTS",
+   "row": "sheet:play_types:Handoff:PTS",
+   "slice": "Handoff",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "SAC",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "MIL",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "NOP",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "UTA",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "ORL",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "GSW",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "CHA",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "POR",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "MIA",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "CLE",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "TOR",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "NYK",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "DEN",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "DET",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "PHX",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "LAL",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "BOS",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "OKC",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "BKN",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "DAL",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "WAS",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "PHI",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "LAC",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "ATL",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "SAS",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "MIN",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "CHI",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "MEM",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "IND",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "HOU",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Handoff TOV",
+   "league_average": 15.5,
+   "metric": "TOV",
+   "row": "sheet:play_types:Handoff:TOV",
+   "slice": "Handoff",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "MEM",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "SAS",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "PHI",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "BKN",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "LAL",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "DEN",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "CLE",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "CHA",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "UTA",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "SAC",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "IND",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "MIN",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "LAC",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "DAL",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "BOS",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "DET",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "TOR",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "POR",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "ORL",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "MIL",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "HOU",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "CHI",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "ATL",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "WAS",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "OKC",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "PHX",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "NYK",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "MIA",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "GSW",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "NOP",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Isolation FTT",
+   "league_average": 15.5,
+   "metric": "FTT",
+   "row": "sheet:play_types:Isolation:FTT",
+   "slice": "Isolation",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "OKC",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "ORL",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "LAC",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "CLE",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "MEM",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "PHX",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "MIL",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "DAL",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "CHA",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "SAS",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "NYK",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "HOU",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "BOS",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "UTA",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "PHI",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "MIA",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "CHI",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "DET",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "SAC",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "BKN",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "GSW",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "ATL",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "TOR",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "IND",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "LAL",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "NOP",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "WAS",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "POR",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "MIN",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "DEN",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Isolation POSS",
+   "league_average": 15.5,
+   "metric": "POSS",
+   "row": "sheet:play_types:Isolation:POSS",
+   "slice": "Isolation",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "CLE",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "DAL",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "HOU",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "MIA",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "BKN",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "IND",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "POR",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "OKC",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "MEM",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "CHA",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "BOS",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "CHI",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "GSW",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "LAL",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "MIN",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "ORL",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "PHX",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "SAS",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "UTA",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "DET",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "ATL",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "NOP",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "DEN",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "LAC",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "MIL",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "NYK",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "PHI",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "SAC",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "TOR",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "WAS",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Isolation PTS",
+   "league_average": 15.5,
+   "metric": "PTS",
+   "row": "sheet:play_types:Isolation:PTS",
+   "slice": "Isolation",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "MIN",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "WAS",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "LAL",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "TOR",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "GSW",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "SAC",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "CHI",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "PHI",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "BOS",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "NYK",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "CHA",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "MIL",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "MEM",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "LAC",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "OKC",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "DEN",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "POR",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "NOP",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "IND",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "ATL",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "BKN",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "DET",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "MIA",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "UTA",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "HOU",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "SAS",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "DAL",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "PHX",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "CLE",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "ORL",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Isolation TOV",
+   "league_average": 15.5,
+   "metric": "TOV",
+   "row": "sheet:play_types:Isolation:TOV",
+   "slice": "Isolation",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "IND",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "CHI",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "SAS",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "LAC",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "WAS",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "BKN",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "BOS",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "PHX",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "DEN",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "TOR",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "MIA",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "CHA",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "ORL",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "NOP",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "SAC",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "HOU",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "MEM",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "MIN",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "ATL",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "PHI",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "DAL",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "OKC",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "LAL",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "DET",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "NYK",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "CLE",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "POR",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "GSW",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "UTA",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "MIL",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Misc FTT",
+   "league_average": 15.5,
+   "metric": "FTT",
+   "row": "sheet:play_types:Misc:FTT",
+   "slice": "Misc",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "PHI",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "DEN",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "UTA",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "MIN",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "BOS",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "POR",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "HOU",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "WAS",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "NYK",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "NOP",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "SAS",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "LAL",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "CHA",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "IND",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "DAL",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "TOR",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "MIL",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "ATL",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "PHX",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "GSW",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "MEM",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "BKN",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "CLE",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "SAC",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "LAC",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "DET",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "ORL",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "CHI",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "OKC",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "MIA",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Misc POSS",
+   "league_average": 15.5,
+   "metric": "POSS",
+   "row": "sheet:play_types:Misc:POSS",
+   "slice": "Misc",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "LAL",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "SAC",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "BOS",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "MIL",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "OKC",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "NOP",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "BKN",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "UTA",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "DAL",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "ORL",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "WAS",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "GSW",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "PHI",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "CHA",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "LAC",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "POR",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "ATL",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "MIA",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "SAS",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "CLE",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "MIN",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "TOR",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "CHI",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "NYK",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "MEM",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "DEN",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "IND",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "DET",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "HOU",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "PHX",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Misc PTS",
+   "league_average": 15.5,
+   "metric": "PTS",
+   "row": "sheet:play_types:Misc:PTS",
+   "slice": "Misc",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "BOS",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "NOP",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "DAL",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "GSW",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "LAC",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "MIA",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "MIN",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "NYK",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "IND",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "PHX",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "SAC",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "OKC",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "UTA",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "WAS",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "CHA",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "ATL",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "CLE",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "CHI",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "DEN",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "HOU",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "LAL",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "MIL",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "BKN",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "ORL",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "PHI",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "POR",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "SAS",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "TOR",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "MEM",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "DET",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Misc TOV",
+   "league_average": 15.5,
+   "metric": "TOV",
+   "row": "sheet:play_types:Misc:TOV",
+   "slice": "Misc",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "DET",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "MEM",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "TOR",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "SAS",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "POR",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "PHI",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "ORL",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "BKN",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "MIL",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "LAL",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "HOU",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "DEN",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "CHI",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "CLE",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "ATL",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "CHA",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "WAS",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "UTA",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "OKC",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "SAC",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "PHX",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "IND",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "NYK",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "MIN",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "MIA",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "LAC",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "GSW",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "DAL",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "NOP",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "BOS",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "OffRebound FTT",
+   "league_average": 15.5,
+   "metric": "FTT",
+   "row": "sheet:play_types:OffRebound:FTT",
+   "slice": "OffRebound",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "PHX",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "HOU",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "DET",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "IND",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "DEN",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "MEM",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "NYK",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "CHI",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "TOR",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "MIN",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "CLE",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "SAS",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "MIA",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "ATL",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "POR",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "LAC",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "CHA",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "PHI",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "GSW",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "WAS",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "ORL",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "DAL",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "UTA",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "BKN",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "NOP",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "OKC",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "MIL",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "BOS",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "SAC",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "LAL",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "OffRebound POSS",
+   "league_average": 15.5,
+   "metric": "POSS",
+   "row": "sheet:play_types:OffRebound:POSS",
+   "slice": "OffRebound",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "MIA",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "OKC",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "CHI",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "ORL",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "DET",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "LAC",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "SAC",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "CLE",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "BKN",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "MEM",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "GSW",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "PHX",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "ATL",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "MIL",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "TOR",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "DAL",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "IND",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "CHA",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "LAL",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "SAS",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "NOP",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "NYK",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "WAS",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "HOU",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "POR",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "BOS",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "MIN",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "UTA",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "DEN",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "PHI",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "OffRebound PTS",
+   "league_average": 15.5,
+   "metric": "PTS",
+   "row": "sheet:play_types:OffRebound:PTS",
+   "slice": "OffRebound",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "MIL",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "UTA",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "GSW",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "POR",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "CLE",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "NYK",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "DET",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "LAL",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "OKC",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "DAL",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "PHI",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "ATL",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "MIN",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "MEM",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "HOU",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "SAC",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "NOP",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "ORL",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "CHA",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "MIA",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "TOR",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "DEN",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "PHX",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "BOS",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "BKN",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "WAS",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "LAC",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "SAS",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "CHI",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "IND",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "OffRebound TOV",
+   "league_average": 15.5,
+   "metric": "TOV",
+   "row": "sheet:play_types:OffRebound:TOV",
+   "slice": "OffRebound",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "ORL",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "CLE",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "PHX",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "DAL",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "SAS",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "HOU",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "UTA",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "MIA",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "DET",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "BKN",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "ATL",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "IND",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "NOP",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "POR",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "DEN",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "OKC",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "LAC",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "MEM",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "MIL",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "CHA",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "NYK",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "BOS",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "PHI",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "CHI",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "SAC",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "GSW",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "TOR",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "LAL",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "WAS",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "MIN",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "OffScreen FTT",
+   "league_average": 15.5,
+   "metric": "FTT",
+   "row": "sheet:play_types:OffScreen:FTT",
+   "slice": "OffScreen",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "WAS",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "TOR",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "SAC",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "PHI",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "NYK",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "MIL",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "LAC",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "DEN",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "NOP",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "ATL",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "DET",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "UTA",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "SAS",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "PHX",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "ORL",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "MIN",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "LAL",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "GSW",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "CHI",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "BOS",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "CHA",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "MEM",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "OKC",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "POR",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "IND",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "BKN",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "MIA",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "HOU",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "DAL",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "CLE",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "OffScreen POSS",
+   "league_average": 15.5,
+   "metric": "POSS",
+   "row": "sheet:play_types:OffScreen:POSS",
+   "slice": "OffScreen",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "DEN",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "MIN",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "POR",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "WAS",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "NOP",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "LAL",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "IND",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "TOR",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "ATL",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "GSW",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "BKN",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "SAC",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "DET",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "CHI",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "MIA",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "PHI",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "UTA",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "BOS",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "HOU",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "NYK",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "SAS",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "CHA",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "DAL",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "MIL",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "PHX",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "MEM",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "CLE",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "LAC",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "ORL",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "OKC",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "OffScreen PTS",
+   "league_average": 15.5,
+   "metric": "PTS",
+   "row": "sheet:play_types:OffScreen:PTS",
+   "slice": "OffScreen",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "NOP",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "GSW",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "MIA",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "NYK",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "PHX",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "OKC",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "WAS",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "ATL",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "CHI",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "HOU",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "MIL",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "ORL",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "POR",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "TOR",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "DET",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "BOS",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "DAL",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "LAC",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "MIN",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "IND",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "SAC",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "UTA",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "CHA",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "CLE",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "DEN",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "LAL",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "BKN",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "PHI",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "SAS",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "MEM",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "OffScreen TOV",
+   "league_average": 15.5,
+   "metric": "TOV",
+   "row": "sheet:play_types:OffScreen:TOV",
+   "slice": "OffScreen",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "HOU",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "IND",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "MEM",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "CHI",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "MIN",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "SAS",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "ATL",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "LAC",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "PHI",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "WAS",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "DAL",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "BKN",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "OKC",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "BOS",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "LAL",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "PHX",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "DET",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "DEN",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "NYK",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "TOR",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "CLE",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "MIA",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "POR",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "CHA",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "GSW",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "ORL",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "UTA",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "NOP",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "MIL",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "SAC",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "PRBallHandler FTT",
+   "league_average": 15.5,
+   "metric": "FTT",
+   "row": "sheet:play_types:PRBallHandler:FTT",
+   "slice": "PRBallHandler",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "UTA",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "POR",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "NYK",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "LAL",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "DAL",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "ATL",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "MEM",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "SAC",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "ORL",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "MIA",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "DEN",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "BOS",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "WAS",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "SAS",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "IND",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "MIL",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "GSW",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "CLE",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "DET",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "OKC",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "PHI",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "MIN",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "HOU",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "NOP",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "CHA",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "TOR",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "PHX",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "BKN",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "LAC",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "CHI",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "PRBallHandler POSS",
+   "league_average": 15.5,
+   "metric": "POSS",
+   "row": "sheet:play_types:PRBallHandler:POSS",
+   "slice": "PRBallHandler",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "TOR",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "PHI",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "MIL",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "DEN",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "ATL",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "UTA",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "PHX",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "MIN",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "GSW",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "BOS",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "MEM",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "POR",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "BKN",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "HOU",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "CLE",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "WAS",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "SAC",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "NYK",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "LAC",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "NOP",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "DET",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "SAS",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "ORL",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "LAL",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "CHI",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "CHA",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "OKC",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "IND",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "MIA",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "DAL",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "PRBallHandler PTS",
+   "league_average": 15.5,
+   "metric": "PTS",
+   "row": "sheet:play_types:PRBallHandler:PTS",
+   "slice": "PRBallHandler",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "GSW",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "NYK",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "OKC",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "ATL",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "HOU",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "ORL",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "TOR",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "BOS",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "LAC",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "IND",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "UTA",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "CLE",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "LAL",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "PHI",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "MEM",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "NOP",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "MIA",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "PHX",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "WAS",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "CHI",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "MIL",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "POR",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "DET",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "DAL",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "MIN",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "SAC",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "CHA",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "DEN",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "BKN",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "SAS",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "PRBallHandler TOV",
+   "league_average": 15.5,
+   "metric": "TOV",
+   "row": "sheet:play_types:PRBallHandler:TOV",
+   "slice": "PRBallHandler",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "POR",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "LAL",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "ATL",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "SAC",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "MIA",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "BOS",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "SAS",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "MIL",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "CLE",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "OKC",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "MIN",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "NOP",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "TOR",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "BKN",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "CHI",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "UTA",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "NYK",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "DAL",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "MEM",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "ORL",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "DEN",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "WAS",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "IND",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "GSW",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "DET",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "PHI",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "HOU",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "CHA",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "PHX",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "LAC",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "PRRollMan FTT",
+   "league_average": 15.5,
+   "metric": "FTT",
+   "row": "sheet:play_types:PRRollMan:FTT",
+   "slice": "PRRollMan",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "NYK",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "ATL",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "ORL",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "BOS",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "IND",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "CLE",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "PHI",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "NOP",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "PHX",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "CHI",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "POR",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "DAL",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "SAC",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "DEN",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "SAS",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "GSW",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "OKC",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "HOU",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "TOR",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "LAC",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "UTA",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "LAL",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "MEM",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "MIA",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "WAS",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "MIL",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "DET",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "MIN",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "CHA",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "BKN",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "PRRollMan POSS",
+   "league_average": 15.5,
+   "metric": "POSS",
+   "row": "sheet:play_types:PRRollMan:POSS",
+   "slice": "PRRollMan",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "ATL",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "BOS",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "CLE",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "NOP",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "CHI",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "DAL",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "DEN",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "GSW",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "HOU",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "LAC",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "LAL",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "MIA",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "MIL",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "MIN",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "BKN",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "NYK",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "ORL",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "IND",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "PHI",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "PHX",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "POR",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "SAC",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "SAS",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "OKC",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "TOR",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "UTA",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "MEM",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "WAS",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "DET",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "CHA",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "PRRollMan PTS",
+   "league_average": 15.5,
+   "metric": "PTS",
+   "row": "sheet:play_types:PRRollMan:PTS",
+   "slice": "PRRollMan",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "CHA",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "DET",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "WAS",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "MEM",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "UTA",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "TOR",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "OKC",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "SAS",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "SAC",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "POR",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "PHX",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "PHI",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "IND",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "ORL",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "NYK",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "BKN",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "MIN",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "MIL",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "MIA",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "LAL",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "LAC",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "HOU",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "GSW",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "DEN",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "DAL",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "CHI",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "NOP",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "CLE",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "BOS",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "ATL",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "PRRollMan TOV",
+   "league_average": 15.5,
+   "metric": "TOV",
+   "row": "sheet:play_types:PRRollMan:TOV",
+   "slice": "PRRollMan",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "BKN",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "CHA",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "MIN",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "DET",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "MIL",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "WAS",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "MIA",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "MEM",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "LAL",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "UTA",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "LAC",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "TOR",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "HOU",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "OKC",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "GSW",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "SAS",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "DEN",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "SAC",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "DAL",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "POR",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "CHI",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "PHX",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "NOP",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "PHI",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "CLE",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "IND",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "BOS",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "ORL",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "ATL",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "NYK",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Postup FTT",
+   "league_average": 15.5,
+   "metric": "FTT",
+   "row": "sheet:play_types:Postup:FTT",
+   "slice": "Postup",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "LAC",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "PHX",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "CHA",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "HOU",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "PHI",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "DET",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "GSW",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "IND",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "WAS",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "DEN",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "ORL",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "MEM",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "DAL",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "NYK",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "UTA",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "CHI",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "BKN",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "TOR",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "NOP",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "MIN",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "OKC",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "CLE",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "MIL",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "SAS",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "BOS",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "MIA",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "SAC",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "ATL",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "LAL",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "POR",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Postup POSS",
+   "league_average": 15.5,
+   "metric": "POSS",
+   "row": "sheet:play_types:Postup:POSS",
+   "slice": "Postup",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "SAS",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "BKN",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "DEN",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "CHA",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "SAC",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "MIN",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "DAL",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "DET",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "POR",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "MIL",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "CHI",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "WAS",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "PHX",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "MIA",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "NOP",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "MEM",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "PHI",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "LAL",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "CLE",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "UTA",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "IND",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "LAC",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "BOS",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "TOR",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "ORL",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "HOU",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "ATL",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "OKC",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "NYK",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "GSW",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Postup PTS",
+   "league_average": 15.5,
+   "metric": "PTS",
+   "row": "sheet:play_types:Postup:PTS",
+   "slice": "Postup",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "DAL",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "MIA",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "IND",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "OKC",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "CHA",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "CHI",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "LAL",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "ORL",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "SAS",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "DET",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "NOP",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "LAC",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "NYK",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "SAC",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "WAS",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "CLE",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "HOU",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "BKN",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "POR",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "MEM",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "BOS",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "GSW",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "MIN",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "PHX",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "UTA",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "ATL",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "DEN",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "MIL",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "PHI",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "TOR",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Postup TOV",
+   "league_average": 15.5,
+   "metric": "TOV",
+   "row": "sheet:play_types:Postup:TOV",
+   "slice": "Postup",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "CHI",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "LAC",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "BKN",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "PHX",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "TOR",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "CHA",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "NOP",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "HOU",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "MIN",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "PHI",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "OKC",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "DET",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "CLE",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "GSW",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "MIL",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "IND",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "SAS",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "WAS",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "BOS",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "DEN",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "MIA",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "ORL",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "SAC",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "MEM",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "ATL",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "DAL",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "LAL",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "NYK",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "POR",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "UTA",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Spotup FTT",
+   "league_average": 15.5,
+   "metric": "FTT",
+   "row": "sheet:play_types:Spotup:FTT",
+   "slice": "Spotup",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "SAC",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "MIL",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "NOP",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "UTA",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "ORL",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "GSW",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "CHA",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "POR",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "MIA",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "CLE",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "TOR",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "NYK",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "DEN",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "DET",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "PHX",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "LAL",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "BOS",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "OKC",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "BKN",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "DAL",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "WAS",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "PHI",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "LAC",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "ATL",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "SAS",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "MIN",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "CHI",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "MEM",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "IND",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "HOU",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Spotup POSS",
+   "league_average": 15.5,
+   "metric": "POSS",
+   "row": "sheet:play_types:Spotup:POSS",
+   "slice": "Spotup",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "MEM",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "SAS",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "PHI",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "BKN",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "LAL",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "DEN",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "CLE",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "CHA",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "UTA",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "SAC",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "IND",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "MIN",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "LAC",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "DAL",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "BOS",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "DET",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "TOR",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "POR",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "ORL",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "MIL",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "HOU",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "CHI",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "ATL",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "WAS",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "OKC",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "PHX",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "NYK",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "MIA",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "GSW",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "NOP",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Spotup PTS",
+   "league_average": 15.5,
+   "metric": "PTS",
+   "row": "sheet:play_types:Spotup:PTS",
+   "slice": "Spotup",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "OKC",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "ORL",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "LAC",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "CLE",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "MEM",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "PHX",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "MIL",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "DAL",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "CHA",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "SAS",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "NYK",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "HOU",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "BOS",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "UTA",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "PHI",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "MIA",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "CHI",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "DET",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "SAC",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "BKN",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "GSW",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "ATL",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "TOR",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "IND",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "LAL",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "NOP",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "WAS",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "POR",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "MIN",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "DEN",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Spotup TOV",
+   "league_average": 15.5,
+   "metric": "TOV",
+   "row": "sheet:play_types:Spotup:TOV",
+   "slice": "Spotup",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "CLE",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "DAL",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "HOU",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "MIA",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "BKN",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "IND",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "POR",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "OKC",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "MEM",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "CHA",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "BOS",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "CHI",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "GSW",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "LAL",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "MIN",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "ORL",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "PHX",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "SAS",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "UTA",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "DET",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "ATL",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "NOP",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "DEN",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "LAC",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "MIL",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "NYK",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "PHI",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "SAC",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "TOR",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "WAS",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Transition FTT",
+   "league_average": 15.5,
+   "metric": "FTT",
+   "row": "sheet:play_types:Transition:FTT",
+   "slice": "Transition",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "MIN",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "WAS",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "LAL",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "TOR",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "GSW",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "SAC",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "CHI",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "PHI",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "BOS",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "NYK",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "CHA",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "MIL",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "MEM",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "LAC",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "OKC",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "DEN",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "POR",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "NOP",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "IND",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "ATL",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "BKN",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "DET",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "MIA",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "UTA",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "HOU",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "SAS",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "DAL",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "PHX",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "CLE",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "ORL",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Transition POSS",
+   "league_average": 15.5,
+   "metric": "POSS",
+   "row": "sheet:play_types:Transition:POSS",
+   "slice": "Transition",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "IND",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "CHI",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "SAS",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "LAC",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "WAS",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "BKN",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "BOS",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "PHX",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "DEN",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "TOR",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "MIA",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "CHA",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "ORL",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "NOP",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "SAC",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "HOU",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "MEM",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "MIN",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "ATL",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "PHI",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "DAL",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "OKC",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "LAL",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "DET",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "NYK",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "CLE",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "POR",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "GSW",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "UTA",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "MIL",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Transition PTS",
+   "league_average": 15.5,
+   "metric": "PTS",
+   "row": "sheet:play_types:Transition:PTS",
+   "slice": "Transition",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "PHI",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "DEN",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "UTA",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "MIN",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "BOS",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "POR",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "HOU",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "WAS",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "NYK",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "NOP",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "SAS",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "LAL",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "CHA",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "IND",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "DAL",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "TOR",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "MIL",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "ATL",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "PHX",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "GSW",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "MEM",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "BKN",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "CLE",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "SAC",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "LAC",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "DET",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "ORL",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "CHI",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "OKC",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "MIA",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  },
+  {
+   "label": "Transition TOV",
+   "league_average": 15.5,
+   "metric": "TOV",
+   "row": "sheet:play_types:Transition:TOV",
+   "slice": "Transition",
+   "teams": [
+    {
+     "rank": 30,
+     "tricode": "LAL",
+     "value": 30.0,
+     "vs_league": 0.93548387
+    },
+    {
+     "rank": 29,
+     "tricode": "SAC",
+     "value": 29.0,
+     "vs_league": 0.87096774
+    },
+    {
+     "rank": 28,
+     "tricode": "BOS",
+     "value": 28.0,
+     "vs_league": 0.80645161
+    },
+    {
+     "rank": 27,
+     "tricode": "MIL",
+     "value": 27.0,
+     "vs_league": 0.74193548
+    },
+    {
+     "rank": 26,
+     "tricode": "OKC",
+     "value": 26.0,
+     "vs_league": 0.67741935
+    },
+    {
+     "rank": 25,
+     "tricode": "NOP",
+     "value": 25.0,
+     "vs_league": 0.61290323
+    },
+    {
+     "rank": 24,
+     "tricode": "BKN",
+     "value": 24.0,
+     "vs_league": 0.5483871
+    },
+    {
+     "rank": 23,
+     "tricode": "UTA",
+     "value": 23.0,
+     "vs_league": 0.48387097
+    },
+    {
+     "rank": 22,
+     "tricode": "DAL",
+     "value": 22.0,
+     "vs_league": 0.41935484
+    },
+    {
+     "rank": 21,
+     "tricode": "ORL",
+     "value": 21.0,
+     "vs_league": 0.35483871
+    },
+    {
+     "rank": 20,
+     "tricode": "WAS",
+     "value": 20.0,
+     "vs_league": 0.29032258
+    },
+    {
+     "rank": 19,
+     "tricode": "GSW",
+     "value": 19.0,
+     "vs_league": 0.22580645
+    },
+    {
+     "rank": 18,
+     "tricode": "PHI",
+     "value": 18.0,
+     "vs_league": 0.16129032
+    },
+    {
+     "rank": 17,
+     "tricode": "CHA",
+     "value": 17.0,
+     "vs_league": 0.09677419
+    },
+    {
+     "rank": 16,
+     "tricode": "LAC",
+     "value": 16.0,
+     "vs_league": 0.03225806
+    },
+    {
+     "rank": 15,
+     "tricode": "POR",
+     "value": 15.0,
+     "vs_league": -0.03225806
+    },
+    {
+     "rank": 14,
+     "tricode": "ATL",
+     "value": 14.0,
+     "vs_league": -0.09677419
+    },
+    {
+     "rank": 13,
+     "tricode": "MIA",
+     "value": 13.0,
+     "vs_league": -0.16129032
+    },
+    {
+     "rank": 12,
+     "tricode": "SAS",
+     "value": 12.0,
+     "vs_league": -0.22580645
+    },
+    {
+     "rank": 11,
+     "tricode": "CLE",
+     "value": 11.0,
+     "vs_league": -0.29032258
+    },
+    {
+     "rank": 10,
+     "tricode": "MIN",
+     "value": 10.0,
+     "vs_league": -0.35483871
+    },
+    {
+     "rank": 9,
+     "tricode": "TOR",
+     "value": 9.0,
+     "vs_league": -0.41935484
+    },
+    {
+     "rank": 8,
+     "tricode": "CHI",
+     "value": 8.0,
+     "vs_league": -0.48387097
+    },
+    {
+     "rank": 7,
+     "tricode": "NYK",
+     "value": 7.0,
+     "vs_league": -0.5483871
+    },
+    {
+     "rank": 6,
+     "tricode": "MEM",
+     "value": 6.0,
+     "vs_league": -0.61290323
+    },
+    {
+     "rank": 5,
+     "tricode": "DEN",
+     "value": 5.0,
+     "vs_league": -0.67741935
+    },
+    {
+     "rank": 4,
+     "tricode": "IND",
+     "value": 4.0,
+     "vs_league": -0.74193548
+    },
+    {
+     "rank": 3,
+     "tricode": "DET",
+     "value": 3.0,
+     "vs_league": -0.80645161
+    },
+    {
+     "rank": 2,
+     "tricode": "HOU",
+     "value": 2.0,
+     "vs_league": -0.87096774
+    },
+    {
+     "rank": 1,
+     "tricode": "PHX",
+     "value": 1.0,
+     "vs_league": -0.93548387
+    }
+   ],
+   "unit": "per48"
+  }
+ ],
+ "season": "2025-26",
+ "status": "ok",
+ "window": "season"
+}

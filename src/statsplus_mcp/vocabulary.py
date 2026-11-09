@@ -459,7 +459,7 @@ class RowFilter:
     reason: str | None = None  # why a nearest filter is not the row's metric
 
 
-def filter_for_row(base: str, slice_key: str, stat_key: str, ranked: str | None = None) -> RowFilter | None:
+def filter_for_row(base: str, slice_key: str, stat_key: str) -> RowFilter | None:
     """Map one Defense Sheet row (Base, slice, stat) to a readable-label game-log filter.
 
     `exact` is True only when the filter ranks the same Season allowed-per-48
@@ -467,7 +467,6 @@ def filter_for_row(base: str, slice_key: str, stat_key: str, ranked: str | None 
     filter ranks its points row (its turnover and FT-trip rows rank the Traditional total instead),
     `Less Than 10 ft:PTS` has no points filter (the
     named one ranks 2PT makes), and shot zones have no named-token filter: those are nearest filters.
-    `ranked` names the row's metric in a nearest filter's reason when it is not a per-48 one (a FG% row).
     """
 
     if base == "play_types" and stat_key in PLAY_TYPE_FALLBACKS:
@@ -510,14 +509,12 @@ def filter_for_row(base: str, slice_key: str, stat_key: str, ranked: str | None 
     row_key = slice_key if slice_key == stat_key else f"{slice_key}:{stat_key}"
     reason = (
         f"{found.label.split(': ', 1)[-1]} filter ranks {found.metric}; "
-        f"the Matchup ranked {ranked or row_metric(base, row_key, with_slice=with_slice)}"
+        f"the Matchup ranked {row_metric(base, row_key, with_slice=with_slice)}"
     )
     return RowFilter(found.label, False, reason)
 
 
-def chain_filter(
-    base: str, row_key: str, *, sheet_filters: bool, ranked: str | None = None
-) -> dict[str, Any]:
+def chain_filter(base: str, row_key: str, *, sheet_filters: bool) -> dict[str, Any]:
     """What `query_game_logs` should be given to chain on one Defense Sheet row.
 
     With Defense Sheet row filters on, the exact `sheet:` reference, plus its readable label when it has
@@ -532,7 +529,7 @@ def chain_filter(
         # A row the web app's Team Filter names (crf04/statsplus#311) also carries that label: both rank it.
         return {"row": row, **({"filter": labelled.label} if labelled else {}), "filter_match": "exact"}
     slice_key, stat_key = split_row_key(row_key)
-    found = filter_for_row(base, slice_key, stat_key, ranked)
+    found = filter_for_row(base, slice_key, stat_key)
     if found is None:
         return {"filter": None, "filter_match": "none"}
     out: dict[str, Any] = {"filter": found.label, "filter_match": "exact" if found.exact else "nearest"}

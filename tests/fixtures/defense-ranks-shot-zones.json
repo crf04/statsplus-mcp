@@ -10,7 +10,7 @@
    "row": "sheet:shot_zones:Restricted Area:FGM",
    "slice": "Restricted Area",
    "metric": "FGM",
-   "label": "Restricted Area field goals made allowed per 48",
+   "label": "Restricted Area FGM",
    "unit": "per48",
    "league_average": 2.5,
    "teams": [
@@ -200,7 +200,7 @@
    "row": "sheet:shot_zones:Restricted Area:FGA",
    "slice": "Restricted Area",
    "metric": "FGA",
-   "label": "Restricted Area field goal attempts allowed per 48",
+   "label": "Restricted Area FGA",
    "unit": "per48",
    "league_average": 6.6,
    "teams": [
@@ -387,200 +387,10 @@
    ]
   },
   {
-   "row": "sheet:shot_zones:Restricted Area:FG_PCT",
-   "slice": "Restricted Area",
-   "metric": "FG_PCT",
-   "label": "Restricted Area FG% allowed",
-   "unit": "pct",
-   "league_average": 0.452,
-   "teams": [
-    {
-     "tricode": "ATL",
-     "value": 0.588,
-     "rank": 30,
-     "vs_league": 0.3009
-    },
-    {
-     "tricode": "BOS",
-     "value": 0.579,
-     "rank": 29,
-     "vs_league": 0.281
-    },
-    {
-     "tricode": "BKN",
-     "value": 0.57,
-     "rank": 28,
-     "vs_league": 0.2611
-    },
-    {
-     "tricode": "CHA",
-     "value": 0.56,
-     "rank": 27,
-     "vs_league": 0.2389
-    },
-    {
-     "tricode": "CHI",
-     "value": 0.551,
-     "rank": 26,
-     "vs_league": 0.219
-    },
-    {
-     "tricode": "CLE",
-     "value": 0.542,
-     "rank": 25,
-     "vs_league": 0.1991
-    },
-    {
-     "tricode": "DAL",
-     "value": 0.533,
-     "rank": 24,
-     "vs_league": 0.1792
-    },
-    {
-     "tricode": "DEN",
-     "value": 0.524,
-     "rank": 23,
-     "vs_league": 0.1593
-    },
-    {
-     "tricode": "DET",
-     "value": 0.515,
-     "rank": 22,
-     "vs_league": 0.1394
-    },
-    {
-     "tricode": "GSW",
-     "value": 0.506,
-     "rank": 21,
-     "vs_league": 0.1195
-    },
-    {
-     "tricode": "HOU",
-     "value": 0.497,
-     "rank": 20,
-     "vs_league": 0.0996
-    },
-    {
-     "tricode": "IND",
-     "value": 0.488,
-     "rank": 19,
-     "vs_league": 0.0796
-    },
-    {
-     "tricode": "LAC",
-     "value": 0.479,
-     "rank": 18,
-     "vs_league": 0.0597
-    },
-    {
-     "tricode": "LAL",
-     "value": 0.47,
-     "rank": 17,
-     "vs_league": 0.0398
-    },
-    {
-     "tricode": "MEM",
-     "value": 0.461,
-     "rank": 16,
-     "vs_league": 0.0199
-    },
-    {
-     "tricode": "MIA",
-     "value": 0.452,
-     "rank": 15,
-     "vs_league": 0.0
-    },
-    {
-     "tricode": "MIL",
-     "value": 0.443,
-     "rank": 14,
-     "vs_league": -0.0199
-    },
-    {
-     "tricode": "MIN",
-     "value": 0.434,
-     "rank": 13,
-     "vs_league": -0.0398
-    },
-    {
-     "tricode": "NOP",
-     "value": 0.425,
-     "rank": 12,
-     "vs_league": -0.0597
-    },
-    {
-     "tricode": "NYK",
-     "value": 0.416,
-     "rank": 11,
-     "vs_league": -0.0796
-    },
-    {
-     "tricode": "OKC",
-     "value": 0.407,
-     "rank": 10,
-     "vs_league": -0.0996
-    },
-    {
-     "tricode": "ORL",
-     "value": 0.398,
-     "rank": 9,
-     "vs_league": -0.1195
-    },
-    {
-     "tricode": "PHI",
-     "value": 0.389,
-     "rank": 8,
-     "vs_league": -0.1394
-    },
-    {
-     "tricode": "PHX",
-     "value": 0.38,
-     "rank": 7,
-     "vs_league": -0.1593
-    },
-    {
-     "tricode": "POR",
-     "value": 0.371,
-     "rank": 6,
-     "vs_league": -0.1792
-    },
-    {
-     "tricode": "SAC",
-     "value": 0.362,
-     "rank": 5,
-     "vs_league": -0.1991
-    },
-    {
-     "tricode": "SAS",
-     "value": 0.353,
-     "rank": 4,
-     "vs_league": -0.219
-    },
-    {
-     "tricode": "TOR",
-     "value": 0.344,
-     "rank": 3,
-     "vs_league": -0.2389
-    },
-    {
-     "tricode": "UTA",
-     "value": 0.334,
-     "rank": 2,
-     "vs_league": -0.2611
-    },
-    {
-     "tricode": "WAS",
-     "value": 0.325,
-     "rank": 1,
-     "vs_league": -0.281
-    }
-   ]
-  },
-  {
    "row": "sheet:shot_zones:In The Paint (Non-RA):FGM",
    "slice": "In The Paint (Non-RA)",
    "metric": "FGM",
-   "label": "In The Paint (Non-RA) field goals made allowed per 48",
+   "label": "In The Paint (Non-RA) FGM",
    "unit": "per48",
    "league_average": 13.4,
    "teams": [
@@ -770,7 +580,7 @@
    "row": "sheet:shot_zones:In The Paint (Non-RA):FGA",
    "slice": "In The Paint (Non-RA)",
    "metric": "FGA",
-   "label": "In The Paint (Non-RA) field goal attempts allowed per 48",
+   "label": "In The Paint (Non-RA) FGA",
    "unit": "per48",
    "league_average": 17.5,
    "teams": [
@@ -957,200 +767,10 @@
    ]
   },
   {
-   "row": "sheet:shot_zones:In The Paint (Non-RA):FG_PCT",
-   "slice": "In The Paint (Non-RA)",
-   "metric": "FG_PCT",
-   "label": "In The Paint (Non-RA) FG% allowed",
-   "unit": "pct",
-   "league_average": 0.452,
-   "teams": [
-    {
-     "tricode": "ATL",
-     "value": 0.588,
-     "rank": 30,
-     "vs_league": 0.3009
-    },
-    {
-     "tricode": "BOS",
-     "value": 0.579,
-     "rank": 29,
-     "vs_league": 0.281
-    },
-    {
-     "tricode": "BKN",
-     "value": 0.57,
-     "rank": 28,
-     "vs_league": 0.2611
-    },
-    {
-     "tricode": "CHA",
-     "value": 0.56,
-     "rank": 27,
-     "vs_league": 0.2389
-    },
-    {
-     "tricode": "CHI",
-     "value": 0.551,
-     "rank": 26,
-     "vs_league": 0.219
-    },
-    {
-     "tricode": "CLE",
-     "value": 0.542,
-     "rank": 25,
-     "vs_league": 0.1991
-    },
-    {
-     "tricode": "DAL",
-     "value": 0.533,
-     "rank": 24,
-     "vs_league": 0.1792
-    },
-    {
-     "tricode": "DEN",
-     "value": 0.524,
-     "rank": 23,
-     "vs_league": 0.1593
-    },
-    {
-     "tricode": "DET",
-     "value": 0.515,
-     "rank": 22,
-     "vs_league": 0.1394
-    },
-    {
-     "tricode": "GSW",
-     "value": 0.506,
-     "rank": 21,
-     "vs_league": 0.1195
-    },
-    {
-     "tricode": "HOU",
-     "value": 0.497,
-     "rank": 20,
-     "vs_league": 0.0996
-    },
-    {
-     "tricode": "IND",
-     "value": 0.488,
-     "rank": 19,
-     "vs_league": 0.0796
-    },
-    {
-     "tricode": "LAC",
-     "value": 0.479,
-     "rank": 18,
-     "vs_league": 0.0597
-    },
-    {
-     "tricode": "LAL",
-     "value": 0.47,
-     "rank": 17,
-     "vs_league": 0.0398
-    },
-    {
-     "tricode": "MEM",
-     "value": 0.461,
-     "rank": 16,
-     "vs_league": 0.0199
-    },
-    {
-     "tricode": "MIA",
-     "value": 0.452,
-     "rank": 15,
-     "vs_league": 0.0
-    },
-    {
-     "tricode": "MIL",
-     "value": 0.443,
-     "rank": 14,
-     "vs_league": -0.0199
-    },
-    {
-     "tricode": "MIN",
-     "value": 0.434,
-     "rank": 13,
-     "vs_league": -0.0398
-    },
-    {
-     "tricode": "NOP",
-     "value": 0.425,
-     "rank": 12,
-     "vs_league": -0.0597
-    },
-    {
-     "tricode": "NYK",
-     "value": 0.416,
-     "rank": 11,
-     "vs_league": -0.0796
-    },
-    {
-     "tricode": "OKC",
-     "value": 0.407,
-     "rank": 10,
-     "vs_league": -0.0996
-    },
-    {
-     "tricode": "ORL",
-     "value": 0.398,
-     "rank": 9,
-     "vs_league": -0.1195
-    },
-    {
-     "tricode": "PHI",
-     "value": 0.389,
-     "rank": 8,
-     "vs_league": -0.1394
-    },
-    {
-     "tricode": "PHX",
-     "value": 0.38,
-     "rank": 7,
-     "vs_league": -0.1593
-    },
-    {
-     "tricode": "POR",
-     "value": 0.371,
-     "rank": 6,
-     "vs_league": -0.1792
-    },
-    {
-     "tricode": "SAC",
-     "value": 0.362,
-     "rank": 5,
-     "vs_league": -0.1991
-    },
-    {
-     "tricode": "SAS",
-     "value": 0.353,
-     "rank": 4,
-     "vs_league": -0.219
-    },
-    {
-     "tricode": "TOR",
-     "value": 0.344,
-     "rank": 3,
-     "vs_league": -0.2389
-    },
-    {
-     "tricode": "UTA",
-     "value": 0.334,
-     "rank": 2,
-     "vs_league": -0.2611
-    },
-    {
-     "tricode": "WAS",
-     "value": 0.325,
-     "rank": 1,
-     "vs_league": -0.281
-    }
-   ]
-  },
-  {
    "row": "sheet:shot_zones:Mid-Range:FGM",
    "slice": "Mid-Range",
    "metric": "FGM",
-   "label": "Mid-Range field goals made allowed per 48",
+   "label": "Mid-Range FGM",
    "unit": "per48",
    "league_average": 13.2,
    "teams": [
@@ -1327,6 +947,12 @@
      "value": 9.8,
      "rank": 2,
      "vs_league": -0.2576
+    },
+    {
+     "tricode": "MIA",
+     "value": 9.5,
+     "rank": 1,
+     "vs_league": -0.2803
     }
    ]
   },
@@ -1334,7 +960,7 @@
    "row": "sheet:shot_zones:Mid-Range:FGA",
    "slice": "Mid-Range",
    "metric": "FGA",
-   "label": "Mid-Range field goal attempts allowed per 48",
+   "label": "Mid-Range FGA",
    "unit": "per48",
    "league_average": 11.0,
    "teams": [
@@ -1521,200 +1147,10 @@
    ]
   },
   {
-   "row": "sheet:shot_zones:Mid-Range:FG_PCT",
-   "slice": "Mid-Range",
-   "metric": "FG_PCT",
-   "label": "Mid-Range FG% allowed",
-   "unit": "pct",
-   "league_average": 0.452,
-   "teams": [
-    {
-     "tricode": "ATL",
-     "value": 0.588,
-     "rank": 30,
-     "vs_league": 0.3009
-    },
-    {
-     "tricode": "BOS",
-     "value": 0.579,
-     "rank": 29,
-     "vs_league": 0.281
-    },
-    {
-     "tricode": "BKN",
-     "value": 0.57,
-     "rank": 28,
-     "vs_league": 0.2611
-    },
-    {
-     "tricode": "CHA",
-     "value": 0.56,
-     "rank": 27,
-     "vs_league": 0.2389
-    },
-    {
-     "tricode": "CHI",
-     "value": 0.551,
-     "rank": 26,
-     "vs_league": 0.219
-    },
-    {
-     "tricode": "CLE",
-     "value": 0.542,
-     "rank": 25,
-     "vs_league": 0.1991
-    },
-    {
-     "tricode": "DAL",
-     "value": 0.533,
-     "rank": 24,
-     "vs_league": 0.1792
-    },
-    {
-     "tricode": "DEN",
-     "value": 0.524,
-     "rank": 23,
-     "vs_league": 0.1593
-    },
-    {
-     "tricode": "DET",
-     "value": 0.515,
-     "rank": 22,
-     "vs_league": 0.1394
-    },
-    {
-     "tricode": "GSW",
-     "value": 0.506,
-     "rank": 21,
-     "vs_league": 0.1195
-    },
-    {
-     "tricode": "HOU",
-     "value": 0.497,
-     "rank": 20,
-     "vs_league": 0.0996
-    },
-    {
-     "tricode": "IND",
-     "value": 0.488,
-     "rank": 19,
-     "vs_league": 0.0796
-    },
-    {
-     "tricode": "LAC",
-     "value": 0.479,
-     "rank": 18,
-     "vs_league": 0.0597
-    },
-    {
-     "tricode": "LAL",
-     "value": 0.47,
-     "rank": 17,
-     "vs_league": 0.0398
-    },
-    {
-     "tricode": "MEM",
-     "value": 0.461,
-     "rank": 16,
-     "vs_league": 0.0199
-    },
-    {
-     "tricode": "MIA",
-     "value": 0.452,
-     "rank": 15,
-     "vs_league": 0.0
-    },
-    {
-     "tricode": "MIL",
-     "value": 0.443,
-     "rank": 14,
-     "vs_league": -0.0199
-    },
-    {
-     "tricode": "MIN",
-     "value": 0.434,
-     "rank": 13,
-     "vs_league": -0.0398
-    },
-    {
-     "tricode": "NOP",
-     "value": 0.425,
-     "rank": 12,
-     "vs_league": -0.0597
-    },
-    {
-     "tricode": "NYK",
-     "value": 0.416,
-     "rank": 11,
-     "vs_league": -0.0796
-    },
-    {
-     "tricode": "OKC",
-     "value": 0.407,
-     "rank": 10,
-     "vs_league": -0.0996
-    },
-    {
-     "tricode": "ORL",
-     "value": 0.398,
-     "rank": 9,
-     "vs_league": -0.1195
-    },
-    {
-     "tricode": "PHI",
-     "value": 0.389,
-     "rank": 8,
-     "vs_league": -0.1394
-    },
-    {
-     "tricode": "PHX",
-     "value": 0.38,
-     "rank": 7,
-     "vs_league": -0.1593
-    },
-    {
-     "tricode": "POR",
-     "value": 0.371,
-     "rank": 6,
-     "vs_league": -0.1792
-    },
-    {
-     "tricode": "SAC",
-     "value": 0.362,
-     "rank": 5,
-     "vs_league": -0.1991
-    },
-    {
-     "tricode": "SAS",
-     "value": 0.353,
-     "rank": 4,
-     "vs_league": -0.219
-    },
-    {
-     "tricode": "TOR",
-     "value": 0.344,
-     "rank": 3,
-     "vs_league": -0.2389
-    },
-    {
-     "tricode": "UTA",
-     "value": 0.334,
-     "rank": 2,
-     "vs_league": -0.2611
-    },
-    {
-     "tricode": "WAS",
-     "value": 0.325,
-     "rank": 1,
-     "vs_league": -0.281
-    }
-   ]
-  },
-  {
    "row": "sheet:shot_zones:Corner 3:FGM",
    "slice": "Corner 3",
    "metric": "FGM",
-   "label": "Corner 3 field goals made allowed per 48",
+   "label": "Corner 3 FGM",
    "unit": "per48",
    "league_average": 6.0,
    "teams": [
@@ -1904,7 +1340,7 @@
    "row": "sheet:shot_zones:Corner 3:FGA",
    "slice": "Corner 3",
    "metric": "FGA",
-   "label": "Corner 3 field goal attempts allowed per 48",
+   "label": "Corner 3 FGA",
    "unit": "per48",
    "league_average": 19.1,
    "teams": [
@@ -2091,200 +1527,10 @@
    ]
   },
   {
-   "row": "sheet:shot_zones:Corner 3:FG_PCT",
-   "slice": "Corner 3",
-   "metric": "FG_PCT",
-   "label": "Corner 3 FG% allowed",
-   "unit": "pct",
-   "league_average": 0.452,
-   "teams": [
-    {
-     "tricode": "ATL",
-     "value": 0.588,
-     "rank": 30,
-     "vs_league": 0.3009
-    },
-    {
-     "tricode": "BOS",
-     "value": 0.579,
-     "rank": 29,
-     "vs_league": 0.281
-    },
-    {
-     "tricode": "BKN",
-     "value": 0.57,
-     "rank": 28,
-     "vs_league": 0.2611
-    },
-    {
-     "tricode": "CHA",
-     "value": 0.56,
-     "rank": 27,
-     "vs_league": 0.2389
-    },
-    {
-     "tricode": "CHI",
-     "value": 0.551,
-     "rank": 26,
-     "vs_league": 0.219
-    },
-    {
-     "tricode": "CLE",
-     "value": 0.542,
-     "rank": 25,
-     "vs_league": 0.1991
-    },
-    {
-     "tricode": "DAL",
-     "value": 0.533,
-     "rank": 24,
-     "vs_league": 0.1792
-    },
-    {
-     "tricode": "DEN",
-     "value": 0.524,
-     "rank": 23,
-     "vs_league": 0.1593
-    },
-    {
-     "tricode": "DET",
-     "value": 0.515,
-     "rank": 22,
-     "vs_league": 0.1394
-    },
-    {
-     "tricode": "GSW",
-     "value": 0.506,
-     "rank": 21,
-     "vs_league": 0.1195
-    },
-    {
-     "tricode": "HOU",
-     "value": 0.497,
-     "rank": 20,
-     "vs_league": 0.0996
-    },
-    {
-     "tricode": "IND",
-     "value": 0.488,
-     "rank": 19,
-     "vs_league": 0.0796
-    },
-    {
-     "tricode": "LAC",
-     "value": 0.479,
-     "rank": 18,
-     "vs_league": 0.0597
-    },
-    {
-     "tricode": "LAL",
-     "value": 0.47,
-     "rank": 17,
-     "vs_league": 0.0398
-    },
-    {
-     "tricode": "MEM",
-     "value": 0.461,
-     "rank": 16,
-     "vs_league": 0.0199
-    },
-    {
-     "tricode": "MIA",
-     "value": 0.452,
-     "rank": 15,
-     "vs_league": 0.0
-    },
-    {
-     "tricode": "MIL",
-     "value": 0.443,
-     "rank": 14,
-     "vs_league": -0.0199
-    },
-    {
-     "tricode": "MIN",
-     "value": 0.434,
-     "rank": 13,
-     "vs_league": -0.0398
-    },
-    {
-     "tricode": "NOP",
-     "value": 0.425,
-     "rank": 12,
-     "vs_league": -0.0597
-    },
-    {
-     "tricode": "NYK",
-     "value": 0.416,
-     "rank": 11,
-     "vs_league": -0.0796
-    },
-    {
-     "tricode": "OKC",
-     "value": 0.407,
-     "rank": 10,
-     "vs_league": -0.0996
-    },
-    {
-     "tricode": "ORL",
-     "value": 0.398,
-     "rank": 9,
-     "vs_league": -0.1195
-    },
-    {
-     "tricode": "PHI",
-     "value": 0.389,
-     "rank": 8,
-     "vs_league": -0.1394
-    },
-    {
-     "tricode": "PHX",
-     "value": 0.38,
-     "rank": 7,
-     "vs_league": -0.1593
-    },
-    {
-     "tricode": "POR",
-     "value": 0.371,
-     "rank": 6,
-     "vs_league": -0.1792
-    },
-    {
-     "tricode": "SAC",
-     "value": 0.362,
-     "rank": 5,
-     "vs_league": -0.1991
-    },
-    {
-     "tricode": "SAS",
-     "value": 0.353,
-     "rank": 4,
-     "vs_league": -0.219
-    },
-    {
-     "tricode": "TOR",
-     "value": 0.344,
-     "rank": 3,
-     "vs_league": -0.2389
-    },
-    {
-     "tricode": "UTA",
-     "value": 0.334,
-     "rank": 2,
-     "vs_league": -0.2611
-    },
-    {
-     "tricode": "WAS",
-     "value": 0.325,
-     "rank": 1,
-     "vs_league": -0.281
-    }
-   ]
-  },
-  {
    "row": "sheet:shot_zones:Above the Break 3:FGM",
    "slice": "Above the Break 3",
    "metric": "FGM",
-   "label": "Above the Break 3 field goals made allowed per 48",
+   "label": "Above the Break 3 FGM",
    "unit": "per48",
    "league_average": 21.5,
    "teams": [
@@ -2474,7 +1720,7 @@
    "row": "sheet:shot_zones:Above the Break 3:FGA",
    "slice": "Above the Break 3",
    "metric": "FGA",
-   "label": "Above the Break 3 field goal attempts allowed per 48",
+   "label": "Above the Break 3 FGA",
    "unit": "per48",
    "league_average": 17.8,
    "teams": [
@@ -2659,196 +1905,30 @@
      "vs_league": -0.2809
     }
    ]
-  },
-  {
-   "row": "sheet:shot_zones:Above the Break 3:FG_PCT",
-   "slice": "Above the Break 3",
-   "metric": "FG_PCT",
-   "label": "Above the Break 3 FG% allowed",
-   "unit": "pct",
-   "league_average": 0.452,
-   "teams": [
-    {
-     "tricode": "ATL",
-     "value": 0.588,
-     "rank": 30,
-     "vs_league": 0.3009
-    },
-    {
-     "tricode": "BOS",
-     "value": 0.579,
-     "rank": 29,
-     "vs_league": 0.281
-    },
-    {
-     "tricode": "BKN",
-     "value": 0.57,
-     "rank": 28,
-     "vs_league": 0.2611
-    },
-    {
-     "tricode": "CHA",
-     "value": 0.56,
-     "rank": 27,
-     "vs_league": 0.2389
-    },
-    {
-     "tricode": "CHI",
-     "value": 0.551,
-     "rank": 26,
-     "vs_league": 0.219
-    },
-    {
-     "tricode": "CLE",
-     "value": 0.542,
-     "rank": 25,
-     "vs_league": 0.1991
-    },
-    {
-     "tricode": "DAL",
-     "value": 0.533,
-     "rank": 24,
-     "vs_league": 0.1792
-    },
-    {
-     "tricode": "DEN",
-     "value": 0.524,
-     "rank": 23,
-     "vs_league": 0.1593
-    },
-    {
-     "tricode": "DET",
-     "value": 0.515,
-     "rank": 22,
-     "vs_league": 0.1394
-    },
-    {
-     "tricode": "GSW",
-     "value": 0.506,
-     "rank": 21,
-     "vs_league": 0.1195
-    },
-    {
-     "tricode": "HOU",
-     "value": 0.497,
-     "rank": 20,
-     "vs_league": 0.0996
-    },
-    {
-     "tricode": "IND",
-     "value": 0.488,
-     "rank": 19,
-     "vs_league": 0.0796
-    },
-    {
-     "tricode": "LAC",
-     "value": 0.479,
-     "rank": 18,
-     "vs_league": 0.0597
-    },
-    {
-     "tricode": "LAL",
-     "value": 0.47,
-     "rank": 17,
-     "vs_league": 0.0398
-    },
-    {
-     "tricode": "MEM",
-     "value": 0.461,
-     "rank": 16,
-     "vs_league": 0.0199
-    },
-    {
-     "tricode": "MIA",
-     "value": 0.452,
-     "rank": 15,
-     "vs_league": 0.0
-    },
-    {
-     "tricode": "MIL",
-     "value": 0.443,
-     "rank": 14,
-     "vs_league": -0.0199
-    },
-    {
-     "tricode": "MIN",
-     "value": 0.434,
-     "rank": 13,
-     "vs_league": -0.0398
-    },
-    {
-     "tricode": "NOP",
-     "value": 0.425,
-     "rank": 12,
-     "vs_league": -0.0597
-    },
-    {
-     "tricode": "NYK",
-     "value": 0.416,
-     "rank": 11,
-     "vs_league": -0.0796
-    },
-    {
-     "tricode": "OKC",
-     "value": 0.407,
-     "rank": 10,
-     "vs_league": -0.0996
-    },
-    {
-     "tricode": "ORL",
-     "value": 0.398,
-     "rank": 9,
-     "vs_league": -0.1195
-    },
-    {
-     "tricode": "PHI",
-     "value": 0.389,
-     "rank": 8,
-     "vs_league": -0.1394
-    },
-    {
-     "tricode": "PHX",
-     "value": 0.38,
-     "rank": 7,
-     "vs_league": -0.1593
-    },
-    {
-     "tricode": "POR",
-     "value": 0.371,
-     "rank": 6,
-     "vs_league": -0.1792
-    },
-    {
-     "tricode": "SAC",
-     "value": 0.362,
-     "rank": 5,
-     "vs_league": -0.1991
-    },
-    {
-     "tricode": "SAS",
-     "value": 0.353,
-     "rank": 4,
-     "vs_league": -0.219
-    },
-    {
-     "tricode": "TOR",
-     "value": 0.344,
-     "rank": 3,
-     "vs_league": -0.2389
-    },
-    {
-     "tricode": "UTA",
-     "value": 0.334,
-     "rank": 2,
-     "vs_league": -0.2611
-    },
-    {
-     "tricode": "WAS",
-     "value": 0.325,
-     "rank": 1,
-     "vs_league": -0.281
-    }
-   ]
   }
- ]
+ ],
+ "provenance": {
+  "generation": [
+   {
+    "age_seconds": 0,
+    "coverage_cutoff": "2026-04-09T12:00:00+00:00",
+    "event_catalog_checksum": null,
+    "event_catalog_publication_id": null,
+    "fence": null,
+    "freshness": "fresh",
+    "legacy_fallback_allowed": false,
+    "manifest_id": null,
+    "payload_checksum": null,
+    "publication_id": "publication-1",
+    "retrieved_at": "2026-04-09T12:00:00+00:00",
+    "season": "2025-26",
+    "source": "database",
+    "status": "active",
+    "stream_key": "exact_shot_zones_opponent_season",
+    "unavailable_reason": null,
+    "version": 1
+   }
+  ],
+  "sources": {}
+ }
 }
