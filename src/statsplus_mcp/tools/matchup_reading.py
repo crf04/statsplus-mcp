@@ -406,6 +406,28 @@ def diet_of(player: dict[str, Any], bases: tuple[tuple[str, str], ...] = CORE_BA
     return diet
 
 
+def diet_table(player: dict[str, Any], bases: tuple[tuple[str, str], ...]) -> list[dict[str, Any]]:
+    """His Diet keyed by slice label for the every-player Diet view: his share and the league-average share
+    as whole percents, and `vs_league` from the unrounded values ("12%" vs "12%" still reads above or
+    below), absent with no league share. Every Base the backend flags thin carries `thin`."""
+
+    table = []
+    for b in diet_bases(player, bases):
+        slices: dict[str, dict[str, Any]] = {}
+        for s in b.slices:
+            entry: dict[str, Any] = {"share": share_text(s.share), "league_share": share_text(s.league)}
+            if s.league is not None:
+                entry["vs_league"] = (
+                    "above" if s.share > s.league else "below" if s.share < s.league else "equal"
+                )
+            slices[s.label] = entry
+        base: dict[str, Any] = {"base": b.label, "slices": slices}
+        if b.thin:
+            base["thin"] = True
+        table.append(base)
+    return table
+
+
 def _slice_row(rows: list[dict[str, Any]], key: str, market: str) -> dict[str, Any] | None:
     mine = [r for r in rows if split_row_key(r["key"])[0] == key]
     return pick_slice_row(mine, market)

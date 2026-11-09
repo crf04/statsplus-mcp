@@ -659,7 +659,18 @@ def build_server(
     # Each tool a report card can name (crf04/statsplus#342) maps its validated arguments to its run() in
     # one `*_output` function, shared by the tool and by publish_report's rerun of the same call.
     async def get_matchup_output(
-        *, game, date, player, opponent, team, market, season, all_players=False, call_api=None, read=None
+        *,
+        game,
+        date,
+        player,
+        opponent,
+        team,
+        market,
+        season,
+        all_players=False,
+        all_players_diets=False,
+        call_api=None,
+        read=None,
     ) -> ToolOutput:
         call_api = call_api or api_per_call()
         return await matchup.run(
@@ -675,6 +686,7 @@ def build_server(
             season=season,
             defaults=read or defaults(cache.resolve_date(None), call_api),
             all_players=all_players,
+            all_players_diets=all_players_diets,
         )
 
     async def get_matchup(
@@ -726,13 +738,29 @@ def build_server(
                 "`player`."
             ),
         ] = False,
+        all_players_diets: Annotated[
+            bool,
+            Field(
+                description="Without `player`: return every listed player's Diet instead of the team view: per "
+                "player, grouped by team, his share and the league-average share in every slice of every Base "
+                "(whole percents, marked above, below or equal to the league's before rounding), his minutes "
+                "averaged over his last 10 games and his injury status. No scores, softest or toughest slices "
+                "or Defense Sheet: the team view has those. Use it to find which players lean on a defense's "
+                "slices, instead of one get_matchup call per player. Refused with `player`, `all_players` or "
+                "`market`."
+            ),
+        ] = False,
     ) -> CallToolResult:
         call_api = api_per_call()
         read = defaults(cache.resolve_date(None), call_api)
         unscheduled = game is None and date is None and bool(opponent)
         # A Slate game's run reads the default; an Unscheduled Matchup reads the Published Season, and a
         # call naming no game is refused before any read.
-        reads_default = not unscheduled and bool(game or team or opponent)
+        reads_default = (
+            not unscheduled
+            and bool(game or team or opponent)
+            and not (all_players_diets and matchup.diets_refusal(player, all_players, market))
+        )
 
         async def work() -> ToolOutput:
             return await get_matchup_output(
@@ -744,6 +772,7 @@ def build_server(
                 market=market,
                 season=season,
                 all_players=bool(all_players and not player),
+                all_players_diets=all_players_diets,
                 call_api=call_api,
                 read=read,
             )
@@ -760,8 +789,9 @@ def build_server(
                 normalize_key_text(opponent),
                 normalize_key_text(team),
                 # The team view ignores `market` unless it carries the grid, so it must not split the cache.
-                market if player or all_players else None,
+                market if player or all_players or all_players_diets else None,
                 bool(all_players and not player),
+                all_players_diets,
                 season,
                 await read.for_date(date) if reads_default else None,
             )
@@ -779,6 +809,7 @@ def build_server(
                 "market": market,
                 "season": season,
                 "all_players": all_players,
+                "all_players_diets": all_players_diets,
             },
             cache_key=key,
             work=work,
