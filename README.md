@@ -3,7 +3,7 @@
 A Python MCP server that answers CourtAI questions in Claude or ChatGPT from
 your own CourtAI account. It covers a Slate, a player's Matchup, his game logs
 against defenses like that one, rotations and minutes, the injury report and its Injury Scenarios,
-on/off splits, past seasons' stats, every posted line in a market across a Slate, and your Targets. It reads the CourtAI backend `/api`
+on/off splits, past seasons' stats, every posted line in a market across a Slate (or every market in one game), and your Targets. It reads the CourtAI backend `/api`
 and returns short, relabelled results, and it never computes statistics of its own. It can also
 save a Target or a Saved Filter Set when you ask (`save_target`, `save_filter_set`), and publish an
 assistant's finished report as a public page with CourtAI's cards (`publish_report`); it never edits or
@@ -158,7 +158,7 @@ All of it is in-process state, correct for one Railway replica:
   error. `STATSPLUS_LIMIT_PER_MINUTE`/`STATSPLUS_LIMIT_PER_DAY` default to `20`/`300`
   pending the demo rehearsal's measured call counts (crf04/statsplus#90/#91).
 - **Cache.** Trimmed `get_slate` and `get_matchup` results are shared across every
-  viewer, keyed by date and season (and game, and player; `date=None` resolves to the current
+  viewer, keyed by date and season (and game, and player, and `get_slate`'s market; `date=None` resolves to the current
   US Eastern date before it becomes a key, and a `get_matchup` game/player key
   folds case and whitespace only). A past Slate date is held for one hour, so a new
   Generation reaches it within the hour (crf04/statsplus#107); today's
@@ -277,7 +277,7 @@ and the refusal a publish would meet as `unpublishable`. The backend's waitlist,
 ends that user's cached admission, as it does for an MCP call. Each request writes one call-log line, as
 `web_preview` or `web_publish`, with `cache_hit` true when a payload the shared cache held answered it. CORS
 admits only `STATSPLUS_WEB_ORIGINS`. Each backend read in these routes has 45 s, against an assistant
-tool call's 20 s, so an on/off Card's PBPStats read finishes inside the web app's 60 s preview timeout; an
+tool call's 20 s, so an on/off Card's backend read (PBPStats for a season not served from StatsPlus play-by-play) finishes inside the web app's 60 s preview timeout; an
 assistant call that joins one of these shared reads still gives up after its own 20 s.
 
 No Firebase Admin service account is used or needed: ID tokens are verified
@@ -298,7 +298,8 @@ Two services run in the backend's Railway project, both connected to GitHub:
 
 - Staging, `mcp-staging` (`https://mcp-staging.courtai.app/mcp`), deploys `main` on every merge.
 - Production (connector URL `https://mcp.courtai.app/mcp`) deploys from the `production` branch (since
-  2026-10-19). Release by fast-forwarding `production` to a commit staging has run; never force it.
+  2026-10-19). Only the crf04/statsplus Nightly Release workflow fast-forwards `production`, to a commit
+  staging has run; never push it or redeploy in Railway by hand.
 
 After a deploy, confirm the Railway deployment for that commit succeeded. A `railway up` upload ignores `railway.json`'s deploy block, so it skips
 the migration and start command unless they are also set on the service instance.
