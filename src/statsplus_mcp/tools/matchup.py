@@ -728,6 +728,10 @@ SLICE_LIMIT = (
     "PR, PRA), its FGM or FGA row for those markets, otherwise its row for that market (scored rows over "
     "possessions, then the furthest from league average); a slice with no such row has none."
 )
+TEAM_SLICE_LIMIT = (
+    "Each defense's softest and toughest slices are read by their points row (without one, scored rows "
+    "over possessions, then the furthest from league average)."
+)
 NO_BLEND_LIMIT = (
     "The backend sends no Blend for defensive markets (TOV, STL, BLK, STKS); their score is the "
     "Traditional component alone."
@@ -1089,7 +1093,7 @@ def _for_game(
         **context,
         "rank_scale": RANK_SCALE,
         "teams": teams,
-        "limits": limits + _no_blend_limit(cells),
+        "limits": [*limits, TEAM_SLICE_LIMIT, *_no_blend_limit(cells)],
     }
     if report is not None:
         data["injury_report"] = {"stale": report.stale, "pregame": report.pregame}
