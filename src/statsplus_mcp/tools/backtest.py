@@ -52,9 +52,11 @@ DESCRIPTION = (
     "share with its season. Returns the season the Backtest covers, "
     "every player who faced the opponent that season and meets every Qualifier (each with his Position; "
     "players NBA.com lists no Position for never fit a Position Qualifier and are counted as a limit), "
-    "his games against it and his mean difference from his own season average in each stat column, the "
-    "summary over all those games (the web app's Targets figures: /36 and % columns weighted by minutes and "
-    "attempts, hit rate = games above his own average), how many of the opponent's games the Conditions kept, and how many "
+    "his games and minutes against it and his mean difference from his own season average in each stat column, "
+    "the summary over all those games (the web app's Targets figures), each column labelled with its change "
+    "and baseline: raw = per game vs his season per-game average; per-36 = per 36 minutes vs his season per-36 "
+    "rate, weighted by minutes; % columns in percentage points, weighted by attempts; hit rate = games above "
+    "his own average), how many of the opponent's games the Conditions kept, and how many "
     "opposing players fit on today's Slate. `season` is '2025-26' or '2026-27' (no other season is "
     "available); omitted, the Backtest reads CourtAI's default season, the newest season it offers (2026-27 "
     "once it is offered), as the web app's Target Lab does, and says which season and why. A Backtest of a "
@@ -502,11 +504,17 @@ def _data(
                 "team": player.get("tricode"),
                 **({"position": player["position"]} if "position" in player else {}),
                 "games": len(player.get("games") or []),
+                "minutes": record.minutes_sample(own),
                 "shares": [
                     _share(s, season) for s in player.get("shares") or [] if s.get("slice_key") is not None
                 ],
                 "vs_own_average": [
-                    {"column": c, "mean_difference": record.signed(aggregates[c])} for c in shown
+                    {
+                        "column": c,
+                        "change": record.change_of(c),
+                        "mean_difference": record.signed(aggregates[c]),
+                    }
+                    for c in shown
                 ],
                 "_graded": aggregates.get(graded) if graded else None,
             }
@@ -652,6 +660,14 @@ def no_position_text(n: int) -> str:
     return f"{_count(n, 'player')} {verb} left out because NBA.com lists no Position for them"
 
 
+def minutes_text(minutes: dict[str, Any]) -> str:
+    season = minutes["season_per_game"]
+    own = f"season {season} a game" if season is not None else "season minutes not reported"
+    if minutes["total"] is None:
+        return f"minutes not reported ({own})"
+    return f"{minutes['total']} minutes ({minutes['per_game']} a game; {own})"
+
+
 def _count(n: Any, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
@@ -694,11 +710,12 @@ def _lines(d: dict[str, Any]) -> list[str]:
             for s in p["shares"]
         )
         margins = ", ".join(
-            f"{m['column']} {m['mean_difference'] or 'no value'}" for m in p["vs_own_average"]
+            f"{m['column']} {m['change']} {m['mean_difference'] or 'no value'}" for m in p["vs_own_average"]
         )
         lines.append(
-            f"  {p['name']} ({p['team']}{position_suffix(p)}): {_count(p['games'], 'game')} vs {opponent} in {season}; {shares}"
-            f"vs own {season} average: {margins}."
+            f"  {p['name']} ({p['team']}{position_suffix(p)}): {_count(p['games'], 'game')}, "
+            f"{minutes_text(p['minutes'])} vs {opponent} in {season}; {shares}"
+            f"change vs his own {season} season: {margins}."
         )
     today = d["today"]
     if today is None:
