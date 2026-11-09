@@ -155,8 +155,10 @@ async def test_results_stay_well_under_the_size_limit(call, key):
     # An Unscheduled Matchup reads all 15 scoreable markets, as the route sends them, each with the opponent's
     # rank in every slice of his Diet (~35k chars). A Slate lists each ranked player's whole Diet in three
     # Bases (~5k chars each), so up to ten stay under a third.
-    player_matchup = key in ("get_matchup", "get_matchup_unscheduled")
-    assert size < MAX_RESULT_CHARS / (3 if key == "get_slate" or player_matchup else 5)
+    # The team view lists both defenses' full Defense Sheets (crf04/statsplus#462): ~52 slices here,
+    # ~80 on a production sheet (~45k chars).
+    matchup = key in ("get_matchup", "get_matchup_unscheduled", "get_matchup_game")
+    assert size < MAX_RESULT_CHARS / (3 if key == "get_slate" or matchup else 5)
 
 
 @pytest.mark.parametrize("key", list(CALLS))

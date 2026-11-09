@@ -822,7 +822,7 @@
     "Last 15 defense unavailable (no snapshot was taken for this past game).",
     "Injuries unavailable (no pregame snapshot was kept).",
     "Season defense is the completed season, so it includes games played after this date (hindsight).",
-    "Each defense's softest and toughest slices are read by their points row (without one, scored rows over possessions, then the furthest from league average).",
+    "Each defense's slices (softest, toughest and its full Defense Sheet) are read by their points row (without one, scored rows over possessions, then the furthest from league average); turnovers, steals, blocks and possessions rows are left out.",
     "The backend sends no Blend for defensive markets (TOV, STL, BLK, STKS); their score is the Traditional component alone."
    ],
    "rank_scale": "1-30, 30 = allows the most of the metric (1 = allows the fewest)",
@@ -830,6 +830,250 @@
     {
      "excluded_thin": 2,
      "opponent": "CHA",
+     "opponent_sheet": [
+      {
+       "base": "Shot types",
+       "slices": [
+        {
+         "filter": "Shot type: Less Than 10 ft",
+         "filter_match": "nearest",
+         "metric": "Less Than 10 ft 2PT attempts allowed per 48",
+         "nearest_reason": "Less Than 10 ft filter ranks 2PT makes allowed per 48; the Matchup ranked 2PT attempts allowed per 48",
+         "opponent_rank": 27,
+         "slice": "Less Than 10 ft",
+         "vs_league": "+15%"
+        },
+        {
+         "filter": "Shot type: Catch & shoot points",
+         "filter_match": "nearest",
+         "metric": "Catch & shoot 2PT attempts allowed per 48",
+         "nearest_reason": "Catch & shoot points filter ranks 3s and 2s made, as points, allowed per 48; the Matchup ranked 2PT attempts allowed per 48",
+         "opponent_rank": 24,
+         "slice": "Catch & shoot",
+         "vs_league": "+11%"
+        },
+        {
+         "filter": "Shot type: Pull-up 3s",
+         "filter_match": "nearest",
+         "metric": "Pull-ups 3PT attempts allowed per 48",
+         "nearest_reason": "Pull-up 3s filter ranks 3PT makes allowed per 48; the Matchup ranked 3PT attempts allowed per 48",
+         "opponent_rank": 3,
+         "slice": "Pull-ups",
+         "vs_league": "-16%"
+        }
+       ]
+      },
+      {
+       "base": "Shot zones",
+       "slices": [
+        {
+         "filter": "Traditional: 3s allowed",
+         "filter_match": "nearest",
+         "metric": "Above-break 3 field goals made allowed per 48",
+         "nearest_reason": "3s allowed filter ranks 3PT makes allowed per 48; the Matchup ranked Above-break 3 field goals made allowed per 48",
+         "opponent_rank": 29,
+         "slice": "Above-break 3",
+         "vs_league": "+18%"
+        },
+        {
+         "filter": "Shot type: Less Than 10 ft",
+         "filter_match": "nearest",
+         "metric": "Restricted area field goals made allowed per 48",
+         "nearest_reason": "Less Than 10 ft filter ranks 2PT makes allowed per 48; the Matchup ranked Restricted area field goals made allowed per 48",
+         "opponent_rank": 25,
+         "slice": "Restricted area",
+         "vs_league": "+12%"
+        },
+        {
+         "filter": "Shot type: Pull-up 2s",
+         "filter_match": "nearest",
+         "metric": "Mid-range field goal attempts allowed per 48",
+         "nearest_reason": "Pull-up 2s filter ranks 2PT makes allowed per 48; the Matchup ranked Mid-range field goal attempts allowed per 48",
+         "opponent_rank": 20,
+         "slice": "Mid-range",
+         "vs_league": "+6%"
+        },
+        {
+         "filter": "Shot type: Less Than 10 ft",
+         "filter_match": "nearest",
+         "metric": "Paint (non-RA) field goals made allowed per 48",
+         "nearest_reason": "Less Than 10 ft filter ranks 2PT makes allowed per 48; the Matchup ranked Paint (non-RA) field goals made allowed per 48",
+         "opponent_rank": 13,
+         "slice": "Paint (non-RA)",
+         "vs_league": "-3%"
+        },
+        {
+         "filter": "Shot type: Catch & shoot 3s",
+         "filter_match": "nearest",
+         "metric": "Corner 3 field goals made allowed per 48",
+         "nearest_reason": "Catch & shoot 3s filter ranks 3PT makes allowed per 48; the Matchup ranked Corner 3 field goals made allowed per 48",
+         "opponent_rank": 2,
+         "slice": "Corner 3",
+         "vs_league": "-18%"
+        }
+       ]
+      },
+      {
+       "base": "Play types",
+       "slices": [
+        {
+         "filter": "Play type: Handoff",
+         "filter_match": "exact",
+         "metric": "Handoff points allowed per 48",
+         "opponent_rank": 30,
+         "slice": "Handoff",
+         "vs_league": "+19%"
+        },
+        {
+         "filter": "Play type: PnR ball handler",
+         "filter_match": "exact",
+         "metric": "PnR ball handler points allowed per 48",
+         "opponent_rank": 26,
+         "slice": "PnR ball handler",
+         "vs_league": "+14%"
+        },
+        {
+         "filter": "Play type: Isolation",
+         "filter_match": "exact",
+         "metric": "Isolation points allowed per 48",
+         "opponent_rank": 25,
+         "slice": "Isolation",
+         "vs_league": "+12%"
+        },
+        {
+         "filter": "Play type: Cut",
+         "filter_match": "exact",
+         "metric": "Cut points allowed per 48",
+         "opponent_rank": 22,
+         "slice": "Cut",
+         "vs_league": "+8%"
+        },
+        {
+         "filter": "Play type: Misc",
+         "filter_match": "exact",
+         "metric": "Misc points allowed per 48",
+         "opponent_rank": 14,
+         "slice": "Misc",
+         "vs_league": "-2%"
+        },
+        {
+         "filter": "Play type: Putback",
+         "filter_match": "exact",
+         "metric": "Putback points allowed per 48",
+         "opponent_rank": 14,
+         "slice": "Putback",
+         "vs_league": "-2%"
+        },
+        {
+         "filter": "Play type: Spot up",
+         "filter_match": "exact",
+         "metric": "Spot up points allowed per 48",
+         "opponent_rank": 12,
+         "slice": "Spot up",
+         "vs_league": "-5%"
+        },
+        {
+         "filter": "Play type: Post up",
+         "filter_match": "exact",
+         "metric": "Post up points allowed per 48",
+         "opponent_rank": 11,
+         "slice": "Post up",
+         "vs_league": "-6%"
+        },
+        {
+         "filter": "Play type: PnR roll man",
+         "filter_match": "exact",
+         "metric": "PnR roll man points allowed per 48",
+         "opponent_rank": 9,
+         "slice": "PnR roll man",
+         "vs_league": "-8%"
+        },
+        {
+         "filter": "Play type: Off screen",
+         "filter_match": "exact",
+         "metric": "Off screen points allowed per 48",
+         "opponent_rank": 8,
+         "slice": "Off screen",
+         "vs_league": "-10%"
+        },
+        {
+         "filter": "Play type: Transition",
+         "filter_match": "exact",
+         "metric": "Transition points allowed per 48",
+         "opponent_rank": 6,
+         "slice": "Transition",
+         "vs_league": "-12%"
+        }
+       ]
+      },
+      {
+       "base": "Assist locations",
+       "slices": [
+        {
+         "filter": "Assist location: Arc 3",
+         "filter_match": "exact",
+         "metric": "arc 3 assists allowed per 48",
+         "opponent_rank": 27,
+         "slice": "Arc 3",
+         "vs_league": "+15%"
+        },
+        {
+         "filter": "Assist location: Rim",
+         "filter_match": "exact",
+         "metric": "rim assists allowed per 48",
+         "opponent_rank": 23,
+         "slice": "Rim",
+         "vs_league": "+10%"
+        },
+        {
+         "filter": "Assist location: Corner 3",
+         "filter_match": "exact",
+         "metric": "corner 3 assists allowed per 48",
+         "opponent_rank": 20,
+         "slice": "Corner 3",
+         "vs_league": "+6%"
+        },
+        {
+         "filter": "Assist location: Short mid-range",
+         "filter_match": "exact",
+         "metric": "short mid-range assists allowed per 48",
+         "opponent_rank": 19,
+         "slice": "Short mid-range",
+         "vs_league": "+5%"
+        },
+        {
+         "filter": "Assist location: Long mid-range",
+         "filter_match": "exact",
+         "metric": "long mid-range assists allowed per 48",
+         "opponent_rank": 14,
+         "slice": "Long mid-range",
+         "vs_league": "-2%"
+        },
+        {
+         "filter": "Traditional: Assists allowed",
+         "filter_match": "nearest",
+         "metric": "assists (assist locations) allowed per 48",
+         "nearest_reason": "Assists allowed filter ranks assists allowed per 48 (traditional box score); the Matchup ranked assists (assist locations) allowed per 48",
+         "opponent_rank": 4,
+         "slice": "All assists",
+         "vs_league": "-15%"
+        }
+       ]
+      },
+      {
+       "base": "Traditional",
+       "slices": [
+        {
+         "filter": "Traditional: Rebounds allowed",
+         "filter_match": "exact",
+         "metric": "rebounds allowed per 48",
+         "opponent_rank": 9,
+         "slice": "Rebounds",
+         "vs_league": "-8%"
+        }
+       ]
+      }
+     ],
      "opponent_softest": [
       {
        "base": "Play types",
@@ -945,6 +1189,247 @@
     {
      "excluded_thin": 0,
      "opponent": "DET",
+     "opponent_sheet": [
+      {
+       "base": "Shot types",
+       "slices": [
+        {
+         "filter": "Shot type: Catch & shoot 3PA",
+         "filter_match": "exact",
+         "metric": "Catch & shoot 3PT attempts allowed per 48",
+         "opponent_rank": 3,
+         "slice": "Catch & shoot",
+         "vs_league": "-16%"
+        },
+        {
+         "filter": "Shot type: Less Than 10 ft",
+         "filter_match": "exact",
+         "metric": "Less Than 10 ft 2PT makes allowed per 48",
+         "opponent_rank": 3,
+         "slice": "Less Than 10 ft",
+         "vs_league": "-16%"
+        },
+        {
+         "filter": "Shot type: Pull-up 3s",
+         "filter_match": "exact",
+         "metric": "Pull-ups 3PT makes allowed per 48",
+         "opponent_rank": 1,
+         "slice": "Pull-ups",
+         "vs_league": "-19%"
+        }
+       ]
+      },
+      {
+       "base": "Shot zones",
+       "slices": [
+        {
+         "filter": "Shot type: Pull-up 2s",
+         "filter_match": "nearest",
+         "metric": "Mid-range field goal attempts allowed per 48",
+         "nearest_reason": "Pull-up 2s filter ranks 2PT makes allowed per 48; the Matchup ranked Mid-range field goal attempts allowed per 48",
+         "opponent_rank": 29,
+         "slice": "Mid-range",
+         "vs_league": "+18%"
+        },
+        {
+         "filter": "Traditional: 3s allowed",
+         "filter_match": "nearest",
+         "metric": "Above-break 3 field goal attempts allowed per 48",
+         "nearest_reason": "3s allowed filter ranks 3PT makes allowed per 48; the Matchup ranked Above-break 3 field goal attempts allowed per 48",
+         "opponent_rank": 25,
+         "slice": "Above-break 3",
+         "vs_league": "+12%"
+        },
+        {
+         "filter": "Shot type: Less Than 10 ft",
+         "filter_match": "nearest",
+         "metric": "Paint (non-RA) field goals made allowed per 48",
+         "nearest_reason": "Less Than 10 ft filter ranks 2PT makes allowed per 48; the Matchup ranked Paint (non-RA) field goals made allowed per 48",
+         "opponent_rank": 23,
+         "slice": "Paint (non-RA)",
+         "vs_league": "+10%"
+        },
+        {
+         "filter": "Shot type: Catch & shoot 3s",
+         "filter_match": "nearest",
+         "metric": "Corner 3 field goals made allowed per 48",
+         "nearest_reason": "Catch & shoot 3s filter ranks 3PT makes allowed per 48; the Matchup ranked Corner 3 field goals made allowed per 48",
+         "opponent_rank": 19,
+         "slice": "Corner 3",
+         "vs_league": "+5%"
+        },
+        {
+         "filter": "Shot type: Less Than 10 ft",
+         "filter_match": "nearest",
+         "metric": "Restricted area field goal attempts allowed per 48",
+         "nearest_reason": "Less Than 10 ft filter ranks 2PT makes allowed per 48; the Matchup ranked Restricted area field goal attempts allowed per 48",
+         "opponent_rank": 4,
+         "slice": "Restricted area",
+         "vs_league": "-15%"
+        }
+       ]
+      },
+      {
+       "base": "Play types",
+       "slices": [
+        {
+         "filter": "Play type: PnR ball handler",
+         "filter_match": "exact",
+         "metric": "PnR ball handler points allowed per 48",
+         "opponent_rank": 27,
+         "slice": "PnR ball handler",
+         "vs_league": "+15%"
+        },
+        {
+         "filter": "Play type: Isolation",
+         "filter_match": "exact",
+         "metric": "Isolation points allowed per 48",
+         "opponent_rank": 22,
+         "slice": "Isolation",
+         "vs_league": "+8%"
+        },
+        {
+         "filter": "Play type: Misc",
+         "filter_match": "exact",
+         "metric": "Misc points allowed per 48",
+         "opponent_rank": 22,
+         "slice": "Misc",
+         "vs_league": "+8%"
+        },
+        {
+         "filter": "Play type: Cut",
+         "filter_match": "exact",
+         "metric": "Cut points allowed per 48",
+         "opponent_rank": 20,
+         "slice": "Cut",
+         "vs_league": "+6%"
+        },
+        {
+         "filter": "Play type: Off screen",
+         "filter_match": "exact",
+         "metric": "Off screen points allowed per 48",
+         "opponent_rank": 11,
+         "slice": "Off screen",
+         "vs_league": "-6%"
+        },
+        {
+         "filter": "Play type: Post up",
+         "filter_match": "exact",
+         "metric": "Post up points allowed per 48",
+         "opponent_rank": 11,
+         "slice": "Post up",
+         "vs_league": "-6%"
+        },
+        {
+         "filter": "Play type: PnR roll man",
+         "filter_match": "exact",
+         "metric": "PnR roll man points allowed per 48",
+         "opponent_rank": 10,
+         "slice": "PnR roll man",
+         "vs_league": "-7%"
+        },
+        {
+         "filter": "Play type: Spot up",
+         "filter_match": "exact",
+         "metric": "Spot up points allowed per 48",
+         "opponent_rank": 9,
+         "slice": "Spot up",
+         "vs_league": "-8%"
+        },
+        {
+         "filter": "Play type: Handoff",
+         "filter_match": "exact",
+         "metric": "Handoff points allowed per 48",
+         "opponent_rank": 6,
+         "slice": "Handoff",
+         "vs_league": "-12%"
+        },
+        {
+         "filter": "Play type: Putback",
+         "filter_match": "exact",
+         "metric": "Putback points allowed per 48",
+         "opponent_rank": 6,
+         "slice": "Putback",
+         "vs_league": "-12%"
+        },
+        {
+         "filter": "Play type: Transition",
+         "filter_match": "exact",
+         "metric": "Transition points allowed per 48",
+         "opponent_rank": 6,
+         "slice": "Transition",
+         "vs_league": "-12%"
+        }
+       ]
+      },
+      {
+       "base": "Assist locations",
+       "slices": [
+        {
+         "filter": "Assist location: Short mid-range",
+         "filter_match": "exact",
+         "metric": "short mid-range assists allowed per 48",
+         "opponent_rank": 30,
+         "slice": "Short mid-range",
+         "vs_league": "+19%"
+        },
+        {
+         "filter": "Assist location: Corner 3",
+         "filter_match": "exact",
+         "metric": "corner 3 assists allowed per 48",
+         "opponent_rank": 29,
+         "slice": "Corner 3",
+         "vs_league": "+18%"
+        },
+        {
+         "filter": "Assist location: Arc 3",
+         "filter_match": "exact",
+         "metric": "arc 3 assists allowed per 48",
+         "opponent_rank": 19,
+         "slice": "Arc 3",
+         "vs_league": "+5%"
+        },
+        {
+         "filter": "Assist location: Rim",
+         "filter_match": "exact",
+         "metric": "rim assists allowed per 48",
+         "opponent_rank": 18,
+         "slice": "Rim",
+         "vs_league": "+3%"
+        },
+        {
+         "filter": "Traditional: Assists allowed",
+         "filter_match": "nearest",
+         "metric": "assists (assist locations) allowed per 48",
+         "nearest_reason": "Assists allowed filter ranks assists allowed per 48 (traditional box score); the Matchup ranked assists (assist locations) allowed per 48",
+         "opponent_rank": 13,
+         "slice": "All assists",
+         "vs_league": "-3%"
+        },
+        {
+         "filter": "Assist location: Long mid-range",
+         "filter_match": "exact",
+         "metric": "long mid-range assists allowed per 48",
+         "opponent_rank": 13,
+         "slice": "Long mid-range",
+         "vs_league": "-3%"
+        }
+       ]
+      },
+      {
+       "base": "Traditional",
+       "slices": [
+        {
+         "filter": "Traditional: Rebounds allowed",
+         "filter_match": "exact",
+         "metric": "rebounds allowed per 48",
+         "opponent_rank": 29,
+         "slice": "Rebounds",
+         "vs_league": "+18%"
+        }
+       ]
+      }
+     ],
      "opponent_softest": [
       {
        "base": "Assist locations",
@@ -1055,6 +1540,6 @@
     }
    ]
   },
-  "text": "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest is reference. End by offering one next step. Under 150 words, no extra sections.\nDET @ CHA Matchup, 2026-04-10 Slate. Opponent ranks: 1-30, 30 = allows the most of the metric (1 = allows the fewest).\nDET top Season Matchup Scores vs CHA (2 low-confidence excluded): Cade Cunningham AST +10% vs league (favourable); Jalen Duren REB +9% vs league (favourable); Cade Cunningham PTS +8% vs league (favourable); Jalen Duren PTS +6% vs league (favourable); Cade Cunningham TOV no Blend; Traditional +4% vs league (favourable).\nCHA defense, slices it allows the most vs league (softest):\n  - Play types Handoff (Handoff points allowed per 48): rank 30, +19% vs league; exact filter: Play type: Handoff (ranks the same Season metric).\n  - Shot zones Above-break 3 (Above-break 3 field goals made allowed per 48): rank 29, +18% vs league; nearest filter: Traditional: 3s allowed (3s allowed filter ranks 3PT makes allowed per 48; the Matchup ranked Above-break 3 field goals made allowed per 48).\n  - Assist locations Arc 3 (arc 3 assists allowed per 48): rank 27, +15% vs league; exact filter: Assist location: Arc 3 (ranks the same Season metric).\nCHA defense, slices it allows the least vs league (toughest):\n  - Shot zones Corner 3 (Corner 3 field goals made allowed per 48): rank 2, -18% vs league; nearest filter: Shot type: Catch & shoot 3s (Catch & shoot 3s filter ranks 3PT makes allowed per 48; the Matchup ranked Corner 3 field goals made allowed per 48).\n  - Shot types Pull-ups (Pull-ups 3PT attempts allowed per 48): rank 3, -16% vs league; nearest filter: Shot type: Pull-up 3s (Pull-up 3s filter ranks 3PT makes allowed per 48; the Matchup ranked 3PT attempts allowed per 48).\n  - Assist locations All assists (assists (assist locations) allowed per 48): rank 4, -15% vs league; nearest filter: Traditional: Assists allowed (Assists allowed filter ranks assists allowed per 48 (traditional box score); the Matchup ranked assists (assist locations) allowed per 48).\nCHA top Season Matchup Scores vs DET (0 low-confidence excluded): LaMelo Ball 3PM +3% vs league (favourable); LaMelo Ball AST +3% vs league (favourable); Miles Bridges REB +2% vs league (favourable); LaMelo Ball PTS +1% vs league (favourable); Miles Bridges PTS -0.3% vs league (unfavourable).\nDET defense, slices it allows the most vs league (softest):\n  - Assist locations Short mid-range (short mid-range assists allowed per 48): rank 30, +19% vs league; exact filter: Assist location: Short mid-range (ranks the same Season metric).\n  - Assist locations Corner 3 (corner 3 assists allowed per 48): rank 29, +18% vs league; exact filter: Assist location: Corner 3 (ranks the same Season metric).\n  - Shot zones Mid-range (Mid-range field goal attempts allowed per 48): rank 29, +18% vs league; nearest filter: Shot type: Pull-up 2s (Pull-up 2s filter ranks 2PT makes allowed per 48; the Matchup ranked Mid-range field goal attempts allowed per 48).\nDET defense, slices it allows the least vs league (toughest):\n  - Shot types Pull-ups (Pull-ups 3PT makes allowed per 48): rank 1, -19% vs league; exact filter: Shot type: Pull-up 3s (ranks the same Season metric).\n  - Shot types Less Than 10 ft (Less Than 10 ft 2PT makes allowed per 48): rank 3, -16% vs league; exact filter: Shot type: Less Than 10 ft (ranks the same Season metric).\n  - Shot types Catch & shoot (Catch & shoot 3PT attempts allowed per 48): rank 3, -16% vs league; exact filter: Shot type: Catch & shoot 3PA (ranks the same Season metric).\nLimit: Past game: no posted lines; players are those who appeared in the game.\nLimit: Last 15 defense unavailable (no snapshot was taken for this past game).\nLimit: Injuries unavailable (no pregame snapshot was kept).\nLimit: Season defense is the completed season, so it includes games played after this date (hindsight).\nLimit: Each defense's softest and toughest slices are read by their points row (without one, scored rows over possessions, then the furthest from league average).\nLimit: The backend sends no Blend for defensive markets (TOV, STL, BLK, STKS); their score is the Traditional component alone."
+  "text": "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest is reference. End by offering one next step. Under 150 words, no extra sections.\nDET @ CHA Matchup, 2026-04-10 Slate. Opponent ranks: 1-30, 30 = allows the most of the metric (1 = allows the fewest).\nDET top Season Matchup Scores vs CHA (2 low-confidence excluded): Cade Cunningham AST +10% vs league (favourable); Jalen Duren REB +9% vs league (favourable); Cade Cunningham PTS +8% vs league (favourable); Jalen Duren PTS +6% vs league (favourable); Cade Cunningham TOV no Blend; Traditional +4% vs league (favourable).\nCHA defense, slices it allows the most vs league (softest):\n  - Play types Handoff (Handoff points allowed per 48): rank 30, +19% vs league; exact filter: Play type: Handoff (ranks the same Season metric).\n  - Shot zones Above-break 3 (Above-break 3 field goals made allowed per 48): rank 29, +18% vs league; nearest filter: Traditional: 3s allowed (3s allowed filter ranks 3PT makes allowed per 48; the Matchup ranked Above-break 3 field goals made allowed per 48).\n  - Assist locations Arc 3 (arc 3 assists allowed per 48): rank 27, +15% vs league; exact filter: Assist location: Arc 3 (ranks the same Season metric).\nCHA defense, slices it allows the least vs league (toughest):\n  - Shot zones Corner 3 (Corner 3 field goals made allowed per 48): rank 2, -18% vs league; nearest filter: Shot type: Catch & shoot 3s (Catch & shoot 3s filter ranks 3PT makes allowed per 48; the Matchup ranked Corner 3 field goals made allowed per 48).\n  - Shot types Pull-ups (Pull-ups 3PT attempts allowed per 48): rank 3, -16% vs league; nearest filter: Shot type: Pull-up 3s (Pull-up 3s filter ranks 3PT makes allowed per 48; the Matchup ranked 3PT attempts allowed per 48).\n  - Assist locations All assists (assists (assist locations) allowed per 48): rank 4, -15% vs league; nearest filter: Traditional: Assists allowed (Assists allowed filter ranks assists allowed per 48 (traditional box score); the Matchup ranked assists (assist locations) allowed per 48).\nCHA Defense Sheet, every slice by Base, most allowed vs league first (an exact filter ranks the same Season metric):\n  Shot types:\n    - Less Than 10 ft (Less Than 10 ft 2PT attempts allowed per 48): rank 27, +15% vs league; nearest filter: Shot type: Less Than 10 ft (Less Than 10 ft filter ranks 2PT makes allowed per 48; the Matchup ranked 2PT attempts allowed per 48).\n    - Catch & shoot (Catch & shoot 2PT attempts allowed per 48): rank 24, +11% vs league; nearest filter: Shot type: Catch & shoot points (Catch & shoot points filter ranks 3s and 2s made, as points, allowed per 48; the Matchup ranked 2PT attempts allowed per 48).\n    - Pull-ups (Pull-ups 3PT attempts allowed per 48): rank 3, -16% vs league; nearest filter: Shot type: Pull-up 3s (Pull-up 3s filter ranks 3PT makes allowed per 48; the Matchup ranked 3PT attempts allowed per 48).\n  Shot zones:\n    - Above-break 3 (Above-break 3 field goals made allowed per 48): rank 29, +18% vs league; nearest filter: Traditional: 3s allowed (3s allowed filter ranks 3PT makes allowed per 48; the Matchup ranked Above-break 3 field goals made allowed per 48).\n    - Restricted area (Restricted area field goals made allowed per 48): rank 25, +12% vs league; nearest filter: Shot type: Less Than 10 ft (Less Than 10 ft filter ranks 2PT makes allowed per 48; the Matchup ranked Restricted area field goals made allowed per 48).\n    - Mid-range (Mid-range field goal attempts allowed per 48): rank 20, +6% vs league; nearest filter: Shot type: Pull-up 2s (Pull-up 2s filter ranks 2PT makes allowed per 48; the Matchup ranked Mid-range field goal attempts allowed per 48).\n    - Paint (non-RA) (Paint (non-RA) field goals made allowed per 48): rank 13, -3% vs league; nearest filter: Shot type: Less Than 10 ft (Less Than 10 ft filter ranks 2PT makes allowed per 48; the Matchup ranked Paint (non-RA) field goals made allowed per 48).\n    - Corner 3 (Corner 3 field goals made allowed per 48): rank 2, -18% vs league; nearest filter: Shot type: Catch & shoot 3s (Catch & shoot 3s filter ranks 3PT makes allowed per 48; the Matchup ranked Corner 3 field goals made allowed per 48).\n  Play types:\n    - Handoff (Handoff points allowed per 48): rank 30, +19% vs league; exact filter: Play type: Handoff.\n    - PnR ball handler (PnR ball handler points allowed per 48): rank 26, +14% vs league; exact filter: Play type: PnR ball handler.\n    - Isolation (Isolation points allowed per 48): rank 25, +12% vs league; exact filter: Play type: Isolation.\n    - Cut (Cut points allowed per 48): rank 22, +8% vs league; exact filter: Play type: Cut.\n    - Misc (Misc points allowed per 48): rank 14, -2% vs league; exact filter: Play type: Misc.\n    - Putback (Putback points allowed per 48): rank 14, -2% vs league; exact filter: Play type: Putback.\n    - Spot up (Spot up points allowed per 48): rank 12, -5% vs league; exact filter: Play type: Spot up.\n    - Post up (Post up points allowed per 48): rank 11, -6% vs league; exact filter: Play type: Post up.\n    - PnR roll man (PnR roll man points allowed per 48): rank 9, -8% vs league; exact filter: Play type: PnR roll man.\n    - Off screen (Off screen points allowed per 48): rank 8, -10% vs league; exact filter: Play type: Off screen.\n    - Transition (Transition points allowed per 48): rank 6, -12% vs league; exact filter: Play type: Transition.\n  Assist locations:\n    - Arc 3 (arc 3 assists allowed per 48): rank 27, +15% vs league; exact filter: Assist location: Arc 3.\n    - Rim (rim assists allowed per 48): rank 23, +10% vs league; exact filter: Assist location: Rim.\n    - Corner 3 (corner 3 assists allowed per 48): rank 20, +6% vs league; exact filter: Assist location: Corner 3.\n    - Short mid-range (short mid-range assists allowed per 48): rank 19, +5% vs league; exact filter: Assist location: Short mid-range.\n    - Long mid-range (long mid-range assists allowed per 48): rank 14, -2% vs league; exact filter: Assist location: Long mid-range.\n    - All assists (assists (assist locations) allowed per 48): rank 4, -15% vs league; nearest filter: Traditional: Assists allowed (Assists allowed filter ranks assists allowed per 48 (traditional box score); the Matchup ranked assists (assist locations) allowed per 48).\n  Traditional:\n    - Rebounds (rebounds allowed per 48): rank 9, -8% vs league; exact filter: Traditional: Rebounds allowed.\nCHA top Season Matchup Scores vs DET (0 low-confidence excluded): LaMelo Ball 3PM +3% vs league (favourable); LaMelo Ball AST +3% vs league (favourable); Miles Bridges REB +2% vs league (favourable); LaMelo Ball PTS +1% vs league (favourable); Miles Bridges PTS -0.3% vs league (unfavourable).\nDET defense, slices it allows the most vs league (softest):\n  - Assist locations Short mid-range (short mid-range assists allowed per 48): rank 30, +19% vs league; exact filter: Assist location: Short mid-range (ranks the same Season metric).\n  - Assist locations Corner 3 (corner 3 assists allowed per 48): rank 29, +18% vs league; exact filter: Assist location: Corner 3 (ranks the same Season metric).\n  - Shot zones Mid-range (Mid-range field goal attempts allowed per 48): rank 29, +18% vs league; nearest filter: Shot type: Pull-up 2s (Pull-up 2s filter ranks 2PT makes allowed per 48; the Matchup ranked Mid-range field goal attempts allowed per 48).\nDET defense, slices it allows the least vs league (toughest):\n  - Shot types Pull-ups (Pull-ups 3PT makes allowed per 48): rank 1, -19% vs league; exact filter: Shot type: Pull-up 3s (ranks the same Season metric).\n  - Shot types Less Than 10 ft (Less Than 10 ft 2PT makes allowed per 48): rank 3, -16% vs league; exact filter: Shot type: Less Than 10 ft (ranks the same Season metric).\n  - Shot types Catch & shoot (Catch & shoot 3PT attempts allowed per 48): rank 3, -16% vs league; exact filter: Shot type: Catch & shoot 3PA (ranks the same Season metric).\nDET Defense Sheet, every slice by Base, most allowed vs league first (an exact filter ranks the same Season metric):\n  Shot types:\n    - Catch & shoot (Catch & shoot 3PT attempts allowed per 48): rank 3, -16% vs league; exact filter: Shot type: Catch & shoot 3PA.\n    - Less Than 10 ft (Less Than 10 ft 2PT makes allowed per 48): rank 3, -16% vs league; exact filter: Shot type: Less Than 10 ft.\n    - Pull-ups (Pull-ups 3PT makes allowed per 48): rank 1, -19% vs league; exact filter: Shot type: Pull-up 3s.\n  Shot zones:\n    - Mid-range (Mid-range field goal attempts allowed per 48): rank 29, +18% vs league; nearest filter: Shot type: Pull-up 2s (Pull-up 2s filter ranks 2PT makes allowed per 48; the Matchup ranked Mid-range field goal attempts allowed per 48).\n    - Above-break 3 (Above-break 3 field goal attempts allowed per 48): rank 25, +12% vs league; nearest filter: Traditional: 3s allowed (3s allowed filter ranks 3PT makes allowed per 48; the Matchup ranked Above-break 3 field goal attempts allowed per 48).\n    - Paint (non-RA) (Paint (non-RA) field goals made allowed per 48): rank 23, +10% vs league; nearest filter: Shot type: Less Than 10 ft (Less Than 10 ft filter ranks 2PT makes allowed per 48; the Matchup ranked Paint (non-RA) field goals made allowed per 48).\n    - Corner 3 (Corner 3 field goals made allowed per 48): rank 19, +5% vs league; nearest filter: Shot type: Catch & shoot 3s (Catch & shoot 3s filter ranks 3PT makes allowed per 48; the Matchup ranked Corner 3 field goals made allowed per 48).\n    - Restricted area (Restricted area field goal attempts allowed per 48): rank 4, -15% vs league; nearest filter: Shot type: Less Than 10 ft (Less Than 10 ft filter ranks 2PT makes allowed per 48; the Matchup ranked Restricted area field goal attempts allowed per 48).\n  Play types:\n    - PnR ball handler (PnR ball handler points allowed per 48): rank 27, +15% vs league; exact filter: Play type: PnR ball handler.\n    - Isolation (Isolation points allowed per 48): rank 22, +8% vs league; exact filter: Play type: Isolation.\n    - Misc (Misc points allowed per 48): rank 22, +8% vs league; exact filter: Play type: Misc.\n    - Cut (Cut points allowed per 48): rank 20, +6% vs league; exact filter: Play type: Cut.\n    - Off screen (Off screen points allowed per 48): rank 11, -6% vs league; exact filter: Play type: Off screen.\n    - Post up (Post up points allowed per 48): rank 11, -6% vs league; exact filter: Play type: Post up.\n    - PnR roll man (PnR roll man points allowed per 48): rank 10, -7% vs league; exact filter: Play type: PnR roll man.\n    - Spot up (Spot up points allowed per 48): rank 9, -8% vs league; exact filter: Play type: Spot up.\n    - Handoff (Handoff points allowed per 48): rank 6, -12% vs league; exact filter: Play type: Handoff.\n    - Putback (Putback points allowed per 48): rank 6, -12% vs league; exact filter: Play type: Putback.\n    - Transition (Transition points allowed per 48): rank 6, -12% vs league; exact filter: Play type: Transition.\n  Assist locations:\n    - Short mid-range (short mid-range assists allowed per 48): rank 30, +19% vs league; exact filter: Assist location: Short mid-range.\n    - Corner 3 (corner 3 assists allowed per 48): rank 29, +18% vs league; exact filter: Assist location: Corner 3.\n    - Arc 3 (arc 3 assists allowed per 48): rank 19, +5% vs league; exact filter: Assist location: Arc 3.\n    - Rim (rim assists allowed per 48): rank 18, +3% vs league; exact filter: Assist location: Rim.\n    - All assists (assists (assist locations) allowed per 48): rank 13, -3% vs league; nearest filter: Traditional: Assists allowed (Assists allowed filter ranks assists allowed per 48 (traditional box score); the Matchup ranked assists (assist locations) allowed per 48).\n    - Long mid-range (long mid-range assists allowed per 48): rank 13, -3% vs league; exact filter: Assist location: Long mid-range.\n  Traditional:\n    - Rebounds (rebounds allowed per 48): rank 29, +18% vs league; exact filter: Traditional: Rebounds allowed.\nLimit: Past game: no posted lines; players are those who appeared in the game.\nLimit: Last 15 defense unavailable (no snapshot was taken for this past game).\nLimit: Injuries unavailable (no pregame snapshot was kept).\nLimit: Season defense is the completed season, so it includes games played after this date (hindsight).\nLimit: Each defense's slices (softest, toughest and its full Defense Sheet) are read by their points row (without one, scored rows over possessions, then the furthest from league average); turnovers, steals, blocks and possessions rows are left out.\nLimit: The backend sends no Blend for defensive markets (TOV, STL, BLK, STKS); their score is the Traditional component alone."
  }
 }
