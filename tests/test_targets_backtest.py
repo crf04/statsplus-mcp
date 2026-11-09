@@ -66,12 +66,16 @@ async def test_each_target_carries_its_backtest_in_the_web_apps_figures(call, tr
         "summary": [
             {
                 "column": "PTS/36",
+                "change": "per-36",
+                "baseline": "his own season PTS per 36 minutes, weighted by minutes",
                 "mean_difference": "+6.5",
                 "relative_difference": "+26.5%",
                 "hit_rate": "87%",
             },
             {
                 "column": "TS%",
+                "change": "percentage-point",
+                "baseline": "his own season TS%, weighted by true shooting attempts",
                 "mean_difference": "+2.1",
                 "relative_difference": "+3.5%",
                 "hit_rate": "47%",
@@ -84,24 +88,32 @@ async def test_each_target_carries_its_backtest_in_the_web_apps_figures(call, tr
     assert mia["backtest"]["summary"] == [
         {
             "column": "PTS",
+            "change": "raw",
+            "baseline": "his own season PTS a game",
             "mean_difference": "-2.4",
             "relative_difference": "-18.8%",
             "hit_rate": "33%",
         },
         {
             "column": "FGA",
+            "change": "raw",
+            "baseline": "his own season FGA a game",
             "mean_difference": "-0.6",
             "relative_difference": "-6.6%",
             "hit_rate": "42%",
         },
         {
             "column": "PTS/36",
+            "change": "per-36",
+            "baseline": "his own season PTS per 36 minutes, weighted by minutes",
             "mean_difference": "-2.3",
             "relative_difference": "-13.5%",
             "hit_rate": "50%",
         },
         {
             "column": "FGA/36",
+            "change": "per-36",
+            "baseline": "his own season FGA per 36 minutes, weighted by minutes",
             "mean_difference": "-0.1",
             "relative_difference": "-0.9%",
             "hit_rate": "67%",
@@ -112,8 +124,14 @@ async def test_each_target_carries_its_backtest_in_the_web_apps_figures(call, tr
         "2025-26 Backtest (season reason: default): 15 player-games; CHA games played 82, kept 29; graded by "
         f"PTS/36; proxy: {PROXY}"
     ) in text
-    assert "  Backtest PTS/36 +6.5 vs own average (+26.5% vs baseline; hit rate 87%)." in text.splitlines()
-    assert "  Backtest PTS -2.4 vs own average (-18.8% vs baseline; hit rate 33%)." in text.splitlines()
+    # Each column names its change and baseline (crf04/statsplus#464).
+    assert (
+        "  Backtest PTS/36 per-36 change +6.5 vs his own season PTS per 36 minutes, weighted by minutes (+26.5% vs "
+        "that baseline; hit rate 87%)."
+    ) in text.splitlines()
+    assert (
+        "  Backtest PTS raw change -2.4 vs his own season PTS a game (-18.8% vs that baseline; hit rate 33%)."
+    ) in text.splitlines()
     assert missing_from_text(result.structured_content, text) == []
     # Fits, conditions and context are unchanged by the Backtest.
     assert cha["fits"][0]["name"] == "Cade Cunningham" and cha["context"] and mia["fits"] == []
@@ -310,7 +328,8 @@ async def test_legacy_games_without_box_lines_still_state_hit_rate_and_usage(cal
     per36 = next(c for c in mia if c["column"] == "PTS/36")
     assert per36["mean_difference"] is None and per36["hit_rate"] is not None
     assert (
-        f"  Backtest PTS/36 has no games to compare with own average (hit rate {per36['hit_rate']})."
+        "  Backtest PTS/36 per-36 change: no games to compare with his own season PTS per 36 minutes, weighted by "
+        f"minutes (hit rate {per36['hit_rate']})."
     ) in text_of(result).splitlines()
     assert missing_from_text(result.structured_content, text_of(result)) == []
 

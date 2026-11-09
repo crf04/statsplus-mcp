@@ -52,6 +52,7 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     ),
     "player_games": (r"(?<![\d.]){v} player-games\b",),
     "closing_games": (r"(?<![\d.]){v} of the \d+ games had a closing line\b",),
+    "excluded_games": (r"\({v} other [A-Z]{{3}} games? of his\b",),
     "games_without": (r"(?<![\d.]){v} games? without\b",),
     "games_with": (r"(?<![\d.]){v} games? with\b",),
     "starts_without": (r"\bstarted {v} of\b",),
@@ -71,6 +72,9 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "omitted": (r"\bOmitted: {v} players?\b",),
     "disagreements": (r"≠ on {v} of the \d+ shown\b",),
     "left_out": (r"(?<![\d.]){v} players? whose sources post the same line\b",),
+    "possession_games": (r"(?<![\d.]){v} with possessions\b",),
+    "rest_days": (r"(?<![\d.]){v} days? of rest\b",),
+    "margin": (r"\bmargin \+?{v}(?!\d)",),
     "book_only_unnamed": (r"(?<![\d.]){v} players? with (?:a )?sportsbook lines? (?:isn't|aren't) shown\b",),
 }
 

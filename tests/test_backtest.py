@@ -44,14 +44,20 @@ async def test_a_draft_with_one_qualifier_and_a_defender_reads_as_its_backtest(c
         # Bane 16 against 900 / 50 = 18: (+5 - 3 - 2) / 3 = 0.0, 0 over 68 expected = 0%, 1 of 3 above = 33%.
         # 3PA/36 by hand: (8 + 5 + 9) attempts against 360 / 2040 x 68 + 330 / 1600 x 30 = 18.19 expected over
         # 98 minutes: +3.81 / 98 x 36 = +1.4 (the backend's unweighted per-game mean says +1.5), +21% of 18.19.
+        # Each column names its change and the baseline it is measured against (crf04/statsplus#464).
         "2025-26 summary (graded by PTS; columns PTS, PTS/36, 3PA, 3PA/36; hit rate = the share of player-games "
-        "above his own season average): PTS 0.0 vs own average (0% vs baseline; hit rate 33%); PTS/36 +0.4 vs own "
-        "average (+1.7% vs baseline; hit rate 33%); 3PA +1.1 vs own average (+18.3% vs baseline; hit rate 67%); "
-        "3PA/36 +1.4 vs own average (+21% vs baseline; hit rate 67%).",
-        "  LeBron James (LAL): 2 games vs OKC in 2025-26; Corner 3 42% (league 20%); vs own 2025-26 average: "
-        "PTS +1.0, PTS/36 +1.1, 3PA +0.5, 3PA/36 +0.5.",
-        "  Desmond Bane (MEM): 1 game vs OKC in 2025-26; Corner 3 40% (league 20%); vs own 2025-26 average: "
-        "PTS -2.0, PTS/36 -1.1, 3PA +2.4, 3PA/36 +3.4.",
+        "above his own season average): PTS raw change 0.0 vs his own season PTS a game (0% vs that baseline; "
+        "hit rate 33%); PTS/36 per-36 change +0.4 vs his own season PTS per 36 minutes, weighted by minutes "
+        "(+1.7% vs that baseline; hit rate 33%); 3PA raw change +1.1 vs his own season 3PA a game (+18.3% vs "
+        "that baseline; hit rate 67%); 3PA/36 per-36 change +1.4 vs his own season 3PA per 36 minutes, weighted "
+        "by minutes (+21% vs that baseline; hit rate 67%).",
+        # Minutes by hand: LeBron 34 + 34 = 68 against 2040 / 60 = 34.0 a game; Bane 30 against 1600 / 50 = 32.0.
+        "  LeBron James (LAL): 2 games, 68.0 minutes (34.0 a game; season 34.0 a game) vs OKC in 2025-26; "
+        "Corner 3 42% (league 20%); change vs his own 2025-26 season: PTS raw +1.0, PTS/36 per-36 +1.1, 3PA raw "
+        "+0.5, 3PA/36 per-36 +0.5.",
+        "  Desmond Bane (MEM): 1 game, 30.0 minutes (30.0 a game; season 32.0 a game) vs OKC in 2025-26; "
+        "Corner 3 40% (league 20%); change vs his own 2025-26 season: PTS raw -2.0, PTS/36 per-36 -1.1, 3PA raw "
+        "+2.4, 3PA/36 per-36 +3.4.",
         "Today: OKC plays in LAL @ OKC (scheduled, 7:30 PM ET); 1 opposing player fitting every Qualifier.",
         "Proxy: Outcomes are box-score proxies for the Qualifier slices, not slice-level results. Base columns are "
         "whole-game box-score stats, and /36 columns are derived from minutes. A Corner 3 Qualifier therefore "
@@ -264,6 +270,8 @@ async def test_an_empty_backtest_is_a_limit_never_a_silent_empty_table(call, con
     )
     assert result.structured_content["summary"]["columns"][0] == {
         "column": "PTS",
+        "change": "raw",
+        "baseline": "his own season PTS a game",
         "mean_difference": None,
         "relative_difference": None,
         "hit_rate": None,
@@ -289,11 +297,17 @@ async def test_requested_columns_are_sent_and_read_the_labs_way(call, transport)
     assert [(p["name"], [m for m in p["vs_own_average"] if m["column"] in raw]) for p in data["players"]] == [
         (
             "Desmond Bane",
-            [{"column": "REB", "mean_difference": "-0.4"}, {"column": "PTS", "mean_difference": "-2.0"}],
+            [
+                {"column": "REB", "change": "raw", "mean_difference": "-0.4"},
+                {"column": "PTS", "change": "raw", "mean_difference": "-2.0"},
+            ],
         ),
         (
             "LeBron James",
-            [{"column": "REB", "mean_difference": "-0.5"}, {"column": "PTS", "mean_difference": "+1.0"}],
+            [
+                {"column": "REB", "change": "raw", "mean_difference": "-0.5"},
+                {"column": "PTS", "change": "raw", "mean_difference": "+1.0"},
+            ],
         ),
     ]
     # Over all three games (+0.5, -1.5, -0.4): mean -0.47, -1.4 over 7.5 + 7.5 + 4.4 = 19.4 expected
@@ -301,12 +315,16 @@ async def test_requested_columns_are_sent_and_read_the_labs_way(call, transport)
     assert [c for c in data["summary"]["columns"] if c["column"] in raw] == [
         {
             "column": "REB",
+            "change": "raw",
+            "baseline": "his own season REB a game",
             "mean_difference": "-0.5",
             "relative_difference": "-7.2%",
             "hit_rate": "33%",
         },
         {
             "column": "PTS",
+            "change": "raw",
+            "baseline": "his own season PTS a game",
             "mean_difference": "0.0",
             "relative_difference": "0%",
             "hit_rate": "33%",
@@ -315,30 +333,30 @@ async def test_requested_columns_are_sent_and_read_the_labs_way(call, transport)
 
 
 @pytest.mark.parametrize(
-    ("column", "expected"),
+    ("column", "change", "expected"),
     [
         # LeBron: 11 + 8 = 19 makes on 20 + 18 = 38 attempts, and his 570/1140 = 50% expects 19: 0.0
         # (the unweighted per-game mean of +5.0 and -5.6 would say -0.3).
-        ("FG%", "0.0"),
+        ("FG%", "percentage-point", "0.0"),
         # 30 + 22 = 52 points on 2 x (38 + 0.44 x 10) = 84.8 true-shot attempts, against 1500 / (2 x (1140 +
         # 0.44 x 300)) = 0.5896 per attempt, which expects 50.0: +2.0 / 84.8 x 100 = +2.4.
-        ("TS%", "+2.4"),
+        ("TS%", "percentage-point", "+2.4"),
         # PRA 47 and 35 against (1500 + 450 + 480) / 60 = 40.5.
-        ("PRA", "+0.5"),
+        ("PRA", "raw", "+0.5"),
         # FGA - 3PA: 12 and 13 against (1140 - 360) / 60 = 13.
-        ("FG2A", "-0.5"),
+        ("FG2A", "raw", "-0.5"),
         # FGM - 3PM: 8 and 6 against (570 - 140) / 60 = 7.17 (crf04/statsplus#370).
-        ("FG2M", "-0.2"),
+        ("FG2M", "raw", "-0.2"),
         # REB per 36: 8 and 6 over 34 minutes against 450 / 2040 x 36 = 7.94.
-        ("REB/36", "-0.5"),
+        ("REB/36", "per-36", "-0.5"),
     ],
 )
-async def test_derived_columns_follow_the_labs_arithmetic(call, column, expected):
+async def test_derived_columns_follow_the_labs_arithmetic(call, column, change, expected):
     result = await call("backtest_draft_target", {**DRAFT, "columns": [column]})
 
     lebron = next(p for p in result.structured_content["players"] if p["name"] == "LeBron James")
     assert [m for m in lebron["vs_own_average"] if m["column"] == column] == [
-        {"column": column, "mean_difference": expected}
+        {"column": column, "change": change, "mean_difference": expected}
     ]
 
 
@@ -370,12 +388,16 @@ async def test_a_column_without_games_says_so_beside_columns_with_values(call):
 
     assert text_of(result).splitlines()[2] == (
         "2025-26 summary (graded by PTS; columns PTS, PTS/36, 3PA, 3PA/36; hit rate = the share of player-games "
-        "above his own season average): PTS 0.0 vs own average (0% vs baseline; hit rate 33%); PTS/36 +0.4 vs "
-        "own average (+1.7% vs baseline; hit rate 33%); 3PA has no games to compare with own average; 3PA/36 has "
-        "no games to compare with own average."
+        "above his own season average): PTS raw change 0.0 vs his own season PTS a game (0% vs that baseline; "
+        "hit rate 33%); PTS/36 per-36 change +0.4 vs his own season PTS per 36 minutes, weighted by minutes "
+        "(+1.7% vs that baseline; hit rate 33%); 3PA raw change: no games to compare with his own season 3PA a "
+        "game; 3PA/36 per-36 change: no games to compare with his own season 3PA per 36 minutes, weighted by "
+        "minutes."
     )
     assert result.structured_content["summary"]["columns"][2] == {
         "column": "3PA",
+        "change": "raw",
+        "baseline": "his own season 3PA a game",
         "mean_difference": None,
         "relative_difference": None,
         "hit_rate": None,
@@ -453,6 +475,7 @@ async def test_margins_round_like_the_labs_to_fixed(call, margin, shown):
 
     assert result.structured_content["players"][0]["vs_own_average"][0] == {
         "column": "PTS",
+        "change": "raw",
         "mean_difference": shown,
     }
 
@@ -771,24 +794,32 @@ async def test_box_combo_per_36_and_percent_columns_match_the_web_app(call):
     assert [c for c in data["summary"]["columns"] if c["column"] != "PRA/36"] == [
         {
             "column": "PTS",
+            "change": "raw",
+            "baseline": "his own season PTS a game",
             "mean_difference": "+5.7",
             "relative_difference": "+25.7%",
             "hit_rate": "80%",
         },
         {
             "column": "PTS/36",
+            "change": "per-36",
+            "baseline": "his own season PTS per 36 minutes, weighted by minutes",
             "mean_difference": "+6.5",
             "relative_difference": "+26.5%",
             "hit_rate": "87%",
         },
         {
             "column": "PRA",
+            "change": "raw",
+            "baseline": "his own season PRA a game",
             "mean_difference": "+5.3",
             "relative_difference": "+15.7%",
             "hit_rate": "73%",
         },
         {
             "column": "TS%",
+            "change": "percentage-point",
+            "baseline": "his own season TS%, weighted by true shooting attempts",
             "mean_difference": "+2.1",
             "relative_difference": "+3.5%",
             "hit_rate": "47%",
@@ -796,16 +827,16 @@ async def test_box_combo_per_36_and_percent_columns_match_the_web_app(call):
     ]
     by_name = {p["name"]: p["vs_own_average"] for p in data["players"]}
     assert [m for m in by_name["Cade Cunningham"] if m["column"] != "PRA/36"] == [
-        {"column": "PTS", "mean_difference": "-7.9"},
-        {"column": "PTS/36", "mean_difference": "+1.7"},
-        {"column": "PRA", "mean_difference": "-15.4"},
-        {"column": "TS%", "mean_difference": "-2.6"},
+        {"column": "PTS", "change": "raw", "mean_difference": "-7.9"},
+        {"column": "PTS/36", "change": "per-36", "mean_difference": "+1.7"},
+        {"column": "PRA", "change": "raw", "mean_difference": "-15.4"},
+        {"column": "TS%", "change": "percentage-point", "mean_difference": "-2.6"},
     ]
     assert [m for m in by_name["Jalen Brunson"] if m["column"] != "PRA/36"] == [
-        {"column": "PTS", "mean_difference": "+8.5"},
-        {"column": "PTS/36", "mean_difference": "+4.9"},
-        {"column": "PRA", "mean_difference": "+11.8"},
-        {"column": "TS%", "mean_difference": "-3.3"},
+        {"column": "PTS", "change": "raw", "mean_difference": "+8.5"},
+        {"column": "PTS/36", "change": "per-36", "mean_difference": "+4.9"},
+        {"column": "PRA", "change": "raw", "mean_difference": "+11.8"},
+        {"column": "TS%", "change": "percentage-point", "mean_difference": "-3.3"},
     ]
     # Players are ordered by their own graded (PTS) aggregate, best first.
     assert [p["name"] for p in data["players"]][:3] == [
@@ -829,19 +860,66 @@ async def test_a_column_the_aggregate_cannot_use_every_game_for_says_how_many_it
     assert result.structured_content["summary"]["columns"] == [
         {
             "column": "PTS",
+            "change": "raw",
+            "baseline": "his own season PTS a game",
             "mean_difference": "0.0",
             "relative_difference": "0%",
             "hit_rate": "33%",
         },
         {
             "column": "PTS/36",
+            "change": "per-36",
+            "baseline": "his own season PTS per 36 minutes, weighted by minutes",
             "mean_difference": "+1.1",
             "relative_difference": "+4%",
             "hit_rate": "33%",
         },
     ]
-    assert "PTS/36 +1.1 vs own average (+4% vs baseline; hit rate 33%)" in text_of(result)
+    assert (
+        "PTS/36 per-36 change +1.1 vs his own season PTS per 36 minutes, weighted by minutes (+4% vs that "
+        "baseline; hit rate 33%)" in text_of(result)
+    )
     assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_game_without_minutes_leaves_his_minutes_unreported_never_short(call):
+    # Bane's one game has no box line, so its minutes are unknown: his sample says so rather than 0 or a
+    # guess, and keeps his season minutes (1600 / 50 = 32.0 a game). LeBron's two lines still count.
+    body = load("targets-preview-okc.json")
+    del body["players"][1]["games"][0]["line"]
+    via = FixtureTransport({"/user/targets/preview": lambda request: httpx.Response(200, json=body)})
+
+    result = await call("backtest_draft_target", {**DRAFT, "columns": ["PTS"]}, via=via)
+
+    minutes = {p["name"]: p["minutes"] for p in result.structured_content["players"]}
+    assert minutes == {
+        "LeBron James": {"total": "68.0", "per_game": "34.0", "season_per_game": "34.0"},
+        "Desmond Bane": {"total": None, "per_game": None, "season_per_game": "32.0"},
+    }
+    assert (
+        "  Desmond Bane (MEM): 1 game, minutes not reported (season 32.0 a game) vs OKC in 2025-26; "
+        "Corner 3 40% (league 20%); change vs his own 2025-26 season: PTS raw -2.0, PTS/36 per-36 no value."
+    ) in text_of(result).splitlines()
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+@pytest.mark.parametrize(
+    ("column", "words"),
+    [
+        # LeBron 52 points on 38 FGA against 1500 / 1140 expects 50.0: +2.0 / 38 = +0.1 a shot.
+        ("PTS/FGA", "PTS/FGA per-shot change +0.1 vs his own season PTS/FGA, weighted by FGA"),
+        # LeBron's 19 makes on 38 attempts are exactly what his 50% expects.
+        ("FG%", "FG% percentage-point change 0.0 vs his own season FG%, weighted by attempts"),
+    ],
+)
+async def test_a_ratio_column_names_its_change_and_weighting(call, column, words):
+    lebron_only = load("targets-preview-okc.json")
+    lebron_only["players"] = lebron_only["players"][:1]
+    via = FixtureTransport({"/user/targets/preview": lambda request: httpx.Response(200, json=lebron_only)})
+
+    result = await call("backtest_draft_target", {**DRAFT, "columns": [column]}, via=via)
+
+    assert f"): {words} (" in text_of(result)
 
 
 async def test_the_per_game_record_rides_in_meta_only(call):
@@ -911,6 +989,8 @@ async def test_a_game_exactly_on_his_average_is_not_a_hit(call):
 
     assert result.structured_content["summary"]["columns"][0] == {
         "column": "PTS",
+        "change": "raw",
+        "baseline": "his own season PTS a game",
         "mean_difference": "0.0",
         "relative_difference": "0%",
         "hit_rate": "0%",
@@ -931,14 +1011,17 @@ async def test_legacy_games_without_box_lines_still_state_hit_rate_in_the_lab(ca
 
     assert result.structured_content["summary"]["columns"][1] == {
         "column": "PTS/36",
+        "change": "per-36",
+        "baseline": "his own season PTS per 36 minutes, weighted by minutes",
         "mean_difference": None,
         "relative_difference": None,
         "hit_rate": "33%",
     }
     assert text_of(result).splitlines()[2] == (
         "2025-26 summary (graded by PTS/36; columns PTS, PTS/36; hit rate = the share of player-games above his "
-        "own season average): PTS 0.0 vs own average (0% vs baseline; hit rate 33%); PTS/36 has no games to "
-        "compare with own average (hit rate 33%)."
+        "own season average): PTS raw change 0.0 vs his own season PTS a game (0% vs that baseline; hit rate "
+        "33%); PTS/36 per-36 change: no games to compare with his own season PTS per 36 minutes, weighted by "
+        "minutes (hit rate 33%)."
     )
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
@@ -1016,10 +1099,14 @@ async def test_a_position_and_an_average_qualifier_are_sent_as_given_and_read_in
         "2025-26 default season record: 2 players fit, over 3 games against OKC (2 players were left out "
         "because NBA.com lists no Position for them); OKC games: played 12, kept 3 by the Conditions."
     )
-    assert "  LeBron James (LAL, Wing): 2 games vs OKC in 2025-26; vs own 2025-26 average: " in " ".join(
-        lines
-    )
-    assert "  Desmond Bane (MEM): 1 game vs OKC in 2025-26; vs own 2025-26 average: " in " ".join(lines)
+    assert (
+        "  LeBron James (LAL, Wing): 2 games, 68.0 minutes (34.0 a game; season 34.0 a game) vs OKC in 2025-26; "
+        "change vs his own 2025-26 season: "
+    ) in " ".join(lines)
+    assert (
+        "  Desmond Bane (MEM): 1 game, 30.0 minutes (30.0 a game; season 32.0 a game) vs OKC in 2025-26; "
+        "change vs his own 2025-26 season: "
+    ) in " ".join(lines)
     assert "None" not in text_of(result)
     assert "Limit: 2 players were left out because NBA.com lists no Position for them." in lines
     assert missing_from_text(result.structured_content, text_of(result)) == []
@@ -1220,12 +1307,14 @@ async def test_a_share_read_from_last_seasons_diet_is_labelled_with_its_season(c
 
     lines = text_of(result).splitlines()
     assert (
-        "  LeBron James (LAL): 2 games vs OKC in 2026-27; Corner 3 42% (league 20%) (2025-26 Diet); "
-        "vs own 2026-27 average: PTS +1.0, PTS/36 +1.1, 3PA +0.5, 3PA/36 +0.5."
+        "  LeBron James (LAL): 2 games, 68.0 minutes (34.0 a game; season 34.0 a game) vs OKC in 2026-27; "
+        "Corner 3 42% (league 20%) (2025-26 Diet); change vs his own 2026-27 season: PTS raw +1.0, PTS/36 per-36 "
+        "+1.1, 3PA raw +0.5, 3PA/36 per-36 +0.5."
     ) in lines
     assert (
-        "  Desmond Bane (MEM): 1 game vs OKC in 2026-27; Corner 3 40% (league 20%); "
-        "vs own 2026-27 average: PTS -2.0, PTS/36 -1.1, 3PA +2.4, 3PA/36 +3.4."
+        "  Desmond Bane (MEM): 1 game, 30.0 minutes (30.0 a game; season 32.0 a game) vs OKC in 2026-27; "
+        "Corner 3 40% (league 20%); change vs his own 2026-27 season: PTS raw -2.0, PTS/36 per-36 -1.1, 3PA raw "
+        "+2.4, 3PA/36 per-36 +3.4."
     ) in lines
     assert lines[-1] == FALLBACK_LIMIT
     assert OLD_LIMIT not in lines
@@ -1244,7 +1333,7 @@ async def test_a_fallback_label_names_the_shares_own_season(call):
         "backtest_draft_target", {**NO_DEFENDER, "season": "2026-27"}, via=_transport(preview)
     )
 
-    assert "Corner 3 42% (league 20%) (2024-25 Diet); vs own 2026-27 average" in text_of(result)
+    assert "Corner 3 42% (league 20%) (2024-25 Diet); change vs his own 2026-27 season" in text_of(result)
 
 
 async def test_the_qualifiers_league_average_is_the_backtest_seasons_when_a_player_has_it(call):
@@ -1285,7 +1374,7 @@ async def test_a_share_from_the_backtest_season_reads_unlabelled(call, season, d
 
     text = text_of(result)
     assert "Diet)" not in text
-    assert f"Corner 3 42% (league 20%); vs own {season} average" in text
+    assert f"Corner 3 42% (league 20%); change vs his own {season} season" in text
     assert text.splitlines()[-1] == limit
     assert all("diet_season" not in s for p in result.structured_content["players"] for s in p["shares"])
 

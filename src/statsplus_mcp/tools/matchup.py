@@ -86,7 +86,10 @@ _DESCRIPTION = (
     "Diet in each Base (largest share first, with the league-average share) once, and per market the "
     "opponent's rank and % vs league in every slice of that Diet. Without `player`: each team's top scores, the "
     "opponent's 3 softest and 3 toughest slices, and each defense's full Defense Sheet: every slice of every "
-    "Base, grouped by Base and most allowed first, with its metric, rank, % vs league and game-log filter. With `opponent` and no `game` or `date` (a `player` or a "
+    "Base, grouped by Base and most allowed first, with its metric, rank, % vs league and game-log filter. For a "
+    "scheduled game both views also give each team's context before it: pace and offensive, defensive and net "
+    "rating (Season and Last 10, with their game counts), the last 5 results with margins, and the days of rest "
+    "and whether it is a back-to-back. With `opponent` and no `game` or `date` (a `player` or a "
     "`team`): an Unscheduled Matchup, the same reading against that opponent's latest Defense Sheet with no "
     "scheduled game; use it whenever the user names an opponent but no game or date. Scores are labelled on the value; positive = more of the "
     "stat = favourable (for TOV, more turnovers). An ambiguous player returns `needs_choice` instead of data. Cannot answer: picks, predictions "
@@ -213,6 +216,7 @@ async def run(
         output = _for_player(matchup, header, player, limits, sheet_filters, state, market)
     else:
         output = _for_game(matchup, {"game": header}, limits, sheet_filters)
+    _add_game_context(output, matchup)
     output.lines[:0] = note
     return read_from(matchup, output, default_season)
 
@@ -1103,6 +1107,131 @@ def _for_game(
     if report is not None:
         data["injury_report"] = {"stale": report.stale, "pregame": report.pregame}
     return ToolOutput(data, _game_lines(data), reading=READING_TEAM)
+
+
+# --- Team context (crf04/statsplus#466) ----------------------------------------
+
+NO_GAME_CONTEXT = "Team context (pace, ratings, last 5, rest): CourtAI has not stored it for this game yet."
+
+
+def game_context_of(matchup: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Each team's stored context before the game, relabelled, away team first; `[]` when the backend
+    stored none, and `None` from a backend that predates it (no `game_context`)."""
+
+    block = matchup.get("game_context")
+    if not isinstance(block, dict):
+        return None
+    if block.get("status") != "available":
+        return []
+    teams = []
+    for team in block.get("teams") or []:
+        rest = team.get("rest") or {}
+        ratings = team.get("ratings") or {}
+        teams.append(
+            {
+                "team": team.get("tricode"),
+                "home": bool(team.get("is_home")),
+                "season": team.get("season"),
+                "results_through": team.get("through_game_date"),
+                "rest": {
+                    "previous_game": rest.get("previous_game_date"),
+                    "rest_days": rest.get("rest_days"),
+                    "back_to_back": bool(rest.get("back_to_back")),
+                },
+                "season_ratings": _ratings(ratings.get("season")),
+                "last_10_ratings": _ratings(ratings.get("last_10")),
+                "last_5": [
+                    {
+                        "date": game.get("game_date"),
+                        "opponent": game.get("opponent_tricode"),
+                        "home": bool(game.get("is_home")),
+                        "result": game.get("result"),
+                        "score": f"{game.get('points')}-{game.get('opponent_points')}",
+                        "margin": game.get("margin"),
+                    }
+                    for game in team.get("last_5") or []
+                ],
+            }
+        )
+    return teams
+
+
+def _ratings(window: dict[str, Any] | None) -> dict[str, Any]:
+    window = window or {}
+    return {
+        "games": window.get("games") or 0,
+        "possession_games": window.get("possession_games") or 0,
+        "pace": window.get("pace"),
+        "off_rating": window.get("offensive_rating"),
+        "def_rating": window.get("defensive_rating"),
+        "net_rating": window.get("net_rating"),
+    }
+
+
+def _ratings_text(label: str, r: dict[str, Any]) -> str:
+    counted = f"{r['games']} games, {r['possession_games']} with possessions"
+    if r["pace"] is None:
+        return f"{label} ({counted}): no ratings"
+    return (
+        f"{label} ({counted}): pace {r['pace']:.1f}, offensive rating {r['off_rating']:.1f}, "
+        f"defensive rating {r['def_rating']:.1f}, net rating {r['net_rating']:+.1f}"
+    )
+
+
+def _rest_text(rest: dict[str, Any]) -> str:
+    if rest["previous_game"] is None:
+        return "first game of the season, no rest count"
+    days = rest["rest_days"]
+    b2b = "a back-to-back" if rest["back_to_back"] else "not a back-to-back"
+    return f"{days} {'day' if days == 1 else 'days'} of rest since {rest['previous_game']}, {b2b}"
+
+
+def game_context_lines(teams: list[dict[str, Any]] | None) -> list[str]:
+    """One line per team (its rest and both rating windows), then its last 5 results on the next line."""
+
+    if teams is None:
+        return []
+    if not teams:
+        return [NO_GAME_CONTEXT]
+    lines = []
+    for t in teams:
+        through = f"results through {t['results_through']}" if t["results_through"] else "no results yet"
+        side = "home" if t["home"] else "away"
+        lines.append(
+            f"{t['team']} ({side}) context before this game, {t['season']} season, {through}: "
+            f"{_rest_text(t['rest'])}. {_ratings_text('Season', t['season_ratings'])}; "
+            f"{_ratings_text('Last 10', t['last_10_ratings'])}."
+        )
+        if t["last_5"]:
+            results = "; ".join(
+                f"{g['date']} {'vs' if g['home'] else '@'} {g['opponent']} {g['result']} {g['score']}, "
+                f"margin {g['margin']:+d}"
+                for g in t["last_5"]
+            )
+            count = len(t["last_5"])
+            lines.append(
+                f"  {t['team']} last {count} result{'s' if count != 1 else ''}, newest first: {results}."
+            )
+    if any(
+        t[w]["possession_games"] < t[w]["games"] for t in teams for w in ("season_ratings", "last_10_ratings")
+    ):
+        lines.append(
+            "  Ratings and pace count only the games with stored possessions; a window naming fewer games "
+            "with possessions than games leaves the others out."
+        )
+    return lines
+
+
+def _add_game_context(output: ToolOutput, matchup: dict[str, Any]) -> None:
+    """Both views carry the game's team context: in the data, and in the text right after the heading."""
+
+    teams = game_context_of(matchup)
+    if teams is None or output.error or "needs_choice" in output.data or not output.lines:
+        return
+    if "player" not in output.data and "teams" not in output.data:
+        return  # a not-found or Out answer has no Matchup to put context on
+    output.data["game_context"] = teams
+    output.lines[1:1] = game_context_lines(teams)
 
 
 def _slice_text(s: dict[str, Any]) -> str:

@@ -264,12 +264,41 @@ def hit_share(rows: list[Row], column: str) -> float | None:
     return sum(m > 0 for m in margins) / len(margins) if margins else None
 
 
+def change_of(column: str) -> str:
+    """What kind of change a column's difference is, in the units the web's summary strip labels it
+    (`TargetRecord.unitFor`: `PTS/game`, `PTS/36`, `pp`, `PTS/FGA`)."""
+
+    if column.endswith("/36"):
+        return "per-36"
+    if column == "PTS/FGA":
+        return "per-shot"
+    if column in EFFICIENCY:
+        return "percentage-point"
+    return "raw"
+
+
+def baseline_of(column: str) -> str:
+    """What a column's difference is measured against, and how its games are weighted (`aggregate`)."""
+
+    if column.endswith("/36"):
+        return f"his own season {column[:-3]} per 36 minutes, weighted by minutes"
+    if column == "PTS/FGA":
+        return "his own season PTS/FGA, weighted by FGA"
+    if column == "TS%":
+        return "his own season TS%, weighted by true shooting attempts"
+    if column in EFFICIENCY:
+        return f"his own season {column}, weighted by attempts"
+    return f"his own season {column} a game"
+
+
 def column_summary(rows: list[Row], column: str) -> dict[str, Any]:
     """One summary-strip tile: mean and relative difference, and hit rate."""
 
     result = aggregate(rows, column)
     return {
         "column": column,
+        "change": change_of(column),
+        "baseline": baseline_of(column),
         "mean_difference": signed(result.difference),
         "relative_difference": signed_percent(result.relative),
         "hit_rate": share_text(hit_share(rows, column)),
@@ -280,15 +309,39 @@ def summary_text(c: dict[str, Any]) -> str:
     """One `column_summary` in words, every value it carries. The hit rate stands on its own: a column
     whose aggregate can use no game (legacy rows without a box line) still has its margins' hit rate."""
 
-    details = [f"{c['relative_difference']} vs baseline"] if c["relative_difference"] else []
+    details = [f"{c['relative_difference']} vs that baseline"] if c["relative_difference"] else []
     if c["hit_rate"]:
         details.append(f"hit rate {c['hit_rate']}")
     head = (
-        f"{c['column']} has no games to compare with own average"
+        f"{c['column']} {c['change']} change: no games to compare with {c['baseline']}"
         if c["mean_difference"] is None
-        else f"{c['column']} {c['mean_difference']} vs own average"
+        else f"{c['column']} {c['change']} change {c['mean_difference']} vs {c['baseline']}"
     )
     return head + (f" ({'; '.join(details)})" if details else "")
+
+
+def one_decimal(value: float | None) -> str | None:
+    """`toFixed(1)` without a sign, as the web's record shows a value: 34.0, 21.5."""
+
+    if not _finite(value):
+        return None
+    return str(Decimal(value).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))  # type: ignore[arg-type]
+
+
+def minutes_sample(rows: list[Row]) -> dict[str, Any]:
+    """One player's minutes in his Backtest games, read as the web's MIN column reads them (`gameStat`,
+    `seasonStat`): the total (the /36 aggregate's weight), a game, and his own season minutes a game.
+    A game without minutes leaves the sample's minutes unreported rather than short."""
+
+    minutes = [game_stat(row.game, "MIN") for row in rows]
+    season = season_stat(rows[0].player, "MIN") if rows else None
+    known = bool(minutes) and all(_finite(m) for m in minutes)
+    total = _js_sum(minutes) if known else None
+    return {
+        "total": one_decimal(total),
+        "per_game": one_decimal(total / len(minutes)) if total is not None else None,
+        "season_per_game": one_decimal(season),
+    }
 
 
 def shown_columns(
