@@ -42,6 +42,7 @@ from statsplus_mcp.tools.matchup_reading import (
     components_by_base,
     diet_of,
     diet_slices,
+    diet_table,
     driver_for,
     fallback_note,
     full_sheet,
@@ -103,7 +104,12 @@ _DESCRIPTION = (
     "every market. Without `player`, pass `all_players` true for all the Matchup Scores in the game: the team "
     "view plus every listed player's Season score in every market, combos included, grouped by team, each with "
     "its Last 15 agreement, low-confidence flag and injury status (one call, never one get_matchup per player); "
-    "`market` then narrows that grid to one market, and is otherwise ignored by the team view. With `player` "
+    "`market` then narrows that grid to one market, and is otherwise ignored by the team view. Without `player`, "
+    "pass `all_players_diets` true for every player's Diet in the game instead of the team view (one call, never one "
+    "get_matchup per player): per team, each listed player's share and the league-average share in every slice of "
+    "every Base, whole percents marked above, below or equal to the league's before rounding, with his last-10 "
+    "minutes average and injury status; it has no scores or Defense Sheet, so join it with the team view's softest "
+    "and toughest slices. It cannot be combined with `player`, `all_players` or `market`. With `player` "
     "the answer also lists, per market "
     "shown, every provider's posted line with its Over and Under price (a provider with no per-pick price, "
     "such as PrizePicks, says so), then every sportsbook's line and prices with the best Over and best Under "
@@ -156,13 +162,25 @@ async def run(
     season: str | None = None,
     defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
     all_players: bool = False,
+    all_players_diets: bool = False,
 ) -> ToolOutput:
     """With no `season` named, a Slate game reads CourtAI's default season for its day (`defaults`,
     crf04/statsplus#348). An Unscheduled Matchup reads the Published Season, as the web app's does."""
 
+    if all_players_diets and (refusal := diets_refusal(player, all_players, market)):
+        return ToolOutput({}, [refusal], error=True)
     if game is None and date is None and opponent:
         return await _unscheduled(
-            api, cache, player, team, opponent, sheet_filters, market, season, all_players=all_players
+            api,
+            cache,
+            player,
+            team,
+            opponent,
+            sheet_filters,
+            market,
+            season,
+            all_players=all_players,
+            all_players_diets=all_players_diets,
         )
     if game is None:
         game = " vs ".join(t for t in (team, opponent) if t)
@@ -224,6 +242,8 @@ async def run(
     if player:
         state = (match.game.get("status") or {}).get("state")
         output = _for_player(matchup, header, player, limits, sheet_filters, state, market)
+    elif all_players_diets:
+        output = _for_diets(matchup, {"game": header}, limits)
     else:
         output = _for_game(
             matchup, {"game": header}, limits, sheet_filters, all_players=all_players, market=market
@@ -261,6 +281,7 @@ async def _unscheduled(
     season: str | None = None,
     *,
     all_players: bool = False,
+    all_players_diets: bool = False,
 ) -> ToolOutput:
     """A player, or a team's players, against one opponent's latest Defense Sheet, with no Slate game."""
 
@@ -354,9 +375,12 @@ async def _unscheduled(
         basis = (matchup.get("experience") or {}).get("participants_basis")
         if basis:
             context["participants_basis"] = _basis_words(basis)
-        output = _for_game(
-            matchup, context, limits, sheet_filters, only=subject, all_players=all_players, market=market
-        )
+        if all_players_diets:
+            output = _for_diets(matchup, context, limits, only=subject)
+        else:
+            output = _for_game(
+                matchup, context, limits, sheet_filters, only=subject, all_players=all_players, market=market
+            )
         return read_from(matchup, output)
 
     players = matchup.get("players") or []
@@ -1113,10 +1137,7 @@ def _for_game(
             }
         )
         if report is not None:
-            teams[-1]["injuries"] = [
-                {"player": e["source_player_name"], "status": injury_status(e), "reason": e.get("reason")}
-                for e in listed_entries(report.teams.get(tricode) or [])
-            ]
+            teams[-1]["injuries"] = _team_injuries(report, tricode)
     cells = (s["season"] for t in teams for s in t["top_scores"])
     data = {
         **context,
@@ -1269,6 +1290,13 @@ def _omission(left: list[tuple[str, dict[str, Any]]], named: int | None) -> dict
     return omission
 
 
+def _team_injuries(report: InjuryReport, tricode: str) -> list[dict[str, Any]]:
+    return [
+        {"player": e["source_player_name"], "status": injury_status(e), "reason": e.get("reason")}
+        for e in listed_entries(report.teams.get(tricode) or [])
+    ]
+
+
 def _out_without_row(
     matchup: dict[str, Any], report: InjuryReport | None, tricode: str
 ) -> list[dict[str, Any]]:
@@ -1308,6 +1336,24 @@ def _grid_player_line(row: dict[str, Any], market: str | None) -> str:
     return f"  - {name}: {' | '.join(_grid_cell_text(c) for c in row['scores'])}."
 
 
+def _badge_words(d: dict[str, Any]) -> str:
+    if d.get("injury_badges"):
+        return " A player named with no injury status is not listed on the injury report."
+    if "injury_badges" in d:
+        return (
+            " A past game marks no player's injury status here; each team's pregame injury report is listed "
+            "above."
+        )
+    return ""
+
+
+def _out_lines(t: dict[str, Any]) -> list[str]:
+    if not t.get("out"):
+        return []
+    named = "; ".join(f"{o['player']} ({o['reason']})" if o["reason"] else o["player"] for o in t["out"])
+    return [f"  {GRID_OUT}: {named}."]
+
+
 def _grid_lines(d: dict[str, Any]) -> list[str]:
     grid = d["all_players"]
     market = grid.get("market")
@@ -1316,23 +1362,13 @@ def _grid_lines(d: dict[str, Any]) -> list[str]:
         if market
         else "Every player's Season Matchup Score (all_players) in every market he is scored in, combos included."
     ]
-    if grid.get("injury_badges"):
-        lines[0] += " A player named with no injury status is not listed on the injury report."
-    elif "injury_badges" in grid:
-        lines[0] += (
-            " A past game marks no player's injury status here; each team's pregame injury report is listed "
-            "above."
-        )
+    lines[0] += _badge_words(grid)
     for t in grid["teams"]:
         lines.append(
             f"{t['team']} players vs {t['opponent']}, Season Matchup Score per market (Last 15 score given only "
             "when it disagrees; low-confidence cells listed and flagged):"
         )
-        if t.get("out"):
-            named = "; ".join(
-                f"{o['player']} ({o['reason']})" if o["reason"] else o["player"] for o in t["out"]
-            )
-            lines.append(f"  {GRID_OUT}: {named}.")
+        lines += _out_lines(t)
         lines += [_grid_player_line(row, market) for row in t["players"]]
         if not t["players"]:
             lines.append("  none.")
@@ -1348,6 +1384,135 @@ def _grid_lines(d: dict[str, Any]) -> list[str]:
             "each, or with `all_players` and `market` for one market across every player."
         )
     return lines
+
+
+# --- Every player's Diet (crf04/statsplus#475) ----------------------------------
+
+READING_DIETS = (
+    "Reading: the user asked for every player's Diet: for each slice that matters (the team view's Defense "
+    "Sheet picks them), name the players whose share is above the league's, with their minutes and injury "
+    "status; the other slices are reference. End by offering one next step."
+)
+DIETS_HEAD = (
+    "Every player's Diet (all_players_diets): his share and the league-average share in every slice of every "
+    "Base, largest share first, as whole percents, each marked above, below or equal to the league's before "
+    "rounding; a Base marked thin rests on a small sample. This view has no Matchup Scores, softest or toughest "
+    "slices or Defense Sheet: call get_matchup without `all_players_diets` for those."
+)
+DIETS_POOL = (
+    " Players are the game's Player Pool, the players with a posted line, so a rotation player with no posted "
+    "line is not listed."
+)
+DIETS_TOO_LARGE = (
+    "Every player's Diet in this game is over the answer size limit, so no player is returned (never part "
+    "of the list). Call get_matchup with `player` for each player's Diet instead."
+)
+
+
+def diets_refusal(player: str | None, all_players: bool, market: str | None) -> str | None:
+    """Why `all_players_diets` cannot run with these arguments, or None. Checked before any read."""
+
+    conflicts = [
+        f"`{name}`"
+        for name, given in (("player", player), ("all_players", all_players), ("market", market))
+        if given
+    ]
+    if not conflicts:
+        return None
+    return (
+        f"`all_players_diets` cannot be combined with {' or '.join(conflicts)}: it is its own view, every "
+        "player's whole Diet in the game. Call it with no `player`, `all_players` or `market`; for one player's "
+        "Diet, pass `player` alone, and for every player's scores, `all_players`."
+    )
+
+
+def _for_diets(
+    matchup: dict[str, Any], context: dict[str, Any], limits: list[str], *, only: str | None = None
+) -> ToolOutput:
+    """Every listed player's Diet, grouped by team in payload order: the whole list or an error, never part."""
+
+    report = injury_report(matchup)
+    teams = []
+    for team in matchup.get("teams") or []:
+        tricode = team.get("tricode")
+        if only is not None and tricode != only:
+            continue
+        opponent = opponent_of(matchup, tricode)
+        entry: dict[str, Any] = {"team": tricode, "opponent": (opponent or {}).get("tricode")}
+        if report is not None:
+            entry["injuries"] = _team_injuries(report, tricode)
+        out = _out_without_row(matchup, report, tricode)
+        if out:
+            entry["out"] = out
+        entry["players"] = [
+            _diet_row(matchup, p, opponent, report)
+            for p in matchup.get("players") or []
+            if p.get("tricode") == tricode
+        ]
+        teams.append(entry)
+    data: dict[str, Any] = {**context, "teams": teams, "limits": limits}
+    if (matchup.get("experience") or {}).get("player_source") == "player_pool":
+        data["player_pool"] = True
+    if report is not None:
+        data["injury_report"] = {"stale": report.stale, "pregame": report.pregame}
+        data["injury_badges"] = not report.historical
+    output = ToolOutput(data, _diets_lines(data), reading=READING_DIETS)
+    # Measured as `_grid` measures: the text, the structured data and the provenance block it carries.
+    if len(output.text) + _json_size(data) + _json_size(raw_block(matchup)) > GRID_BUDGET:
+        return ToolOutput({}, [DIETS_TOO_LARGE], error=True)
+    return output
+
+
+def _diet_row(
+    matchup: dict[str, Any],
+    player: dict[str, Any],
+    opponent: dict[str, Any] | None,
+    report: InjuryReport | None,
+) -> dict[str, Any]:
+    row: dict[str, Any] = {"player": player["name"]}
+    badge = _badge(report, player)
+    if badge:
+        row["injury"] = badge[0]
+    minutes = [float(m) for m in player.get("last_10_minutes") or [] if m is not None]
+    row["minutes_last_10"] = minutes_average(minutes)
+    row["diet"] = diet_table(player, active_bases(matchup, player, opponent))
+    return row
+
+
+def _diet_slice_text(label: str, s: dict[str, Any]) -> str:
+    if s["league_share"] is None:
+        return f"{label} {s['share']} (league not reported)"
+    return f"{label} {s['share']} (league {s['league_share']}, {s['vs_league']})"
+
+
+def _diets_lines(d: dict[str, Any]) -> list[str]:
+    pool = DIETS_POOL if d.get("player_pool") else ""
+    lines = [f"{_view_head(d)} {DIETS_HEAD}{pool}{_badge_words(d)}"]
+    for t in d["teams"]:
+        lines.append(
+            f"{t['team']} players vs {t['opponent']}, each with his minutes averaged over his last 10 games and "
+            "his Diet by Base:"
+        )
+        if "injuries" in t:
+            lines.append(_injuries_line(d, t))
+        lines += _out_lines(t)
+        for row in t["players"]:
+            injury = row.get("injury")
+            name = (
+                f"{row['player']}, {injury_words(injury['status'], injury['reason'])}"
+                if injury
+                else row["player"]
+            )
+            minutes = row["minutes_last_10"] or "none reported"
+            none = " Diet: none reported." if not row["diet"] else ""
+            lines.append(f"  - {name}: last-10 minutes average {minutes}.{none}")
+            for b in row["diet"]:
+                thin = " (thin)" if b.get("thin") else ""
+                slices = "; ".join(_diet_slice_text(label, s) for label, s in b["slices"].items())
+                lines.append(f"    {b['base']}{thin}: {slices}.")
+        if not t["players"]:
+            lines.append("  none.")
+    return lines + limit_lines(d["limits"])
 
 
 # --- Team context (crf04/statsplus#466) ----------------------------------------
@@ -1497,15 +1662,35 @@ def _sheet_slice_text(s: dict[str, Any]) -> str:
     return f"{name}: rank {s['opponent_rank']}, {vs}; {chain}"
 
 
-def _game_lines(d: dict[str, Any]) -> list[str]:
+def _view_head(d: dict[str, Any]) -> str:
+    """The team view's opening, shared by the Diet view: the game, or the Unscheduled Matchup's teams."""
+
     if "game" in d:
-        head = f"{d['game']['label']} Matchup, {d['game']['date']} Slate."
-    else:
-        subject = " and ".join(f"{t['team']} vs {t['opponent']}" for t in d["teams"]) or "no team"
-        head = _heading(d, subject)
-        if d.get("participants_basis"):
-            head += f" Players: {d['participants_basis']}."
-    lines = [f"{head} Opponent ranks: {d['rank_scale']}."]
+        return f"{d['game']['label']} Matchup, {d['game']['date']} Slate."
+    subject = " and ".join(f"{t['team']} vs {t['opponent']}" for t in d["teams"]) or "no team"
+    head = _heading(d, subject)
+    if d.get("participants_basis"):
+        head += f" Players: {d['participants_basis']}."
+    return head
+
+
+def _injuries_line(d: dict[str, Any], t: dict[str, Any]) -> str:
+    label = "pregame injury report" if d["injury_report"]["pregame"] else "injury report"
+    stale = ", stale" if d["injury_report"]["stale"] else ""
+    listed = (
+        "; ".join(
+            f"{i['player']} ({i['status']}, {i['reason']})"
+            if i["reason"]
+            else f"{i['player']} ({i['status']})"
+            for i in t["injuries"]
+        )
+        or "none listed"
+    )
+    return f"{t['team']} {label}{stale}: {listed}."
+
+
+def _game_lines(d: dict[str, Any]) -> list[str]:
+    lines = [f"{_view_head(d)} Opponent ranks: {d['rank_scale']}."]
     for t in d["teams"]:
         top = (
             "; ".join(f"{s['player']} {s['market']} {_cell_text(s['season'])}" for s in t["top_scores"])
@@ -1515,18 +1700,7 @@ def _game_lines(d: dict[str, Any]) -> list[str]:
             f"{t['team']} top Season Matchup Scores vs {t['opponent']} ({t['excluded_thin']} low-confidence excluded): {top}."
         )
         if "injuries" in t:
-            label = "pregame injury report" if d["injury_report"]["pregame"] else "injury report"
-            stale = ", stale" if d["injury_report"]["stale"] else ""
-            listed = (
-                "; ".join(
-                    f"{i['player']} ({i['status']}, {i['reason']})"
-                    if i["reason"]
-                    else f"{i['player']} ({i['status']})"
-                    for i in t["injuries"]
-                )
-                or "none listed"
-            )
-            lines.append(f"{t['team']} {label}{stale}: {listed}.")
+            lines.append(_injuries_line(d, t))
         for kind, words in (("softest", "the most"), ("toughest", "the least")):
             slices = t[f"opponent_{kind}"]
             lines.append(
