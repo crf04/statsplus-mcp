@@ -42,6 +42,7 @@ from statsplus_mcp.tools.matchup_reading import (
     diet_slices,
     driver_for,
     fallback_note,
+    full_sheet,
     injury_report,
     injury_status,
     injury_words,
@@ -83,8 +84,9 @@ _DESCRIPTION = (
     "Defense Sheet row (its metric), the opponent's rank on a 1-30 scale where 30 = allows the most, % vs "
     "league, the player's Diet share and {chain} It also gives his minutes in his last 10 games, his whole "
     "Diet in each Base (largest share first, with the league-average share) once, and per market the "
-    "opponent's rank and % vs league in every slice of that Diet. Without `player`: each team's top scores and the "
-    "opponent's 3 softest and 3 toughest slices. With `opponent` and no `game` or `date` (a `player` or a "
+    "opponent's rank and % vs league in every slice of that Diet. Without `player`: each team's top scores, the "
+    "opponent's 3 softest and 3 toughest slices, and each defense's full Defense Sheet: every slice of every "
+    "Base, grouped by Base and most allowed first, with its metric, rank, % vs league and game-log filter. With `opponent` and no `game` or `date` (a `player` or a "
     "`team`): an Unscheduled Matchup, the same reading against that opponent's latest Defense Sheet with no "
     "scheduled game; use it whenever the user names an opponent but no game or date. Scores are labelled on the value; positive = more of the "
     "stat = favourable (for TOV, more turnovers). An ambiguous player returns `needs_choice` instead of data. Cannot answer: picks, predictions "
@@ -729,8 +731,9 @@ SLICE_LIMIT = (
     "possessions, then the furthest from league average); a slice with no such row has none."
 )
 TEAM_SLICE_LIMIT = (
-    "Each defense's softest and toughest slices are read by their points row (without one, scored rows "
-    "over possessions, then the furthest from league average)."
+    "Each defense's slices (softest, toughest and its full Defense Sheet) are read by their points row "
+    "(without one, scored rows over possessions, then the furthest from league average); turnovers, "
+    "steals, blocks and possessions rows are left out."
 )
 NO_BLEND_LIMIT = (
     "The backend sends no Blend for defensive markets (TOV, STL, BLK, STKS); their score is the "
@@ -1073,6 +1076,7 @@ def _for_game(
                 scores.append({"player": player["name"], "market": market, "season": cell})
         scores.sort(key=lambda s: (-s["season"]["value"], s["player"], s["market"]))
         softest, toughest = soft_and_tough(opponent, sheet_filters=sheet_filters)
+        sheet = full_sheet(opponent, sheet_filters=sheet_filters)
         teams.append(
             {
                 "team": tricode,
@@ -1081,6 +1085,7 @@ def _for_game(
                 "excluded_thin": excluded_thin,
                 "opponent_softest": softest,
                 "opponent_toughest": toughest,
+                "opponent_sheet": sheet,
             }
         )
         if report is not None:
@@ -1105,6 +1110,21 @@ def _slice_text(s: dict[str, Any]) -> str:
         f"{s['base']} {s['slice']} ({s['metric']}): rank {s['opponent_rank']}, {s['vs_league']} vs league; "
         f"{chain_text(s)}"
     )
+
+
+SAME_METRIC = " (ranks the same Season metric)"
+
+
+def _sheet_slice_text(s: dict[str, Any]) -> str:
+    # The heading says once what "% vs league", "exact" and "nearest" mean, so each line is the slice's
+    # metric (named with the slice unless the metric already names it), rank, % and filter alone.
+    name = s["metric"] if s["slice"] in s["metric"] else f"{s['slice']} ({s['metric']})"
+    vs = s["vs_league"] or "comparison unavailable"
+    chain = chain_text(s).removesuffix(SAME_METRIC)
+    for words, short in (("exact filter: ", "exact "), ("nearest filter: ", "nearest ")):
+        if chain.startswith(words):
+            chain = short + chain.removeprefix(words)
+    return f"{name}: rank {s['opponent_rank']}, {vs}; {chain}"
 
 
 def _game_lines(d: dict[str, Any]) -> list[str]:
@@ -1145,4 +1165,12 @@ def _game_lines(d: dict[str, Any]) -> list[str]:
             )
             # One line per slice, so each slice's filter wording and reason stay with that slice.
             lines += [f"  - {_slice_text(s)}." for s in slices]
+        lines.append(
+            f"{t['opponent']} Defense Sheet, every slice by Base, most allowed vs league first; each line "
+            "reads metric: rank, % vs league; game-log filter, exact (ranks the same Season metric) or nearest "
+            "(reason given):"
+        )
+        for b in t["opponent_sheet"]:
+            lines.append(f"  {b['base']}:" + ("" if b["slices"] else " none."))
+            lines += [f"    - {_sheet_slice_text(s)}." for s in b["slices"]]
     return lines + limit_lines(d["limits"])

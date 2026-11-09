@@ -281,7 +281,10 @@ def pick_slice_row(mine: list[dict[str, Any]], market: str) -> dict[str, Any] | 
     if own:
         return own[0]
     mine = [r for r in mine if split_row_key(r["key"])[1] != "POSS"] or mine
-    return max(mine, key=lambda r: abs(r["season"]["percent_vs_league_average"]))
+    # The full Defense Sheet keeps rows with no comparison (a zero league average); one with a
+    # comparison reads the slice first.
+    mine = [r for r in mine if r["season"]["percent_vs_league_average"] is not None] or mine
+    return max(mine, key=lambda r: abs(r["season"]["percent_vs_league_average"] or 0))
 
 
 def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, market: str) -> Driver | None:
@@ -441,18 +444,16 @@ def components_by_base(
     return out
 
 
-def soft_and_tough(
-    team: dict[str, Any], count: int = 3, *, sheet_filters: bool = False
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """A defence's slices that allow the most / the least vs league (Season window).
+def _slice_reads(team: dict[str, Any], *, comparable: bool = True) -> list[dict[str, Any]]:
+    """One read per (Base, slice) of a defence's Season Defense Sheet, most allowed vs league first.
 
-    One entry per (Base, slice), read by `pick_slice_row`'s row for points: the slice's
-    points row when the defence has one, else the row furthest from league average, so
-    a low-volume FT-trips or 2PT row never stands for a slice (crf04/statsplus#461).
-    Forced-stat columns (turnovers, steals, blocks) are left out: allowing the most of
-    those is not the soft end. The two lists never share a slice: with fewer than
-    `2 * count` slices, the softer half (the middle one included) is softest and the
-    rest toughest.
+    Each slice is read by `pick_slice_row`'s row for points: the slice's points row when the
+    defence has one, else scored rows over `POSS`, then the row furthest from league average, so
+    a low-volume FT-trips or 2PT row never stands for a slice (crf04/statsplus#461). Rows with no
+    rank, possessions rows and forced-stat columns (turnovers, steals, blocks) are left out:
+    allowing the most of those is not the soft end. So are rows with no % vs league (the backend
+    sends none when the league average is zero), unless `comparable` is False: the full sheet keeps
+    them, after every slice with a comparison.
     """
 
     by_slice: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -460,36 +461,80 @@ def soft_and_tough(
         for row in (team.get("defense_sheet") or {}).get(base) or []:
             season = row.get("season") or {}
             slice_key, stat_key = split_row_key(row["key"])
-            if season.get("percent_vs_league_average") is None or season.get("rank") is None:
+            if season.get("rank") is None:
+                continue
+            if comparable and season.get("percent_vs_league_average") is None:
                 continue
             if slice_key in DEFENSIVE_COLUMN_KEYS or stat_key == "POSS" or stat_key in FORCED_PLAY_TYPE_STATS:
                 continue
             by_slice.setdefault((base, slice_key), []).append(row)
-    entries = {
-        (base, slice_key): {"row": pick_slice_row(rows, "PTS"), "base": base, "slice": slice_key}
+    reads = [
+        {"row": pick_slice_row(rows, "PTS"), "base": base, "slice": slice_key}
         for (base, slice_key), rows in by_slice.items()
+    ]
+
+    def order(e: dict[str, Any]) -> tuple[bool, float, str, str]:
+        percent = e["row"]["season"]["percent_vs_league_average"]
+        return (percent is None, -(percent or 0), e["base"], e["slice"])
+
+    return sorted(reads, key=order)
+
+
+def _describe(read: dict[str, Any], *, sheet_filters: bool) -> dict[str, Any]:
+    row, base, slice_key = read["row"], read["base"], read["slice"]
+    return {
+        "base": BASE_LABELS[base],
+        "slice": slice_label(base, slice_key),
+        "metric": row_metric(base, row["key"]),
+        "opponent_rank": matchup_rank(row["season"]["rank"]),
+        "vs_league": vs_league_text(row["season"]["percent_vs_league_average"]),
+        **chain_filter(base, row["key"], sheet_filters=sheet_filters),
     }
 
-    def describe(entry: dict[str, Any]) -> dict[str, Any]:
-        row, base, slice_key = entry["row"], entry["base"], entry["slice"]
-        return {
-            "base": BASE_LABELS[base],
-            "slice": slice_label(base, slice_key),
-            "metric": row_metric(base, row["key"]),
-            "opponent_rank": matchup_rank(row["season"]["rank"]),
-            "vs_league": vs_league_text(row["season"]["percent_vs_league_average"]),
-            **chain_filter(base, row["key"], sheet_filters=sheet_filters),
-        }
 
-    ordered = sorted(
-        entries.values(),
-        key=lambda e: (-e["row"]["season"]["percent_vs_league_average"], e["base"], e["slice"]),
-    )
+def soft_and_tough(
+    team: dict[str, Any], count: int = 3, *, sheet_filters: bool = False
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """A defence's slices that allow the most / the least vs league (Season window).
+
+    One entry per (Base, slice), read as `_slice_reads` reads it. The two lists never share a
+    slice: with fewer than `2 * count` slices, the softer half (the middle one included) is
+    softest and the rest toughest.
+    """
+
+    ordered = _slice_reads(team)
     tough_count = min(count, len(ordered) // 2)
     soft_count = min(count, len(ordered) - tough_count)
-    softest = [describe(e) for e in ordered[:soft_count]]
-    toughest = [describe(e) for e in reversed(ordered[len(ordered) - tough_count :])]
+    softest = [_describe(e, sheet_filters=sheet_filters) for e in ordered[:soft_count]]
+    toughest = [
+        _describe(e, sheet_filters=sheet_filters) for e in reversed(ordered[len(ordered) - tough_count :])
+    ]
     return softest, toughest
+
+
+def full_sheet(team: dict[str, Any], *, sheet_filters: bool = False) -> list[dict[str, Any]]:
+    """Every slice of a defence's Season Defense Sheet, grouped by Base (crf04/statsplus#462).
+
+    Bases follow `BASES`, each one the payload carries (an empty Base lists no slices); within a
+    Base, slices run from most allowed to least allowed vs league, then any slice whose row has no
+    comparison (`vs_league` null). Each slice is read as the softest and toughest are
+    (`_slice_reads`), so the entry is the same one minus its Base.
+    """
+
+    sheet = team.get("defense_sheet") or {}
+    reads = _slice_reads(team, comparable=False)
+    out = []
+    for base, label in BASES:
+        if base not in sheet:
+            continue
+        slices = []
+        for read in reads:
+            if read["base"] == base:
+                entry = _describe(read, sheet_filters=sheet_filters)
+                del entry["base"]
+                slices.append(entry)
+        out.append({"base": label, "slices": slices})
+    return out
 
 
 _SECTION_WORDS = {
