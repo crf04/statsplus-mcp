@@ -31,7 +31,7 @@ DET_RESULTS = (
 CHA_LINE = (
     "CHA (home) context before this game, 2025-26 season, results through 2026-04-08: 1 day of rest since "
     "2026-04-08, not a back-to-back. Season (78 games, 77 with possessions): pace 98.1, offensive rating 110.0, "
-    "defensive rating 116.6, net rating -6.6; Last 10 (10 games, 10 with possessions): pace 97.7, offensive "
+    "defensive rating 116.6, net rating -6.5; Last 10 (10 games, 10 with possessions): pace 97.7, offensive "
     "rating 108.3, defensive rating 117.0, net rating -8.7."
 )
 CHA_RESULTS = "  CHA last 1 result, newest first: 2026-04-08 @ ORL L 99-107, margin -8."
@@ -122,6 +122,8 @@ async def test_the_team_view_states_both_teams_context_after_its_heading(call):
         ],
     }
     assert [t["team"] for t in result.structured_content["game_context"]] == ["DET", "CHA"]
+    # The backend's net, from unrounded ratings, passes through: never 110.0 - 116.6 = -6.6.
+    assert result.structured_content["game_context"][1]["season_ratings"]["net_rating"] == -6.5
     assert missing_from_text(result.structured_content, result.content[0].text) == []
 
 
