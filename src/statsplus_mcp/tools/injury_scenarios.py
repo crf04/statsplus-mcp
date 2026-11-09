@@ -162,7 +162,18 @@ def _context(rows: list[dict[str, Any]], teammate: int) -> dict[str, dict[str, A
     return context
 
 
-def _evidence(row: dict[str, Any]) -> dict[str, Any]:
+def _pair_window(row: dict[str, Any], team: str) -> dict[str, Any]:
+    """`{"pair_window": {...}}` when the backend left out some of the teammate's games for the team because the
+    two were not teammates then (crf04/statsplus#467), else `{}`: a row with none, or without the field, reads
+    as it did."""
+
+    window = row.get("pair_window") or {}
+    if not window.get("excluded_games"):
+        return {}
+    return {"pair_window": {"from": window["from"], "team": team, "excluded_games": window["excluded_games"]}}
+
+
+def _evidence(row: dict[str, Any], team: str) -> dict[str, Any]:
     """One scored row's figures as the backend gave them; a row with no shift (insufficient or incomplete) has
     `shift: None`, and a figure it lacks is None."""
 
@@ -192,6 +203,7 @@ def _evidence(row: dict[str, Any]) -> dict[str, Any]:
         "line": None
         if line is None
         else {"value": line["value"], "source": line["source"], "beat": line["beat"], "of": line["of"]},
+        **_pair_window(row, team),
         **_on_off_source(row),
         "limits": [_words(ROW_LIMIT_WORDS, code) for code in row.get("limits") or []],
     }
@@ -226,7 +238,7 @@ def _teammate_rotation(sits_rows: list[dict[str, Any]], teammate: int) -> dict[s
 
 
 def _spot(row: dict[str, Any], injured: dict[str, Any], sits_rows: list[dict[str, Any]]) -> dict[str, Any]:
-    evidence = _evidence(row)
+    evidence = _evidence(row, injured["team"])
     limits = evidence.pop("limits")
     return {
         **evidence,
@@ -269,7 +281,7 @@ def _scenario(entry: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any
     if branches:
         summary["teammates"] = len({r["player_id"] for r in sits})
         summary["tally"] = _tally(scored)
-        summary["other_rows"] = [_evidence(r) for r in scored if not r["flagged"]]
+        summary["other_rows"] = [_evidence(r, injured["team"]) for r in scored if not r["flagged"]]
     summary.update(_replacement(entry))
     jumps = entry.get("minutes_jumps") or []
     if jumps:
@@ -610,7 +622,7 @@ def _row_line(r: dict[str, Any]) -> str:
     parts = [
         f"{r['teammate']} {r['market']}, not flagged: "
         f"avg {_avg(wo['avg'])} in {wo['games']} games without him{_span(wo['season_span'])} vs "
-        f"{_avg(w['avg'])} in {w['games']} games with him{_span(w['season_span'])}",
+        f"{_avg(w['avg'])} in {w['games']} games with him{_span(w['season_span'])}{_window_text(r)}",
         f"per 36 {_avg(off['per36'])} in {off['off_floor_minutes']} off-floor minutes{_span(off['season_span'])} vs "
         f"{_avg(w['per36'])} in {w['on_floor_minutes']} on-floor minutes{_span(w['on_floor_season_span'])}",
     ]
@@ -621,6 +633,18 @@ def _row_line(r: dict[str, Any]) -> str:
         parts.append(_line_text(r["line"]))
     parts += r["limits"]
     return "; ".join(parts) + "."
+
+
+def _window_text(r: dict[str, Any]) -> str:
+    """The pair window beside the game samples it bounds; nothing when the backend left no game out."""
+
+    if "pair_window" not in r:
+        return ""
+    w = r["pair_window"]
+    return (
+        f", games from {w['from']} only ({_plural(w['excluded_games'], 'other ' + w['team'] + ' game')} of his "
+        "in these seasons came when the two were not teammates and are left out)"
+    )
 
 
 def _source_parts(r: dict[str, Any]) -> list[str]:
@@ -717,7 +741,8 @@ def _spot_line(s: dict[str, Any]) -> str:
     parts = [
         f"{s['teammate']} {s['market']}, {_condition(s)}: "
         f"avg {_num(wo['avg'])} in {wo['games']} games without him ({wo['season_span']}) vs "
-        f"{_num(w['avg'])} in {w['games']} games with him ({w['season_span']}), {percent_text(shift['full_game'])}",
+        f"{_num(w['avg'])} in {w['games']} games with him ({w['season_span']}), {percent_text(shift['full_game'])}"
+        f"{_window_text(s)}",
         f"per 36 {_num(off['per36'])} in {off['off_floor_minutes']} off-floor minutes ({off['season_span']}) vs "
         f"{_num(w['per36'])} in {w['on_floor_minutes']} on-floor minutes ({w['on_floor_season_span']}), "
         f"{percent_text(shift['on_off_per36'])}",

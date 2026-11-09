@@ -774,3 +774,55 @@ async def test_a_usage_missing_game_the_on_off_split_names_is_stated_once(call):
     )
     spot = result.structured_content["games"][0]["spots"][1]
     assert spot["context"]["USG"]["games_missing"] == ["LAL @ DEN, 2025-11-10", "DET @ HOU, 2025-11-08"]
+
+
+# --- the pair window (crf04/statsplus#467) -------------------------------------
+
+
+def pair_window(player: str, window: dict) -> callable:
+    def mutate(body):
+        for scenario in body["scenarios"]:
+            for branch in scenario["branches"]:
+                for row in branch["rows"]:
+                    if row["player"] == player:
+                        row["pair_window"] = window
+
+    return mutate
+
+
+async def test_games_left_out_before_the_pair_were_teammates_are_stated_beside_the_samples(call):
+    via = scenarios_with(pair_window("Tobias Harris", {"from": "2026-02-10", "excluded_games": 45}))
+    result = await call("get_injury_scenarios", {"date": DATE}, via=via)
+
+    lines = lines_of(result)
+    assert lines[3] == HARRIS_PTS.replace(
+        "(2025-26), +27%;",
+        "(2025-26), +27%, games from 2026-02-10 only (45 other DET games of his in these seasons came when the "
+        "two were not teammates and are left out);",
+    )
+    harris_reb = next(line for line in lines if line.startswith("Tobias Harris REB, not flagged"))
+    assert harris_reb.startswith(
+        "Tobias Harris REB, not flagged: avg 5.1 in 5 games without him (2025-26) vs 5 in 30 games with him "
+        "(2025-26), games from 2026-02-10 only (45 other DET games of his in these seasons came when the two "
+        "were not teammates and are left out); per 36"
+    )
+    assert result.structured_content["games"][0]["spots"][1]["pair_window"] == {
+        "from": "2026-02-10",
+        "team": "DET",
+        "excluded_games": 45,
+    }
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_pair_window_that_leaves_nothing_out_reads_as_a_backend_without_the_field(call):
+    every = both(
+        *(
+            pair_window(name, {"from": "2025-10-22", "excluded_games": 0})
+            for name in ("Tobias Harris", "Isaiah Stewart", "Ausar Thompson")
+        )
+    )
+    with_field = await call("get_injury_scenarios", {"date": DATE}, via=scenarios_with(every))
+    without = await call("get_injury_scenarios", {"date": DATE})
+
+    assert text_of(with_field) == text_of(without)
+    assert with_field.structured_content == without.structured_content
