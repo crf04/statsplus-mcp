@@ -49,6 +49,7 @@ ALLOWED_ENDPOINTS = frozenset(
         ("GET", "/user/targets/backtests"),
         ("GET", "/user/targets/<id>/backtest"),
         ("GET", "/teams/<tricode>/season-minutes"),
+        ("GET", "/teams/defense-ranks"),
         ("GET", "/injuries"),
         ("GET", "/on_off"),
         ("GET", "/injury_scenarios"),
@@ -362,6 +363,15 @@ class StatsPlusAPI:
 
     async def team_season_minutes(self, tricode: str, season: str | None = None) -> dict[str, Any]:
         return await self.get(f"/teams/{tricode}/season-minutes", [("season", season)] if season else [])
+
+    async def defense_ranks(self, base: str, season: str | None, metric: str | None) -> dict[str, Any]:
+        """Every team's rank, % vs league and value for each row of one Defense Sheet Base
+        (crf04/statsplus#473); `metric` narrows it to one row, or one stat in every slice."""
+
+        return await self.get(
+            "/teams/defense-ranks",
+            [("base", base), *_season(season), *([("metric", metric)] if metric else [])],
+        )
 
     async def injuries(self, date: str, team: str | None = None) -> dict[str, Any]:
         """The stored official NBA injury report for one US Eastern date (crf04/statsplus#220)."""

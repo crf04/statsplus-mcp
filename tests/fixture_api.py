@@ -227,6 +227,8 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             return httpx.Response(200, json={**load("teams-season-minutes-den.json"), "season": season})
         if path == "/user/profile":
             return httpx.Response(200, json={"success": True, "user": {}})
+        if path == "/teams/defense-ranks":
+            return _defense_ranks(request)
         if path == "/injuries":
             return _injuries(request)
         if path == "/on_off":
@@ -489,6 +491,23 @@ def target_backtests(
         "published_season": "2025-26",
         "backtests": items,
     }
+
+
+def _defense_ranks(request: httpx.Request) -> httpx.Response:
+    """Shot zones only, narrowed by `metric` (a row reference, or a stat in every slice) as the backend
+    narrows it; any other Base is unpublished here."""
+
+    body = load("defense-ranks-shot-zones.json")
+    if request.url.params["base"] != "shot_zones":
+        body = {**body, "base": request.url.params["base"], "status": "unavailable", "reason": "unpublished"}
+        return httpx.Response(200, json={**body, "rows": []})
+    if metric := request.url.params.get("metric"):
+        body["rows"] = [r for r in body["rows"] if metric in (r["row"], r["metric"])]
+        if not body["rows"]:
+            return httpx.Response(
+                400, json={"error": {"code": "invalid_input", "message": "Unknown metric."}}
+            )
+    return httpx.Response(200, json=body)
 
 
 def _injuries(request: httpx.Request) -> httpx.Response:

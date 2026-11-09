@@ -1,4 +1,4 @@
-"""Builds the StatsPlus `MCPServer`: eleven read tools, the create-only `save_target` and
+"""Builds the StatsPlus `MCPServer`: twelve read tools, the create-only `save_target` and
 `save_filter_set` (crf04/statsplus#255) and `publish_report` (crf04/statsplus#342), and the vocabulary
 resource.
 
@@ -10,8 +10,8 @@ SDK traps from crf04/statsplus#79:
   crf04/statsplus#154; get_on_off, crf04/statsplus#229), before the `MCPServer(...)`
   call. `get_rotation` (crf04/statsplus#223) has a card for one game only (crf04/statsplus#233): its
   player and team views stay text-only. `get_injury_scenarios`, `get_season_stats`
-  (crf04/statsplus#277) and `get_board` (crf04/statsplus#373) have no card and are added to the built
-  server instead.
+  (crf04/statsplus#277), `get_board` (crf04/statsplus#373) and `get_defense_ranks` (crf04/statsplus#473)
+  have no card and are added to the built server instead.
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
 """
@@ -58,6 +58,7 @@ from statsplus_mcp.results import ToolOutput, error_result, to_result
 from statsplus_mcp.tools import (
     backtest,
     board,
+    defense_ranks,
     game_logs,
     injuries,
     injury_scenarios,
@@ -94,6 +95,9 @@ _INSTRUCTIONS = (
     "and no `market`, never once per market. "
     "For the Slate's best or worst matchups in a stat category, call get_slate with that `market`, once per "
     "category, never get_matchup per game. "
+    "For league-wide defense (who allows the most or the fewest of a stat, which teams are top 10 in a Defense "
+    "Sheet row, ranking every team's defense in a category), call get_defense_ranks once with that Base, and "
+    "`metric` for one row, never get_matchup once per team. "
     "For all the Matchup Scores in one game (every player, every market), call get_matchup once with that "
     "`game`, no `player` and `all_players` true, never get_matchup once per player. "
     "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
@@ -1271,6 +1275,51 @@ def build_server(
             work=work,
         )
 
+    async def get_defense_ranks(
+        ctx: Context,
+        base: Annotated[
+            defense_ranks.BaseLabel,
+            Field(
+                description="The Defense Sheet Base to rank every team in, e.g. 'Shot zones' or 'Play types'."
+            ),
+        ],
+        metric: Annotated[
+            str | None,
+            Field(
+                description="Only one row: its stat key, e.g. 'FGM' (that stat in every slice of the Base), or its "
+                "row reference, e.g. 'sheet:shot_zones:Restricted Area:FGM'. Omit for every row of the Base."
+            ),
+        ] = None,
+        season: Annotated[
+            backtest.Season | None,
+            Field(
+                description="Omit it for CourtAI's default season, the newest season CourtAI offers (2026-27 once "
+                "it is offered), as get_matchup reads it. Pass a season only when the user names one; a season "
+                "CourtAI does not offer yet is an error, never another season's numbers."
+            ),
+        ] = None,
+    ) -> CallToolResult:
+        call_api = api_per_call()
+
+        async def work() -> ToolOutput:
+            default_season = await defaults(cache.resolve_date(None), call_api).for_date(None)
+            return await defense_ranks.run(
+                await call_api(),
+                base,
+                season,
+                metric,
+                sheet_filters=sheet_filters,
+                default_season=default_season,
+            )
+
+        return await call(
+            ctx,
+            None,
+            tool="get_defense_ranks",
+            arguments={"base": base, "metric": metric, "season": season},
+            work=work,
+        )
+
     async def get_injuries_output(*, date, team) -> ToolOutput:
         return await injuries.run(await api(), date or eastern_today(clock), team)
 
@@ -1511,6 +1560,13 @@ def build_server(
         description=board.DESCRIPTION,
         annotations=READ_ONLY,
     )(get_board)
+
+    server.tool(
+        name="get_defense_ranks",
+        title="Defense ranks",
+        description=defense_ranks.DESCRIPTION,
+        annotations=READ_ONLY,
+    )(get_defense_ranks)
 
     # The three creates have no card either; the only tools that are not read-only (crf04/statsplus#255,
     # crf04/statsplus#342).
