@@ -13,7 +13,7 @@ import pytest
 from fixture_api import FixtureTransport, load, strip_opening
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
-from statsplus_mcp.tools import matchup
+from statsplus_mcp.tools import defense_ranks, matchup
 
 pytestmark = pytest.mark.anyio
 
@@ -33,6 +33,7 @@ CALLS = {
     "get_injuries": {"date": DATE},
     "get_on_off": {"team": "Nuggets", "off": ["Nikola Jokic"]},
     "get_season_stats": {"player": "Nikola Jokic", "season": "2023-24"},
+    "get_defense_ranks": {"base": "Shot zones"},
     "get_injury_scenarios": {"date": DATE},
     "backtest_draft_target": {
         "opponent": "OKC",
@@ -157,7 +158,12 @@ async def test_results_stay_well_under_the_size_limit(call, key):
     # Bases (~5k chars each), so up to ten stay under a third.
     # The team view lists both defenses' full Defense Sheets (crf04/statsplus#462): ~52 slices here
     # (~28k chars), ~80 on a production sheet (~40k); its budget is the same third, 50k chars.
+    # A Base's every row for all 30 teams (crf04/statsplus#473): 15 shot-zone rows here (~50k chars); a larger
+    # Base renders whole rows up to its own budget and names the rest.
     matchup = key in ("get_matchup", "get_matchup_unscheduled", "get_matchup_game")
+    if key == "get_defense_ranks":
+        assert size < defense_ranks.BUDGET
+        return
     assert size < MAX_RESULT_CHARS / (3 if key == "get_slate" or matchup else 5)
 
 
@@ -205,6 +211,7 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
         "get_rotation",
         "get_season_stats",
         "get_board",
+        "get_defense_ranks",
         "save_target",
         "save_filter_set",
         "publish_report",
@@ -229,6 +236,7 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
                 "backtest_draft_target",
                 "get_on_off",
                 "get_season_stats",
+                "get_defense_ranks",
                 "save_target",
                 "save_filter_set",
                 "publish_report",
@@ -2010,6 +2018,7 @@ async def test_the_date_argument_says_not_to_guess_a_future_game(server_for, tra
             "get_on_off",
             "get_rotation",
             "get_season_stats",
+            "get_defense_ranks",
             "save_target",
             "save_filter_set",
             "publish_report",

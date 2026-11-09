@@ -227,6 +227,8 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             return httpx.Response(200, json={**load("teams-season-minutes-den.json"), "season": season})
         if path == "/user/profile":
             return httpx.Response(200, json={"success": True, "user": {}})
+        if path == "/teams/defense-ranks":
+            return _defense_ranks(request)
         if path == "/injuries":
             return _injuries(request)
         if path == "/on_off":
@@ -489,6 +491,24 @@ def target_backtests(
         "published_season": "2025-26",
         "backtests": items,
     }
+
+
+def _defense_ranks(request: httpx.Request) -> httpx.Response:
+    """The Base's `defense-ranks-<base>.json`, narrowed by `metric` (a row reference, or a stat in every
+    slice) as the backend narrows it, a metric that is no Sheet row (such as FG_PCT) a 400; Shot types has no
+    fixture and is unpublished here."""
+
+    base = request.url.params["base"]
+    if base == "shot_types":
+        body = {**load("defense-ranks-shot-zones.json"), "base": base, "status": "unavailable"}
+        return httpx.Response(200, json={**body, "reason": "unpublished", "rows": []})
+    body = load(f"defense-ranks-{base.replace('_', '-')}.json")
+    if metric := request.url.params.get("metric"):
+        body["rows"] = [r for r in body["rows"] if metric in (r["row"], r["metric"])]
+        if not body["rows"]:
+            message = f"Unsupported defense ranks metric for {base}: {metric}."
+            return httpx.Response(400, json={"error": {"code": "invalid_input", "message": message}})
+    return httpx.Response(200, json=body)
 
 
 def _injuries(request: httpx.Request) -> httpx.Response:
