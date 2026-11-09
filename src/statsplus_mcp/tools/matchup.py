@@ -1399,6 +1399,10 @@ DIETS_HEAD = (
     "rounding; a Base marked thin rests on a small sample. This view has no Matchup Scores, softest or toughest "
     "slices or Defense Sheet: call get_matchup without `all_players_diets` for those."
 )
+DIETS_POOL = (
+    " Players are the game's Player Pool, the players with a posted line, so a rotation player with no posted "
+    "line is not listed."
+)
 DIETS_TOO_LARGE = (
     "Every player's Diet in this game is over the answer size limit, so no player is returned (never part "
     "of the list). Call get_matchup with `player` for each player's Diet instead."
@@ -1480,7 +1484,8 @@ def _diet_slice_text(label: str, s: dict[str, Any]) -> str:
 
 
 def _diets_lines(d: dict[str, Any]) -> list[str]:
-    lines = [f"{_view_head(d)} {DIETS_HEAD}{_badge_words(d)}"]
+    pool = DIETS_POOL if "game" in d else ""
+    lines = [f"{_view_head(d)} {DIETS_HEAD}{pool}{_badge_words(d)}"]
     for t in d["teams"]:
         lines.append(
             f"{t['team']} players vs {t['opponent']}, each with his minutes averaged over his last 10 games and "

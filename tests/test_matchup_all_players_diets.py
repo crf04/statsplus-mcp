@@ -29,7 +29,8 @@ HEAD = (
     "league-average share in every slice of every Base, largest share first, as whole percents, each marked "
     "above, below or equal to the league's before rounding; a Base marked thin rests on a small sample. This "
     "view has no Matchup Scores, softest or toughest slices or Defense Sheet: call get_matchup without "
-    "`all_players_diets` for those."
+    "`all_players_diets` for those. Players are the game's Player Pool, the players with a posted line, so a "
+    "rotation player with no posted line is not listed."
 )
 CADE = [
     "  - Cade Cunningham, Questionable (Left ankle soreness): last-10 minutes average 35.3.",
