@@ -94,6 +94,8 @@ _INSTRUCTIONS = (
     "and no `market`, never once per market. "
     "For the Slate's best or worst matchups in a stat category, call get_slate with that `market`, once per "
     "category, never get_matchup per game. "
+    "For all the Matchup Scores in one game (every player, every market), call get_matchup once with that "
+    "`game`, no `player` and `all_players` true, never get_matchup once per player. "
     "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
     "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
     "mean. Limits come back as data: say them in the same sentence as the number. "
@@ -647,7 +649,7 @@ def build_server(
     # Each tool a report card can name (crf04/statsplus#342) maps its validated arguments to its run() in
     # one `*_output` function, shared by the tool and by publish_report's rerun of the same call.
     async def get_matchup_output(
-        *, game, date, player, opponent, team, market, season, call_api=None, read=None
+        *, game, date, player, opponent, team, market, season, all_players=False, call_api=None, read=None
     ) -> ToolOutput:
         call_api = call_api or api_per_call()
         return await matchup.run(
@@ -662,6 +664,7 @@ def build_server(
             market=market,
             season=season,
             defaults=read or defaults(cache.resolve_date(None), call_api),
+            all_players=all_players,
         )
 
     async def get_matchup(
@@ -699,10 +702,20 @@ def build_server(
             matchup.Market | None,
             Field(
                 description="With `player`: return only this market's block (his minutes and Diet stay). "
-                "Omit for every market. Ignored without a `player` (the team view)."
+                "With `all_players` and no `player`: narrow the grid to this one market. Omit for every market. "
+                "Ignored by the team view without `all_players`."
             ),
         ] = None,
         season: EvidenceSeason = None,
+        all_players: Annotated[
+            bool,
+            Field(
+                description="Without `player`: add every listed player's Season Matchup Score in every market "
+                "(combos included, low-confidence cells flagged), grouped by team, to the team view. Use it for "
+                "all the Matchup Scores in a game, instead of one get_matchup call per player. Ignored with a "
+                "`player`."
+            ),
+        ] = False,
     ) -> CallToolResult:
         call_api = api_per_call()
         read = defaults(cache.resolve_date(None), call_api)
@@ -720,6 +733,7 @@ def build_server(
                 team=team,
                 market=market,
                 season=season,
+                all_players=bool(all_players and not player),
                 call_api=call_api,
                 read=read,
             )
@@ -735,7 +749,9 @@ def build_server(
                 normalize_key_text(player),
                 normalize_key_text(opponent),
                 normalize_key_text(team),
-                market if player else None,  # the team view ignores it, so it must not split the cache
+                # The team view ignores `market` unless it carries the grid, so it must not split the cache.
+                market if player or all_players else None,
+                bool(all_players and not player),
                 season,
                 await read.for_date(date) if reads_default else None,
             )
@@ -752,6 +768,7 @@ def build_server(
                 "team": team,
                 "market": market,
                 "season": season,
+                "all_players": all_players,
             },
             cache_key=key,
             work=work,

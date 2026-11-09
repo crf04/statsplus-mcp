@@ -72,6 +72,7 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "omitted": (r"\bOmitted: {v} players?\b",),
     "disagreements": (r"≠ on {v} of the \d+ shown\b",),
     "left_out": (r"(?<![\d.]){v} players? whose sources post the same line\b",),
+    "players_unnamed": (r"(?<![\d.]){v} (?:more )?[A-Z]{{3}} players?\b",),
     "possession_games": (r"(?<![\d.]){v} with possessions\b",),
     "rest_days": (r"(?<![\d.]){v} days? of rest\b",),
     "margin": (r"\bmargin \+?{v}(?!\d)",),
