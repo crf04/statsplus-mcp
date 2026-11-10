@@ -1252,8 +1252,10 @@ async def test_a_covered_split_names_the_games_it_is_behind(call):
         "covers 8 of 10 DEN games through 2026-11-08, 2 games behind: OKC @ DAL 2026-10-28; BOS @ NYK "
         "2026-10-30; this lineup" in lines_of(two)[0]
     )
-    assert "(status ok, source statsplus, covers 9 of 10 DEN games through 2026-11-08, 1 game behind: OKC @ " \
+    assert (
+        "(status ok, source statsplus, covers 9 of 10 DEN games through 2026-11-08, 1 game behind: OKC @ "
         "DAL 2026-10-28):" in lines_of(two)[0]
+    )
     assert "00226" not in text_of(two)
 
 
@@ -1261,7 +1263,10 @@ async def test_a_lineup_that_never_occurred_says_so(call):
     via = on_off_with(covered(split_games=0, last=None), compare=covered())
     result = await call("get_on_off", JOKIC["off"], via=via)
 
-    assert "covers 10 of 10 DEN games through 2026-11-08; this lineup occurred in 0 games)" in lines_of(result)[0]
+    assert (
+        "covers 10 of 10 DEN games through 2026-11-08; this lineup occurred in 0 games)"
+        in lines_of(result)[0]
+    )
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
