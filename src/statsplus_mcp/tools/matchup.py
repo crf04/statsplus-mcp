@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Iterable
+from datetime import date, timedelta
 from difflib import get_close_matches
 from typing import Any, Literal
 
@@ -1592,6 +1593,19 @@ def _rest_text(rest: dict[str, Any]) -> str:
     return f"{days} {'day' if days == 1 else 'days'} of rest since {rest['previous_game']}, {b2b}"
 
 
+def _through_text(t: dict[str, Any]) -> str:
+    """The results-through date, and the games missing from the context when results stop before the
+    previous game the rest is counted from (a stale stored context, crf04/statsplus#487)."""
+
+    through, previous = t["results_through"], t["rest"]["previous_game"]
+    text = f"results through {through}" if through else "no results yet"
+    if previous is None or (through or "") >= previous:
+        return text
+    if through and date.fromisoformat(previous) - date.fromisoformat(through) == timedelta(days=1):
+        return f"{text} (context is missing 1 game: the previous game on {previous})"
+    return f"{text} (context is missing at least 1 game: results stop before the previous game on {previous})"
+
+
 def game_context_lines(teams: list[dict[str, Any]] | None) -> list[str]:
     """One line per team (its rest and both rating windows), then its last 5 results on the next line."""
 
@@ -1601,7 +1615,7 @@ def game_context_lines(teams: list[dict[str, Any]] | None) -> list[str]:
         return [NO_GAME_CONTEXT]
     lines = []
     for t in teams:
-        through = f"results through {t['results_through']}" if t["results_through"] else "no results yet"
+        through = _through_text(t)
         side = "home" if t["home"] else "away"
         lines.append(
             f"{t['team']} ({side}) context before this game, {t['season']} season, {through}: "

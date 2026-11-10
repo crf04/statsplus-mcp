@@ -184,6 +184,45 @@ async def test_a_first_game_has_no_rest_count_and_no_ratings(call):
     assert missing_from_text(result.structured_content, result.content[0].text) == []
 
 
+async def test_results_that_stop_a_day_before_the_previous_game_say_one_game_is_missing(call):
+    block = deepcopy(GAME_CONTEXT)
+    block["teams"][1]["through_game_date"] = "2026-04-07"
+
+    result = await call("get_matchup", TEAM_VIEW, via=served(block))
+
+    assert (
+        "CHA (home) context before this game, 2025-26 season, results through 2026-04-07 (context is missing 1 "
+        "game: the previous game on 2026-04-08): 1 day of rest since 2026-04-08, not a back-to-back."
+    ) in result.content[0].text
+    assert DET_LINE in result.content[0].text.splitlines()
+
+
+async def test_results_that_stop_days_before_the_previous_game_name_that_game(call):
+    # Production 2026-11-10: PHX results through 2026-11-07 beside rest counted from 2026-11-09.
+    block = deepcopy(GAME_CONTEXT)
+    block["teams"][1]["through_game_date"] = "2026-04-06"
+
+    result = await call("get_matchup", TEAM_VIEW, via=served(block))
+
+    assert (
+        "CHA (home) context before this game, 2025-26 season, results through 2026-04-06 (context is missing at "
+        "least 1 game: results stop before the previous game on 2026-04-08): 1 day of rest since 2026-04-08, "
+        "not a back-to-back."
+    ) in result.content[0].text
+
+
+async def test_no_results_beside_a_previous_game_say_it_is_missing(call):
+    block = deepcopy(GAME_CONTEXT)
+    block["teams"][1].update(through_game_date=None, last_5=[])
+
+    result = await call("get_matchup", TEAM_VIEW, via=served(block))
+
+    assert (
+        "CHA (home) context before this game, 2025-26 season, no results yet (context is missing at least 1 "
+        "game: results stop before the previous game on 2026-04-08): 1 day of rest since 2026-04-08"
+    ) in result.content[0].text
+
+
 async def test_every_window_with_possessions_for_all_its_games_states_no_possessions_limit(call):
     block = deepcopy(GAME_CONTEXT)
     block["teams"][1]["ratings"]["season"]["possession_games"] = 78
