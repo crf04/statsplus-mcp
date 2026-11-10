@@ -14,7 +14,7 @@ from copy import deepcopy
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, full_season, load, strip_opening
+from fixture_api import FixtureTransport, full_season, load, strip_opening, with_two_season_minutes
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -346,6 +346,110 @@ async def test_the_fallback_limit_follows_the_published_season_field_not_the_rep
     assert (
         "Limit: 1 of 4 entries' minutes are 2025-26 averages, not 2026-27 (under 5 games in 2026-27 so far); "
         "state the season with those minutes." in lines_of(result)
+    )
+
+
+# --- get_injuries: this season's minutes, then last season's (crf04/statsplus#488) ------------------------
+
+
+def two_seasons(mutate=None) -> FixtureTransport:
+    body = with_two_season_minutes(load("injuries-2026-10-22.json"))
+    if mutate:
+        mutate(body)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        team = request.url.params.get("team")
+        rows = [r for r in body["injuries"] if team is None or r["team"] == team]
+        return httpx.Response(200, json={**deepcopy(body), "team": team, "injuries": deepcopy(rows)})
+
+    return FixtureTransport({"/injuries": respond})
+
+
+async def test_a_line_reads_this_seasons_minutes_then_last_seasons(call):
+    result = await call("get_injuries", {"date": SLATE_DATE}, via=two_seasons())
+
+    lines = lines_of(result)
+    assert lines[0] == (
+        "2026-10-22 official NBA injury report: 21 players listed across 4 games; minutes are the 2026-27 "
+        "season's, then the 2025-26 season's."
+    )
+    assert (
+        f"Brandon Miller (CHA): Out (Right knee soreness); 32.8 min per game over 9 games in 2026-27; 28.9 over "
+        f"36 in 2025-26; {SLATE_REPORT}." in lines
+    )
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_player_with_one_season_shows_that_one_labelled_and_none_says_so(call):
+    lines = lines_of(await call("get_injuries", {"date": SLATE_DATE}, via=two_seasons()))
+
+    assert (
+        f"Jayson Tatum (BOS): Doubtful (Right Achilles; injury recovery); 28.4 min per game over 16 games in "
+        f"2025-26; {SLATE_REPORT}." in lines
+    )
+    assert (
+        f"Sam Hauser (BOS): Questionable (Low back spasms); 22.9 min per game over 76 games in 2026-27; "
+        f"{SLATE_REPORT}." in lines
+    )
+    assert (
+        f"Kyrie Irving (DAL): Out (Left knee ACL recovery); no regular-season minutes on record; {SLATE_REPORT}."
+        in lines
+    )
+
+
+async def test_rows_run_by_team_then_this_seasons_minutes_then_last_seasons_none_last(call):
+    lines = lines_of(await call("get_injuries", {"date": SLATE_DATE}, via=two_seasons()))
+
+    # BOS: Hauser's 2026-27 minutes lead Tatum's higher 2025-26 ones; CHA: Knueppel and Miller tie on 32.8 and
+    # Knueppel's 35.0 the season before breaks it; DAL: Irving, with neither, is last.
+    assert [line.split(":")[0] for line in lines[1:9]] == [
+        "Sam Hauser (BOS)",
+        "Jayson Tatum (BOS)",
+        "Kon Knueppel (CHA)",
+        "Brandon Miller (CHA)",
+        "Tidjane Salaün (CHA)",
+        "Cooper Flagg (DAL)",
+        "Dereck Lively II (DAL)",
+        "Kyrie Irving (DAL)",
+    ]
+
+
+async def test_two_season_limits_count_only_players_with_neither_season(call):
+    result = await call("get_injuries", {"date": SLATE_DATE}, via=two_seasons())
+
+    assert result.structured_content["limits"] == [
+        "Statuses are the official NBA report's own words, not a prediction of who plays.",
+        "No regular-season minutes are on record for 1 of 21 entries; do not estimate them.",
+    ]
+    assert result.structured_content["minutes_season"] == "2026-27"
+    assert result.structured_content["injuries"][1] == {
+        "player": "Jayson Tatum",
+        "team": "BOS",
+        "status": "Doubtful",
+        "reason": "Right Achilles; injury recovery",
+        "report_time": "2026-10-22T17:00:00-04:00",
+        "retrieved_at": "2026-10-22T21:12:00+00:00",
+        "stale": False,
+        "average_minutes": None,
+        "games_played": 0,
+        "minutes_season": None,
+        "prior_average_minutes": 28.4,
+        "prior_games_played": 16,
+        "prior_minutes_season": "2025-26",
+    }
+
+
+async def test_two_season_text_states_every_structured_value_for_each_team(call):
+    for team in ("BOS", "CHA", "DAL", "MEM"):
+        result = await call("get_injuries", {"date": SLATE_DATE, "team": team}, via=two_seasons())
+        assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_an_empty_two_season_report_names_the_default_season(call):
+    result = await call("get_injuries", {"date": SLATE_DATE, "team": "WAS"}, via=two_seasons())
+
+    assert lines_of(result)[0] == (
+        "2026-10-22 official NBA injury report for WAS: no players listed; minutes are the 2026-27 season's."
     )
 
 
