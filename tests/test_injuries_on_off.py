@@ -1189,3 +1189,96 @@ async def test_an_unavailable_comparison_from_the_other_source_mixes_no_measures
     assert lines == [line.replace("{other}", OTHER[side]) for line in expected]
     assert "in the comparison with" not in text_of(result)
     assert "different measures" not in text_of(result)
+
+
+# --- Game coverage of a StatsPlus split (crf04/statsplus-mcp#251) ---------------
+
+OKC_DAL = {"game_id": "0022600142", "game_date": "2026-10-28", "matchup": "OKC @ DAL"}
+BOS_NYK = {"game_id": "0022600150", "game_date": "2026-10-30", "matchup": "BOS @ NYK"}
+
+
+def covered(*missing, split_games=7, last="2026-10-23"):
+    """A StatsPlus split with backend#764's coverage fields: 10 team games, `missing` not stored."""
+
+    def mutate(body):
+        ours(body)
+        body.update(
+            team_games=10,
+            games_included=10 - len(missing),
+            games_through="2026-11-08",
+            split_games=split_games,
+            last_split_game_date=last,
+            games_missing=list(missing),
+        )
+
+    return mutate
+
+
+@pytest.mark.parametrize("side", ["off", "on"])
+async def test_a_covered_statsplus_split_states_its_games_not_a_cache(call, side):
+    result = await call("get_on_off", JOKIC[side], via=on_off_with(covered(), compare=covered()))
+
+    lines = lines_of(result)
+    assert (
+        "(status ok, source statsplus, covers 10 of 10 DEN games through 2026-11-08; this lineup last "
+        "occurred 2026-10-23, in 7 games), compared with each player's full season (status ok, source "
+        "statsplus, covers 10 of 10 DEN games through 2026-11-08): "
+    ) in lines[0]
+    assert "cached" not in text_of(result)
+    data = result.structured_content
+    assert {k: data[k] for k in ("team_games", "games_included", "games_through", "split_games")} == {
+        "team_games": 10,
+        "games_included": 10,
+        "games_through": "2026-11-08",
+        "split_games": 7,
+    }
+    assert data["last_split_game_date"] == "2026-10-23"
+    assert data["compare"]["games_through"] == "2026-11-08"
+    assert missing_from_text(data, text_of(result)) == []
+
+
+async def test_a_covered_split_names_the_games_it_is_behind(call):
+    one = await call("get_on_off", JOKIC["off"], via=on_off_with(covered(OKC_DAL), compare=covered()))
+    assert (
+        "covers 9 of 10 DEN games through 2026-11-08, 1 game behind: OKC @ DAL 2026-10-28; this lineup last "
+        "occurred 2026-10-23, in 7 games)" in lines_of(one)[0]
+    )
+    assert missing_from_text(one.structured_content, text_of(one)) == []
+
+    two = await call(
+        "get_on_off", JOKIC["off"], via=on_off_with(covered(OKC_DAL, BOS_NYK), compare=covered(OKC_DAL))
+    )
+    assert (
+        "covers 8 of 10 DEN games through 2026-11-08, 2 games behind: OKC @ DAL 2026-10-28; BOS @ NYK "
+        "2026-10-30; this lineup" in lines_of(two)[0]
+    )
+    assert "(status ok, source statsplus, covers 9 of 10 DEN games through 2026-11-08, 1 game behind: OKC @ " \
+        "DAL 2026-10-28):" in lines_of(two)[0]
+    assert "00226" not in text_of(two)
+
+
+async def test_a_lineup_that_never_occurred_says_so(call):
+    via = on_off_with(covered(split_games=0, last=None), compare=covered())
+    result = await call("get_on_off", JOKIC["off"], via=via)
+
+    assert "covers 10 of 10 DEN games through 2026-11-08; this lineup occurred in 0 games)" in lines_of(result)[0]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_statsplus_split_from_a_backend_without_coverage_keeps_its_cached_wording(call):
+    result = await call("get_on_off", JOKIC["off"], via=on_off_with(ours, compare=ours))
+
+    assert f"(status ok, source statsplus, cached {CACHED['off']})" in lines_of(result)[0]
+    assert "team_games" not in result.structured_content
+    assert "covers" not in text_of(result)
+
+
+async def test_the_description_says_what_the_coverage_line_means(server_for, transport):
+    tools = {t.name: t.description for t in await server_for(transport).list_tools()}
+
+    assert (
+        "a StatsPlus split instead says which games it covers ('covers 9 of 10 SAC games through 2026-11-08' "
+        "counts the team's finished regular-season games with stored play-by-play, the newest one's date; "
+        "'1 game behind' names each finished game not yet stored) and when the asked lineup last occurred"
+        in tools["get_on_off"]
+    )
