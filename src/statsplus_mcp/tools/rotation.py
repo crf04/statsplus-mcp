@@ -58,8 +58,8 @@ DESCRIPTION = (
     "use get_injury_scenarios); a player's `without` states his own stats beside his rotation split. "
     "Add `with` (one name or a list), alone or beside `without`, to read the same split from the other side: "
     "the asked games, where every `with` player played (and every `without` player missed), against the other "
-    "games (with `with` alone, those every `with` player missed; with both lists, every other game); a game "
-    "where `with` players disagree is mixed and left out. `with` cannot be combined with `game`, and `last_n` "
+    "games (with `with` alone, those every `with` player missed; with both lists, every other game); with "
+    "`with` alone, a game where the `with` players disagree is mixed and left out. `with` cannot be combined with `game`, and `last_n` "
     "is ignored with it. Fewer than 3 asked games is insufficient and not a finding. "
     "Cannot answer: picks, predictions or probabilities; lineups or plus-minus (for on/off-floor splits use get_on_off)."
 )
@@ -158,6 +158,11 @@ async def run(
 ) -> ToolOutput:
     absent = _name_list(without)
     present = _name_list(with_)
+    if len(present) != len([with_] if isinstance(with_, str) else list(with_ or [])):
+        # The backend refuses a blank `with` name; dropping it would answer an unsplit rotation.
+        return ToolOutput(
+            {}, ["A `with` name is blank: name each player who played, or leave `with` out."], error=True
+        )
     if game:
         if absent:
             return ToolOutput(

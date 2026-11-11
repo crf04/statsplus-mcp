@@ -124,6 +124,7 @@ async def test_a_team_with_and_without_names_both_lists_and_counts_each_side(cal
     )
 
     assert not result.is_error, text_of(result)
+    assert "The user sees this answer's card" not in text_of(result)
     assert strip_opening(text_of(result)).splitlines() == [
         "DET rotation with Jalen Duren and without Cade Cunningham, 2025-26 regular season: 2 asked games (with "
         "Jalen Duren and without Cade Cunningham) against 4 other games (every other game); 0 mixed games left "
@@ -199,6 +200,7 @@ async def test_a_player_with_a_teammate_reads_asked_vs_other_then_the_asked_game
     )
 
     assert not result.is_error, text_of(result)
+    assert "The user sees this answer's card" not in text_of(result)
     assert strip_opening(text_of(result)).splitlines() == [
         "Ausar Thompson (DET), 2025-26 regular season rotation with Jalen Duren.",
         "Asked games = games where Jalen Duren played (more than 0 minutes on the team's box score); other games "
@@ -298,10 +300,15 @@ async def test_an_ambiguous_with_name_lists_the_namesakes(call):
 
     result = await call("get_rotation", {"team": "DET", "with": "Sam Same"}, via=via)
 
-    assert result.structured_content["reason"] == "with_ambiguous"
-    assert strip_opening(text_of(result)).splitlines()[0] == (
-        "A `with` name matches 2 players on this team's box scores. Ask the user which one they mean:"
-    )
+    assert result.structured_content == {
+        "needs_choice": [{"name": "Sam Same", "team": "DET"}, {"name": "Sam Same", "team": "DET"}],
+        "reason": "with_ambiguous",
+    }
+    assert strip_opening(text_of(result)).splitlines()[:3] == [
+        "A `with` name matches 2 players on this team's box scores. Ask the user which one they mean:",
+        "- Sam Same (DET)",
+        "- Sam Same (DET)",
+    ]
 
 
 async def test_an_unknown_with_name_is_the_backends_words(call):
@@ -337,14 +344,17 @@ async def test_with_cannot_be_combined_with_a_game(call, transport):
     assert transport.rotation_params() == []
 
 
-async def test_game_logs_with_with_sends_each_sides_games_as_meta(call):
+@pytest.mark.parametrize("apps", [True, False])
+async def test_game_logs_with_with_sends_each_sides_games_as_meta(call, apps):
     body = team_split()
     for p in body["split"]["players"]:
         p["asked"]["game_logs"] = [{"game_date": "2026-04-12", "started": True, "minutes": 30.0, "box": None}]
         p["other"]["game_logs"] = []
     via = serving(body)
 
-    result = await call("get_rotation", {"team": "DET", "with": "Jalen Duren", "game_logs": True}, via=via)
+    result = await call(
+        "get_rotation", {"team": "DET", "with": "Jalen Duren", "game_logs": True}, via=via, apps=apps
+    )
 
     assert result.meta["courtai/game_logs"]["players"]["Isaiah Stewart"] == {
         "asked": [{"game_date": "2026-04-12", "started": True, "minutes": 30.0, "box": None}],
@@ -380,3 +390,32 @@ async def test_a_full_team_with_both_sides_stays_well_under_the_result_cap(call)
     assert len(result.structured_content["split"]["players"]) == 20
     size = len(text_of(result)) + len(json.dumps(result.structured_content))
     assert size < MAX_RESULT_CHARS / 3
+
+
+async def test_a_blank_with_name_is_refused_not_dropped(call, transport):
+    result = await call("get_rotation", {"team": "DET", "with": [" ", "Jalen Duren"]})
+
+    assert result.is_error
+    assert "A `with` name is blank" in text_of(result)
+    assert transport.rotation_params() == []
+
+
+async def test_a_starter_reads_his_own_asked_and_other_games(call):
+    body = team_split(asked=40, other=6)
+    stewart = body["split"]["players"][1]
+    stewart["asked"]["games"], stewart["other"]["games"] = 12, 3
+
+    result = await call("get_rotation", {"team": "DET", "with": "Jalen Duren"}, via=serving(body))
+
+    assert result.structured_content["split"]["starters"][1] == {
+        "name": "Isaiah Stewart",
+        "starts_asked": 1,
+        "games_asked": 12,
+        "starts_other": 2,
+        "games_other": 3,
+        "insufficient": True,
+    }
+    assert (
+        "- Isaiah Stewart: started 1 of 12 asked games vs 2 of 3 other games (insufficient sample: 12 asked games, under the 3 needed; not a finding)"
+        in text_of(result).splitlines()
+    )
