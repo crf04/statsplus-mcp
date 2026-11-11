@@ -1322,6 +1322,16 @@ def build_server(
                 )
             ),
         ] = False,
+        moves: Annotated[
+            bool,
+            Field(
+                description=(
+                    "True, with `market`, adds each sportsbook cell's opening and previous line today with their "
+                    "times, and the lines each sportsbook pulled today. Sportsbooks only: the DFS and "
+                    "prediction-market sources have no line history yet. A cursor keeps it."
+                )
+            ),
+        ] = False,
     ) -> CallToolResult:
         # The /games/board payload is shared (`cache.board`), so a scan's pages read it once; the answer is built
         # per call, so each source's age is the call's own.
@@ -1339,6 +1349,7 @@ def build_server(
                 cursor=cursor,
                 now=datetime.fromtimestamp(clock(), tz=UTC),
                 no_vig=no_vig,
+                moves=moves,
             )
 
         return await call(
@@ -1354,6 +1365,7 @@ def build_server(
                 "only": only,
                 "cursor": cursor,
                 "no_vig": no_vig,
+                "moves": moves,
             },
             work=work,
         )

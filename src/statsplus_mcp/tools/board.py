@@ -34,6 +34,7 @@ from statsplus_mcp.fan_out import all_or_first_failure
 from statsplus_mcp.provenance import _less_fresh, merged
 from statsplus_mcp.resolve import normalize, resolve_game, resolve_team, valid_date
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, read_from
+from statsplus_mcp.tools import board_moves
 from statsplus_mcp.tools.line_prices import (
     BOOK_NAMES,
     PROVIDER_NAMES,
@@ -58,6 +59,9 @@ DESCRIPTION = (
     "60 players per page; pass the returned `cursor` for the next page. "
     "With `no_vig: true` each cell with both prices adds that source's no-vig over and under percent "
     "('(52.4%/47.6%)': each side's implied probability divided by the sum of both sides'). "
+    "With `moves: true` and a `market`, each sportsbook cell that changed today adds its opening value and the "
+    "value before its current one with their times, and the answer lists the lines each sportsbook pulled today, "
+    "about 40 players per page; the DFS and prediction-market sources have no line history yet. "
     "Cannot answer: picks, predictions or CourtAI's own probabilities; which side or price is better, an edge, "
     "a value, a consensus line or a median; a no-vig percent compared with a Matchup Score; several markets across a whole slate at once (call "
     "once per market, or once per game with `game`); a player's game logs (query_game_logs) or Matchup (get_matchup)."
@@ -68,7 +72,15 @@ READING = (
     "line, a median or a no-vig percent compared with a Matchup Score. Say a stale-served or missing source in the "
     "same sentence as the lines it affects. Page with the cursor before saying a player has no line."
 )
+MOVES_READING = (
+    f"{READING} Quote an opening or previous value with its source and time; never say a line is moving toward "
+    "anything or which side a change suits."
+)
 PAGE_SIZE = 60
+# A page with line history (crf04/statsplus#491): with every book cell moved, no-vig on and 30 pulled lines per
+# book, 60 rows measured 160,008 characters, over the result cap; 40 rows with the pulled list's budget measure
+# 110,173.
+MOVES_PAGE_SIZE = 40
 # One game's market boards read side by side, as get_slate reads its Matchups.
 MAX_CONCURRENCY = 6
 # Room the one-game tables may fill: under the result cap, less what the header, footer and structuredContent
@@ -125,6 +137,7 @@ class Board:
     only: Only = "all"
     order: tuple[str, ...] = ()  # game ids in paging order, recorded at page 1
     after: Key | None = None  # the last row the previous page showed
+    moves: bool = False  # the sportsbooks' line history, crf04/statsplus#491
 
 
 def encode_cursor(board: Board) -> str:
@@ -139,6 +152,8 @@ def encode_cursor(board: Board) -> str:
             board.only,
             list(board.order),
             board.after,
+            # Only a moves board's cursor carries the flag, so every other cursor is the one it always was.
+            *([True] if board.moves else []),
         ],
         separators=(",", ":"),
     )
@@ -152,9 +167,9 @@ def decode_cursor(cursor: str) -> Board | None:
         raw = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
     except (ValueError, binascii.Error):
         return None
-    if not isinstance(raw, list) or len(raw) != 9:
+    if not isinstance(raw, list) or len(raw) not in (9, 10) or (len(raw) == 10 and raw[9] is not True):
         return None
-    version, date, market, game, team, sources, only, order, after = raw
+    version, date, market, game, team, sources, only, order, after = raw[:9]
     valid = (
         version == CURSOR_VERSION
         and isinstance(date, str)
@@ -181,7 +196,7 @@ def decode_cursor(cursor: str) -> Board | None:
     )
     if not valid:
         return None
-    return Board(date, market, game, team, tuple(sources), only, tuple(order), tuple(after))
+    return Board(date, market, game, team, tuple(sources), only, tuple(order), tuple(after), len(raw) == 10)
 
 
 async def run(
@@ -197,6 +212,7 @@ async def run(
     cursor: str | None,
     now: datetime,
     no_vig: bool = False,
+    moves: bool = False,
 ) -> ToolOutput:
     asked = _asked(date or today, market, team, sources, only or "all")
     if isinstance(asked, ToolOutput):
@@ -211,9 +227,18 @@ async def run(
                 f"This cursor pages the {held.market} board for {held.date}, not {clash}; call again with only "
                 "the cursor, or without it to start over."
             )
+        if moves and not held.moves:
+            return _invalid(
+                f"This cursor pages the {held.market} board for {held.date} without line history; call get_board "
+                "again with `moves: true` and no cursor to start over."
+            )
         asked = held
     elif game:
         asked = Board(asked.date, asked.market, game, asked.team, asked.sources, asked.only)
+    if moves and not cursor:
+        asked = replace(asked, moves=True)
+    if asked.moves and not asked.market:
+        return _invalid(board_moves.NEEDS_MARKET)
     if not asked.market and asked.game:
         return await _one_game(read, asked, now, no_vig)
     if not asked.market:
@@ -323,8 +348,18 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
         params.append(("team", board.team))
     if board.sources:
         params.append(("sources", ",".join(board.sources)))
-    body = await read(params)
+    if board.moves:
+        params.append(("moves", "true"))
+    try:
+        body = await read(params)
+    except APIError as error:
+        if board.moves and error.status == 400 and "moves" in (error.details.get("parameters") or []):
+            return _no_history(board)
+        raise
     day = body.get("date") or board.date
+    history = board_moves.history(body, day) if board.moves else None
+    if board.moves and history is None:
+        return _no_history(board)
     games = body.get("games") or []
     if not games:
         return _no_games(body, day, market=board.market)
@@ -370,8 +405,13 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
                 f"CourtAI has no {board.market} line for these games and filters; CourtAI does not carry every book."
             )
         data |= {"shown": 0, "omitted": 0, "disagreements": 0, "cursor": None, "no_vig": _no_vig_data([])}
+        if history is not None:
+            pulled_lines, data["pulled"], left_out = board_moves.pulled(history, body, board.market)
+            data |= {"pulled_left_out": left_out} if left_out else {}
+            data["moves"] = board_moves.moves_data(history, [])
+            header += [board_moves.coverage(history), *pulled_lines]
         header += ["", _closing(0, 0, 0, [], 0, None, _unnamed_text(data))]
-        return _finish(body, ToolOutput(data, header, reading=READING))
+        return _finish(body, ToolOutput(data, header, reading=READING if history is None else MOVES_READING))
     start = 0
     if board.after is not None:
         start = next((i for i, (_, row) in enumerate(rows) if row.key > board.after), len(rows))
@@ -384,6 +424,10 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
         lines.append(f"{absent}: {', '.join(unposted)}.")
     page = rows[start : start + PAGE_SIZE]
     order = _columns([row for _, row in rows])
+    if history is not None:
+        page = page[:MOVES_PAGE_SIZE]
+        lines += board_moves.legend(history)
+    moved: list[dict[str, Any]] = []
     previous = None
     percents: list[dict[str, Any]] = []
     for index, (game, row) in enumerate(page):
@@ -392,8 +436,13 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
             lines += ["", f"## {game['label']} ({_tip(game)}){' continued' if started else ''}", _head(order)]
             lines.append("|" + "---|" * (len(order) + 2))
             previous = game
-        lines.append(_table_row(row, order, no_vig))
+        notes = board_moves.notes(history, row.moves, row.books) if history is not None else {}
+        lines.append(_table_row(row, order, no_vig, notes))
         percents += _no_vig_entries(game["label"], board.market, [row], order)
+        if history is not None and (
+            found := board_moves.row_data(history, row.moves, row.books, game["label"], row.name, row.team)
+        ):
+            moved.append(found)
     end = start + len(page)
     if end < len(rows) and len(board.order) > MAX_ORDER:
         return _invalid(ORDER_FULL)
@@ -403,11 +452,21 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
     data |= {"shown": len(page), "omitted": len(rows) - len(page), "disagreements": disagreements}
     data["cursor"] = next_cursor
     data["no_vig"] = _no_vig_data(percents)
+    if history is not None:
+        pulled_lines, data["pulled"], left_out = board_moves.pulled(history, body, board.market)
+        data |= {"pulled_left_out": left_out} if left_out else {}
+        data["moves"] = board_moves.moves_data(history, moved)
+        lines += pulled_lines
     lines += [
         "",
         _closing(start, len(page), len(rows), later, disagreements, next_cursor, _unnamed_text(data)),
     ]
-    return _finish(body, ToolOutput(data, lines, reading=READING))
+    return _finish(body, ToolOutput(data, lines, reading=READING if history is None else MOVES_READING))
+
+
+def _no_history(board: Board) -> ToolOutput:
+    data = {"date": board.date, "market": board.market}
+    return ToolOutput(data, [board_moves.unavailable_text(board.market, board.date)], unavailable="all")
 
 
 async def _one_game(read: Read, board: Board, now: datetime, no_vig: bool) -> ToolOutput:
@@ -608,6 +667,7 @@ class Row:
     status: str | None
     cells: dict[str, list[dict[str, Any]]]  # column name -> its entries, in the backend's order
     books: frozenset[str]
+    moves: Any = None  # the backend's `moves` for the row, by sportsbook key, with `moves: true`
 
     @property
     def differs(self) -> bool:
@@ -640,6 +700,7 @@ def _row(place: int, game: dict[str, Any], player: dict[str, Any], market: str) 
         status if isinstance(status, str) and status else None,
         cells,
         frozenset(entry["book"] for entry in books),
+        player.get("moves"),
     )
 
 
@@ -666,10 +727,14 @@ def _head(order: list[str]) -> str:
     return "| " + " | ".join(["player", "team", *order]) + " |"
 
 
-def _table_row(row: Row, order: list[str], no_vig: bool) -> str:
+def _table_row(row: Row, order: list[str], no_vig: bool, notes: dict[str, str] | None = None) -> str:
     name = ("≠ " if row.differs else "") + row.name + (f" ({row.status})" if row.status else "")
+    notes = notes or {}
     cells = [
-        ", ".join(_entry_text(e, no_vig) for e in row.cells[c]) if c in row.cells else "—" for c in order
+        ", ".join(_entry_text(e, no_vig) for e in row.cells[c]) + (f" {notes[c]}" if c in notes else "")
+        if c in row.cells
+        else "—"
+        for c in order
     ]
     return "| " + " | ".join([name, row.team, *cells]) + " |"
 
