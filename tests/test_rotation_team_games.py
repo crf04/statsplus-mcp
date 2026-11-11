@@ -220,3 +220,48 @@ async def test_an_older_backend_without_team_games_counted_keeps_todays_team_ans
         "- Tobias Harris: recent 28.6 min over 5 games (played 5, starts 5, closed 4); season 28.0 min over "
         "82 games (played 79, starts 79, closed 48); change +0.6 min",
     ]
+
+
+def team_window_hou() -> dict:
+    """The real 17-player HOU answer as #767 sends it, plus Nate Williams, on the roster and out for all 5: a
+    player who played none of the recent games has no recent average and no change, so he sorts last."""
+
+    body = load("rotation-real-team-hou.json")
+    body["team_games_counted"] = True
+    body["players"].append(
+        {
+            "name": "Nate Williams",
+            "recent": {"games": 5, "played": 0, "starts": 0, "minutes": None, "closed": 0},
+            "season_summary": {"games": 9, "played": 4, "starts": 0, "minutes": 6.1, "closed": 0},
+            "minutes_change": None,
+        }
+    )
+    for player in body["players"]:
+        if player["recent"]["played"] == 0:
+            player["recent"]["minutes"] = None
+            player["minutes_change"] = None
+    body["players"].sort(key=lambda p: p["minutes_change"] is None)
+    return body
+
+
+async def test_a_team_lists_every_player_who_missed_all_the_recent_games_after_the_largest_changes(call):
+    result = await call("get_rotation", {"team": "HOU"}, via=serving(team_window_hou()))
+
+    assert not result.is_error, text_of(result)
+    assert [p["name"] for p in result.structured_content["players"]] == [
+        "Tari Eason", "Josh Okogie", "Kevin Durant", "Amen Thompson", "Alperen Sengun", "Aaron Holiday",
+        "Jae'Sean Tate", "Reed Sheppard", "Clint Capela", "Dorian Finney-Smith",
+        "Steven Adams", "Fred VanVleet", "Tristen Newton", "Nate Williams",
+    ]  # fmt: skip
+    assert result.structured_content["players_left_out"] == 4
+    lines = text_of(result).splitlines()
+    assert (
+        "- Nate Williams: recent over 5 team games (played 0, starts 0, closed 0), not played; season 6.1 min "
+        "per game played over 9 team games (played 4, starts 0, closed 0); no minutes change (no game played "
+        "on a side)" in lines
+    )
+    assert (
+        "Showing the 10 largest minute changes, then the 4 players who played none of their recent games; "
+        "4 players left out of the 18 who appeared for HOU or are on its roster." in lines
+    )
+    assert missing_from_text(result.structured_content, text_of(result)) == []
