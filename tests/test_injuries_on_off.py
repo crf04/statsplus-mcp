@@ -1685,20 +1685,27 @@ async def test_no_makes_limit_when_the_comparison_is_unavailable(call):
     assert makes_limits(result) == []
 
 
-async def test_no_makes_limit_from_comparison_players_the_answer_does_not_print(call):
-    """The comparison's makes count only on a printed row: here no asked player has a full-season row."""
+@pytest.mark.parametrize("makes_side", ["asked", "comparison"])
+async def test_no_makes_limit_beside_comparison_rows_the_answer_does_not_print(call, makes_side):
+    """Only printed rows count: here no asked player has a full-season row, so neither side's makes,
+    printed or not, set off the limit."""
 
-    def others_only(body):
-        ours_with_per36({p["name"]: MURRAY_SEASON_MAKES for p in body["players"]})(body)
+    def unmatched(body):
+        if makes_side == "comparison":
+            ours_with_per36({p["name"]: MURRAY_SEASON_MAKES for p in body["players"]})(body)
+        else:
+            ours(body)
         for p in body["players"]:
             p["player_id"] += 10_000_000
 
+    asked = ours_with_per36({"Jamal Murray": MURRAY_MAKES}) if makes_side == "asked" else ours
     result = await call(
-        "get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(ours, compare=others_only)
+        "get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(asked, compare=unmatched)
     )
 
-    assert lines_of(result)[1].endswith(" | full season: no minutes.")
-    assert "FGM" not in text_of(result)
+    murray_line = lines_of(result)[1]
+    assert murray_line.endswith(" | full season: no minutes.")
+    assert ("FTA 6.09, 2PA 12.02, FGM 9.12, FG2M 6.66, FTM 5.2 |" in murray_line) == (makes_side == "asked")
     assert makes_limits(result) == []
 
 
