@@ -25,6 +25,7 @@ from statsplus_mcp.tools.matchup_reading import (
     merge_trailing,
     opponent_of,
     own_event_weighting,
+    rotation_words,
     season_score,
     season_window,
     trailing_note,
@@ -291,6 +292,8 @@ def _player(
     if market == "PTS":
         scoring = player.get("season_scoring")
         entry["season_scoring"] = None if scoring is None else round(float(scoring), 1)
+    if words := rotation_words(player):
+        entry["rotation"] = words
     return {**entry, "score": {"value": score["value"], "label": score["label"]}, "bases": bases}
 
 
@@ -483,9 +486,10 @@ def _player_lines(entries: list[dict[str, Any]]) -> list[str]:
     lines = []
     for i, t in enumerate(entries, 1):
         ppg = "" if t.get("season_scoring") is None else f", {t['season_scoring']:.1f} PPG"
+        rotation = f"; {t['rotation']}" if t.get("rotation") else ""
         lines.append(
             f"{i}. {t['player']} ({t['team']} {'home vs' if t['home'] else 'away at'} {t['opponent']}, "
-            f"{t['game']}{ppg}): {t['score']['label']}."
+            f"{t['game']}{ppg}{rotation}): {t['score']['label']}."
         )
         for b in t["bases"]:
             lines.append(_base_line(b, t["opponent"]))

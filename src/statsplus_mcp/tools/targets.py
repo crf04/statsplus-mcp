@@ -22,6 +22,7 @@ from statsplus_mcp.fan_out import all_or_first_failure
 from statsplus_mcp.provenance import block_of, merged
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools import backtest_record as record
+from statsplus_mcp.tools.matchup_reading import NO_LINE, ROTATION_NO_LINE
 from statsplus_mcp.vocabulary import (
     BASE_LABELS,
     RANK_SCALE,
@@ -341,6 +342,9 @@ def _target(item: dict[str, Any], rosters: dict[str, dict[int, str]]) -> dict[st
                 }
             )
         context.append({"slice": slice_label(entry["base"], entry["slice_key"]), "metrics": metrics})
+    # Before a game goes final every Player Pool fit has a posted market, so a fit with none is a Rotation
+    # Player (crf04/statsplus#459); a final game's fits may be its game-log participants, which have none either.
+    unplayed = ((game or {}).get("status") or {}).get("state") != "final"
     players = [
         {
             "name": p.get("name"),
@@ -348,6 +352,7 @@ def _target(item: dict[str, Any], rosters: dict[str, dict[int, str]]) -> dict[st
             **({"position": p["position"]} if "position" in p else {}),
             "thin": bool(p.get("thin")),
             "posted_markets": p.get("posted_markets") or [],
+            **({"rotation": ROTATION_NO_LINE} if unplayed and not p.get("posted_markets") else {}),
             "shares": [share_display(s) for s in p.get("shares") or [] if s.get("slice_key") is not None],
         }
         for p in item.get("players") or []
@@ -422,10 +427,14 @@ def _lines(d: dict[str, Any]) -> list[str]:
             shares = "".join(
                 f"{s['slice']} {s['share']} (league {s['league_average']}); " for s in p["shares"]
             )
-            markets = ", ".join(p["posted_markets"]) or "none"
+            markets = (
+                f"posted markets {', '.join(p['posted_markets'])}"
+                if p["posted_markets"]
+                else p.get("rotation", NO_LINE)
+            )
             lines.append(
                 f"  Fit: {p['name']} ({p['team']}{position_suffix(p)}){' [low confidence]' if p['thin'] else ''}: "
-                f"{shares}posted markets {markets}."
+                f"{shares}{markets}."
             )
         lines += _backtest_lines(t["backtest"])
     if any("summary" in t["backtest"] for t in d["targets"]):

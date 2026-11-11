@@ -392,8 +392,8 @@ async def test_saved_targets_with_position_and_average_qualifiers_read_in_words_
         "Target 'Wing/Big · 3PA avg ≥ 0.3 vs CHA' (opponent CHA; Qualifiers: Position Wing/Big; "
         "Season average 3PA ≥ 0.3), note: Leaks PnR;"
     ) in lines[1]
-    assert "  Fit: Jalen Duren (DET, Big): posted markets none." in lines
-    assert "  Fit: Ausar Thompson (DET, Wing) [low confidence]: posted markets none." in lines
+    assert "  Fit: Jalen Duren (DET, Big): no line in CourtAI's books." in lines
+    assert "  Fit: Ausar Thompson (DET, Wing) [low confidence]: no line in CourtAI's books." in lines
     assert "None" not in text_of(result)
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
