@@ -63,22 +63,23 @@ async def test_the_slate_reads_his_share_of_threes_and_never_leads_with_threes_i
         ("Pull-ups", "40%", "3PA", "+1.2 SD"),
         ("Less Than 10 ft", "0%", "3PA", "-0.4 SD"),
     ]
-    # By his share of all shots (Pull-ups 47%) the driver was Pull-ups.
+    # His share of his threes weighs each slice: Pull-ups 40% x -6% outweighs Catch & shoot 60% x -0.1%.
     assert shot_types["driver"] == {
-        "slice": "Catch & shoot",
-        "metric": "Catch & shoot 3PT makes allowed per 48",
-        "opponent_rank": 15,
-        "vs_league": "-0.1%",
-        "diet_share": "60%",
+        "slice": "Pull-ups",
+        "metric": "Pull-ups 3PT makes allowed per 48",
+        "opponent_rank": 11,
+        "vs_league": "-6%",
+        "diet_share": "40%",
         "share_of": "3PA",
-        "filter": "Shot type: Catch & shoot 3s",
+        "contribution": "-2%",
+        "filter": "Shot type: Pull-up 3s",
         "filter_match": "exact",
     }
     assert (
         "Shot types -2% vs league (unfavourable): Catch & shoot 60% of his 3PA (+1.2 SD; CHA ranks 15, "
         "-0.1% vs league); Pull-ups 40% of his 3PA (+1.2 SD; CHA ranks 11, -6% vs league); Less Than 10 ft "
-        "0% of his 3PA (-0.4 SD; CHA ranks 22, +8% vs league). Top slice Catch & shoot (60% of his 3PA, "
-        "-0.1% vs league), opponent ranks 15 in Catch & shoot 3PT makes allowed per 48;"
+        "0% of his 3PA (-0.4 SD; CHA ranks 22, +8% vs league). Driving slice Pull-ups (40% of his 3PA, "
+        "-6% vs league, contribution -2%), opponent ranks 11 in Pull-ups 3PT makes allowed per 48;"
     ) in data.content[0].text
 
 
@@ -87,8 +88,8 @@ async def test_the_matchup_driver_names_his_share_of_threes(call):
     text = result.content[0].text
 
     assert (
-        "  3PM driven by Shot types (Catch & shoot): CHA ranks 15 in Catch & shoot 3PT makes allowed per 48 "
-        "(-0.1% vs league), 60% of his 3PA;"
+        "  3PM driven by Shot types (Pull-ups): CHA ranks 11 in Pull-ups 3PT makes allowed per 48 "
+        "(-6% vs league), 40% of his 3PA, contribution -2% (share x % vs league);"
     ) in text
     assert (
         "  3PM Shot types, CHA by slice of his 3PA: Catch & shoot 60% ranks 15, -0.1% vs league; "
@@ -125,7 +126,7 @@ async def test_a_shot_type_where_he_takes_no_threes_never_drives(call):
     shot_types = next(b for b in _cade(data)["bases"] if b["base"] == "Shot types")
 
     assert shot_types.get("driver") is None
-    assert "Top slice Less Than 10 ft" not in data.content[0].text
+    assert "Driving slice Less Than 10 ft" not in data.content[0].text
 
 
 @needs_node
@@ -148,9 +149,13 @@ async def test_without_shot_values_the_shares_are_of_all_his_shots(call):
         ("Catch & shoot", "18%"),
     ]
     assert all("share_of" not in s for s in shot_types["slices"])
-    assert (shot_types["driver"]["slice"], shot_types["driver"]["diet_share"]) == ("Pull-ups", "47%")
+    # Read of all his shots, Less Than 10 ft 35% x +8% outweighs Pull-ups 47% x -6%.
+    assert (shot_types["driver"]["slice"], shot_types["driver"]["diet_share"]) == ("Less Than 10 ft", "35%")
     assert "share_of" not in shot_types["driver"]
-    assert "Top slice Pull-ups (47% of his Diet, -6% vs league)" in data.content[0].text
+    assert (
+        "Driving slice Less Than 10 ft (35% of his Diet, +8% vs league, contribution +3%)"
+        in data.content[0].text
+    )
 
 
 async def test_points_still_read_all_his_shots(call):

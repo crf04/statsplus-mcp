@@ -227,7 +227,7 @@ async def test_the_game_state_is_stated_in_the_heading(call):
 async def test_traditional_is_carried_and_stated_whether_or_not_it_drives_the_market(call):
     data, text = await _data(call)
     pra = _market(data, "PRA")
-    assert [d["base"] for d in pra["drivers"]] == ["Play types"]  # Traditional does not drive PRA
+    assert {d["base"] for d in pra["drivers"]} == {"Play types"}  # Traditional does not drive PRA
     assert pra["bases"][-1] == TRAD_REB
     assert "  PRA Traditional, CHA: Rebounds ranks 9, -8% vs league (rebounds allowed per 48)." in text
     assert "  REB Traditional, CHA: Rebounds ranks 9, -8% vs league (rebounds allowed per 48)." in text
