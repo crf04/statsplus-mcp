@@ -19,8 +19,9 @@ DESCRIPTION = (
     "optionally for one `team` (e.g. 'DET' or 'Pistons'): each listed player's team, status (Out, Doubtful, "
     "Questionable, Probable or Available), reason, the report's own time, when the stored report was last "
     "retrieved, whether it is stale (not refreshed for over 45 minutes before tip-off), and the player's "
-    "regular-season minutes per game with the games and season they cover. Entries run by team, then by "
-    "minutes, high to low (no minutes last). The report is "
+    "regular-season minutes per game with the games and season they cover, this season's then last season's. "
+    "Entries run by team, then by this season's minutes, then last season's, high to low (no minutes last). The "
+    "report is "
     "stored from 11:00 ET on game days; an empty list means no report is stored, not that nobody is hurt. "
     "Cannot answer: picks, predictions or probabilities; whether a player will play or how he will perform; "
     "per-player Matchups (use get_matchup) or game logs (use query_game_logs)."
@@ -38,10 +39,14 @@ STALE_RULE = (
 )
 
 
-def _entry(row: dict[str, Any]) -> dict[str, Any]:
-    # The minutes fields come from crf04/statsplus-backend#441; a backend without them reads as null.
-    minutes = row.get("average_minutes")
-    return {
+def _minutes(value: float | None) -> float | None:
+    return None if value is None else round(value, 1)
+
+
+def _entry(row: dict[str, Any], two_seasons: bool) -> dict[str, Any]:
+    # The minutes fields come from crf04/statsplus-backend#441; a backend without them reads as null. The prior
+    # season's come with crf04/statsplus#488, which also names the default season at the top level.
+    entry = {
         "player": row.get("player"),
         "team": row.get("team"),
         "status": row.get("status"),
@@ -49,18 +54,24 @@ def _entry(row: dict[str, Any]) -> dict[str, Any]:
         "report_time": row.get("report_time"),
         "retrieved_at": row.get("retrieved_at"),
         "stale": bool(row.get("stale")),
-        "average_minutes": None if minutes is None else round(minutes, 1),
+        "average_minutes": _minutes(row.get("average_minutes")),
         "games_played": row.get("games_played"),
         "minutes_season": row.get("minutes_season"),
     }
+    if two_seasons:
+        entry["prior_average_minutes"] = _minutes(row.get("prior_average_minutes"))
+        entry["prior_games_played"] = row.get("prior_games_played")
+        entry["prior_minutes_season"] = row.get("prior_minutes_season")
+    return entry
 
 
 def _by_team_then_minutes(injuries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """By team, then minutes high to low with none last; ties keep the backend's order (status, then name)."""
+    """By team, then this season's minutes, then last season's, each high to low with none last; ties keep the
+    backend's order (status, then name)."""
 
-    def key(i: dict[str, Any]) -> tuple[str, bool, float]:
-        minutes = i["average_minutes"]
-        return (i["team"] or "", minutes is None, -(minutes or 0.0))
+    def key(i: dict[str, Any]) -> tuple[str, bool, float, bool, float]:
+        minutes, prior = i["average_minutes"], i.get("prior_average_minutes")
+        return (i["team"] or "", minutes is None, -(minutes or 0.0), prior is None, -(prior or 0.0))
 
     return sorted(injuries, key=key)
 
@@ -89,7 +100,8 @@ async def run(api: StatsPlusAPI, date: str, team: str | None) -> ToolOutput:
         return ToolOutput(data, [f"{scope}: unavailable.", *limit_lines([limit])], unavailable="all")
 
     rows = body.get("injuries") or []
-    injuries = _by_team_then_minutes([_entry(row) for row in rows])
+    two_seasons = "minutes_season" in body
+    injuries = _by_team_then_minutes([_entry(row, two_seasons) for row in rows])
     games = len({row["game_id"] for row in rows if row.get("game_id")}) or None
     stale = [i for i in injuries if i["stale"]]
     limits = ["Statuses are the official NBA report's own words, not a prediction of who plays."]
@@ -109,13 +121,13 @@ async def run(api: StatsPlusAPI, date: str, team: str | None) -> ToolOutput:
     # none, and then no entry is called a fallback, though each still states its own season.
     season = body.get("minutes_published_season") or None
     prior = [i for i in injuries if season and i["minutes_season"] and i["minutes_season"] != season]
-    if prior:
+    if prior and not two_seasons:
         seasons = " and ".join(sorted({i["minutes_season"] for i in prior}, reverse=True))
         limits.append(
             f"{len(prior)} of {len(injuries)} entries' minutes are {seasons} averages, not {season} "
             f"(under 5 games in {season} so far); state the season with those minutes."
         )
-    unknown = [i for i in injuries if i["average_minutes"] is None]
+    unknown = [i for i in injuries if i["average_minutes"] is None and i.get("prior_average_minutes") is None]
     if unknown:
         limits.append(
             f"No regular-season minutes are on record for {len(unknown)} of {len(injuries)} entries; "
@@ -129,9 +141,22 @@ async def run(api: StatsPlusAPI, date: str, team: str | None) -> ToolOutput:
         "injuries": injuries,
         "limits": limits,
     }
+    if two_seasons:
+        data["minutes_season"] = body["minutes_season"]
     scope = f"{data['date']} official NBA injury report" + (f" for {data['team']}" if data["team"] else "")
     across = f" across {games} game{'' if games == 1 else 's'}" if games else ""
-    published = f"; minutes are the {season} season's unless a line says otherwise" if season else ""
+    if two_seasons:
+        current = body["minutes_season"]
+        before = next((i["prior_minutes_season"] for i in injuries if i["prior_minutes_season"]), None)
+        published = (
+            f"; minutes are the {current} season's" if current else "; no season's minutes are available"
+        )
+        if current and before:
+            published += f", then the {before} season's"
+        if season and season not in (current, before):
+            published += f" (the published season is {season})"
+    else:
+        published = f"; minutes are the {season} season's unless a line says otherwise" if season else ""
     lines = [
         f"{scope}: {len(injuries)} players listed{across}{published}."
         if injuries
@@ -144,12 +169,21 @@ async def run(api: StatsPlusAPI, date: str, team: str | None) -> ToolOutput:
 def _line(i: dict[str, Any]) -> str:
     when = f"report time {i['report_time']}" if i["report_time"] else "report time not given"
     stale = ", stale" if i["stale"] else ""
-    if i["average_minutes"] is None:
+    seasons = [
+        (minutes, played, season)
+        for minutes, played, season in (
+            (i["average_minutes"], i["games_played"], i["minutes_season"]),
+            (i.get("prior_average_minutes"), i.get("prior_games_played"), i.get("prior_minutes_season")),
+        )
+        if minutes is not None
+    ]
+    if not seasons:
         minutes = "no regular-season minutes on record"
     else:
-        played, season = i["games_played"], i["minutes_season"]
+        (average, played, season), *rest = seasons
         over = f" over {played} game{'' if played == 1 else 's'}" if played is not None else ""
-        minutes = f"{i['average_minutes']:.1f} min per game{over}" + (f" in {season}" if season else "")
+        minutes = f"{average:.1f} min per game{over}" + (f" in {season}" if season else "")
+        minutes += "".join(f"; {average:.1f} over {played} in {season}" for average, played, season in rest)
     return (
         f"{i['player']} ({i['team']}): {injury_words(i['status'], i['reason'])}; {minutes}; {when}, "
         f"retrieved {i['retrieved_at']}{stale}."

@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from card_js import needs_node, render_card
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, with_two_season_minutes
 from statsplus_mcp.server import build_card
 
 pytestmark = [pytest.mark.anyio, needs_node]
@@ -304,3 +304,107 @@ async def test_a_name_and_reason_are_escaped_in_the_chip_and_its_tooltip(call):
 
 async def test_no_card_data_is_an_empty_state_not_a_crash():
     assert render_card("injuries", {}) == "No injury report."
+
+
+# --- this season's minutes, then last season's (crf04/statsplus#488) ----------------------------------------
+
+
+def two_seasons() -> FixtureTransport:
+    return report_with(lambda body: body.update(with_two_season_minutes(body)))
+
+
+async def test_two_season_chips_show_both_figures_by_this_seasons_then_last_seasons(call):
+    html = render_card("injuries", await structured(call, via=two_seasons()))
+
+    assert chips(html, "BOS") == [("Q", "Sam Hauser", "22.9 / —"), ("Doubt", "Jayson Tatum", "— / 28.4")]
+    assert chips(html, "CHA") == [
+        ("Q", "Kon Knueppel", "32.8 / 35.0"),
+        ("Out", "Brandon Miller", "32.8 / 28.9"),
+    ]
+    assert chips(html, "DAL") == [("Doubt", "Dereck Lively II", "21.7 / —"), ("Out", "Kyrie Irving", "— / —")]
+    assert "Official NBA injury report · Oct 22 · 4 games · minutes per game 2026-27 / 2025-26</div>" in html
+
+
+async def test_two_season_bars_sum_this_seasons_minutes_else_last_seasons(call):
+    html = render_card("injuries", await structured(call, via=two_seasons()))
+
+    # CHA 32.8 + 32.8 = 65.6 now passes DET's 64.5; BOS still counts Tatum's 2025-26 28.4 as its Doubtful part.
+    assert teams(html) == ["MEM", "CHA", "DET", "PHX", "BOS", "LAL", "DAL", "NYK"]
+    assert '<span class="tot"><b>28.4</b> out · 22.9 Q</span>' in block(html, "BOS")
+    assert "bar = summed minutes per game, 2026-27 or else 2025-26" in html
+    assert (
+        "<p>2 players on the report have no 2026-27 minutes: chips show — first, and the bar counts their "
+        "2025-26 minutes.</p>" in html
+    )
+    assert "fewer than 5 games" not in html
+
+
+def chip_row(player: str, status: str, average: float | None, prior: float | None) -> dict:
+    return {
+        "player": player,
+        "team": "CHA",
+        "status": status,
+        "reason": "Illness",
+        "report_time": "2026-10-22T17:00:00-04:00",
+        "retrieved_at": "2026-10-22T21:12:00+00:00",
+        "stale": False,
+        "average_minutes": average,
+        "games_played": 0 if average is None else 3,
+        "minutes_season": None if average is None else "2026-27",
+        "prior_average_minutes": prior,
+        "prior_games_played": 0 if prior is None else 60,
+        "prior_minutes_season": None if prior is None else "2025-26",
+    }
+
+
+def two_season_card(rows: list[dict]) -> str:
+    return render_card(
+        "injuries",
+        {"date": SLATE, "minutes_published_season": "2025-26", "minutes_season": "2026-27", "injuries": rows},
+    )
+
+
+async def test_chips_sort_shuffled_rows_by_this_seasons_minutes_then_last_seasons_none_last():
+    html = two_season_card(
+        [
+            chip_row("Prior Low", "Out", None, 20.0),
+            chip_row("Tie Low", "Out", 30.0, 25.0),
+            chip_row("Neither", "Questionable", None, None),
+            chip_row("Prior High", "Questionable", None, 27.0),
+            chip_row("Tie High", "Questionable", 30.0, 33.0),
+            chip_row("Most", "Doubtful", 31.0, None),
+        ]
+    )
+
+    assert chips(html, "CHA") == [
+        ("Doubt", "Most", "31.0 / —"),
+        ("Q", "Tie High", "30.0 / 33.0"),
+        ("Out", "Tie Low", "30.0 / 25.0"),
+        ("Q", "Prior High", "— / 27.0"),
+        ("Out", "Prior Low", "— / 20.0"),
+        ("Q", "Neither", "— / —"),
+    ]
+
+
+async def test_a_zero_minute_average_this_season_is_counted_as_zero_not_last_seasons():
+    html = two_season_card([chip_row("Zero Now", "Out", 0.0, 20.0), chip_row("Ten Now", "Out", 10.0, None)])
+
+    assert chips(html, "CHA") == [("Out", "Ten Now", "10.0 / —"), ("Out", "Zero Now", "0.0 / 20.0")]
+    assert '<span class="tot"><b>10.0</b> out</span>' in block(html, "CHA")
+
+
+async def test_a_null_default_season_shows_both_figures_missing_not_the_old_single_figure(call):
+    def no_minutes(body):
+        body.update(with_two_season_minutes(body), minutes_season=None, minutes_published_season=None)
+        for row in body["injuries"]:
+            row.update(
+                average_minutes=None,
+                prior_average_minutes=None,
+                minutes_season=None,
+                prior_minutes_season=None,
+            )
+
+    html = render_card("injuries", await structured(call, via=report_with(no_minutes)))
+
+    assert chips(html, "BOS") == [("Doubt", "Jayson Tatum", "— / —"), ("Q", "Sam Hauser", "— / —")]
+    assert "Official NBA injury report · Oct 22 · 4 games</div>" in html

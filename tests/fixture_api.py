@@ -1047,3 +1047,34 @@ def with_game_context(matchup: dict[str, Any], block: dict[str, Any] | None = No
     """`matchup` as a backend that ships crf04/statsplus#466 sends it: `GAME_CONTEXT`, or `block`."""
 
     return {**matchup, "game_context": deepcopy(GAME_CONTEXT if block is None else block)}
+
+
+def with_two_season_minutes(report: dict[str, Any]) -> dict[str, Any]:
+    """The 2026-10-22 `/injuries` report as a backend that ships crf04/statsplus#488 sends it: each row's minutes
+    are 2026-27's with 2025-26's beside them as `prior_*`, and top-level `minutes_season` names 2026-27. Tatum and
+    Edey have only 2025-26 minutes, Irving none; Brandon Miller reads 32.8 over 9 games then 28.9 over 36, and Kon
+    Knueppel ties his 32.8 with 35.0 over 70 the season before."""
+
+    body = deepcopy(report)
+    body.update(minutes_season="2026-27", minutes_published_season="2025-26")
+    prior = {"Brandon Miller": (28.9, 36), "Kon Knueppel": (35.0, 70)}
+    for row in body["injuries"]:
+        if row["minutes_season"] == "2025-26":
+            row.update(
+                prior_average_minutes=row["average_minutes"],
+                prior_games_played=row["games_played"],
+                prior_minutes_season="2025-26",
+                average_minutes=None,
+                games_played=0,
+                minutes_season=None,
+            )
+            continue
+        average, games = prior.get(row["player"], (None, 0))
+        row.update(
+            prior_average_minutes=average,
+            prior_games_played=games,
+            prior_minutes_season="2025-26" if average is not None else None,
+        )
+        if row["player"] in prior:
+            row.update(average_minutes=32.8, games_played=9 if row["player"] == "Brandon Miller" else 7)
+    return body
