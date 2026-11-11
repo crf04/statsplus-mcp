@@ -1,6 +1,7 @@
 """Resolving the names Claude uses (teams, games, players) to backend identities.
 
-Game ids and player ids never reach the model. An ambiguous player returns
+Game ids and player ids never reach the model, except a player id a tool gives
+to tell apart two namesakes on one team. An ambiguous player returns
 candidates instead of a guess; two active players with an identical display
 name are flagged, not resolved.
 """
@@ -181,16 +182,30 @@ def _prefix_of_some(token: str, words: list[str]) -> bool:
     return any(word.startswith(token) for word in words)
 
 
+def _tellers(choice: dict[str, Any]) -> str:
+    """What tells a namesake apart: his team, and his player id when a tool gives one (namesakes on one team)."""
+
+    tellers = [str(choice[key]) for key in ("team", "player_id") if key in choice]
+    if "player_id" in choice:
+        tellers[-1] = f"player id {tellers[-1]}"
+    return f" ({', '.join(tellers)})" if tellers else ""
+
+
 def needs_choice_lines(query: str, match: PlayerMatch) -> list[str]:
     if match.reason == "identical_names":
         head = (
             f'"{query}" matches {len(match.needs_choice)} active players with the identical display name. '
             "They are flagged, not resolved: ask the user which one they mean"
         )
-        options = [
-            f"- {c['name']}" + (f" ({c['team']})" if c.get("team") else "") for c in match.needs_choice
+        options = [f"- {c['name']}{_tellers(c)}" for c in match.needs_choice]
+        tail = [
+            "Pass the player as 'Name (TEAM)' where a team tells them apart"
+            + (
+                ", or as the player id where it does not."
+                if any("player_id" in c for c in match.needs_choice)
+                else "."
+            )
         ]
-        tail = ["Pass the player as 'Name (TEAM)' where a team tells them apart."]
     else:
         head = f'"{query}" matches {len(match.needs_choice)} players. Ask the user which one they mean'
         options = [

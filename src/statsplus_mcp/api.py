@@ -379,13 +379,15 @@ class StatsPlusAPI:
         return await self.get("/injuries", [("date", date), *([("team", team)] if team else [])])
 
     async def injury_scenarios(
-        self, date: str, game_id: str | None = None, player: str | None = None
+        self, date: str, game_id: str | None = None, player: str | None = None, teammate: str | None = None
     ) -> dict[str, Any]:
-        """The Injury Scenarios built from the stored report for one US Eastern date (crf04/statsplus#220)."""
+        """The Injury Scenarios built from the stored report for one US Eastern date (crf04/statsplus#220), or
+        only one teammate's rows (crf04/statsplus#485)."""
 
         params = [("date", date)]
         params += [("game_id", game_id)] if game_id else []
         params += [("player", player)] if player else []
+        params += [("teammate", teammate)] if teammate else []
         return await self.get("/injury_scenarios", params)
 
     async def on_off(
