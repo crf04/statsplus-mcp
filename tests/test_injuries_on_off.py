@@ -1580,10 +1580,163 @@ async def test_a_statsplus_split_without_two_point_attempts_prints_no_2pa(call):
     assert list(murray["compare"]["per36"]) == ["PTS", "REB", "AST", "3PM", "FGA", "3PA", "TOV", "FTA"]
 
 
-async def test_the_description_names_2pa_only_where_the_split_reports_it(server_for, transport):
+# --- Makes (crf04/statsplus#500, crf04/statsplus-backend#796) --------------------
+
+MURRAY_MAKES = {"fg2a": 12.02, "fgm": 9.12, "fg2m": 6.66, "ftm": 5.2}
+GORDON_MAKES = {"fg2a": 9.53, "fgm": 7.81, "fg2m": 6.08, "ftm": 0.0}
+MURRAY_SEASON_MAKES = {"fg2a": 9.79, "fgm": 8.4, "fg2m": 5.48, "ftm": 4.11}
+GORDON_SEASON_MAKES = {"fg2a": 8.56, "fgm": 6.73, "fg2m": 5.07, "ftm": 2.66}
+MAKES_LIMIT = (
+    "Limit: FGM, FG2M and FTM appear only for a split in which every game has its makes stored; {has} has "
+    "them and {lacks} does not, so state them for {has} alone and compare them with nothing."
+)
+
+
+def ours_with_per36(rates):
+    """A StatsPlus split whose per-36 rates also carry `rates[name]` (backend keys), by player name."""
+
+    def mutate(body):
+        ours(body)
+        for p in body["players"]:
+            p["per36"].update(rates.get(p["name"], {}))
+
+    return mutate
+
+
+def makes_limits(result) -> list[str]:
+    return [line for line in lines_of(result) if line.startswith("Limit: FGM, FG2M and FTM")]
+
+
+async def test_a_split_with_makes_prints_fgm_fg2m_and_ftm_after_2pa_on_both_sides(call):
+    via = on_off_with(
+        ours_with_per36({"Jamal Murray": MURRAY_MAKES, "Aaron Gordon": GORDON_MAKES}),
+        compare=ours_with_per36({"Jamal Murray": MURRAY_SEASON_MAKES, "Aaron Gordon": GORDON_SEASON_MAKES}),
+    )
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=via)
+
+    assert lines_of(result)[1:3] == [
+        "Jamal Murray: minutes 946, possessions 1856, usage 29.62%; per 36 PTS 25.76, REB 4.26, AST 8.45, "
+        "3PM 2.85, FGA 18.76, 3PA 6.74, TOV 3.35, FTA 6.09, 2PA 12.02, FGM 9.12, FG2M 6.66, FTM 5.2 | full "
+        "season: minutes 2648, usage 26.7%; per 36 PTS 22.84, REB 4.09, AST 7.13, 3PM 2.92, FGA 17.44, "
+        "3PA 7.65, TOV 2.62, FTA 4.76, 2PA 9.79, FGM 8.4, FG2M 5.48, FTM 4.11.",
+        "Aaron Gordon: minutes 355, possessions 700, usage 18.4%; per 36 PTS 21.3, REB 9.63, AST 4.56, "
+        "3PM 2.03, FGA 15.21, 3PA 5.68, TOV 3.04, FTA 6.08, 2PA 9.53, FGM 7.81, FG2M 6.08, FTM 0 | full "
+        "season: minutes 1743, usage 17.3%; per 36 PTS 17.76, REB 7.54, AST 3.82, 3PM 1.66, FGA 12.81, "
+        "3PA 4.25, TOV 1.86, FTA 3.51, 2PA 8.56, FGM 6.73, FG2M 5.07, FTM 2.66.",
+    ]
+    murray, gordon = result.structured_content["players"]
+    assert list(murray["per36"].items())[-4:] == [("2PA", 12.02), ("FGM", 9.12), ("FG2M", 6.66), ("FTM", 5.2)]
+    assert list(murray["compare"]["per36"].items())[-4:] == [
+        ("2PA", 9.79),
+        ("FGM", 8.4),
+        ("FG2M", 5.48),
+        ("FTM", 4.11),
+    ]
+    assert gordon["per36"]["FTM"] == 0.0
+    assert makes_limits(result) == []
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+@pytest.mark.parametrize("side", ["off", "on"])
+async def test_makes_in_the_asked_state_only_print_there_with_one_limit(call, side):
+    via = on_off_with(
+        ours_with_per36(
+            {"Jamal Murray": MURRAY_MAKES, "Aaron Gordon": GORDON_MAKES, "Nikola Jokic": MURRAY_MAKES}
+        ),
+        compare=ours_with_per36({"Jamal Murray": {"fg2a": 9.79}, "Aaron Gordon": {"fg2a": 8.56}}),
+    )
+    result = await call("get_on_off", JOKIC[side], via=via)
+
+    assert makes_limits(result) == [
+        MAKES_LIMIT.format(has="the asked state", lacks="the comparison with each player's full season")
+    ]
+    murray = next(p for p in result.structured_content["players"] if p["name"] == "Jamal Murray")
+    assert list(murray["per36"])[-4:] == ["2PA", "FGM", "FG2M", "FTM"]
+    assert list(murray["compare"]["per36"])[-2:] == ["FTA", "2PA"]
+    assert "FTM" not in text_of(result).split(" | full season")[1].split("\n")[0]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_makes_in_the_comparison_only_print_there_with_one_limit(call):
+    via = on_off_with(
+        ours_with_per36({"Jamal Murray": {"fg2a": 12.02}, "Aaron Gordon": {"fg2a": 9.53}}),
+        compare=ours_with_per36({"Jamal Murray": MURRAY_SEASON_MAKES, "Aaron Gordon": GORDON_SEASON_MAKES}),
+    )
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=via)
+
+    assert lines_of(result)[1] == (
+        "Jamal Murray: minutes 946, possessions 1856, usage 29.62%; per 36 PTS 25.76, REB 4.26, AST 8.45, "
+        "3PM 2.85, FGA 18.76, 3PA 6.74, TOV 3.35, FTA 6.09, 2PA 12.02 | full season: minutes 2648, usage "
+        "26.7%; per 36 PTS 22.84, REB 4.09, AST 7.13, 3PM 2.92, FGA 17.44, 3PA 7.65, TOV 2.62, FTA 4.76, "
+        "2PA 9.79, FGM 8.4, FG2M 5.48, FTM 4.11."
+    )
+    assert makes_limits(result) == [
+        MAKES_LIMIT.format(has="the comparison with each player's full season", lacks="the asked state")
+    ]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_no_makes_limit_when_the_comparison_is_unavailable(call):
+    unavailable = httpx.Response(503, json={"error": {"code": "upstream_unavailable", "message": "down"}})
+    via = on_off_with(ours_with_per36({"Jamal Murray": MURRAY_MAKES}), compare=unavailable)
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=via)
+
+    assert result.structured_content["players"][0]["per36"]["FGM"] == 9.12
+    assert makes_limits(result) == []
+
+
+async def test_a_split_without_makes_prints_none_and_derives_none(call):
+    """A backend before crf04/statsplus-backend#796, or a split with an unfilled game: no FGM, FG2M or FTM,
+    and FG2M is never derived from FGM and 3PM."""
+
+    via = on_off_with(
+        ours_with_per36({"Jamal Murray": {"fg2a": 12.02}}),
+        compare=ours_with_per36({"Jamal Murray": {"fg2a": 9.79}}),
+    )
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=via)
+
+    for label in ("FGM", "FG2M", "FTM", "n/a"):
+        assert label not in text_of(result)
+    murray = result.structured_content["players"][0]
+    assert list(murray["per36"])[-2:] == ["FTA", "2PA"]
+    assert list(murray["compare"]["per36"])[-2:] == ["FTA", "2PA"]
+
+
+async def test_a_malformed_mix_prints_only_the_makes_the_backend_sent(call):
+    """The backend sends all three or none; a split carrying `fgm` alone prints FGM alone, never n/a."""
+
+    via = on_off_with(ours_with_per36({"Jamal Murray": {"fgm": 9.12}}), compare=ours)
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=via)
+
+    murray = result.structured_content["players"][0]
+    assert list(murray["per36"])[-2:] == ["FTA", "FGM"]
+    murray_line = lines_of(result)[1]
+    assert "FTA 6.09, FGM 9.12 | full season" in murray_line
+    assert "FG2M" not in murray_line and "FTM" not in murray_line and "n/a" not in text_of(result)
+    assert makes_limits(result) == [
+        MAKES_LIMIT.format(has="the asked state", lacks="the comparison with each player's full season")
+    ]
+
+
+async def test_brief_keeps_the_makes_and_their_limit(call):
+    via = on_off_with(
+        ours_with_per36({"Jamal Murray": MURRAY_MAKES, "Aaron Gordon": GORDON_MAKES}), compare=ours
+    )
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"], "brief": True}, via=via)
+
+    text = text_of(result)
+    assert "FTA 6.09, 2PA 12.02, FGM 9.12, FG2M 6.66, FTM 5.2 | full season" in text
+    assert (
+        MAKES_LIMIT.format(has="the asked state", lacks="the comparison with each player's full season")
+        in text
+    )
+    assert not text.startswith("Reading: ")
+
+
+async def test_the_description_names_the_makes_only_where_the_split_reports_them(server_for, transport):
     tools = {t.name: t for t in await server_for(transport).list_tools()}
 
     assert (
-        "per-36 rates (PTS, REB, AST, 3PM, FGA, 3PA, TOV, FTA, and 2PA when the split reports it)"
-        in tools["get_on_off"].description
+        "per-36 rates (PTS, REB, AST, 3PM, FGA, 3PA, TOV, FTA, and 2PA, FGM, FG2M and FTM when the split "
+        "reports them)" in tools["get_on_off"].description
     )
