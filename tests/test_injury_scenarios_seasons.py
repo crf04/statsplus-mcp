@@ -352,6 +352,42 @@ async def test_okc_at_por_shows_every_players_flagged_spots_within_the_budget(ca
     assert missing_from_text(result.structured_content, text) == []
 
 
+async def test_a_game_with_more_players_than_fit_stays_within_the_budget(call):
+    """25 listed players with 10 flagged spots each: whole players are kept while they fit, and the answer,
+    the notices naming the players left out and the limits included, stays within the 130,000 budget."""
+
+    body = {
+        "date": DATE,
+        "g_league_skipped": 0,
+        "scenarios": [
+            scenario(
+                f"Listed Player {i:02d}",
+                2000 + i,
+                "OKC" if i % 2 else "POR",
+                10,
+                flag_season=NOW if i % 3 else LAST,
+            )
+            for i in range(25)
+        ],
+    }
+
+    result = await call("get_injury_scenarios", {"date": DATE, "game": "OKC @ POR"}, via=served(body))
+
+    text = text_of(result)
+    assert len(text) + len(json.dumps(result.structured_content)) <= 130_000
+    game = result.structured_content["games"][0]
+    shown = [s["player"] for s in game["scenarios"]]
+    left = [p["player"] for p in game["left_out_players"]]
+    assert shown + left == [f"Listed Player {i:02d}" for i in range(25)]
+    assert left
+    assert [line for line in lines_of(result) if line.startswith("Left out for size: ")] == [
+        f"Left out for size: {player} (Out), 10 flagged spots; call get_injury_scenarios again with player= for "
+        "him."
+        for player in left
+    ]
+    assert missing_from_text(result.structured_content, text) == []
+
+
 def flagged_samples(body):
     """Each flagged spot's line as far as its two shifts, from the fixture's flag-season entry, in the order
     the answer lists them. A fallback flag's Slate season always has 2 games without him in this fixture."""
@@ -607,11 +643,58 @@ async def test_a_replacement_with_no_season_he_was_a_regular_starter_in_is_not_l
     )
 
 
-async def test_no_replacement_is_claimed_when_he_was_a_regular_starter_in_no_season(call):
-    text = "\n".join(
-        lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(starts((4, 8), (36, 72)))))
-    )
+@pytest.mark.parametrize(
+    ("last", "shown"),
+    [
+        ((10, 72), None),
+        ((53, 72), "2025-26 started 7 of 9 games without him vs 0 of 72 games with him"),
+    ],
+)
+async def test_started_in_his_place_lists_only_seasons_the_teammate_started_more_often_without_him(
+    call, last, shown
+):
+    """The backend qualifies a replacement on pooled rates: here only last season's 7 of 9 against 0 of 72
+    does, while this season he started 0 of 3 without him against 8 of 8 with him."""
 
+    body = starts((8, 8), last)
+    body["scenarios"][0]["replacement_starters"][0]["by_season"] = [
+        {"season": NOW, "starts_without": 0, "games_without": 3, "starts_with": 8, "games_with": 8},
+        {"season": LAST, "starts_without": 7, "games_without": 9, "starts_with": 0, "games_with": 72},
+    ]
+
+    lines = lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(body)))
+
+    assert not any("started 0 of 3 games without him" in line for line in lines)
+    if shown is None:
+        assert not any(line.startswith("Started in his place") for line in lines)
+        assert (
+            "No teammate is listed as starting in his place (none started more often without him, or under 3 "
+            "games without him)." in lines
+        )
+    else:
+        at = lines.index(
+            "Started in his place, teammates who started more often without him, most starts without him first:"
+        )
+        assert lines[at + 1] == f"- OKC Teammate 00: {shown}"
+
+
+async def test_no_replacement_is_claimed_when_he_was_a_regular_starter_in_no_season(call):
+    lines = lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(starts((4, 8), (36, 72)))))
+
+    assert lines[2] == (
+        f"{WALLACE}: missed 2 and played 9 of OKC's games in 2026-27, missed 9 and played 73 in 2025-26; branch "
+        "sits only; 1 rotation teammate; 5 scored rows: 2 flagged, 0 insufficient, 0 without complete on/off "
+        "evidence, 3 not flagged."
+    )
+    assert lines[3:5] == [TEAMMATE, PTS_LAST]
+    assert [line.split(",")[0] for line in lines if line.startswith("- ")] == [
+        "- PTS",
+        "- REB",
+        "- AST",
+        "- PRA",
+        "- 3PM",
+    ]
+    text = "\n".join(lines)
     assert "in his place" not in text
     assert "he starts" not in text
 
@@ -705,7 +788,7 @@ async def test_a_teammate_with_only_a_minutes_jump_or_a_replacement_start_keeps_
     assert not any("Lu Dort" in line for line in lines)
 
 
-def namesakes(body):
+def namesakes(body, teams=("OKC", "DEN")):
     """A backend that refuses the name two roster players share, with both as candidates, and answers `body`
     when one is named by id."""
 
@@ -717,8 +800,8 @@ def namesakes(body):
                 "parameter": "teammate",
                 "parameters": ["teammate"],
                 "candidates": [
-                    {"player_id": 1631114, "name": "Jalen Williams", "team": "OKC"},
-                    {"player_id": 1642450, "name": "Jalen Williams", "team": "DEN"},
+                    {"player_id": 1631114, "name": "Jalen Williams", "team": teams[0]},
+                    {"player_id": 1642450, "name": "Jalen Williams", "team": teams[1]},
                 ],
             },
         }
@@ -754,6 +837,32 @@ async def test_a_name_two_teammates_share_is_a_choice_with_their_teams(call):
         {"name": "Jalen Williams", "team": "DEN"},
         {"name": "Jalen Williams", "team": "OKC"},
     ]
+
+
+async def test_namesakes_on_one_team_are_a_choice_with_their_ids_and_an_id_selects_one(call):
+    via = namesakes(wallace(), teams=("OKC", "OKC"))
+
+    choice = await call("get_injury_scenarios", {"date": DATE, "teammate": "Jalen Williams (OKC)"}, via=via)
+
+    assert lines_of(choice) == [
+        '"Jalen Williams (OKC)" matches 2 active players with the identical display name. They are flagged, not '
+        "resolved: ask the user which one they mean:",
+        "- Jalen Williams (OKC, player id 1631114)",
+        "- Jalen Williams (OKC, player id 1642450)",
+        "Pass the player as 'Name (TEAM)' where a team tells them apart, or as the player id where it does not.",
+    ]
+    assert choice.structured_content["needs_choice"] == [
+        {"name": "Jalen Williams", "team": "OKC", "player_id": 1631114},
+        {"name": "Jalen Williams", "team": "OKC", "player_id": 1642450},
+    ]
+
+    result = await call("get_injury_scenarios", {"date": DATE, "teammate": "1642450"}, via=via)
+
+    assert [p["teammate"] for p in via.injury_scenarios_params()] == ["Jalen Williams", "1642450"]
+    assert lines_of(result)[0] == (
+        "2026-11-10 Injury Scenarios for teammate 1642450: 1 players listed Questionable, Doubtful or Out, "
+        "2 flagged spots."
+    )
 
 
 async def test_a_namesake_named_with_his_team_is_asked_for_by_id(call):
