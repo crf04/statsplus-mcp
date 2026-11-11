@@ -86,7 +86,9 @@ _INSTRUCTIONS = (
     "night's game), call get_rotation with `game` and `date`. "
     "For how teammates produce while a player is on or off the floor (sits, on the bench), call get_on_off; "
     "for games a player missed, query_game_logs `without`; for who benefits if a player on the day's injury "
-    'report sits, get_injury_scenarios. For how a player did over a whole past season ("how did X do in 2023-24", '
+    "report sits, get_injury_scenarios. For why a player missed a past game (his status and reason on the "
+    "stored injury reports), call get_injuries with `player` and `from_date`. "
+    'For how a player did over a whole past season ("how did X do in 2023-24", '
     "2024-25, the last two seasons), call get_season_stats once per season; the current season's averages stay "
     "with query_game_logs. For every posted line in one market across a slate (a board scan: which "
     "players each provider and sportsbook posts, at what line and price, and where sources post different "
@@ -113,7 +115,8 @@ _INSTRUCTIONS = (
     "mean. Limits come back as data: say them in the same sentence as the number. "
     "get_matchup carries each player's status on the official NBA injury report for a scheduled game (the "
     "Slate carries only each game's counts by status); when a player has one, state it in your opening sentence. "
-    "get_injuries lists the day's official report by date or team, and get_on_off gives a team's on/off-floor "
+    "get_injuries lists the day's official report by date or team, or one player's statuses over a date range, "
+    "and get_on_off gives a team's on/off-floor "
     "splits for named players, each teammate compared with his full season with the team: state a stale or "
     "unavailable result, and each rate's minutes, next to the number. get_injury_scenarios shows each Questionable, Doubtful or Out player's teammate spots for the "
     "plays and sits branches: lead with the flagged spots grouped by game, give both shifts with their "
@@ -129,8 +132,13 @@ _INSTRUCTIONS = (
     "logs). Pass `season` only when the user names one. When the answer names its season (CourtAI's default "
     "while it is not the published season, or one chosen in its place), say so and give each input still read "
     "from an earlier season with its games, as the answer states them. "
-    "{age}{answer}The "
+    "{age}{answer}{brief}The "
     "statsplus://vocabulary resource has the glossary and filter table."
+)
+BRIEF_SENTENCE = (
+    "An agent making many calls (a slate scan, a one-game deep dive) can pass `brief: true` to any read tool "
+    "for the same numbers, rows and limits without the Reading lines, team context, links and full data-age "
+    "lines. "
 )
 DATA_AGE = (
     "Answers end with a 'Data as of' line. Close your answer with one italic line giving the age of only the "
@@ -143,13 +151,16 @@ ANSWER_SHAPE = (
     "player's Matchup, open "
     "with the score and its label, then one bullet per Base the market has (for points: Shot types, Shot "
     "zones and Play types, whose equal average is the points score); a market scored only by Traditional is "
-    "one line: score, opponent rank, % vs league. In each bullet name his two largest slices by share, each "
-    "with his share, the opponent's rank and % vs league; tag a slice as his signature, with its SD, only "
-    "when his usage is at least +1 SD above league. Add a Minutes line "
+    "one line: score, opponent rank, % vs league. In each bullet name the drivers the tool lists for that "
+    "Base (one or two slices, the largest contributions), each with his share, the opponent's rank, % vs "
+    "league and its contribution where the tool gives them, and when the tool says a driver is pulling "
+    "against the score, say so in its words; tag a driver as his signature, with its SD, only when his usage "
+    "is at least +1 SD above league. A Base the tool lists no driver for is one line: its score (for "
+    "Traditional, with the opponent's rank and % vs league). Add a Minutes line "
     "only when his season minutes average is already in the conversation and his last-10 average differs "
     "from it by more than 4. Always add a one-line Last 15: its score when given (Play types has no Last "
     "15), otherwise that it is unavailable. For a Slate, say which games or teams dominate and name 3-4 "
-    "players with the one slice behind each, without usage SD or usage-outlier language; take them from its "
+    "players with the one driving slice behind each, without usage SD or usage-outlier language; take them from its "
     "bottom 10 (least favourable) only when the user asks about unfavourable matchups, and from its top 10 "
     "otherwise; never re-list the "
     "Slate, and mention players left out for low-confidence scores only when asked or when a player the user named "
@@ -189,6 +200,7 @@ def instructions(sheet_filters: bool, hide_data_age: bool = False) -> str:
         ranks=RANKS_SHEET if sheet_filters else RANKS_NEAREST,
         age="" if hide_data_age else DATA_AGE,
         answer=ANSWER_SHAPE + " ",
+        brief=BRIEF_SENTENCE,
     )
 
 
@@ -217,6 +229,12 @@ MatchupDateArg = Annotated[
         "Unscheduled Matchup or ask the user which date they mean; never guess a future game's date."
     ),
 ]
+BRIEF = (
+    "True for the facts only (crf04/statsplus#501): no Reading line, team context, links or next-step offers, "
+    "and one data-age line; every number, row and limit stays."
+)
+Brief = Annotated[bool, Field(description=BRIEF)]
+BoardBrief = Annotated[bool, Field(description=BRIEF + " A cursor does not keep it: pass it on each page.")]
 READ_ONLY = ToolAnnotations(
     read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )
@@ -503,6 +521,7 @@ def build_server(
         work: Callable[[], Awaitable[ToolOutput]],
         cache_key: Callable[[], Awaitable[CacheKey]] | None = None,
         limited: Callable[[LimitDecision], ToolOutput] = limit_reached_output,
+        brief: bool = False,
     ) -> CallToolResult:
         """Tool dispatch: limits -> cache -> run -> log (crf04/statsplus-mcp#4). `cache_key` is set
         only for the two shared-cache tools (get_slate, get_matchup), and read after the limits, since
@@ -600,7 +619,7 @@ def build_server(
         else:
             now = datetime.fromtimestamp(clock(), tz=UTC)
             result = to_result(
-                output, structured=client_supports_apps(ctx), now=now, data_age=not hide_data_age
+                output, structured=client_supports_apps(ctx), now=now, data_age=not hide_data_age, brief=brief
             )
             response_size = len(output.text) + (len(json.dumps(output.data)) if output.data else 0)
         log(
@@ -623,6 +642,7 @@ def build_server(
             ),
         ] = None,
         season: EvidenceSeason = None,
+        brief: Brief = False,
     ) -> CallToolResult:
         call_api = api_per_call()
         read = defaults(cache.resolve_date(None), call_api)
@@ -656,6 +676,7 @@ def build_server(
             arguments={"date": date, "market": market, "season": season},
             cache_key=key,
             work=work,
+            brief=brief,
         )
 
     # Each tool a report card can name (crf04/statsplus#342) maps its validated arguments to its run() in
@@ -753,6 +774,7 @@ def build_server(
                 "`market`."
             ),
         ] = False,
+        brief: Brief = False,
     ) -> CallToolResult:
         call_api = api_per_call()
         read = defaults(cache.resolve_date(None), call_api)
@@ -816,6 +838,7 @@ def build_server(
             },
             cache_key=key,
             work=work,
+            brief=brief,
         )
 
     async def query_game_logs_output(**arguments: Any) -> ToolOutput:
@@ -868,6 +891,7 @@ def build_server(
                 "day's game (a game or Matchup the user named); default: the Slate `date`, else today."
             ),
         ] = None,
+        brief: Brief = False,
     ) -> CallToolResult:
         # Per-user (game_logs.run resolves the player itself); never put in the shared cache.
         async def work() -> ToolOutput:
@@ -913,6 +937,7 @@ def build_server(
                 "line_date": line_date,
             },
             work=work,
+            brief=brief,
         )
 
     # The SDK calls a tool with each argument under its alias, so `with` arrives as a keyword the
@@ -925,7 +950,7 @@ def build_server(
             kwargs["with_"] = kwargs.pop("with")
         return await query_game_logs_impl(*args, **kwargs)
 
-    async def get_targets(ctx: Context, date: DateArg = None) -> CallToolResult:
+    async def get_targets(ctx: Context, date: DateArg = None, brief: Brief = False) -> CallToolResult:
         # Per-user (the caller's own Targets); never put in the shared cache.
         call_api = api_per_call()
 
@@ -933,7 +958,7 @@ def build_server(
             # The Targets page's default: the newest offered season not after the Slate date's.
             return await targets.run(await call_api(), date, defaults(cache.resolve_date(None), call_api))
 
-        return await call(ctx, date, tool="get_targets", arguments={"date": date}, work=work)
+        return await call(ctx, date, tool="get_targets", arguments={"date": date}, work=work, brief=brief)
 
     async def backtest_draft_target(
         ctx: Context,
@@ -946,6 +971,7 @@ def build_server(
         columns: DraftColumns = None,
         graded_by: DraftGradedBy = None,
         season: DraftSeason = None,
+        brief: Brief = False,
     ) -> CallToolResult:
         # Per-user and uncached, like the Lab's previews; nothing is saved (`save_target` saves).
         call_api = api_per_call()
@@ -982,6 +1008,7 @@ def build_server(
                 "season": season,
             },
             work=work,
+            brief=brief,
         )
 
     async def save_target(
@@ -1116,7 +1143,7 @@ def build_server(
         return await save_filter_set_impl(*args, **kwargs)
 
     async def get_rotation_output(
-        *, player, team, last_n, season, game, date, without, game_logs
+        *, player, team, last_n, season, game, date, without, game_logs, with_=None
     ) -> ToolOutput:
         call_api = api_per_call()
         return await rotation.run(
@@ -1128,6 +1155,7 @@ def build_server(
             game=game,
             date=date,
             without=without,
+            with_=with_,
             game_logs=game_logs,
             # query_game_logs' default: the newest offered season not after today's.
             defaults=defaults(today().isoformat(), call_api),
@@ -1183,14 +1211,25 @@ def build_server(
                 "played; `last_n` is ignored and `game` cannot be combined with it."
             ),
         ] = None,
+        with_: Annotated[
+            str | list[str] | None,
+            Field(
+                alias="with",
+                description="With `player` or `team`: a player who played, or a list of them, e.g. ['Jalen Duren'], "
+                "alone or beside `without`. Splits the whole season into the asked games, where every `with` player "
+                "played (and every `without` player missed), and the other games; `last_n` is ignored and `game` "
+                "cannot be combined with it.",
+            ),
+        ] = None,
         game_logs: Annotated[
             bool,
             Field(
-                description="With `without`, for a script or card: also send each side's games (date, started, "
+                description="With `without` or `with`, for a script or card: also send each side's games (date, started, "
                 "minutes, box score) as the result's `_meta`. The answer's text is unchanged; leave it off to answer a "
                 "question."
             ),
         ] = False,
+        brief: Brief = False,
     ) -> CallToolResult:
         # Per-call: the backend computes the figures, nothing is cached here. Only the game view has a card.
         async def work() -> ToolOutput:
@@ -1202,6 +1241,7 @@ def build_server(
                 game=game,
                 date=date,
                 without=without,
+                with_=with_,
                 game_logs=game_logs,
             )
 
@@ -1217,10 +1257,21 @@ def build_server(
                 "game": game,
                 "date": date,
                 "without": without,
+                "with": with_,
                 "game_logs": game_logs,
             },
             work=work,
+            brief=brief,
         )
+
+    # The SDK calls a tool with each argument under its alias (see query_game_logs).
+    get_rotation_impl = get_rotation
+
+    @functools.wraps(get_rotation_impl)
+    async def get_rotation(*args: Any, **kwargs: Any) -> CallToolResult:
+        if "with" in kwargs:
+            kwargs["with_"] = kwargs.pop("with")
+        return await get_rotation_impl(*args, **kwargs)
 
     async def get_season_stats(
         ctx: Context,
@@ -1234,6 +1285,7 @@ def build_server(
         season: Annotated[
             str, Field(description="A past season as 'YYYY-YY', e.g. '2023-24'. Call once per season.")
         ],
+        brief: Brief = False,
     ) -> CallToolResult:
         # A season's rows are held per process (`season_rows`); the answer is built per call.
         async def work() -> ToolOutput:
@@ -1247,7 +1299,12 @@ def build_server(
             return await season_stats.run(resolved_api, player, season, season_rows)
 
         return await call(
-            ctx, None, tool="get_season_stats", arguments={"player": player, "season": season}, work=work
+            ctx,
+            None,
+            tool="get_season_stats",
+            arguments={"player": player, "season": season},
+            work=work,
+            brief=brief,
         )
 
     async def get_board(
@@ -1298,6 +1355,17 @@ def build_server(
                 )
             ),
         ] = False,
+        moves: Annotated[
+            bool,
+            Field(
+                description=(
+                    "True, with `market`, adds each sportsbook cell's opening and previous line today with their "
+                    "times, and the lines each sportsbook pulled today. Sportsbooks only: the DFS and "
+                    "prediction-market sources have no line history yet. A cursor keeps it."
+                )
+            ),
+        ] = False,
+        brief: BoardBrief = False,
     ) -> CallToolResult:
         # The /games/board payload is shared (`cache.board`), so a scan's pages read it once; the answer is built
         # per call, so each source's age is the call's own.
@@ -1315,6 +1383,7 @@ def build_server(
                 cursor=cursor,
                 now=datetime.fromtimestamp(clock(), tz=UTC),
                 no_vig=no_vig,
+                moves=moves,
             )
 
         return await call(
@@ -1330,8 +1399,10 @@ def build_server(
                 "only": only,
                 "cursor": cursor,
                 "no_vig": no_vig,
+                "moves": moves,
             },
             work=work,
+            brief=brief,
         )
 
     async def get_defense_ranks(
@@ -1357,6 +1428,7 @@ def build_server(
                 "CourtAI does not offer yet is an error, never another season's numbers."
             ),
         ] = None,
+        brief: Brief = False,
     ) -> CallToolResult:
         call_api = api_per_call()
 
@@ -1377,9 +1449,12 @@ def build_server(
             tool="get_defense_ranks",
             arguments={"base": base, "metric": metric, "season": season},
             work=work,
+            brief=brief,
         )
 
-    async def get_injuries_output(*, date, team) -> ToolOutput:
+    async def get_injuries_output(*, date, team, player=None, from_date=None, to_date=None) -> ToolOutput:
+        if player is not None or from_date is not None or to_date is not None:
+            return await injuries.history(await api(), player, from_date, to_date, date, team)
         return await injuries.run(await api(), date or eastern_today(clock), team)
 
     async def get_injuries(
@@ -1389,12 +1464,37 @@ def build_server(
             str | None,
             Field(description="Only this team's entries, e.g. 'DET' or 'Pistons'. Omit for every team."),
         ] = None,
+        player: Annotated[
+            str | None,
+            Field(
+                description="One player's statuses on the stored reports over `from_date` to `to_date` (why he "
+                "missed a past game), by full name, e.g. 'Isaiah Jackson', or 'Name (TEAM)' to pick between "
+                "namesakes. Pass with `from_date`, not with `date` or `team`."
+            ),
+        ] = None,
+        from_date: Annotated[
+            str | None,
+            Field(description="With `player`: the first game date, YYYY-MM-DD (US Eastern)."),
+        ] = None,
+        to_date: Annotated[
+            str | None,
+            Field(
+                description="With `player`: the last game date, YYYY-MM-DD (US Eastern), in `from_date`'s "
+                "season. Omit for today."
+            ),
+        ] = None,
+        brief: Brief = False,
     ) -> CallToolResult:
         # Not cached: the stored report is refreshed every 30 minutes on game days.
         async def work() -> ToolOutput:
-            return await get_injuries_output(date=date, team=team)
+            return await get_injuries_output(
+                date=date, team=team, player=player, from_date=from_date, to_date=to_date
+            )
 
-        return await call(ctx, date, tool="get_injuries", arguments={"date": date, "team": team}, work=work)
+        arguments = {"date": date, "team": team}
+        if player is not None or from_date is not None or to_date is not None:
+            arguments |= {"player": player, "from_date": from_date, "to_date": to_date}
+        return await call(ctx, date, tool="get_injuries", arguments=arguments, work=work, brief=brief)
 
     async def get_injury_scenarios(
         ctx: Context,
@@ -1416,6 +1516,7 @@ def build_server(
                 "'Alex Caruso', or 'Name (TEAM)' to pick between namesakes."
             ),
         ] = None,
+        brief: Brief = False,
     ) -> CallToolResult:
         # Not cached: the backend rebuilds it from the stored report, which is refreshed every 30 minutes.
         async def work() -> ToolOutput:
@@ -1429,6 +1530,7 @@ def build_server(
             tool="get_injury_scenarios",
             arguments={"date": date, "game": game, "player": player, "teammate": teammate},
             work=work,
+            brief=brief,
         )
 
     async def get_on_off_output(*, team, on, off, season) -> ToolOutput:
@@ -1455,6 +1557,7 @@ def build_server(
         season: Annotated[
             str | None, Field(description="Season as 'YYYY-YY', e.g. '2025-26'. Omit for the default season.")
         ] = None,
+        brief: Brief = False,
     ) -> CallToolResult:
         # Not cached here: the backend caches each split for 24 hours.
         async def work() -> ToolOutput:
@@ -1466,6 +1569,7 @@ def build_server(
             tool="get_on_off",
             arguments={"team": team, "on": on, "off": off, "season": season},
             work=work,
+            brief=brief,
         )
 
     # publish_report's rerun of a report card call (crf04/statsplus#342): each tool's arguments are validated
@@ -1492,6 +1596,7 @@ def build_server(
             ) from error
         if "with" in kwargs:  # the alias, renamed as the tool's own wrapper does
             kwargs["with_"] = kwargs.pop("with")
+        kwargs.pop("brief", None)  # text only; a card draws the structured content, which it never changes
         if not valid_date(kwargs.get("date")):  # as `call` checks before running a tool
             raise reports.InvalidArguments(f"date must be YYYY-MM-DD, got {kwargs['date']!r}.")
         return lambda: output(**kwargs)

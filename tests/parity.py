@@ -57,13 +57,23 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     ),
     "player_games": (r"(?<![\d.]){v} player-games\b",),
     "closing_games": (r"(?<![\d.]){v} of the \d+ games had a closing line\b",),
+    "games_with_report": (r"(?<![\d.]){v} of \d+ [A-Z]{{3}} games in the range had a stored report\b",),
     "excluded_games": (r"\({v} other [A-Z]{{3}} games? of his\b",),
     "games_without": (r"(?<![\d.]){v} games? without\b",),
     "games_with": (r"(?<![\d.]){v} games? with\b",),
     "starts_without": (r"\bstarted {v} of\b",),
     "starts_with": (r"\bvs {v} of \d+ games? with\b",),
+    "games_asked": (r"(?<![\d.]){v} asked games?\b",),
+    "games_other": (r"(?<![\d.]){v} other games?\b",),
+    "games_mixed": (r"(?<![\d.]){v} mixed games?\b",),
+    "starts_asked": (r"\bstarted {v} of\b",),
+    "starts_other": (r"\bvs {v} of \d+ other games?\b",),
     "missing_games": (r"(?<![\d.]){v} games? without him (?:have|has) no stored rotation\b",),
     "over": (r"\bOver \+?{v}(?!\d|\.\d)",),
+    # get_board's pulled lines, "9.5 -120/+100"
+    "over_price": (r"(?<![\d.])\+?{v}/",),
+    "under_price": (r"/\+?{v}(?![\d.])",),
+    "pulled_left_out": (r"(?<![\d.]){v} more pulled lines\b",),
     "under": (r"\bUnder \+?{v}(?!\d|\.\d)",),
     "posted_by": (r"\bposted by {v} of \d+ sources?\b",),
     "source_count": (r"\bposted by \d+ of {v} sources?\b",),
@@ -228,7 +238,9 @@ def _entries_missing(data: Any, lines: list[str], path: str, lo: int, hi: int) -
 # (`data_as_of`, checked): its oldest date and its fresh/stale verdict, never a fact of its own.
 # get_board's `no_vig` (crf04/statsplus#490) is in structuredContent on every call and in the text only when the
 # caller asks with `no_vig`, so the answer without it stays as it was; tests/test_board.py pins its text.
-EXEMPT = {"provenance", "matchup_generation", "data_age", "no_vig"}
+# Its `moves` (crf04/statsplus#491) is positional cells in the same shape, each beside its row's cell in the text;
+# tests/test_board_moves.py pins both.
+EXEMPT = {"provenance", "matchup_generation", "data_age", "no_vig", "moves"}
 EXEMPT_PER_GAME = {"matchup_provenance"}
 
 

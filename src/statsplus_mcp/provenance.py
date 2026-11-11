@@ -279,6 +279,16 @@ def footer_lines(
     return _footer(block, now, season_context)[0]
 
 
+def brief_footer_lines(
+    block: dict[str, Any] | None, now: datetime, season_context: dict[str, str] | None = None
+) -> list[str]:
+    """The footer in one line for a `brief` answer (crf04/statsplus#501): the oldest date `data_age` names, each
+    stream read from a season that is not the answer's, and every stale or unavailable group or source the
+    footer names, or that none is. No line when there is no footer."""
+
+    return _footer(block, now, season_context)[2]
+
+
 def data_age(
     block: dict[str, Any] | None, now: datetime, season_context: dict[str, str] | None = None
 ) -> dict[str, Any] | None:
@@ -293,9 +303,9 @@ def data_age(
 
 def _footer(
     block: dict[str, Any] | None, now: datetime, season_context: dict[str, str] | None
-) -> tuple[list[str], dict[str, Any] | None]:
+) -> tuple[list[str], dict[str, Any] | None, list[str]]:
     if not block:
-        return [], None
+        return [], None, []
     # The answer's own season. With none selected, the calendar season keeps an omitted-season answer
     # byte for byte as before (crf04/statsplus#330 AC1).
     answer_season = (
@@ -314,13 +324,15 @@ def _footer(
             age = g["age"] if g["age"] == NO_AGE else f"{g['age']} old"
             stale.setdefault(age, []).append(g["name"])
     outside: list[str] = []
+    unjudged: list[str] = []
     stale_sources: list[str] = []
     for key, source in (block.get("sources") or {}).items():
         name = SOURCE_NAMES.get(key, str(key).replace("_", " "))
         source = source if isinstance(source, dict) else {}
         status = source.get("status")
         if status is None and _retrieved_at(source):
-            outside.append(f"{name} {_retrieved(source, now)} ({NO_VERDICT})")
+            unjudged.append(f"{name} {_retrieved(source, now)} ({NO_VERDICT})")
+            outside.append(unjudged[-1])
         elif status in UNAVAILABLE_SOURCE or status is None:
             unavailable.append(name)
         elif status == "stale":
@@ -349,8 +361,9 @@ def _footer(
     if unavailable:
         lines.append(f"Unavailable: {', '.join(unavailable)}.")
     if not lines:
-        return [], None
-    if season_context and (words := chosen_words(season_context)) is not None:
+        return [], None, []
+    words = chosen_words(season_context) if season_context else None
+    if words is not None:
         lines.insert(0, words)
     dates = [date for date, _ in as_of if _iso_date(date)]
     if not dates:
@@ -361,7 +374,22 @@ def _footer(
         ]
         dates = [at.astimezone(EASTERN).date().isoformat() for at in retrieved]
     state = "stale" if stale or stale_sources or unavailable else "fresh"
-    return lines, {"as_of": min(dates) if dates else None, "state": state}
+    oldest = min(dates) if dates else None
+    other_seasons: dict[str, list[str]] = {}
+    for (_, season), names in sorted(as_of.items(), key=lambda item: item[0][0], reverse=True):
+        if season:
+            other_seasons.setdefault(season, []).extend(names)
+    notes = [f"the {season} season's {_join(names)}" for season, names in other_seasons.items()]
+    if stale or stale_sources:
+        notes.append(f"stale: {', '.join(named)}")
+    if unavailable:
+        notes.append(f"unavailable: {', '.join(unavailable)}")
+    notes += unjudged
+    if state == "fresh" and not unjudged:
+        notes.append("nothing stale or unavailable")
+    brief = f"Data as of {oldest} at the oldest; " if oldest else "Data age: "
+    brief = (f"{words} " if words else "") + brief + "; ".join(notes) + "."
+    return lines, {"as_of": oldest, "state": state}, [brief]
 
 
 def _iso_date(value: Any) -> bool:

@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from statsplus_mcp.tools.line_prices import book_entries
 from statsplus_mcp.vocabulary import (
     BASE_LABELS,
     BASES,
@@ -130,6 +131,31 @@ def score_cell(cell: dict[str, Any] | None) -> dict[str, Any] | None:
         return None
     value = float(cell["value"])
     return {"value": value, "label": score_label(value), "thin": bool(cell.get("thin"))}
+
+
+NO_LINE = "no line in CourtAI's books"
+ROTATION_NO_LINE = f"{NO_LINE}, listed for recent minutes"
+ROTATION_BOOKS_ONLY = (
+    "no provider line in CourtAI's books (sportsbook quotes only), listed for recent minutes"
+)
+
+
+def rotation_words(player: dict[str, Any]) -> str | None:
+    """What a Rotation Player row (crf04/statsplus#459) says once wherever it is listed: no provider posts him,
+    and he is listed for his recent minutes. His sportsbook quotes, which the player view prints, are named so
+    the two never contradict. None for every other row."""
+
+    if player.get("player_source") != "rotation":
+        return None
+    books = player.get("book_lines")
+    quoted = isinstance(books, dict) and any(book_entries(books, market) for market in books)
+    return ROTATION_BOOKS_ONLY if quoted else ROTATION_NO_LINE
+
+
+def pool_first(players: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Player Pool rows, then Rotation Players, each in payload order."""
+
+    return sorted(players, key=lambda p: p.get("player_source") == "rotation")
 
 
 # The backend's `fallback` on a Slate read without a date: today had no games, so this is another day's.

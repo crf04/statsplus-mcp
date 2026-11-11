@@ -31,10 +31,7 @@ HEAD = (
     "view has no Matchup Scores, softest or toughest slices or Defense Sheet: call get_matchup without "
     "`all_players_diets` for those."
 )
-POOL = (
-    " Players are the game's Player Pool, the players with a posted line, so a rotation player with no posted "
-    "line is not listed."
-)
+POOL = " Players are the game's Player Pool, the players with a line in CourtAI's books."
 CADE = [
     "  - Cade Cunningham, Questionable (Left ankle soreness): last-10 minutes average 35.3.",
     "    Shot types: Pull-ups 47% (league 40%, above); Less Than 10 ft 35% (league 30%, above); Catch & shoot 18% (league 16%, above).",
