@@ -13,7 +13,7 @@ import pytest
 from card_js import needs_node
 from fixture_api import POSTED_LINE_SPLIT, game_logs_with_closing, load
 from parity import missing_from_text
-from test_board import DATE, LEGEND, board_api, lines_of
+from test_board import BODIES, DATE, LEGEND, board_api, lines_of
 from test_board import NOW as BOARD_NOW
 from test_game_log_posted_line import click, groups, sources
 from test_line_prices import GAME, PLAYER, matchup_via, stated, text_of
@@ -81,14 +81,17 @@ async def test_a_stale_book_prints_its_prices_marked_stale_with_its_age_and_the_
     assert missing_from_text(stated(result.structured_content), text_of(result)) == []
 
 
-async def test_a_stale_book_is_never_tagged_best_even_when_the_payload_flags_it(call):
+@pytest.mark.parametrize("flags", [{"best_over": True}, {"best_under": True}])
+async def test_a_stale_book_is_never_tagged_best_even_when_the_payload_flags_it(call, flags):
     def flagged(matchup):
         fanduel = next(b for b in pts_books(matchup) if b["book"] == "fanduel")
         stale(fanduel, MATCHUP_STALE_AT)
-        fanduel.update(best_over=True)
+        fanduel.update(flags)
 
-    text = text_of(await call("get_matchup", {**GAME, **PLAYER, "market": "PTS"}, via=matchup_via(flagged)))
-    assert "  FanDuel 27.5: Over -110, Under -110 (stale, read 19 h ago)." in text.splitlines()
+    result = await call("get_matchup", {**GAME, **PLAYER, "market": "PTS"}, via=matchup_via(flagged))
+    assert "  FanDuel 27.5: Over -110, Under -110 (stale, read 19 h ago)." in text_of(result).splitlines()
+    fanduel = next(b for b in result.structured_content["posted_lines"][0]["books"] if b["book"] == "FanDuel")
+    assert (fanduel["best_over"], fanduel["best_under"]) == (False, False)
 
 
 async def test_every_book_stale_prints_no_best_tag_and_one_clause_says_why(call):
@@ -169,6 +172,25 @@ async def test_the_game_log_card_never_gilds_a_stale_books_price(call):
     assert 'FanDuel</span> <span class="px">o<span>-112</span> u<span>-108</span> stale</span>' in html
 
 
+@needs_node
+async def test_a_stale_book_tied_with_the_best_fresh_price_is_not_gilded(call):
+    posted = deepcopy(POSTED_LINE_SPLIT)
+    fanduel = posted["book_lines"]["PTS"]["books"][1]
+    stale(fanduel, MATCHUP_STALE_AT)
+    # Ties DraftKings' and Novig's fresh -115 Over and Kalshi's fresh +108 Under.
+    fanduel.update(over=-115, under=108)
+    structured = (
+        await call("query_game_logs", PLAYER, via=game_logs_with_closing(posted_line=posted))
+    ).structured_content
+    opened = sources(click(structured, {"group": "29.5"}))[0]
+    assert opened[3:] == [
+        ("Kalshi", "-127", "<+108>"),
+        ("Novig", "<-115>", "-105"),
+        ("DraftKings", "<-115>", "-105"),
+        ("FanDuel", "-115", "+108"),
+    ]
+
+
 # --- get_board -------------------------------------------------------------------------------------
 
 
@@ -190,10 +212,11 @@ STALE_LEGEND = (
     "(stale, read N ago) after a cell = the backend marks that sportsbook quote stale, last read that long ago; "
     "Sources gives each source's newest read."
 )
-LABEL_LEGEND = (
-    "(alternate) = a line with no price from a source that priced a different line for the player; "
-    "(unpriced) = any other line with no price; neither counts toward ≠."
+ALTERNATE_LEGEND = (
+    "(alternate) = a line with no price from a source that priced a different line for the player; it does not "
+    "count toward ≠."
 )
+UNPRICED_LEGEND = "(unpriced) = a line with no price that is not that source's line for the player; it does not count toward ≠."
 
 
 async def test_a_stale_board_cell_prints_its_prices_marked_stale_with_its_age(call):
@@ -226,8 +249,26 @@ async def test_an_alternate_cell_shows_its_label_and_never_sets_the_disagreement
         row(result, "Luka Dončić")
         == "| Luka Dončić | LAL | 32.5 | — | 33.5 (alternate) | — | 32.5 -114/-112 | — |"
     )
-    assert lines_of(result)[2:4] == [LEGEND, LABEL_LEGEND]
+    assert lines_of(result)[2:5] == [LEGEND, ALTERNATE_LEGEND, ""]
     assert result.structured_content["disagreements"] == 2
+
+
+async def test_the_legend_names_only_the_labels_shown(call):
+    def both(body):
+        doncic = player(body, "Luka Dončić")
+        del doncic["line_prices"]["dabble"]
+        doncic["line_labels"] = {"dabble": "alternate"}
+        tatum = player(body, "Jayson Tatum")
+        del tatum["line_prices"]["dabble"]
+        tatum["line_labels"] = {"dabble": "unpriced"}
+
+    result = await call(
+        "get_board", {"date": DATE, "market": "PTS"}, via=board_with(both), clock=BOARD_NOW.timestamp
+    )
+    assert lines_of(result)[2:5] == [LEGEND, ALTERNATE_LEGEND, UNPRICED_LEGEND]
+    assert row(result, "Jayson Tatum").startswith(
+        "| Jayson Tatum (Questionable) | BOS | 25.5 | 25.5 -120/-103 | 25.5 (unpriced) |"
+    )
 
 
 async def test_only_disagreements_leaves_out_a_row_whose_only_other_line_is_unpriced(call):
@@ -242,7 +283,39 @@ async def test_only_disagreements_leaves_out_a_row_whose_only_other_line_is_unpr
         via=board_with(novig_unpriced),
         clock=BOARD_NOW.timestamp,
     )
-    assert not any("Dončić" in line for line in lines_of(result))
+    assert not result.is_error
+    lines = lines_of(result)
+    assert lines[1] == (
+        "Filters: only players whose sources post different lines, not comparing lines labelled alternate or "
+        "unpriced (4 players whose sources post the same line left out)."
+    )
+    assert [line.split(" | ")[0] for line in lines if line.startswith("| ≠ ")] == [
+        "| ≠ Egor Dëmin",
+        "| ≠ Robert Williams III (Out)",
+    ]
+    assert not any("Dončić" in line for line in lines)
+    data = result.structured_content
+    assert (data["players"], data["left_out"], data["disagreements"]) == (2, 4, 2)
+
+
+async def test_with_no_disagreement_left_the_answer_says_labelled_lines_were_not_compared(call):
+    def only_lal(body):
+        body["games"] = [g for g in body["games"] if g["label"] == "GSW @ LAL"]
+        doncic = player(body, "Luka Dončić")
+        del doncic["line_prices"]["dabble"]
+        doncic["line_labels"] = {"dabble": "unpriced"}
+
+    result = await call(
+        "get_board",
+        {"date": DATE, "market": "PTS", "only": "disagreements"},
+        via=board_with(only_lal),
+        clock=BOARD_NOW.timestamp,
+    )
+    assert (
+        "No player's sources post different PTS lines for these games and filters; each player with a PTS line "
+        "(2 in all) has the same line from every source posting it, not comparing lines labelled alternate or "
+        "unpriced."
+    ) in lines_of(result)
 
 
 async def test_a_line_only_cell_prints_and_disagrees_exactly_as_before(call):
@@ -275,3 +348,27 @@ async def test_the_sources_line_states_a_stale_served_book_and_a_closing_book(ca
     sources_line = lines_of(result)[1]
     assert "DraftKings closing lines, 2 min old" in sources_line
     assert sources_line.endswith("FanDuel stale-served, 1145 min old.")
+
+
+async def test_one_games_empty_disagreement_market_says_labelled_lines_were_not_compared(call):
+    bodies = {market: load(name) for market, name in BODIES.items()}
+    doncic = player(bodies["PTS"], "Luka Dončić")
+    del doncic["line_prices"]["dabble"]
+    doncic["line_labels"] = {"dabble": "unpriced"}
+
+    result = await call(
+        "get_board",
+        {"date": DATE, "game": "GSW @ LAL", "only": "disagreements"},
+        via=board_api(bodies),
+        clock=BOARD_NOW.timestamp,
+    )
+    lines = lines_of(result)
+    assert (
+        "PTS: No player's sources post different lines, not comparing lines labelled alternate or unpriced."
+        in lines
+    )
+    assert lines[1].startswith(
+        "Filters: only players whose sources post different lines, not comparing lines labelled alternate or "
+        "unpriced ("
+    )
+    assert result.structured_content["markets_without_rows"][0] == {"market": "PTS"}

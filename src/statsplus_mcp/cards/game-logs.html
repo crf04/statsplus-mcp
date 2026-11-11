@@ -377,9 +377,9 @@
     let row = "";
     if (open) {
       const bo = bestPrice(open.sources, "over"), bu = bestPrice(open.sources, "under");
-      const side = (p, best) => `<span${p != null && p === best ? ' class="top"' : ""}>${odds(p)}</span>`;
+      const side = (s, p, best) => `<span${!s.stale && p != null && p === best ? ' class="top"' : ""}>${odds(p)}</span>`;
       const srcs = open.sources.map((s) => `<button type="button" class="src${s.i === view.selected ? " on" : ""}" data-source="${s.i}" aria-pressed="${s.i === view.selected}"><span class="src-name">${esc(s.key)}</span> `
-        + (s.over == null && s.under == null ? `<span class="px">no price${s.stale ? " stale" : ""}</span>` : `<span class="px">o${side(s.over, bo)} u${side(s.under, bu)}${s.stale ? " stale" : ""}</span>`)
+        + (s.over == null && s.under == null ? `<span class="px">no price${s.stale ? " stale" : ""}</span>` : `<span class="px">o${side(s, s.over, bo)} u${side(s, s.under, bu)}${s.stale ? " stale" : ""}</span>`)
         + "</button>").join("");
       row = `<div class="ticker" role="group" aria-label="Sources posting ${open.line}">${srcs}</div><div class="hint">Best price per side in gold. Tap a source to count its line. American odds as posted.</div>`;
     }
