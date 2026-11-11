@@ -25,7 +25,7 @@ from statsplus_mcp.resolve import (
     split_team_suffix,
     team_list,
 )
-from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, limit_lines, read_from
+from statsplus_mcp.results import MAX_RESULT_CHARS, Aside, ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.game_logs import _suggestions
 from statsplus_mcp.tools.line_prices import (
     book_entries,
@@ -1803,7 +1803,7 @@ def _add_game_context(output: ToolOutput, matchup: dict[str, Any]) -> None:
     if (line := game_line_of(matchup)) is not None:
         output.data["game_line"] = line
         lines.append(game_line_text(line))
-    output.lines[1:1] = lines
+    output.lines[1:1] = [Aside(line) for line in lines]
 
 
 def _slice_text(s: dict[str, Any]) -> str:

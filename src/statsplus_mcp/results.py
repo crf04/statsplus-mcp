@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from mcp_types import CallToolResult, TextContent
 
-from statsplus_mcp.provenance import block_of, footer_lines, raw_block
+from statsplus_mcp.provenance import block_of, brief_footer_lines, footer_lines, raw_block
 from statsplus_mcp.provenance import data_age as data_age_of
 from statsplus_mcp.season_choice import context_of, for_selection
 
@@ -25,6 +25,11 @@ CARD_LINE = (
     "The user sees this answer's card with the full breakdown, so this overrides the Reading line: answer in "
     "1-3 sentences with the takeaway and one next step; no tables, bullets or lists of the card's numbers."
 )
+
+
+class Aside(str):
+    """A line that frames the answer rather than states it (a team's context before the game, a link):
+    `brief` leaves it out of the text (crf04/statsplus#501)."""
 
 
 @dataclass
@@ -68,21 +73,28 @@ class ToolOutput:
 
 
 def to_result(
-    output: ToolOutput, *, structured: bool, now: datetime, data_age: bool = True
+    output: ToolOutput, *, structured: bool, now: datetime, data_age: bool = True, brief: bool = False
 ) -> CallToolResult:
     """The one place every tool's result is built: the text, then the as-of footer rendered from
     the output's own (possibly cached) provenance. `structuredContent` carries the backend's block
     unchanged (`provenance`), the footer's lines (`data_as_of`) and the cards' one-line summary of
     them (`data_age`: oldest date and fresh/stale, crf04/statsplus#155) for the cards. `data_age=False`
-    (STATSPLUS_HIDE_DATA_AGE) drops the footer from both, so neither the text nor a card states it."""
+    (STATSPLUS_HIDE_DATA_AGE) drops the footer from both, so neither the text nor a card states it.
+    `brief` (crf04/statsplus#501) changes the text of an answer only: no Reading or card line, no `Aside`
+    line, and the footer in one line; a needs_choice is left as it is."""
 
     if output.error:
         return error_result(output.text)
     footer = footer_lines(output.as_of, now, output.season_context) if data_age else []
-    opening = [output.reading] if output.reading else []
-    if opening and output.card and structured:
-        opening.append(CARD_LINE)
-    text = "\n".join([*opening, *output.lines, *footer])
+    if brief and "needs_choice" not in output.data:
+        lines = [line for line in output.lines if not isinstance(line, Aside)]
+        told = brief_footer_lines(output.as_of, now, output.season_context) if data_age else []
+        text = "\n".join([*lines, *told])
+    else:
+        opening = [output.reading] if output.reading else []
+        if opening and output.card and structured:
+            opening.append(CARD_LINE)
+        text = "\n".join([*opening, *output.lines, *footer])
     data = output.data
     if output.provenance is not None:
         data = {**data, "provenance": output.provenance}

@@ -29,7 +29,7 @@ from statsplus_mcp.resolve import (
     resolve_player,
     split_team_suffix,
 )
-from statsplus_mcp.results import ToolOutput, limit_lines, read_from
+from statsplus_mcp.results import Aside, ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.line_prices import (
     BOOK_NAMES,
     NO_PRICES,
@@ -1627,11 +1627,13 @@ def _lines(d: dict[str, Any]) -> list[str]:
         lines.append(game)
     if "url" in d:
         lines.append(
-            " ".join(
-                [
-                    f"Log Workspace link (share it to open these game logs in the CourtAI web app): {d['url']}",
-                    *d["url_limits"],
-                ]
+            Aside(
+                " ".join(
+                    [
+                        f"Log Workspace link (share it to open these game logs in the CourtAI web app): {d['url']}",
+                        *d["url_limits"],
+                    ]
+                )
             )
         )
     return lines + limit_lines(d["limits"])
