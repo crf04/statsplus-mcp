@@ -185,8 +185,9 @@ async def test_no_game_is_one_clause(call):
         "inactive": [],
     }
 
-    result = await call("get_rotation", {"team": "DET"}, via=serving(team_view(lineup)))
+    result = await call("get_rotation", {"team": "DET"}, via=serving(team_view(lineup)), apps=True)
 
+    assert result.structured_content["lineup"] is None
     lines = strip_opening(text_of(result)).splitlines()
     assert lines[1:3] == [
         "No DET game today or scheduled after it, so NBA.com's daily lineups feed has no lineup for DET.",
@@ -326,6 +327,11 @@ async def test_a_player_view_ignores_a_lineup_key(call):
 
     with_key = await call("get_rotation", {"player": "Ausar Thompson"}, via=serving(body), apps=True)
 
+    assert not plain.is_error and not with_key.is_error
+    assert (
+        strip_opening(text_of(plain)).splitlines()[0]
+        == "Ausar Thompson (DET), 2025-26 regular season rotation."
+    )
     assert text_of(with_key) == text_of(plain)
     assert with_key.structured_content == plain.structured_content
 
@@ -338,3 +344,30 @@ async def test_a_team_and_date_without_a_game_is_still_refused_before_the_backen
         "`date` goes with `game` (one game's rotation); it is not used with `player` or `team`."
     )
     assert transport.rotation_params() == []
+
+
+async def test_both_times_null_still_names_the_feed_and_says_no_time(call):
+    lineup = posted(*["Expected"] * 5)
+    lineup["feed_timestamp"] = None
+    lineup["collected_at"] = None
+
+    result = await call("get_rotation", {"team": "DET"}, via=serving(team_view(lineup)), apps=True)
+
+    assert strip_opening(text_of(result)).splitlines()[1] == (
+        "Lineup for DET @ CHA, 2026-11-11 (DET's game today or next), from NBA.com's daily lineups feed "
+        "(no time given)."
+    )
+    assert result.structured_content["lineup"]["as_of"] is None
+
+
+async def test_a_lineup_not_posted_still_names_the_players_the_feed_lists_inactive(call):
+    lineup = posted(*["Expected"] * 5)
+    lineup.update(status="not_posted", starters=[], feed_timestamp=None)
+
+    result = await call("get_rotation", {"team": "DET"}, via=serving(team_view(lineup)), apps=True)
+
+    assert strip_opening(text_of(result)).splitlines()[1] == (
+        "Lineup for DET @ CHA, 2026-11-11 (DET's game today or next): not posted yet on NBA.com's daily "
+        "lineups feed as of 2026-11-11 6:30 PM ET, which lists inactive: Jaden Ivey, Isaiah Stewart."
+    )
+    assert missing_from_text(result.structured_content, text_of(result)) == []

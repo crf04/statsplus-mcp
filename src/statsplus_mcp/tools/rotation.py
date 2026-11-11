@@ -339,7 +339,9 @@ def _add_lineup(output: ToolOutput, team: str, lineup: dict[str, Any]) -> None:
     }
     if status != "posted":
         when = f" as of {as_of}" if as_of else ""
-        output.lines[1:1] = [f"{game}: not posted yet on NBA.com's daily lineups feed{when}."]
+        listed = output.data["lineup"]["inactive"]
+        inactive = f", which lists inactive: {', '.join(listed)}" if listed else ""
+        output.lines[1:1] = [f"{game}: not posted yet on NBA.com's daily lineups feed{when}{inactive}."]
         return
     inactive_ids = {p["player_id"] for p in lineup["inactive"]}
     words = {s["lineup_status"] for s in starters}
