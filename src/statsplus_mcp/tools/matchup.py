@@ -5,14 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Iterable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from difflib import get_close_matches
 from typing import Any, Literal
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.ops.cache import SharedCache
-from statsplus_mcp.provenance import raw_block
+from statsplus_mcp.provenance import EASTERN, raw_block
 from statsplus_mcp.resolve import (
     Candidate,
     PlayerMatch,
@@ -57,6 +57,8 @@ from statsplus_mcp.tools.matchup_reading import (
     opponent_of,
     opponent_slices,
     own_event_weighting,
+    pool_first,
+    rotation_words,
     season_score,
     soft_and_tough,
     trailing_of,
@@ -658,6 +660,8 @@ def _player_output(
     }
     if closest_to:
         player["closest_match_to"] = closest_to
+    if words := rotation_words(row):
+        player["rotation"] = words
     if injury:
         player["injury"] = injury[0]
     data = {
@@ -742,6 +746,8 @@ def _posted_lines(
                 m["no_line"] = True
     if posted:
         return {"posted_lines": posted}
+    if rotation_words(row):
+        return {"posted_lines": []}  # his row's own line says he has none
     if mode in ("historical", "unscheduled"):
         why = (
             "a Historical Matchup has no posted lines"
@@ -993,6 +999,8 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
     ]
     if d.get("suggestions"):
         lines.append(f"Close names in the CourtAI player list: {', '.join(d['suggestions'])}.")
+    if p.get("rotation"):
+        lines.append(f"{p['name']}: {p['rotation']}.")
     if p.get("injury"):
         stale = "; the report is stale" if d.get("injury_report_stale") else ""
         lines.append(
@@ -1123,9 +1131,12 @@ def _for_game(
         opponent = opponent_of(matchup, tricode) or {}
         scores = []
         excluded_thin = 0
+        no_line = {}
         for player in matchup.get("players") or []:
             if player.get("tricode") != tricode:
                 continue
+            if words := rotation_words(player):
+                no_line[player["name"]] = words
             for market, windows in (player.get("scores") or {}).items():
                 if market in COMBO_MARKETS:
                     continue
@@ -1137,13 +1148,18 @@ def _for_game(
                     continue
                 scores.append({"player": player["name"], "market": market, "season": cell})
         scores.sort(key=lambda s: (-s["season"]["value"], s["player"], s["market"]))
+        top = scores[:TOP_SCORES_PER_TEAM]
+        for s in top:
+            # Said once, at his first score.
+            if s["player"] in no_line:
+                s["rotation"] = no_line.pop(s["player"])
         softest, toughest = soft_and_tough(opponent, sheet_filters=sheet_filters)
         sheet = full_sheet(opponent, sheet_filters=sheet_filters)
         teams.append(
             {
                 "team": tricode,
                 "opponent": opponent.get("tricode"),
-                "top_scores": scores[:TOP_SCORES_PER_TEAM],
+                "top_scores": top,
                 "excluded_thin": excluded_thin,
                 "opponent_softest": softest,
                 "opponent_toughest": toughest,
@@ -1182,6 +1198,9 @@ READING_ALL_PLAYERS = (
     "reference. End by offering one next step."
 )
 GRID_OUT = "Listed Out on the official NBA injury report, so the Matchup has no row for them"
+ROTATION_LEFT_OUT_FIRST = (
+    " Players with no line in CourtAI's books are left out before any player with a line."
+)
 
 
 def _json_size(value: Any) -> int:
@@ -1211,11 +1230,12 @@ def _grid_cell(market: str, scores: dict[str, Any]) -> dict[str, Any]:
 def _grid_rows(
     matchup: dict[str, Any], tricodes: list[str], report: InjuryReport | None, market: str | None
 ) -> list[tuple[str, dict[str, Any]]]:
-    """Each team's players in payload order, teams in the view's order, with every scored market (or `market`)."""
+    """Each team's players, Player Pool first, in payload order, teams in the view's order, with every scored
+    market (or `market`)."""
 
     rows = []
     for tricode in tricodes:
-        for player in matchup.get("players") or []:
+        for player in pool_first(matchup.get("players") or []):
             if player.get("tricode") != tricode:
                 continue
             scored = {m: s for m, s in (player.get("scores") or {}).items() if not _unscored(s)}
@@ -1224,6 +1244,8 @@ def _grid_rows(
             badge = _badge(report, player)
             if badge:
                 row["injury"] = badge[0]
+            if words := rotation_words(player):
+                row["rotation"] = words
             row["scores"] = [_grid_cell(m, scored[m]) for m in markets]
             rows.append((tricode, row))
     return rows
@@ -1236,9 +1258,10 @@ def _grid(
     market: str | None,
     rows: list[tuple[str, dict[str, Any]]],
 ) -> dict[str, Any]:
-    """Whole players in team order while the measured answer, with every player left out named, fits under
-    `GRID_BUDGET`. Only when no shown player leaves room to name them all is each name past the room counted
-    per team instead. Never part of a player, and never left out silently."""
+    """Whole players while the measured answer, with every player left out named, fits under `GRID_BUDGET`:
+    every Player Pool row in team order, then every Rotation Player in team order, so a Rotation Player is left
+    out before any player with a line. Only when no shown player leaves room to name them all is each name past
+    the room counted per team instead. Never part of a player, and never left out silently."""
 
     teams = []
     for t in data["teams"]:
@@ -1249,6 +1272,7 @@ def _grid(
         teams.append(entry)
     # The answer as to_result counts it: the text, the structured data and the provenance block it carries.
     fixed = _json_size(raw_block(matchup))
+    order = sorted(range(len(rows)), key=lambda i: "rotation" in rows[i][1])
 
     def build(shown: int, named: int | None = None) -> dict[str, Any]:
         """`shown` players whole, then the rest left out: the first `named` of them named (all when None)."""
@@ -1257,10 +1281,15 @@ def _grid(
         if report is not None:
             grid["injury_badges"] = not report.historical
         by_team = {t["team"]: {**t, "players": []} for t in teams}
-        for tricode, row in rows[:shown]:
-            by_team[tricode]["players"].append(row)
+        kept = set(order[:shown])
+        for i, (tricode, row) in enumerate(rows):
+            if i in kept:
+                by_team[tricode]["players"].append(row)
         grid["teams"] = list(by_team.values())
-        grid.update(_omission(rows[shown:], named))
+        left = [rows[i] for i in order[shown:]]
+        grid.update(_omission(left, named))
+        if any("rotation" in row for _, row in left):
+            grid["rotation_left_out_first"] = True
         return grid
 
     def fits(grid: dict[str, Any]) -> bool:
@@ -1343,11 +1372,18 @@ def _grid_cell_text(c: dict[str, Any]) -> str:
 
 
 def _grid_player_line(row: dict[str, Any], market: str | None) -> str:
-    injury = row.get("injury")
-    name = f"{row['player']}, {injury_words(injury['status'], injury['reason'])}" if injury else row["player"]
+    name = _row_name(row)
     if not row["scores"]:
         return f"  - {name}: no {market} score." if market else f"  - {name}: no scored market."
     return f"  - {name}: {' | '.join(_grid_cell_text(c) for c in row['scores'])}."
+
+
+def _row_name(row: dict[str, Any]) -> str:
+    """A grid or Diet row's name, with his injury status and, for a Rotation Player, that he has no line."""
+
+    injury = row.get("injury")
+    name = f"{row['player']}, {injury_words(injury['status'], injury['reason'])}" if injury else row["player"]
+    return f"{name}, {row['rotation']}" if row.get("rotation") else name
 
 
 def _badge_words(d: dict[str, Any]) -> str:
@@ -1396,6 +1432,7 @@ def _grid_lines(d: dict[str, Any]) -> list[str]:
         lines.append(
             f"Left out to keep this answer under its size limit: {named}; call get_matchup with `player` for "
             "each, or with `all_players` and `market` for one market across every player."
+            + (ROTATION_LEFT_OUT_FIRST if grid.get("rotation_left_out_first") else "")
         )
     return lines
 
@@ -1413,9 +1450,10 @@ DIETS_HEAD = (
     "rounding; a Base marked thin rests on a small sample. This view has no Matchup Scores, softest or toughest "
     "slices or Defense Sheet: call get_matchup without `all_players_diets` for those."
 )
-DIETS_POOL = (
-    " Players are the game's Player Pool, the players with a posted line, so a rotation player with no posted "
-    "line is not listed."
+DIETS_POOL = " Players are the game's Player Pool, the players with a line in CourtAI's books."
+DIETS_ROTATION = (
+    " Players with a line in CourtAI's books (the game's Player Pool) come first, then players with no line "
+    "there, listed for recent minutes and marked so."
 )
 DIETS_TOO_LARGE = (
     "Every player's Diet in this game is over the answer size limit, so no player is returned (never part "
@@ -1443,10 +1481,13 @@ def diets_refusal(player: str | None, all_players: bool, market: str | None) -> 
 def _for_diets(
     matchup: dict[str, Any], context: dict[str, Any], limits: list[str], *, only: str | None = None
 ) -> ToolOutput:
-    """Every listed player's Diet, grouped by team in payload order: the whole list or an error, never part."""
+    """Every listed player's Diet, grouped by team, Player Pool first, in payload order. Over the budget, the
+    Rotation Players that do not fit are left out and named, team order; never part of a player. When the Player
+    Pool alone does not fit, an error with no player."""
 
     report = injury_report(matchup)
     teams = []
+    rows: list[tuple[int, dict[str, Any]]] = []
     for team in matchup.get("teams") or []:
         tricode = team.get("tricode")
         if only is not None and tricode != only:
@@ -1458,23 +1499,53 @@ def _for_diets(
         out = _out_without_row(matchup, report, tricode)
         if out:
             entry["out"] = out
-        entry["players"] = [
-            _diet_row(matchup, p, opponent, report)
-            for p in matchup.get("players") or []
+        rows += [
+            (len(teams), _diet_row(matchup, p, opponent, report))
+            for p in pool_first(matchup.get("players") or [])
             if p.get("tricode") == tricode
         ]
         teams.append(entry)
-    data: dict[str, Any] = {**context, "teams": teams, "limits": limits}
+    head: dict[str, Any] = {**context, "teams": teams, "limits": limits}
     if (matchup.get("experience") or {}).get("player_source") == "player_pool":
-        data["player_pool"] = True
+        head["player_pool"] = True
     if report is not None:
-        data["injury_report"] = {"stale": report.stale, "pregame": report.pregame}
-        data["injury_badges"] = not report.historical
-    output = ToolOutput(data, _diets_lines(data), reading=READING_DIETS)
-    # Measured as `_grid` measures: the text, the structured data and the provenance block it carries.
-    if len(output.text) + _json_size(data) + _json_size(raw_block(matchup)) > GRID_BUDGET:
+        head["injury_report"] = {"stale": report.stale, "pregame": report.pregame}
+        head["injury_badges"] = not report.historical
+    fixed = _json_size(raw_block(matchup))
+    rows.sort(key=lambda r: "rotation" in r[1])  # every Player Pool row first, then each Rotation Player
+    pool = sum("rotation" not in row for _, row in rows)
+
+    def build(shown: int, named: bool = True) -> ToolOutput:
+        """Every Player Pool row and the first `shown - pool` Rotation Players, the rest named unless not
+        `named`."""
+
+        data = {**head, "teams": [{**t, "players": []} for t in teams]}
+        for index, row in rows[:shown]:
+            data["teams"][index]["players"].append(row)
+        if shown < len(rows) and named:
+            data["left_out"] = [
+                {"player": row["player"], "team": teams[i]["team"]} for i, row in rows[shown:]
+            ]
+        return ToolOutput(data, _diets_lines(data), reading=READING_DIETS)
+
+    def fits(output: ToolOutput) -> bool:
+        # Measured as `_grid` measures: the text, the structured data and the provenance block it carries.
+        return len(output.text) + _json_size(output.data) + fixed <= GRID_BUDGET
+
+    if fits(output := build(len(rows))):
+        return output
+    if not fits(build(pool, named=False)):
         return ToolOutput({}, [DIETS_TOO_LARGE], error=True)
-    return output
+    # A Player Pool that fits is returned even when naming the players left out passes the budget: the names
+    # are a few hundred characters of the headroom the budget keeps under the result cap.
+    low, high = pool, len(rows) - 1
+    while low < high:
+        mid = (low + high + 1) // 2
+        if fits(build(mid)):
+            low = mid
+        else:
+            high = mid - 1
+    return build(low)
 
 
 def _diet_row(
@@ -1487,6 +1558,8 @@ def _diet_row(
     badge = _badge(report, player)
     if badge:
         row["injury"] = badge[0]
+    if words := rotation_words(player):
+        row["rotation"] = words
     minutes = [float(m) for m in player.get("last_10_minutes") or [] if m is not None]
     row["minutes_last_10"] = minutes_average(minutes)
     row["diet"] = diet_table(player, active_bases(matchup, player, opponent))
@@ -1500,7 +1573,8 @@ def _diet_slice_text(label: str, s: dict[str, Any]) -> str:
 
 
 def _diets_lines(d: dict[str, Any]) -> list[str]:
-    pool = DIETS_POOL if d.get("player_pool") else ""
+    rotation = d.get("left_out") or any("rotation" in row for t in d["teams"] for row in t["players"])
+    pool = (DIETS_ROTATION if rotation else DIETS_POOL) if d.get("player_pool") else ""
     lines = [f"{_view_head(d)} {DIETS_HEAD}{pool}{_badge_words(d)}"]
     for t in d["teams"]:
         lines.append(
@@ -1511,21 +1585,21 @@ def _diets_lines(d: dict[str, Any]) -> list[str]:
             lines.append(_injuries_line(d, t))
         lines += _out_lines(t)
         for row in t["players"]:
-            injury = row.get("injury")
-            name = (
-                f"{row['player']}, {injury_words(injury['status'], injury['reason'])}"
-                if injury
-                else row["player"]
-            )
             minutes = row["minutes_last_10"] or "none reported"
             none = " Diet: none reported." if not row["diet"] else ""
-            lines.append(f"  - {name}: last-10 minutes average {minutes}.{none}")
+            lines.append(f"  - {_row_name(row)}: last-10 minutes average {minutes}.{none}")
             for b in row["diet"]:
                 thin = " (thin)" if b.get("thin") else ""
                 slices = "; ".join(_diet_slice_text(label, s) for label, s in b["slices"].items())
                 lines.append(f"    {b['base']}{thin}: {slices}.")
         if not t["players"]:
             lines.append("  none.")
+    if d.get("left_out"):
+        named = ", ".join(f"{e['player']} ({e['team']})" for e in d["left_out"])
+        lines.append(
+            "Left out to keep this answer under its size limit, players with no line in CourtAI's books: "
+            f"{named}; call get_matchup with `player` for each one's Diet."
+        )
     return lines + limit_lines(d["limits"])
 
 
@@ -1655,8 +1729,69 @@ def game_context_lines(teams: list[dict[str, Any]] | None) -> list[str]:
     return lines
 
 
+# --- Game line (crf04/statsplus#493) --------------------------------------------
+
+
+def game_line_of(matchup: dict[str, Any]) -> dict[str, Any] | None:
+    """The game's line from ESPN's scoreboard, as posted, favourite first (away first for a pick'em); `None`
+    from a backend that predates it (no `game_context.game_line`)."""
+
+    block = matchup.get("game_context")
+    line = block.get("game_line") if isinstance(block, dict) else None
+    if not isinstance(line, dict):
+        return None
+    if line.get("status") != "available":
+        return {"stored": False, "source": "ESPN"}
+    favorite = line.get("favorite_tricode")
+    teams = sorted(
+        line.get("teams") or [], key=lambda t: (t.get("tricode") != favorite, bool(t.get("is_home")))
+    )
+    return {
+        "stored": True,
+        "favorite": favorite,
+        "spread": _one_decimal(line.get("spread")),
+        "total": _one_decimal(line.get("total")),
+        "implied_totals": [
+            {"team": t.get("tricode"), "implied_total": _one_decimal(t.get("implied_total"))} for t in teams
+        ],
+        "provider": line.get("provider"),
+        "source": "ESPN",
+        "read_at": _eastern_time(line.get("read_at")),
+    }
+
+
+def _one_decimal(value: Any) -> float | None:
+    return None if value is None else round(float(value), 1)
+
+
+def _eastern_time(iso: Any) -> str | None:
+    try:
+        moment = datetime.fromisoformat(iso)
+    except (TypeError, ValueError):
+        return None
+    if moment.tzinfo is None:
+        return None
+    return moment.astimezone(EASTERN).strftime("%Y-%m-%d %H:%M ET")
+
+
+def _num(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:.1f}"
+
+
+def game_line_text(line: dict[str, Any]) -> str:
+    if not line["stored"]:
+        return "Game line: none stored from ESPN for this game."
+    spread = _num(line["spread"])
+    side = f"{line['favorite']} {spread}" if line["favorite"] else f"pick'em (spread {spread})"
+    implied = ", ".join(f"{t['team']} {_num(t['implied_total'])}" for t in line["implied_totals"])
+    by = f"{line['provider']} via ESPN" if line["provider"] else "via ESPN"
+    read = f"read {line['read_at']}" if line["read_at"] else "read time not reported"
+    return f"Game line: {side}, total {_num(line['total'])}; implied {implied}; {by}, {read}."
+
+
 def _add_game_context(output: ToolOutput, matchup: dict[str, Any]) -> None:
-    """Both views carry the game's team context: in the data, and in the text right after the heading."""
+    """Both views carry the game's team context and its line: in the data, and in the text right after the
+    heading."""
 
     teams = game_context_of(matchup)
     if teams is None or output.error or "needs_choice" in output.data or not output.lines:
@@ -1664,7 +1799,11 @@ def _add_game_context(output: ToolOutput, matchup: dict[str, Any]) -> None:
     if "player" not in output.data and "teams" not in output.data:
         return  # a not-found or Out answer has no Matchup to put context on
     output.data["game_context"] = teams
-    output.lines[1:1] = game_context_lines(teams)
+    lines = game_context_lines(teams)
+    if (line := game_line_of(matchup)) is not None:
+        output.data["game_line"] = line
+        lines.append(game_line_text(line))
+    output.lines[1:1] = lines
 
 
 def _slice_text(s: dict[str, Any]) -> str:
@@ -1720,7 +1859,11 @@ def _game_lines(d: dict[str, Any]) -> list[str]:
     lines = [f"{_view_head(d)} Opponent ranks: {d['rank_scale']}."]
     for t in d["teams"]:
         top = (
-            "; ".join(f"{s['player']} {s['market']} {_cell_text(s['season'])}" for s in t["top_scores"])
+            "; ".join(
+                f"{s['player']}{' (' + s['rotation'] + ')' if s.get('rotation') else ''} {s['market']} "
+                f"{_cell_text(s['season'])}"
+                for s in t["top_scores"]
+            )
             or "none"
         )
         lines.append(
