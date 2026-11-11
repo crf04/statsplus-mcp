@@ -87,6 +87,7 @@ async def test_the_slate_driver_and_slices_use_the_points_row(call):
         "opponent_rank": 28,
         "vs_league": "+11%",
         "diet_share": "47%",
+        "contribution": "+5%",
         "filter": "Shot type: Pull-up points",
         "filter_match": "exact",
     }
@@ -100,11 +101,18 @@ async def test_the_slate_driver_and_slices_use_the_points_row(call):
 async def test_the_slate_driver_without_a_points_row_is_the_furthest_row(call):
     data = (await call("get_slate", {"date": DATE}, via=_transport(points_rows=False))).structured_content
     cade = next(e for e in data["top"] if e["player"] == "Cade Cunningham")
-    driver = next(b for b in cade["bases"] if b["base"] == "Shot types")["driver"]
-    assert (driver["metric"], driver["opponent_rank"], driver["vs_league"]) == (
-        "Pull-ups 2PT makes allowed per 48",
-        4,
-        "-15%",
+    shot_types = next(b for b in cade["bases"] if b["base"] == "Shot types")
+    # Each slice reads its furthest row: Pull-ups 2P made -15% (x 47% = -7) pulls against his +8% score,
+    # so Less Than 10 ft 3P made +8% (x 35% = +3) drives and Pull-ups is named as the larger pull.
+    driver, larger = shot_types["driver"], shot_types["larger_against"]
+    assert (driver["metric"], driver["opponent_rank"], driver["vs_league"], driver["contribution"]) == (
+        "Less Than 10 ft 3PT makes allowed per 48",
+        22,
+        "+8%",
+        "+3%",
+    )
+    assert larger == (
+        "Pull-ups (47% of his Diet, CHA ranks 4, -15% vs league, contribution -7%) pulls against the +8% score"
     )
 
 

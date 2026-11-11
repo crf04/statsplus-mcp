@@ -34,7 +34,8 @@ LABELS = [
 ]
 REB_DRIVER_LINE = (
     "  REB driven by Rebound types (DREB off 3PT misses): CHA allows the 4th-most defensive rebounds off "
-    "three-point misses (rank 27 of 30, +5% vs league), 38% of his Rebound types Diet; nearest filter: "
+    "three-point misses (rank 27 of 30, +5% vs league), 38% of his Rebound types Diet, contribution +2% "
+    "(share x % vs league); nearest filter: "
     "Traditional: Rebounds allowed (Rebounds allowed filter ranks rebounds allowed per 48; the Matchup "
     "ranked defensive rebounds off three-point misses allowed per 48)."
 )
@@ -171,11 +172,27 @@ async def test_switched_a_reb_driver_names_the_slice_its_rank_in_words_and_the_d
             "opponent_rank": 27,
             "vs_league": "+5%",
             "diet_share": "38%",
+            "contribution": "+2%",
             "filter": "Traditional: Rebounds allowed",
             "filter_match": "nearest",
             "nearest_reason": "Rebounds allowed filter ranks rebounds allowed per 48; the Matchup ranked "
             "defensive rebounds off three-point misses allowed per 48",
-        }
+        },
+        # The largest contribution, 34% x -11%, pulls against the +6% score: listed second and said so.
+        {
+            "base": "Rebound types",
+            "slice": "DREB off 2PT misses",
+            "metric": "defensive rebounds off two-point misses allowed per 48",
+            "opponent_rank": 7,
+            "vs_league": "-11%",
+            "diet_share": "34%",
+            "contribution": "-4%",
+            "against_score": "+6%",
+            "filter": "Traditional: Rebounds allowed",
+            "filter_match": "nearest",
+            "nearest_reason": "Rebounds allowed filter ranks rebounds allowed per 48; the Matchup ranked "
+            "defensive rebounds off two-point misses allowed per 48",
+        },
     ]
     assert REB_DRIVER_LINE in text.splitlines()
     assert (
@@ -256,8 +273,8 @@ async def test_a_thin_rebound_diet_is_flagged_beside_every_number_it_qualifies(c
     )
     assert (
         REB_DRIVER_LINE.replace(
-            "38% of his Rebound types Diet;",
-            "38% of his Rebound types Diet (thin: his Diet rests on few rebounds per game);",
+            "38% of his Rebound types Diet,",
+            "38% of his Rebound types Diet (thin: his Diet rests on few rebounds per game),",
         )
         in lines
     )
@@ -313,8 +330,9 @@ async def test_no_opponent_rows_and_no_diet_say_both(call):
 async def test_a_response_without_the_base_reads_exactly_as_origin_main_did(call):
     """The expected text and structured output were captured by running origin/main (bb56ecc) on the
     plain DET @ CHA fixture; they are frozen in `matchup-0022501151-origin-main-bb56ecc.json`, with the
-    slice-limit sentence since updated by hand for crf04/statsplus#454, and the team view's full Defense
-    Sheet (crf04/statsplus#462) recorded into it."""
+    slice-limit sentence since updated by hand for crf04/statsplus#454, the team view's full Defense
+    Sheet (crf04/statsplus#462) and the player view's drivers by contribution (crf04/statsplus#497)
+    recorded into it."""
 
     frozen = load("matchup-0022501151-origin-main-bb56ecc.json")
     for name, arguments in (("player", GAME), ("team", TEAM)):

@@ -154,8 +154,11 @@
   }
 
   const lineOf = (g, line) => (g.closing_line ? g.closing_line.value : line);
-  // The opponent's season rank in the charted stat, worded as the web app's tooltip words it.
-  const rankOf = (g, metric) => (g.opp_rank != null && metric ? `${window.sp.ordinal(g.opp_rank)} of 30 ${window.sp.esc(metric)}` : "");
+  // The opponent's season rank in the charted stat, worded as the web app's tooltip words it, then its rank on each vs filter's row.
+  const rankOf = (g, metric) => [
+    ...(g.opp_rank != null && metric ? [[g.opp_rank, metric]] : []),
+    ...(g.vs_ranks || []).filter((r) => r.rank != null).map((r) => [r.rank, r.metric]),
+  ].map(([rank, name]) => `${window.sp.ordinal(rank)} of 30 ${window.sp.esc(name)}`).join(" · ");
 
   // The hover card for one game: its opponent, the charted stat against the line it is counted against, then the rest of its row.
   function tip(g, stat, line, others, perGame, metric) {
