@@ -288,3 +288,16 @@ async def test_a_team_lists_every_player_who_missed_all_the_recent_games_after_t
         "4 players left out of the 18 who appeared for HOU or are on its roster." in lines
     )
     assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_an_older_backend_still_cuts_a_team_at_the_ten_largest_changes(call):
+    body = load("rotation-real-team-hou.json")
+
+    result = await call("get_rotation", {"team": "HOU"}, via=serving(body))
+
+    assert not result.is_error, text_of(result)
+    assert len(result.structured_content["players"]) == 10
+    assert "players_left_out" not in result.structured_content
+    lines = text_of(result).splitlines()
+    assert "Showing the 10 largest minute changes of 17 players who appeared for HOU." in lines
+    assert not any(line.startswith(("- Fred VanVleet:", "- Tristen Newton:")) for line in lines)
