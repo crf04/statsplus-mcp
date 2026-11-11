@@ -145,8 +145,18 @@ async def test_without_game_logs_the_team_view_is_unchanged_and_does_not_ask(cal
     via = serving(body)
     plain = await call("get_rotation", {"team": "DET"}, via=via)
 
+    assert not plain.is_error, text_of(plain)
     assert all(key != "game_logs" for key, _ in rotation_queries(via)[0])
-    assert LEGEND not in text_of(plain) and NOT_AVAILABLE not in text_of(plain)
+    lines = strip_opening(text_of(plain)).splitlines()
+    assert len(lines) == 16
+    assert lines[0] == "DET rotation, 2025-26 regular season, last 5 team games with rotation data."
+    assert lines[-2:] == [
+        "- Tobias Harris: recent 28.6 min per game played over 5 team games (played 5, starts 5, closed 4); "
+        "season 28.0 min per game played over 82 team games (played 79, starts 79, closed 48); change +0.6 min",
+        "- Bobi Klintman: recent over 5 team games (played 0, starts 0, closed 0), not played; season over 9 team "
+        "games (played 0, starts 0, closed 0), not played; no minutes change (no game played on a side)",
+    ]
+    assert [p["name"] for p in plain.structured_content["players"]][-1] == "Bobi Klintman"
     assert "game_logs" not in json.dumps(plain.structured_content)
 
 
@@ -180,6 +190,32 @@ async def test_a_backend_that_sends_no_player_games_says_the_grid_is_not_availab
     lines = text_of(result).splitlines()
     assert lines[-1] == NOT_AVAILABLE
     assert not any(line.startswith("  Games: ") for line in lines)
+
+
+@pytest.mark.parametrize("games", [[], None])
+async def test_a_backend_that_sends_no_games_for_any_player_says_the_grid_is_not_available(call, games):
+    body = team_window_team()
+    for p in body["players"]:
+        p["game_logs"] = games
+    result = await call("get_rotation", GRID, via=serving(body))
+
+    assert not result.is_error, text_of(result)
+    lines = text_of(result).splitlines()
+    assert lines[-1] == NOT_AVAILABLE
+    assert not any(line.startswith("  Games: ") for line in lines)
+    assert "game_logs" not in json.dumps(result.structured_content)
+
+
+async def test_a_player_with_no_games_reads_none_listed_beside_teammates_with_games(call):
+    body = grid_body()
+    body["players"][-1]["game_logs"] = []
+    result = await call("get_rotation", GRID, via=serving(body))
+
+    lines = text_of(result).splitlines()
+    assert lines[lines.index(next(line for line in lines if line.startswith("- Bobi Klintman:"))) + 1] == (
+        "  Games: none listed"
+    )
+    assert NOT_AVAILABLE not in lines
 
 
 async def test_another_refusal_is_not_retried(call):
@@ -248,7 +284,15 @@ async def test_an_eighteen_player_twenty_game_grid_is_printed_whole_under_the_re
 
     size = len(text_of(result)) + len(json.dumps(result.structured_content))
     assert size < MAX_RESULT_CHARS, size
-    assert len([line for line in text_of(result).splitlines() if line.startswith("  Games: ")]) == 18
+    dates = [f"2026-{1 + g // 28:02d}-{1 + g % 28:02d}" for g in range(20)]
+    grid = [line for line in text_of(result).splitlines() if line.startswith("  Games: ")]
+    assert len(grid) == 18
+    assert all(
+        [cell.split()[0] for cell in line.removeprefix("  Games: ").split("; ")] == dates for line in grid
+    )
+    assert all(
+        [g["game_date"] for g in p["game_logs"]] == dates for p in result.structured_content["players"]
+    )
     assert "grid_left_out" not in result.structured_content
 
 

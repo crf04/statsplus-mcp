@@ -1052,10 +1052,17 @@ def _team_output(body: dict[str, Any], grid: bool = False) -> ToolOutput:
     ]
     # Every player the backend sends, in its order (crf04/statsplus#499).
     players = body["players"]
-    has_grid = grid and bool(players) and all("game_logs" in p for p in players)
+    # A grid needs every player's games as a list and at least one game; anything less is not available.
+    has_grid = (
+        grid
+        and all(isinstance(p.get("game_logs"), list) for p in players)
+        and any(p["game_logs"] for p in players)
+    )
     left_out: list[str] = []
     if has_grid:
         players, left_out = _with_grids(players)
+    elif grid:
+        players = [{k: v for k, v in p.items() if k != "game_logs"} for p in players]
     data = {
         "season": body["season"],
         "last_n": body["last_n"],
