@@ -141,17 +141,20 @@ async def run(api: StatsPlusAPI, date: str, team: str | None) -> ToolOutput:
         "injuries": injuries,
         "limits": limits,
     }
-    if two_seasons:  # the published season no longer says which season a row's minutes are
-        del data["minutes_published_season"]
+    if two_seasons:
         data["minutes_season"] = body["minutes_season"]
     scope = f"{data['date']} official NBA injury report" + (f" for {data['team']}" if data["team"] else "")
     across = f" across {games} game{'' if games == 1 else 's'}" if games else ""
     if two_seasons:
         current = body["minutes_season"]
         before = next((i["prior_minutes_season"] for i in injuries if i["prior_minutes_season"]), None)
-        published = f"; minutes are the {current} season's" if current else ""
+        published = (
+            f"; minutes are the {current} season's" if current else "; no season's minutes are available"
+        )
         if current and before:
             published += f", then the {before} season's"
+        if season and season not in (current, before):
+            published += f" (the published season is {season})"
     else:
         published = f"; minutes are the {season} season's unless a line says otherwise" if season else ""
     lines = [
