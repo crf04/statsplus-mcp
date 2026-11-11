@@ -7,7 +7,9 @@ states each rate with its minutes. Stale and unavailable splits are data to say 
 
 Each answer names the source it carries (crf04/statsplus#410): `statsplus`, StatsPlus's own play-by-play
 for 2025-26 onward once a season is backfilled, never stale, and listing any `games_missing`; or
-`pbpstats`, whose words are kept as they were.
+`pbpstats`, whose words are kept as they were. A StatsPlus split never prints `cached_at` unless it is stale:
+there it is the write time of the split's newest game, not a cache (crf04/statsplus-mcp#251). From a backend
+that reports its game coverage it states that coverage instead.
 
 Each call also reads the team's full season to compare with (crf04/statsplus#229, crf04/statsplus#460):
 `/on_off` with no players, every minute each teammate played for the team that season, whatever the
@@ -58,7 +60,10 @@ DESCRIPTION = (
     "included). Each teammate comes with his minutes, possessions, usage and per-36 rates (PTS, REB, "
     "AST, 3PM, FGA, 3PA, TOV, FTA) in the asked state, and his full-season minutes, usage and per-36 rates, so you can "
     "apply your own sample thresholds; the result says when a split is stale (a cached copy served after a "
-    "failed refresh) or unavailable. Off-floor minutes are not the same sample as the games a player missed "
+    "failed refresh) or unavailable, and a StatsPlus split instead says which games it covers ('covers 9 of 10 "
+    "SAC games through 2026-11-08' counts the team's finished regular-season games with stored play-by-play, "
+    "the newest one's date; '1 game behind' names each finished game not yet stored) and when the asked "
+    "lineup last occurred. Off-floor minutes are not the same sample as the games a player missed "
     "(use query_game_logs `without` for those). `season` is 'YYYY-YY'; omit it for the default season. "
     "Cannot answer: picks, predictions or probabilities; what will happen without a player; Matchups (use "
     "get_matchup) or the injury report (use get_injuries)."
@@ -271,10 +276,10 @@ def _player(row: dict[str, Any], against: dict[str, Any] | None) -> dict[str, An
     return player
 
 
-def missing_game(game: Any) -> str:
+def missing_game(game: Any, sep: str = ", ") -> str:
     """'DET @ HOU, 2025-11-08', or 'a game' when the entry lacks its matchup or date."""
     if isinstance(game, dict) and game.get("matchup") and game.get("game_date"):
-        return f"{game['matchup']}, {game['game_date']}"
+        return f"{game['matchup']}{sep}{game['game_date']}"
     return "a game"
 
 
@@ -289,6 +294,44 @@ def _missing(body: dict[str, Any] | None) -> list[str]:
 
 def _games(games: list[str]) -> str:
     return "1 game is" if len(games) == 1 else f"{len(games)} games are"
+
+
+def _plural(n: Any) -> str:
+    return f"{n} game" if n == 1 else f"{n} games"
+
+
+COVERAGE = ("team_games", "games_included", "games_through")
+
+
+def _covered(body: dict[str, Any] | None) -> bool:
+    """Whether the backend reports this StatsPlus split's game coverage (crf04/statsplus-backend#764)."""
+    return _ours(body) and isinstance((body or {}).get("team_games"), int)
+
+
+def _coverage(body: dict[str, Any], tricode: str) -> str:
+    """'covers 9 of 10 SAC games through 2026-11-08, 1 game behind: OKC @ DAL 2026-10-28'."""
+    through = f" through {body['games_through']}" if body.get("games_through") else ""
+    text = f"covers {body.get('games_included')} of {body['team_games']} {tricode} games{through}"
+    if behind := [missing_game(g, " ") for g in body.get("games_missing") or []]:
+        text += f", {_plural(len(behind))} behind: {'; '.join(behind)}"
+    return text
+
+
+def _last_occurred(body: dict[str, Any]) -> str:
+    if last := body.get("last_split_game_date"):
+        return f"this lineup last occurred {last}, in {_plural(body.get('split_games'))}"
+    return f"this lineup occurred in {_plural(body.get('split_games'))}"
+
+
+def _cached_at(body: dict[str, Any]) -> Any:
+    """A StatsPlus split's `cached_at` is the write time of its newest game, not a cache: kept only when stale."""
+    return None if _ours(body) and not body.get("stale") else body.get("cached_at")
+
+
+def _cached_text(d: dict[str, Any]) -> str:
+    if d.get("coverage"):
+        return f", {d['coverage']}"
+    return f", cached {d['cached_at']}" if d.get("cached_at") else ""
 
 
 def _minutes_word(ours: bool) -> str:
@@ -369,9 +412,12 @@ def _output(
     if other is not None:
         against = {
             "status": other.get("status") or "ok",
-            "cached_at": other.get("cached_at"),
+            "cached_at": _cached_at(other),
             "stale": bool(other.get("stale")),
         }
+        if _covered(other):
+            against.update({key: other.get(key) for key in COVERAGE})
+            against["coverage"] = _coverage(other, tricode)
         if sourced:
             against["source"] = other.get("source")
             if cmp_missing := _missing(other):
@@ -399,12 +445,15 @@ def _output(
         "off": shown["off"],
         "status": status,
         "source": body.get("source"),
-        "cached_at": body.get("cached_at"),
+        "cached_at": _cached_at(body),
         "stale": stale,
         "compare": against,
         "players": players,
         "limits": limits,
     }
+    if _covered(body):
+        data.update({key: body.get(key) for key in (*COVERAGE, "split_games", "last_split_game_date")})
+        data["coverage"] = f"{_coverage(body, tricode)}; {_last_occurred(body)}"
     if games_missing:
         data["games_missing"] = games_missing
     unavailable: Literal["part", "all"] | None = None
@@ -429,7 +478,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
     if d["status"] == "unavailable":
         lines = [f"{head}: unavailable (source {d['source']}){_against(d['compare'])}."]
     else:
-        cached = f", cached {d['cached_at']}" if d["cached_at"] else ""
+        cached = _cached_text(d)
         stale = ", stale" if d["stale"] else ""
         lines = [
             f"{head} (status {d['status']}, source {d['source']}{cached}{stale}){_against(d['compare'])}: "
@@ -441,7 +490,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
 
 def _against(c: dict[str, Any]) -> str:
     source = f", source {c['source']}" if c.get("source") else ""
-    cached = f", cached {c['cached_at']}" if c.get("cached_at") else ""
+    cached = _cached_text(c)
     stale = ", stale" if c.get("stale") else ""
     return f", compared with {FULL_SEASON} (status {c['status']}{source}{cached}{stale})"
 
