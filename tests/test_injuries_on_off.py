@@ -1550,6 +1550,25 @@ async def test_2pa_shows_only_on_the_side_that_carries_it(call):
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
+async def test_2pa_shows_on_a_comparison_that_carries_it_beside_an_asked_state_without(call):
+    via = on_off_with(None, compare=ours_with_fg2a({"Jamal Murray": 9.79, "Aaron Gordon": 0.0}))
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=via)
+
+    assert lines_of(result)[1:3] == [
+        "Jamal Murray: minutes 946, possessions 1856, usage 29.62%; per 36 PTS 25.76, REB 4.26, AST 8.45, "
+        "3PM 2.85, FGA 18.76, 3PA 6.74, TOV 3.35, FTA 6.09 | full season: minutes 2648, usage 26.7%; per 36 "
+        "PTS 22.84, REB 4.09, AST 7.13, 3PM 2.92, FGA 17.44, 3PA 7.65, TOV 2.62, FTA 4.76, 2PA 9.79.",
+        "Aaron Gordon: minutes 355, possessions 700, usage 18.4%; per 36 PTS 21.3, REB 9.63, AST 4.56, "
+        "3PM 2.03, FGA 15.21, 3PA 5.68, TOV 3.04, FTA 6.08 | full season: minutes 1743, usage 17.3%; per 36 "
+        "PTS 17.76, REB 7.54, AST 3.82, 3PM 1.66, FGA 12.81, 3PA 4.25, TOV 1.86, FTA 3.51, 2PA 0.",
+    ]
+    murray, gordon = result.structured_content["players"]
+    assert "2PA" not in murray["per36"]
+    assert murray["compare"]["per36"]["2PA"] == 9.79
+    assert gordon["compare"]["per36"]["2PA"] == 0.0
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
 async def test_a_statsplus_split_without_two_point_attempts_prints_no_2pa(call):
     """A backend before crf04/statsplus-backend#775: no 2PA, and none derived from FGA and 3PA."""
 
