@@ -49,6 +49,10 @@ def season(name, seed, *, line, flagged=False, insufficient=False):
 
 
 def scored_row(name, pid, market, seed, *, flagged, line=(6.5, "dabble"), flag_season=NOW):
+    """A sits row. Its own `flagged`, `limits`, `shift` and samples are the pooled ones (crf04/statsplus-backend#769
+    keeps them for one release) and disagree with the flag season's on purpose: the answer reads only the
+    season entries."""
+
     seasons = [
         season(NOW, seed, line=line, flagged=flagged and flag_season == NOW, insufficient=flag_season != NOW),
         season(
@@ -59,8 +63,6 @@ def scored_row(name, pid, market, seed, *, flagged, line=(6.5, "dabble"), flag_s
             insufficient=flag_season == NOW,
         ),
     ]
-    flag = next(s for s in seasons if s["season"] == flag_season)
-    limits = list(flag["limits"]) + ([] if line else ["no_line"])
     row = {
         "player": name,
         "player_id": pid,
@@ -74,8 +76,8 @@ def scored_row(name, pid, market, seed, *, flagged, line=(6.5, "dabble"), flag_s
             "season_span": POOLED,
             "on_floor_season_span": POOLED,
         },
-        "flagged": flagged,
-        "limits": limits,
+        "flagged": not flagged,
+        "limits": ["on_off_seasons_differ"] + ([] if line else ["no_line"]),
         "on_off_sources": ["statsplus"],
         "on_off_games_missing": [DAL_OKC],
         "without": {"avg": 9.4, "games": 11, "season_span": POOLED},
@@ -83,9 +85,12 @@ def scored_row(name, pid, market, seed, *, flagged, line=(6.5, "dabble"), flag_s
         "line": None if line is None else {"value": line[0], "source": line[1], "beat": 6, "of": 11},
         "seasons": seasons,
         "flag_season": flag_season,
+        "shift": {
+            "full_game": 0.0101,
+            "on_off_per36": 0.0202,
+            "season_span": {"full_game": POOLED, "on_off": POOLED},
+        },
     }
-    if flag["shift"] is not None:
-        row["shift"] = {**flag["shift"], "season_span": {"full_game": flag_season, "on_off": flag_season}}
     return row
 
 
@@ -335,7 +340,7 @@ async def test_okc_at_por_shows_every_players_flagged_spots_within_the_budget(ca
         "106 flagged spots."
     )
     assert "Left out" not in text
-    assert "too large" not in text
+    assert "too large to show every player or flagged spot" not in text
     game = result.structured_content["games"][0]
     assert [
         (s["player"], sum(len(t["markets"]) for t in s["flagged_teammates"])) for s in game["scenarios"]
@@ -348,3 +353,200 @@ async def test_no_line_spans_two_seasons(call):
 
     assert POOLED not in text_of(result)
     assert POOLED not in json.dumps(result.structured_content)
+
+
+# --- one scenario, read line by line ------------------------------------------------
+
+WALLACE = "Cason Wallace (OKC, Out, report time 2026-11-10T16:30:00-05:00)"
+TEAMMATE = (
+    "OKC Teammate 00, with Cason Wallace (Out), 2 flagged markets: rotation 2026-27: starts 0 in 3 games without "
+    "him (played 3, 24.9 min a game played) vs starts 1 in 8 games with him (played 7, 16.69 min a game played), "
+    "1 game without him has no stored rotation; rotation 2025-26: starts 2 in 9 games without him (played 6, 14.4 "
+    "min a game played) vs starts 48 in 72 games with him (played 70, 13.68 min a game played); context 2026-27 "
+    "MIN 18.33 with him vs 25.27 without, FGA 5.41 with him vs 8.73 without, StatsPlus usage 17.17% on floor vs "
+    "14.23% off floor; context 2025-26 MIN 19.33 with him vs 24.27 without, FGA 6.41 with him vs 7.73 without, "
+    "StatsPlus usage 18.17% on floor vs 15.23% off floor; on/off from StatsPlus; 1 game is missing from its "
+    "on/off split (no StatsPlus play-by-play): OKC @ DAL, 2026-10-28; games from 2026-02-10 only (45 other OKC "
+    "games of his in these seasons came when the two were not teammates and are left out)."
+)
+PTS_LAST = (
+    "- PTS, flagged on 2025-26: avg 9.48 in 6 games without him vs 7.47 in 11 games with him, +35%; per 36 17.22 "
+    "in 256 off-floor minutes vs 14.19 in 430 on-floor minutes, +24%; beat 6.5 (dabble) in 4 of 6 games without "
+    "him; 2026-27 as context: avg 8.61 in 2 games without him vs 6.36 in 8 games with him; per 36 16.83 in 241 "
+    "off-floor minutes vs 13.56 in 409 on-floor minutes; beat it in 1 of 2 games without him; insufficient."
+)
+
+
+def wallace(*, missed=(2, 9), flag_season=LAST, g_league_skipped=0):
+    """Cason Wallace's scenario with one teammate, flagged in PTS and REB on `flag_season`, whose games before
+    2026-02-10 are outside the pair window."""
+
+    entry = scenario("Cason Wallace", 1000, "OKC", 2, teammates=1, flag_season=flag_season, missed=missed)
+    for row in entry["branches"][0]["rows"]:
+        row["pair_window"] = {"from": "2026-02-10", "excluded_games": 45}
+    entry["replacement_starters"] = []
+    entry["minutes_jumps"] = []
+    return {"date": DATE, "g_league_skipped": g_league_skipped, "scenarios": [entry]}
+
+
+async def test_a_flag_names_its_season_and_the_other_season_follows_as_context(call):
+    result = await call("get_injury_scenarios", {"date": DATE}, via=served(wallace()))
+
+    lines = lines_of(result)
+    assert lines[1:5] == [
+        "OKC @ POR, 2026-11-10: 2 flagged spots.",
+        f"{WALLACE}: missed 2 and played 9 of OKC's games in 2026-27, missed 9 and played 73 in 2025-26; branch "
+        "sits only; 1 rotation teammate; 5 scored rows: 2 flagged, 0 insufficient, 0 without complete on/off "
+        "evidence, 3 not flagged; he starts 8 of his 8 games played in 2026-27, he starts 53 of his 72 games "
+        "played in 2025-26.",
+        TEAMMATE,
+        PTS_LAST,
+    ]
+    assert (
+        "Limit: Each sample is one season's. A spot is flagged on the Slate season when the teammate has at least "
+        "3 games without him and 3 with him in it, otherwise on last season, and names that season; the other "
+        "season's sample follows as context and is never flagged. A season under 3 games with him or 150 "
+        "on-floor minutes has an insufficient baseline and is never flagged." in lines
+    )
+    assert result.structured_content["games"][0]["scenarios"][0]["flagged_teammates"] == [
+        {
+            "teammate": "OKC Teammate 00",
+            "markets": [{"market": "PTS", "flag_season": LAST}, {"market": "REB", "flag_season": LAST}],
+        }
+    ]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_the_pooled_row_fields_are_never_read(call):
+    """The row's own `flagged`, `limits`, `shift` and samples are pooled (and the builder makes them disagree):
+    the flags, tallies, limits and figures all come from the flag season's entry."""
+
+    result = await call("get_injury_scenarios", {"date": DATE}, via=served(wallace()))
+
+    text = text_of(result)
+    assert "+1%" not in text and "+2%" not in text
+    assert " 1700 " not in text and "9.4 in 11 games" not in text
+    assert "different seasons" not in text
+    assert result.structured_content["flagged_spots"] == 2
+
+
+async def test_teammate_facts_are_stated_once_for_all_his_markets(call):
+    lines = lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(wallace())))
+
+    markets = [line for line in lines if line.startswith("- ")]
+    assert [line.split(",")[0] for line in markets] == ["- PTS", "- REB", "- AST", "- PRA", "- 3PM"]
+    assert not any(
+        word in line for line in markets for word in ("rotation", "context MIN", "games from", "StatsPlus")
+    )
+    assert sum("games from 2026-02-10 only" in line for line in lines) == 1
+    assert "OKC Teammate 00, markets not flagged." in lines
+
+
+async def test_a_player_who_has_missed_none_this_season_says_so_first(call):
+    result = await call("get_injury_scenarios", {"date": DATE}, via=served(wallace(missed=(0, 9))))
+
+    assert lines_of(result)[2].startswith(
+        f"{WALLACE}: missed 0 and played 11 of OKC's games in 2026-27 (he has missed none this season, so every "
+        "sample without him is from 2025-26), missed 9 and played 73 in 2025-26; branch sits only;"
+    )
+
+
+async def test_g_league_assignments_skipped_are_counted(call):
+    result = await call("get_injury_scenarios", {"date": DATE}, via=served(wallace(g_league_skipped=2)))
+
+    assert (
+        "Limit: 2 G League or two-way assignments on the report open no scenario; call again with `player=` to "
+        "see one." in lines_of(result)
+    )
+    none_skipped = text_of(await call("get_injury_scenarios", {"date": DATE}, via=served(wallace())))
+    assert "G League" not in none_skipped
+
+
+async def test_an_insufficient_baseline_is_counted_insufficient_and_said(call):
+    def thin(body):
+        row = next(r for r in body["scenarios"][0]["branches"][0]["rows"] if r["market"] == "AST")
+        flag = next(s for s in row["seasons"] if s["season"] == row["flag_season"])
+        flag["limits"] = ["insufficient_baseline"]
+        flag["shift"] = None
+        return body
+
+    result = await call("get_injury_scenarios", {"date": DATE}, via=served(thin(wallace())))
+
+    lines = lines_of(result)
+    assert (
+        "5 scored rows: 2 flagged, 1 insufficient, 0 without complete on/off evidence, 2 not flagged"
+        in lines[2]
+    )
+    assert next(line for line in lines if line.startswith("- AST")).startswith(
+        "- AST, not flagged on 2025-26: avg 10.06 in 8 games without him vs 8.21 in 13 games with him; per 36 "
+        "17.48 in 266 off-floor minutes vs 14.61 in 444 on-floor minutes; beat 8.5 (dabble) in 2 of 8 games "
+        "without him; insufficient baseline (under 3 games with him or under 150 on-floor minutes, so never "
+        "flagged); 2026-27 as context:"
+    )
+
+
+# --- one teammate ---------------------------------------------------------------------
+
+
+async def test_teammate_narrows_the_answer(call):
+    body = wallace()
+    morant = scenario("Ja Morant", 2000, "POR", 0, teammates=0)
+    morant["replacement_starters"] = []
+    morant["minutes_jumps"] = []
+    body["scenarios"].append(morant)
+    via = served(body)
+
+    result = await call(
+        "get_injury_scenarios", {"date": DATE, "game": "OKC @ POR", "teammate": "OKC Teammate 00"}, via=via
+    )
+
+    assert via.injury_scenarios_params() == [
+        {"date": DATE, "game_id": "0022600150", "teammate": "OKC Teammate 00"}
+    ]
+    lines = lines_of(result)
+    assert lines[0] == (
+        "2026-11-10 Injury Scenarios for OKC @ POR for teammate OKC Teammate 00: 1 players listed Questionable, "
+        "Doubtful or Out, 2 flagged spots."
+    )
+    assert not any("Ja Morant" in line for line in lines)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_teammate_on_no_listed_players_team_is_said_not_raised(call):
+    error = {
+        "error": {
+            "code": "invalid_input",
+            "message": "The injury scenarios teammate is not on a listed player's team.",
+            "details": {"parameters": ["teammate"]},
+        }
+    }
+    via = FixtureTransport(
+        {
+            "/games/slate": lambda r: httpx.Response(200, json=slate_with("OKC", "POR")),
+            "/injury_scenarios": lambda r: httpx.Response(400, json=error),
+        }
+    )
+
+    result = await call("get_injury_scenarios", {"date": DATE, "teammate": "Alex Carusoo"}, via=via)
+
+    assert not result.is_error
+    assert lines_of(result) == [
+        "2026-11-10 Injury Scenarios: no teammate Alex Carusoo.",
+        'Limit: No player named "Alex Carusoo" is on the team of a player listed Questionable, Doubtful or Out on '
+        "2026-11-10. `teammate` takes his full name; call again without it to see every teammate.",
+    ]
+
+
+async def test_description_states_the_season_rule_and_the_skip_rule(server_for, transport):
+    tool = next(t for t in await server_for(transport).list_tools() if t.name == "get_injury_scenarios")
+
+    assert (
+        "Every sample is one season's: a spot is flagged on this season when the teammate has at least 3 games "
+        "without and 3 with the injured player in it, otherwise on last season, and the other season's sample "
+        "follows as context" in tool.description
+    )
+    assert (
+        "A G League or two-way assignment opens no scenario unless `player` names him; the answer counts those "
+        "skipped." in tool.description
+    )
+    assert "teammate" in tool.input_schema["properties"]

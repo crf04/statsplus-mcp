@@ -1389,16 +1389,24 @@ def build_server(
                 description="Only this injured player's scenario, by name, e.g. 'Cade' or 'Name (TEAM)' to pick between namesakes; resolved against the injury report."
             ),
         ] = None,
+        teammate: Annotated[
+            str | None,
+            Field(
+                description="Only this teammate's rows in each scenario of his team, by full name, e.g. 'Alex Caruso'."
+            ),
+        ] = None,
     ) -> CallToolResult:
         # Not cached: the backend rebuilds it from the stored report, which is refreshed every 30 minutes.
         async def work() -> ToolOutput:
-            return await injury_scenarios.run(await api(), date or eastern_today(clock), game, player)
+            return await injury_scenarios.run(
+                await api(), date or eastern_today(clock), game, player, teammate
+            )
 
         return await call(
             ctx,
             date,
             tool="get_injury_scenarios",
-            arguments={"date": date, "game": game, "player": player},
+            arguments={"date": date, "game": game, "player": player, "teammate": teammate},
             work=work,
         )
 
