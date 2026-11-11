@@ -65,10 +65,12 @@ from statsplus_mcp.tools.matchup_reading import (
 from statsplus_mcp.vocabulary import (
     BASE_LABELS,
     EMPTY_SLATE,
+    MARKET_SPELLINGS,
     RANK_SCALE,
     REBOUND_MARKETS,
     allows_words,
     chain_text,
+    either_spelling,
     matchup_rank,
     percent_text,
     row_metric,
@@ -81,6 +83,7 @@ Market = Literal[
     "PTS", "REB", "AST", "3PM", "PRA", "PA", "PR", "RA", "FGA", "FGM", "FG2A", "FG2M", "FG3A", "FTA", "FTM",
     "STL", "BLK", "STKS", "TOV",
 ]  # fmt: skip
+MarketArg = either_spelling(Market, MARKET_SPELLINGS)
 
 _DESCRIPTION = (
     "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', and pass the Slate "

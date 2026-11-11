@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Literal, get_args
+from typing import Annotated, Any, Literal, get_args
+
+from pydantic import AfterValidator
 
 RANK_TEAMS = 30
 RANK_SCALE = "1-30, 30 = allows the most of the metric (1 = allows the fewest)"
@@ -313,6 +315,23 @@ StatColumn = Literal[
     "FG2A/36", "3PA/36", "FGA/36", "FTA/36", "STL/36", "BLK/36", "TOV/36", "PRA/36", "PR/36", "PA/36",
     "FG%", "3P%", "TS%", "PTS/FGA",
 ]  # fmt: skip
+
+# The three-point stats go by two spellings across CourtAI (crf04/statsplus#498): the Matchup, the board and
+# game logs say 3PM and FG3A, the Target catalogue 3PM and 3PA. Every input takes both; each tool answers in its own.
+MARKET_SPELLINGS = {"FG3M": "3PM", "3PA": "FG3A"}
+CATALOGUE_SPELLINGS = {"FG3M": "3PM", "FG3A": "3PA", "FG3M/36": "3PM/36", "FG3A/36": "3PA/36"}
+
+
+def either_spelling(codes: Any, spellings: dict[str, str]) -> Any:
+    """The Literal `codes` also taking the other spelling of each code it holds, read as its own spelling."""
+
+    own = get_args(codes)
+    aliases = {alias: code for alias, code in spellings.items() if code in own and alias not in own}
+    return Annotated[Literal[(*own, *aliases)], AfterValidator(lambda code: aliases.get(code, code))]
+
+
+StatColumnArg = either_spelling(StatColumn, CATALOGUE_SPELLINGS)
+
 
 # Shot zones have no named-token game-log filter, only Defense Sheet row filters (crf04/statsplus#311).
 # Without Defense Sheet row filters these are the nearest filters.
@@ -765,7 +784,8 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         " **Position** (Guard, Wing or Big, mapped from his NBA.com listed position: G is Guard; G-F, F-G and F are"
         " Wing; F-C, C-F and C are Big; any other or empty value is no Position, and such a player never fits a"
         " Position Qualifier) or a season average in one stat (`season_average`, raw or /36).",
-        "- **Market**: a stat category such as PTS, REB, AST, 3PM, or a combo such as PRA.",
+        "- **Market**: a stat category such as PTS, REB, AST, 3PM, or a combo such as PRA. 3PM and FG3M, and FG3A "
+        "and 3PA, name the same stats: every tool takes either spelling and answers in its own.",
         "- **Draft Target**: an unsaved Target (opponent, Qualifiers, optional Conditions) whose Backtest"
         " backtest_draft_target reads; the Backtest saves nothing. save_target saves a Draft as a Target, only"
         " when the user asks.",

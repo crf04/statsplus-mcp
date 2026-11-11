@@ -58,7 +58,7 @@ DESCRIPTION = (
     f"in total; `on` takes at most {MAX_ON} names, `off` at most {MAX_OFF}, all from `team`), each compared with "
     "his full season: every minute he played for `team` that season, whatever the lineup (the asked minutes "
     "included). Each teammate comes with his minutes, possessions, usage and per-36 rates (PTS, REB, "
-    "AST, 3PM, FGA, 3PA, TOV, FTA) in the asked state, and his full-season minutes, usage and per-36 rates, so you can "
+    "AST, 3PM, FGA, 3PA, TOV, FTA, and 2PA when the split reports it) in the asked state, and his full-season minutes, usage and per-36 rates, so you can "
     "apply your own sample thresholds; the result says when a split is stale (a cached copy served after a "
     "failed refresh) or unavailable, and a StatsPlus split instead says which games it covers ('covers 9 of 10 "
     "SAC games through 2026-11-08' counts the team's finished regular-season games with stored play-by-play, "
@@ -87,6 +87,9 @@ MARKETS = (
     ("tov", "TOV"),
     ("fta", "FTA"),
 )
+# Two-point attempts come only from a split served from lineup segments (crf04/statsplus#500); a side
+# without them shows no 2PA rather than n/a, and 2PA is never derived from FGA and 3PA here.
+REPORTED_MARKETS = (("fg2a", "2PA"),)
 
 
 def _error(message: str, **data: Any) -> ToolOutput:
@@ -255,7 +258,9 @@ def _not_on_roster(name: str, tricode: str, season: str, roster: list[str]) -> T
 
 def _rates(row: dict[str, Any]) -> dict[str, Any]:
     per36 = row.get("per36") or {}
-    return {label: per36.get(key) for key, label in MARKETS}
+    rates = {label: per36.get(key) for key, label in MARKETS}
+    rates.update({label: per36[key] for key, label in REPORTED_MARKETS if key in per36})
+    return rates
 
 
 def _player(row: dict[str, Any], against: dict[str, Any] | None) -> dict[str, Any]:
@@ -500,7 +505,7 @@ def _count(players: list[dict[str, Any]]) -> str:
 
 
 def _per36(values: dict[str, Any]) -> str:
-    return ", ".join(f"{label} {_num(values[label])}" for _, label in MARKETS)
+    return ", ".join(f"{label} {_num(value)}" for label, value in values.items())
 
 
 def _num(value: Any) -> str:
