@@ -157,7 +157,7 @@ class Driver:
     diet_thin: bool | None = None  # only the Rebound types Diet carries a thin flag in the tool's output
     share_of: str | None = None  # "3PA"/"2PA" when `share` is his share of those shots (`own_shot_shares`)
     contribution: float | None = None  # share x % vs league; None for Traditional, which has no Diet
-    against: str | None = None  # the score it pulls against ("+8%"), when it does
+    against: str | None = None  # the score ("+8%") it does not pull toward, when the sign rule applies
 
     @property
     def slice_key(self) -> str:
@@ -300,7 +300,7 @@ def drivers_for(
     A slice's contribution is his Diet share there (his share of 3PA or 2PA for `OWN_SHOT_KINDS`) times
     the opponent's % vs league on `pick_slice_row`'s row for it; the drivers are the largest in size
     (ties: the larger share, then the backend key). For a market `score` of 3% or more either way, the
-    first driver is the largest with the score's sign, and every driver of the other sign carries
+    first driver is the largest with the score's sign, and every driver not of that sign (zero included) carries
     `against`. Traditional has no Diet: its one row, with no contribution. Empty for a component weighted
     by his own events (`own_event_weighting`), and when no slice of his Diet has an opponent row.
     """
@@ -335,9 +335,19 @@ def drivers_for(
         ranked = [first, *(d for d in ranked if d is not first)]
     drivers = ranked[:2]
     for d in drivers:
-        if d.contribution * sign < 0:
+        if sign and d.contribution * sign <= 0:
             d.against = percent_text(score)
     return drivers
+
+
+def against_text(d: dict[str, Any]) -> str:
+    """The clause a driver dict carries when it does not pull toward the score (`drivers_for`)."""
+
+    if not d.get("against_score"):
+        return ""
+    if d["contribution"] == "0%":
+        return f", not pulling toward the {d['against_score']} score"
+    return f", pulling against the {d['against_score']} score"
 
 
 def diet_order(player: dict[str, Any], base: str) -> list[str]:

@@ -16,6 +16,7 @@ from statsplus_mcp.resolve import game_label
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, limit_lines
 from statsplus_mcp.tools.matchup_reading import (
     OWN_ROW_STATS,
+    against_text,
     answer_season,
     diet_slices,
     drivers_for,
@@ -521,9 +522,7 @@ def _driver_facts(drv: dict[str, Any]) -> str:
         facts.append(f"{drv['vs_league']} vs league")
     if drv.get("contribution"):
         facts.append(f"contribution {drv['contribution']}")
-    if drv.get("against_score"):
-        facts.append(f"pulling against the {drv['against_score']} score")
-    return f" ({', '.join(facts)})" if facts else ""
+    return f" ({', '.join(facts)}{against_text(drv)})" if facts else ""
 
 
 def _slice_text(s: dict[str, Any], opponent: str | None) -> str:

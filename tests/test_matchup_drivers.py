@@ -34,7 +34,9 @@ PLAY_TYPES = (
 # Isolation +12.35% (25), Transition -12.35% (6), Handoff +18.85% (30), Misc -1.95% (14).
 
 
-def _transport(*, vs_league: dict[str, float] | None = None, blend: float | None = None) -> FixtureTransport:
+def _transport(
+    *, vs_league: dict[str, float] | None = None, blend: float | None = None, thin: bool = False
+) -> FixtureTransport:
     matchup = with_shot_type_points(load("matchup-0022501151.json"))
     cha = next(t for t in matchup["teams"] if t["tricode"] == "CHA")
     cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
@@ -43,6 +45,8 @@ def _transport(*, vs_league: dict[str, float] | None = None, blend: float | None
             row["season"]["percent_vs_league_average"] = vs_league[row["key"]]
     if blend is not None:
         cade["scores"]["PTS"]["season"]["blend"]["value"] = blend
+    if thin:
+        cade["scores"]["PTS"]["season"]["blend"]["thin"] = True
     transport = FixtureTransport()
     transport.matchups["0022501151"] = matchup
     return transport
@@ -100,6 +104,29 @@ async def test_the_first_driver_has_the_scores_sign_when_a_larger_slice_pulls_th
         ("Isolation", "14%", "+2%", None),
         ("PnR ball handler", "37%", "-4%", "+8%"),
     ]
+
+
+async def test_a_low_confidence_score_keeps_the_sign_rule(call):
+    result = await call(
+        "get_matchup", GAME, via=_transport(vs_league={"PRBallHandler:PTS": -10.0}, thin=True)
+    )
+
+    assert "PTS: Season +8% vs league (favourable) [low confidence]" in result.content[0].text
+    assert _play_type_drivers(result) == [
+        ("Isolation", "14%", "+2%", None),
+        ("PnR ball handler", "37%", "-4%", "+8%"),
+    ]
+
+
+async def test_with_every_slice_at_league_average_the_first_driver_says_it_does_not_move_the_score(call):
+    result = await call("get_matchup", GAME, via=_transport(vs_league={f"{k}:PTS": 0.0 for k in PLAY_TYPES}))
+
+    assert _play_type_drivers(result)[0] == ("PnR ball handler", "37%", "0%", "+8%")
+    assert (
+        "  PTS driven by Play types (PnR ball handler): CHA ranks 26 in PnR ball handler points allowed per 48 "
+        "(0% vs league), 37% of his Play types Diet, contribution 0% (share x % vs league), not pulling toward "
+        "the +8% score;"
+    ) in result.content[0].text
 
 
 async def test_below_3_percent_the_drivers_run_by_size_whatever_their_sign(call):

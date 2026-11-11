@@ -38,6 +38,7 @@ from statsplus_mcp.tools.matchup_reading import (
     CORE_BASES,
     InjuryReport,
     active_bases,
+    against_text,
     answer_season,
     base_season,
     components_by_base,
@@ -958,8 +959,7 @@ def _driver_text(d: dict[str, Any], opponent: str | None) -> str:
 def _contribution_text(d: dict[str, Any]) -> str:
     if "contribution" not in d:
         return ""
-    text = f", contribution {d['contribution']} (share x % vs league)"
-    return text + (f", pulling against the {d['against_score']} score" if d.get("against_score") else "")
+    return f", contribution {d['contribution']} (share x % vs league){against_text(d)}"
 
 
 def _rebound_driver_text(d: dict[str, Any], opponent: str | None) -> str:
