@@ -70,6 +70,9 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "starts_other": (r"\bvs {v} of \d+ other games?\b",),
     "missing_games": (r"(?<![\d.]){v} games? without him (?:have|has) no stored rotation\b",),
     "over": (r"\bOver \+?{v}(?!\d|\.\d)",),
+    # get_board's pulled lines, "9.5 -120/+100"
+    "over_price": (r"(?<![\d.])\+?{v}/",),
+    "under_price": (r"/\+?{v}(?![\d.])",),
     "under": (r"\bUnder \+?{v}(?!\d|\.\d)",),
     "posted_by": (r"\bposted by {v} of \d+ sources?\b",),
     "source_count": (r"\bposted by \d+ of {v} sources?\b",),
@@ -234,7 +237,9 @@ def _entries_missing(data: Any, lines: list[str], path: str, lo: int, hi: int) -
 # (`data_as_of`, checked): its oldest date and its fresh/stale verdict, never a fact of its own.
 # get_board's `no_vig` (crf04/statsplus#490) is in structuredContent on every call and in the text only when the
 # caller asks with `no_vig`, so the answer without it stays as it was; tests/test_board.py pins its text.
-EXEMPT = {"provenance", "matchup_generation", "data_age", "no_vig"}
+# Its `moves` (crf04/statsplus#491) is positional cells in the same shape, each beside its row's cell in the text;
+# tests/test_board_moves.py pins both.
+EXEMPT = {"provenance", "matchup_generation", "data_age", "no_vig", "moves"}
 EXEMPT_PER_GAME = {"matchup_provenance"}
 
 
