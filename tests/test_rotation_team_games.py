@@ -270,39 +270,35 @@ def team_window_hou() -> dict:
     return body
 
 
-async def test_a_team_lists_every_player_who_missed_all_the_recent_games_after_the_largest_changes(call):
+async def test_a_team_lists_every_player_with_those_who_missed_all_the_recent_games_last(call):
     result = await call("get_rotation", {"team": "HOU"}, via=serving(team_window_hou()))
 
     assert not result.is_error, text_of(result)
     assert [p["name"] for p in result.structured_content["players"]] == [
         "Tari Eason", "Josh Okogie", "Kevin Durant", "Amen Thompson", "Alperen Sengun", "Aaron Holiday",
-        "Jae'Sean Tate", "Reed Sheppard", "Clint Capela", "Dorian Finney-Smith",
+        "Jae'Sean Tate", "Reed Sheppard", "Clint Capela", "Dorian Finney-Smith", "JD Davison",
+        "Jabari Smith Jr.", "Jeff Green", "Isaiah Crawford",
         "Steven Adams", "Fred VanVleet", "Tristen Newton", "Nate Williams",
     ]  # fmt: skip
-    assert result.structured_content["players_left_out"] == 4
+    assert "players_left_out" not in result.structured_content
     lines = text_of(result).splitlines()
     assert (
         "- Nate Williams: recent over 5 team games (played 0, starts 0, closed 0), not played; season 6.1 min "
         "per game played over 9 team games (played 4, starts 0, closed 0); no minutes change (no game played "
         "on a side)" in lines
     )
-    assert (
-        "Showing the 10 largest minute changes, then the 4 players who played none of their recent games; "
-        "4 players left out of the 18 who appeared for HOU or are on its roster." in lines
-    )
+    assert not any(line.startswith("Showing the") for line in lines)
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
 @pytest.mark.parametrize(
-    ("played", "missed", "left_out"),
+    ("played", "missed"),
     [
-        pytest.param(4, 12, None, id="some of them among the first ten"),
-        pytest.param(13, 12, 3, id="more than ten"),
+        pytest.param(4, 12, id="some of them among the first ten"),
+        pytest.param(13, 12, id="more than ten"),
     ],
 )
-async def test_a_team_lists_each_player_who_missed_them_all_once_however_many_there_are(
-    call, played, missed, left_out
-):
+async def test_a_team_lists_each_player_who_missed_them_all_once_however_many_there_are(call, played, missed):
     body = team_window_hou()
     playing, out = body["players"][0], body["players"][-1]
     body["players"] = [{**playing, "name": f"Playing {i}"} for i in range(played)] + [
@@ -313,18 +309,18 @@ async def test_a_team_lists_each_player_who_missed_them_all_once_however_many_th
 
     assert not result.is_error, text_of(result)
     names = [p["name"] for p in result.structured_content["players"]]
-    assert names == [f"Playing {i}" for i in range(min(played, 10))] + [f"Missed {i}" for i in range(missed)]
-    assert result.structured_content.get("players_left_out") == left_out
+    assert names == [f"Playing {i}" for i in range(played)] + [f"Missed {i}" for i in range(missed)]
+    assert "players_left_out" not in result.structured_content
 
 
-async def test_an_older_backend_still_cuts_a_team_at_the_ten_largest_changes(call):
+async def test_an_older_backend_lists_every_player_too(call):
     body = load("rotation-real-team-hou.json")
 
     result = await call("get_rotation", {"team": "HOU"}, via=serving(body))
 
     assert not result.is_error, text_of(result)
-    assert len(result.structured_content["players"]) == 10
+    assert len(result.structured_content["players"]) == 17
     assert "players_left_out" not in result.structured_content
     lines = text_of(result).splitlines()
-    assert "Showing the 10 largest minute changes of 17 players who appeared for HOU." in lines
-    assert not any(line.startswith(("- Fred VanVleet:", "- Tristen Newton:")) for line in lines)
+    assert not any(line.startswith("Showing the") for line in lines)
+    assert any(line.startswith("- Tristen Newton: recent") for line in lines)
