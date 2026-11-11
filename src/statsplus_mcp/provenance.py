@@ -324,13 +324,15 @@ def _footer(
             age = g["age"] if g["age"] == NO_AGE else f"{g['age']} old"
             stale.setdefault(age, []).append(g["name"])
     outside: list[str] = []
+    unjudged: list[str] = []
     stale_sources: list[str] = []
     for key, source in (block.get("sources") or {}).items():
         name = SOURCE_NAMES.get(key, str(key).replace("_", " "))
         source = source if isinstance(source, dict) else {}
         status = source.get("status")
         if status is None and _retrieved_at(source):
-            outside.append(f"{name} {_retrieved(source, now)} ({NO_VERDICT})")
+            unjudged.append(f"{name} {_retrieved(source, now)} ({NO_VERDICT})")
+            outside.append(unjudged[-1])
         elif status in UNAVAILABLE_SOURCE or status is None:
             unavailable.append(name)
         elif status == "stale":
@@ -382,7 +384,8 @@ def _footer(
         notes.append(f"stale: {', '.join(named)}")
     if unavailable:
         notes.append(f"unavailable: {', '.join(unavailable)}")
-    if state == "fresh":
+    notes += unjudged
+    if state == "fresh" and not unjudged:
         notes.append("nothing stale or unavailable")
     brief = f"Data as of {oldest} at the oldest; " if oldest else "Data age: "
     brief = (f"{words} " if words else "") + brief + "; ".join(notes) + "."

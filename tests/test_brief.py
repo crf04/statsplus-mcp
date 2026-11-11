@@ -134,18 +134,29 @@ async def test_the_server_instructions_name_brief_once(server_for, transport, hi
 
 @pytest.mark.parametrize("apps", [True, False])
 @pytest.mark.parametrize(("tool", "arguments", "transport", "clock"), every_read_call())
-async def test_brief_keeps_the_structured_content_card_data_and_every_limit(
+async def test_brief_keeps_every_answer_line_the_structured_content_and_the_card_data(
     call, tool, arguments, transport, clock, apps
 ):
     full, brief = await both(call, tool, arguments, transport, clock, apps=apps)
+    clock_option = {"clock": clock} if clock else {}
+    footer = (await call(tool, arguments, via=transport(), **clock_option)).structured_content.get(
+        "data_as_of", []
+    )
 
     assert not full.is_error and not brief.is_error, text_of(full)
     assert brief.structured_content == full.structured_content
     assert brief.meta == full.meta
-    assert [line for line in lines_of(brief) if line.startswith(OPENING)] == []
-    limits = [line for line in lines_of(full) if line.startswith("Limit: ")]
-    assert [line for line in lines_of(brief) if line.startswith("Limit: ")] == limits
-    assert len(text_of(brief)) < len(text_of(full))
+    body = lines_of(full)[: len(lines_of(full)) - len(footer)]
+    kept = [line for line in body if not line.startswith(OPENING) and not dropped(line)]
+    assert len(kept) > 1
+    assert lines_of(brief)[: len(kept)] == kept
+    assert [line[:12] for line in lines_of(brief)[len(kept) :]] == (["Data as of 2"] if footer else [])
+
+
+def dropped(line: str) -> bool:
+    """The lines `brief` leaves out of an answer's body: Matchup's team context and game line, the game-log link."""
+
+    return line in CONTEXT_LINES or line == GAME_LINE or line.startswith("Log Workspace link")
 
 
 # --- what it leaves out -----------------------------------------------------------
@@ -212,6 +223,16 @@ async def test_brief_says_the_data_age_in_one_line_naming_anything_stale_or_miss
     assert [x for x in lines_of(brief) if x.startswith(("Data as of", "Stale: ", "Unavailable: "))] == [line]
 
 
+async def test_brief_keeps_a_source_whose_freshness_is_not_reported(call):
+    mixed = lambda: FixtureTransport(provenance="mixed-pool")  # noqa: E731
+    full, brief = await both(call, "get_matchup", {**GAME, "player": "Cade Cunningham"}, mixed)
+
+    assert "player pool retrieved 2 hours ago (freshness not reported)" in lines_of(full)[-1]
+    assert lines_of(brief)[-1] == (
+        "Data as of 2026-09-22 at the oldest; player pool retrieved 2 hours ago (freshness not reported)."
+    )
+
+
 async def test_brief_names_a_stale_source_and_an_unavailable_one_on_the_board(call):
     full, brief = await both(
         call, "get_board", {"date": "2026-10-29", "market": "PTS"}, board_api, BOARD_NOW.timestamp
@@ -257,45 +278,97 @@ def _not_found(request: httpx.Request) -> httpx.Response:
     return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": "No player."}})
 
 
+STALE = lambda: FixtureTransport(provenance="stale")  # noqa: E731
+REFUSALS = [
+    (
+        "invalid-date",
+        "get_matchup",
+        {"game": "DET @ CHA", "date": "04/10"},
+        FixtureTransport,
+        "date must be YYYY-MM-DD",
+    ),
+    (
+        "no-game",
+        "get_matchup",
+        {"player": "Cade Cunningham"},
+        FixtureTransport,
+        "Name the game (e.g. 'DET @ CHA'",
+    ),
+    (
+        "player-not-in-matchup",
+        "get_matchup",
+        {**GAME, "player": "Nobody"},
+        STALE,
+        'No player named "Nobody" in the',
+    ),
+    (
+        "game-not-on-slate",
+        "get_matchup",
+        {"game": "LAL @ NYK", "date": "2026-04-10"},
+        STALE,
+        '"LAL @ NYK" does not name',
+    ),
+    (
+        "refused",
+        "get_matchup",
+        {**GAME, "player": "Cade Cunningham", "all_players_diets": True},
+        FixtureTransport,
+        "`all_players_diets` cannot be combined with `player`",
+    ),
+    (
+        "needs-choice",
+        "get_rotation",
+        {"player": "Jalen Williams"},
+        FixtureTransport,
+        '"Jalen Williams" matches 2 ',
+    ),
+    (
+        "no-player",
+        "get_rotation",
+        {"player": "Nobody"},
+        FixtureTransport,
+        "CourtAI has no player Nobody with rotation",
+    ),
+    (
+        "no-team",
+        "get_injuries",
+        {"date": "2026-04-10", "team": "Gotham"},
+        FixtureTransport,
+        '"Gotham" names no single',
+    ),
+    (
+        "unresolved",
+        "get_on_off",
+        {"team": "DEN", "off": ["Aaron Gordan"]},
+        FixtureTransport,
+        "Limit: Couldn't resolve Aaron Gordan",
+    ),
+    (
+        "no-season",
+        "get_season_stats",
+        {"player": "Nikola Jokic", "season": "2019-20"},
+        FixtureTransport,
+        "Limit: No player season stats are stored for 2019-20.",
+    ),
+    (
+        "backend-400",
+        "get_board",
+        {"date": "2026-10-29", "market": "ZZZ"},
+        board_api,
+        "CourtAI returned an error (400 invalid_input): Unknown market 'ZZZ'.",
+    ),
+]
+
+
 @pytest.mark.parametrize(
-    ("tool", "arguments", "transport"),
-    [
-        pytest.param(
-            "get_matchup", {"game": "DET @ CHA", "date": "04/10"}, FixtureTransport, id="invalid-date"
-        ),
-        pytest.param("get_matchup", {"player": "Cade Cunningham"}, FixtureTransport, id="no-game"),
-        pytest.param(
-            "get_matchup",
-            {**GAME, "player": "Cade Cunningham", "all_players_diets": True},
-            FixtureTransport,
-            id="refused",
-        ),
-        pytest.param("get_rotation", {"player": "Jalen Williams"}, FixtureTransport, id="needs-choice"),
-        pytest.param("get_rotation", {"player": "Nobody"}, FixtureTransport, id="no-player"),
-        pytest.param(
-            "get_injuries", {"date": "2026-04-10", "team": "Gotham"}, FixtureTransport, id="no-team"
-        ),
-        pytest.param(
-            "get_on_off", {"team": "DEN", "off": ["Aaron Gordan"]}, FixtureTransport, id="unresolved"
-        ),
-        pytest.param(
-            "get_season_stats",
-            {"player": "Nikola Jokic", "season": "2019-20"},
-            FixtureTransport,
-            id="no-season",
-        ),
-        pytest.param("get_board", {"date": "2026-10-29", "market": "ZZZ"}, board_api, id="backend-400"),
-        pytest.param(
-            "get_season_stats",
-            {"player": "Nobody", "season": "2023-24"},
-            lambda: FixtureTransport({"/players/season_stats": _not_found}),
-            id="backend-404",
-        ),
-    ],
+    ("tool", "arguments", "transport", "opening"), [pytest.param(*case[1:], id=case[0]) for case in REFUSALS]
 )
-async def test_brief_leaves_an_error_refusal_or_needs_choice_unchanged(call, tool, arguments, transport):
+async def test_brief_leaves_an_error_refusal_or_needs_choice_unchanged(
+    call, tool, arguments, transport, opening
+):
     full, brief = await both(call, tool, arguments, transport)
 
+    assert lines_of(full)[0].startswith(opening)
     assert (text_of(brief), brief.is_error, brief.structured_content) == (
         text_of(full),
         full.is_error,

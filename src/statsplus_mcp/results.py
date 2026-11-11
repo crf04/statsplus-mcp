@@ -80,13 +80,14 @@ def to_result(
     unchanged (`provenance`), the footer's lines (`data_as_of`) and the cards' one-line summary of
     them (`data_age`: oldest date and fresh/stale, crf04/statsplus#155) for the cards. `data_age=False`
     (STATSPLUS_HIDE_DATA_AGE) drops the footer from both, so neither the text nor a card states it.
-    `brief` (crf04/statsplus#501) changes the text of an answer only: no Reading or card line, no `Aside`
-    line, and the footer in one line; a needs_choice is left as it is."""
+    `brief` (crf04/statsplus#501) changes the text of an answer only, an output with a Reading line or a card:
+    no Reading or card line, no `Aside` line, and the footer in one line. A refusal, a not-found or a
+    needs_choice has neither and is left as it is."""
 
     if output.error:
         return error_result(output.text)
     footer = footer_lines(output.as_of, now, output.season_context) if data_age else []
-    if brief and "needs_choice" not in output.data:
+    if brief and (output.reading or output.card):
         lines = [line for line in output.lines if not isinstance(line, Aside)]
         told = brief_footer_lines(output.as_of, now, output.season_context) if data_age else []
         text = "\n".join([*lines, *told])
