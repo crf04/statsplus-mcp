@@ -939,7 +939,7 @@ async def test_a_statsplus_split_names_its_minutes_and_usage_and_no_pbpstats(cal
     result = await call("get_on_off", JOKIC[side], via=on_off_with(ours, compare=ours))
 
     lines = lines_of(result)
-    assert f"(status ok, source statsplus, cached {CACHED[side]})" in lines[0]
+    assert "(status ok, source statsplus)" in lines[0]
     assert [line for line in lines if line.startswith("Limit:")] == [
         "Limit: Per-36 rates are the backend's totals * 36 / minutes from StatsPlus whole-number minutes; no "
         "minimum-minutes threshold is applied, so state each rate with its minutes.",
@@ -1046,7 +1046,7 @@ async def test_a_statsplus_comparison_beside_a_pbpstats_split_qualifies_each_sid
     result = await call("get_on_off", JOKIC[side], via=on_off_with(None, compare=ours_missing(DET_HOU)))
 
     lines = lines_of(result)
-    assert f", compared with {OTHER[side]} (status ok, source statsplus, cached " in lines[0]
+    assert f", compared with {OTHER[side]} (status ok, source statsplus)" in lines[0]
     assert [line for line in lines if line.startswith("Limit:")] == [
         "Limit: Per-36 rates are the backend's totals * 36 / minutes from PBPStats' whole-number minutes in "
         f"the asked state and StatsPlus whole-number minutes in the comparison with {OTHER[side]}; no "
@@ -1071,7 +1071,7 @@ async def test_a_pbpstats_comparison_beside_a_statsplus_split_qualifies_each_sid
     result = await call("get_on_off", JOKIC[side], via=on_off_with(ours))
 
     lines = lines_of(result)
-    assert f"(status ok, source statsplus, cached {CACHED[side]})" in lines[0]
+    assert "(status ok, source statsplus)" in lines[0]
     assert f", compared with {OTHER[side]} (status ok, source pbpstats, cached " in lines[0]
     assert [line for line in lines if line.startswith("Limit:")] == [
         "Limit: Per-36 rates are the backend's totals * 36 / minutes from StatsPlus whole-number minutes in "
@@ -1257,6 +1257,9 @@ async def test_a_covered_split_names_the_games_it_is_behind(call):
         "DAL 2026-10-28):" in lines_of(two)[0]
     )
     assert "00226" not in text_of(two)
+    compare = two.structured_content["compare"]
+    assert (two.structured_content["games_included"], compare["games_included"]) == (8, 9)
+    assert (compare["team_games"], compare["games_through"]) == (10, "2026-11-08")
 
 
 async def test_a_lineup_that_never_occurred_says_so(call):
@@ -1270,10 +1273,15 @@ async def test_a_lineup_that_never_occurred_says_so(call):
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
-async def test_a_statsplus_split_from_a_backend_without_coverage_keeps_its_cached_wording(call):
+async def test_a_statsplus_split_from_a_backend_without_coverage_states_no_cache_time(call):
     result = await call("get_on_off", JOKIC["off"], via=on_off_with(ours, compare=ours))
 
-    assert f"(status ok, source statsplus, cached {CACHED['off']})" in lines_of(result)[0]
+    assert "(status ok, source statsplus), compared with" in lines_of(result)[0]
+    assert "cached" not in text_of(result)
+    assert (result.structured_content["cached_at"], result.structured_content["compare"]["cached_at"]) == (
+        None,
+        None,
+    )
     assert "team_games" not in result.structured_content
     assert "covers" not in text_of(result)
 

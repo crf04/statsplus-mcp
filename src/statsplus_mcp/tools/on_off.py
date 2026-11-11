@@ -7,8 +7,9 @@ states each rate with its minutes. Stale and unavailable splits are data to say 
 
 Each answer names the source it carries (crf04/statsplus#410): `statsplus`, StatsPlus's own play-by-play
 for 2025-26 onward once a season is backfilled, never stale, and listing any `games_missing`; or
-`pbpstats`, whose words are kept as they were. A StatsPlus split from a backend that reports its game
-coverage (crf04/statsplus-mcp#251) states that coverage in place of `cached_at`, which there is a write time.
+`pbpstats`, whose words are kept as they were. A StatsPlus split never prints `cached_at` unless it is stale:
+there it is the write time of the split's newest game, not a cache (crf04/statsplus-mcp#251). From a backend
+that reports its game coverage it states that coverage instead.
 
 Each call also reads the team's full season to compare with (crf04/statsplus#229, crf04/statsplus#460):
 `/on_off` with no players, every minute each teammate played for the team that season, whatever the
@@ -322,6 +323,17 @@ def _last_occurred(body: dict[str, Any]) -> str:
     return f"this lineup occurred in {_plural(body.get('split_games'))}"
 
 
+def _cached_at(body: dict[str, Any]) -> Any:
+    """A StatsPlus split's `cached_at` is the write time of its newest game, not a cache: kept only when stale."""
+    return None if _ours(body) and not body.get("stale") else body.get("cached_at")
+
+
+def _cached_text(d: dict[str, Any]) -> str:
+    if d.get("coverage"):
+        return f", {d['coverage']}"
+    return f", cached {d['cached_at']}" if d.get("cached_at") else ""
+
+
 def _minutes_word(ours: bool) -> str:
     return "StatsPlus" if ours else "PBPStats'"
 
@@ -400,7 +412,7 @@ def _output(
     if other is not None:
         against = {
             "status": other.get("status") or "ok",
-            "cached_at": None if _covered(other) else other.get("cached_at"),
+            "cached_at": _cached_at(other),
             "stale": bool(other.get("stale")),
         }
         if _covered(other):
@@ -433,7 +445,7 @@ def _output(
         "off": shown["off"],
         "status": status,
         "source": body.get("source"),
-        "cached_at": None if _covered(body) else body.get("cached_at"),
+        "cached_at": _cached_at(body),
         "stale": stale,
         "compare": against,
         "players": players,
@@ -466,13 +478,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
     if d["status"] == "unavailable":
         lines = [f"{head}: unavailable (source {d['source']}){_against(d['compare'])}."]
     else:
-        cached = (
-            f", {d['coverage']}"
-            if d.get("coverage")
-            else f", cached {d['cached_at']}"
-            if d["cached_at"]
-            else ""
-        )
+        cached = _cached_text(d)
         stale = ", stale" if d["stale"] else ""
         lines = [
             f"{head} (status {d['status']}, source {d['source']}{cached}{stale}){_against(d['compare'])}: "
@@ -484,13 +490,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
 
 def _against(c: dict[str, Any]) -> str:
     source = f", source {c['source']}" if c.get("source") else ""
-    cached = (
-        f", {c['coverage']}"
-        if c.get("coverage")
-        else f", cached {c['cached_at']}"
-        if c.get("cached_at")
-        else ""
-    )
+    cached = _cached_text(c)
     stale = ", stale" if c.get("stale") else ""
     return f", compared with {FULL_SEASON} (status {c['status']}{source}{cached}{stale})"
 
