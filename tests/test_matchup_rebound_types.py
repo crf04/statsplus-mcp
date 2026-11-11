@@ -331,8 +331,8 @@ async def test_a_response_without_the_base_reads_exactly_as_origin_main_did(call
     """The expected text and structured output were captured by running origin/main (bb56ecc) on the
     plain DET @ CHA fixture; they are frozen in `matchup-0022501151-origin-main-bb56ecc.json`, with the
     slice-limit sentence since updated by hand for crf04/statsplus#454, the team view's full Defense
-    Sheet (crf04/statsplus#462) and the player view's drivers by contribution (crf04/statsplus#497)
-    recorded into it."""
+    Sheet (crf04/statsplus#462), the player view's drivers by contribution and its Reading line naming
+    them (crf04/statsplus#497) recorded into it."""
 
     frozen = load("matchup-0022501151-origin-main-bb56ecc.json")
     for name, arguments in (("player", GAME), ("team", TEAM)):

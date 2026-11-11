@@ -19,13 +19,16 @@ ANSWER_SHAPE = (
     "player's Matchup, open "
     "with the score and its label, then one bullet per Base the market has (for points: Shot types, Shot "
     "zones and Play types, whose equal average is the points score); a market scored only by Traditional is "
-    "one line: score, opponent rank, % vs league. In each bullet name his two largest slices by share, each "
-    "with his share, the opponent's rank and % vs league; tag a slice as his signature, with its SD, only "
-    "when his usage is at least +1 SD above league. Add a Minutes line "
+    "one line: score, opponent rank, % vs league. In each bullet name the drivers the tool lists for that "
+    "Base (one or two slices, the largest contributions), each with his share, the opponent's rank, % vs "
+    "league and its contribution where the tool gives them, and when the tool says a driver is pulling "
+    "against the score, say so in its words; tag a driver as his signature, with its SD, only when his usage "
+    "is at least +1 SD above league. A Base the tool lists no driver for is one line: its score (for "
+    "Traditional, with the opponent's rank and % vs league). Add a Minutes line "
     "only when his season minutes average is already in the conversation and his last-10 average differs "
     "from it by more than 4. Always add a one-line Last 15: its score when given (Play types has no Last "
     "15), otherwise that it is unavailable. For a Slate, say which games or teams dominate and name 3-4 "
-    "players with the one slice behind each, without usage SD or usage-outlier language; take them from its "
+    "players with the one driving slice behind each, without usage SD or usage-outlier language; take them from its "
     "bottom 10 (least favourable) only when the user asks about unfavourable matchups, and from its top 10 "
     "otherwise; never re-list the "
     "Slate, and mention players left out for low-confidence scores only when asked or when a player the user named "
@@ -44,15 +47,18 @@ ANSWER_SHAPE = (
     "step, with no tables, bullets or lists of the card's numbers."
 )
 READING_PLAYER = (
-    "Reading: answer the asked market (points when none is named): its score, one bullet per Base naming his "
-    "two largest slices by share; the other markets and slices are reference. End by offering one next step. Under 150 words, no extra sections."
+    "Reading: answer the asked market (points when none is named): its score, one bullet per Base naming the "
+    "drivers listed for it, each with the share, opponent rank, % vs league and contribution the tool gives, "
+    "and its words when one is pulling against the score (a Base with no driver listed: one line, its score); "
+    "the other markets and slices are reference. End by offering one next step. Under 150 words, no extra "
+    "sections."
 )
 READING_TEAM = (
     "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest "
     "is reference. End by offering one next step. Under 150 words, no extra sections."
 )
 READING_SLATE = (
-    "Reading: say which games or teams dominate and name 3-4 players with the one slice behind each, from "
+    "Reading: say which games or teams dominate and name 3-4 players with the one driving slice behind each, from "
     "the bottom 10 only when the user asked about unfavourable matchups and from the top 10 otherwise; the "
     "per-player lists are reference. End by offering one named player's full Matchup against that opponent "
     "(get_matchup), never how he played that night. Under 150 words, no extra sections."
@@ -82,6 +88,8 @@ CARD_LINE = (
 SLATE = ("get_slate", {"date": "2026-04-10"})
 PLAYER = ("get_matchup", {"game": "DET @ CHA", "date": "2026-04-10", "player": "Cade Cunningham"})
 TEAM = ("get_matchup", {"game": "DET @ CHA", "date": "2026-04-10"})
+ALL_PLAYERS = ("get_matchup", {"game": "DET @ CHA", "date": "2026-04-10", "all_players": True})
+ALL_DIETS = ("get_matchup", {"game": "DET @ CHA", "date": "2026-04-10", "all_players_diets": True})
 LOGS = ("query_game_logs", {"player": "Cade Cunningham"})
 LOGS_LINE = ("query_game_logs", {"player": "Cade Cunningham", "line": 27.5})
 
@@ -175,3 +183,22 @@ async def test_errors_and_needs_choice_carry_no_reading(call):
     for result in (ambiguous, missing, bad_date):
         assert "Reading:" not in result.content[0].text
         assert CARD_LINE not in result.content[0].text
+
+
+@pytest.mark.parametrize("sheet_filters", [False, True])
+async def test_nothing_the_model_reads_asks_for_his_largest_slices(
+    server_for, transport, call, sheet_filters
+):
+    """crf04/statsplus#497, 2026-11-11: a Base bullet names the slices that moved the score, never the largest."""
+
+    server = server_for(transport, sheet_filters=sheet_filters)
+    async with Client(server) as c:
+        texts = [c.instructions, (await c.read_resource("statsplus://vocabulary")).contents[0].text]
+    texts += [t.description for t in await server.list_tools()]
+    for name, arguments in (SLATE, PLAYER, TEAM, ALL_PLAYERS, ALL_DIETS, LOGS, LOGS_LINE):
+        texts.append(_lines(await call(name, arguments, sheet_filters=sheet_filters))[0])
+    assert len(texts) == 2 + len(await server.list_tools()) + 7
+    for text in texts:
+        assert text
+        assert "largest slices by share" not in text
+        assert "two largest" not in text

@@ -75,7 +75,7 @@ def description(sheet_filters: bool) -> str:
 
 
 READING = (
-    "Reading: say which games or teams dominate and name 3-4 players with the one slice behind each, from "
+    "Reading: say which games or teams dominate and name 3-4 players with the one driving slice behind each, from "
     "the bottom 10 only when the user asked about unfavourable matchups and from the top 10 otherwise; the "
     "per-player lists are reference. End by offering one named player's full Matchup against that opponent "
     "(get_matchup), never how he played that night. Under 150 words, no extra sections."
