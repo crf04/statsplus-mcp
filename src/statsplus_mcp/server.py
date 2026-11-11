@@ -689,6 +689,7 @@ def build_server(
             defaults=read or defaults(cache.resolve_date(None), call_api),
             all_players=all_players,
             all_players_diets=all_players_diets,
+            now=clock,
         )
 
     async def get_matchup(

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Iterable
-from datetime import date, timedelta
+import time
+from collections.abc import Callable, Iterable
+from datetime import UTC, date, datetime, timedelta
 from difflib import get_close_matches
 from typing import Any, Literal
 
@@ -170,6 +171,7 @@ async def run(
     defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
     all_players: bool = False,
     all_players_diets: bool = False,
+    now: Callable[[], float] = time.time,
 ) -> ToolOutput:
     """With no `season` named, a Slate game reads CourtAI's default season for its day (`defaults`,
     crf04/statsplus#348). An Unscheduled Matchup reads the Published Season, as the web app's does."""
@@ -188,6 +190,7 @@ async def run(
             season,
             all_players=all_players,
             all_players_diets=all_players_diets,
+            now=datetime.fromtimestamp(now(), tz=UTC),
         )
     if game is None:
         game = " vs ".join(t for t in (team, opponent) if t)
@@ -248,7 +251,16 @@ async def run(
     limits = matchup_limits(matchup, season_note=season_choice.departing(matchup, default_season) is None)
     if player:
         state = (match.game.get("status") or {}).get("state")
-        output = _for_player(matchup, header, player, limits, sheet_filters, state, market)
+        output = _for_player(
+            matchup,
+            header,
+            player,
+            limits,
+            sheet_filters,
+            datetime.fromtimestamp(now(), tz=UTC),
+            state,
+            market,
+        )
     elif all_players_diets:
         output = _for_diets(matchup, {"game": header}, limits)
     else:
@@ -289,6 +301,7 @@ async def _unscheduled(
     *,
     all_players: bool = False,
     all_players_diets: bool = False,
+    now: datetime,
 ) -> ToolOutput:
     """A player, or a team's players, against one opponent's latest Defense Sheet, with no Slate game."""
 
@@ -398,7 +411,8 @@ async def _unscheduled(
         output = ToolOutput({"player_not_found": found}, [f"CourtAI returned no Matchup row for {found}."])
         return read_from(matchup, output)
     return read_from(
-        matchup, _player_output(matchup, row, context, limits, sheet_filters, closest_to, only_market=market)
+        matchup,
+        _player_output(matchup, row, context, limits, sheet_filters, now, closest_to, only_market=market),
     )
 
 
@@ -517,6 +531,7 @@ def _for_player(
     query: str,
     limits: list[str],
     sheet_filters: bool,
+    now: datetime,
     state: str | None = None,
     market: str | None = None,
 ) -> ToolOutput:
@@ -550,7 +565,14 @@ def _for_player(
     # The game's state ("final", "live", ...) is the Slate's own; the card's header shows it.
     game = {**header, "state": state} if state else header
     return _player_output(
-        matchup, row, {"game": game}, limits, sheet_filters, only_market=market, injury=_badge(report, row)
+        matchup,
+        row,
+        {"game": game},
+        limits,
+        sheet_filters,
+        now,
+        only_market=market,
+        injury=_badge(report, row),
     )
 
 
@@ -610,6 +632,7 @@ def _player_output(
     context: dict[str, Any],
     limits: list[str],
     sheet_filters: bool,
+    now: datetime,
     closest_to: str | None = None,
     only_market: str | None = None,
     injury: tuple[dict[str, Any], bool] | None = None,
@@ -675,7 +698,7 @@ def _player_output(
     }
     if only_market:
         data["asked_market"] = only_market
-    data.update(_posted_lines(row, context, matchup, only_market, markets))
+    data.update(_posted_lines(row, context, matchup, only_market, markets, now))
     if injury and injury[1]:
         data["injury_report_stale"] = True
     return ToolOutput(data, _player_lines(data), reading=READING_PLAYER, card=True)
@@ -702,6 +725,7 @@ def _posted_lines(
     matchup: dict[str, Any],
     only_market: str | None,
     markets: list[dict[str, Any]],
+    now: datetime,
 ) -> dict[str, Any]:
     """The player's posted provider lines and sportsbook lines with their prices, per market shown
     (crf04/statsplus#265), or why there are none. A row with none of the three fields comes from a backend
@@ -721,7 +745,7 @@ def _posted_lines(
     lined = {}
     for market in sorted(quoted, key=market_sort_key):
         providers = provider_entries(row.get("lines"), row.get("line_prices"), market)
-        books = book_entries(row.get("book_lines"), market)
+        books = book_entries(row.get("book_lines"), market, now)
         if providers or books:
             lined[market] = {
                 "market": market,

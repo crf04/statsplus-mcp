@@ -9,8 +9,8 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from datetime import date as Date
-from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from difflib import get_close_matches
 from typing import Annotated, Any, Literal, get_args
@@ -723,7 +723,7 @@ async def run(
     if identity_warning:
         player_data["identity_warning"] = identity_warning
     closing = None
-    prices = _posted_prices(body, chart)
+    prices = _posted_prices(body, chart, datetime.fromtimestamp(now(), tz=UTC))
     if line is not None:
         line_value = float(line)
         line_data = {
@@ -1349,7 +1349,7 @@ def _posted_line(body: dict[str, Any], chart: str) -> dict[str, Any] | None:
     }
 
 
-def _posted_prices(body: dict[str, Any], chart: str) -> dict[str, Any] | None:
+def _posted_prices(body: dict[str, Any], chart: str, now: datetime) -> dict[str, Any] | None:
     """Every provider's line and price and every sportsbook's for `chart` in the posted line's game
     (crf04/statsplus#265), with that game's teams and date; None when the body has no `posted_line`. The
     line used for counting does not matter: a named line leaves these as posted."""
@@ -1358,7 +1358,7 @@ def _posted_prices(body: dict[str, Any], chart: str) -> dict[str, Any] | None:
     if not isinstance(found, dict):
         return None
     game_date, matchup = found.get("game_date"), found.get("matchup")
-    books = book_entries(found.get("book_lines"), chart)
+    books = book_entries(found.get("book_lines"), chart, now)
     return {
         "matchup": matchup if isinstance(matchup, str) and matchup else None,
         "game_date": game_date if isinstance(game_date, str) else None,

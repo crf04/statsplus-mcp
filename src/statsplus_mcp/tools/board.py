@@ -41,6 +41,7 @@ from statsplus_mcp.tools.line_prices import (
     line_text,
     price_text,
     provider_entries,
+    stale_text,
 )
 from statsplus_mcp.vocabulary import MARKET_SPELLINGS
 
@@ -85,6 +86,16 @@ FOOTER_STATUS = {"fresh": "fresh", "stale-served": "stale", "missing": "missing"
 LEGEND = (
     "Each cell: line over/under; — = no line, or no price on that side; a line alone = no per-pick price; "
     "≠ before a name = sources post different lines."
+)
+# Said only when a shown cell carries one (crf04/statsplus#496, #495), so a backend without `stale` or
+# `line_labels` gets the legend it always had.
+STALE_LEGEND = (
+    "(stale, read N ago) after a cell = the backend marks that sportsbook quote stale, last read that long ago; "
+    "Sources gives each source's newest read."
+)
+LABEL_LEGEND = (
+    "(alternate) = a line with no price from a source that priced a different line for the player; "
+    "(unpriced) = any other line with no price; neither counts toward ≠."
 )
 NO_VIG_LEGEND = (
     "(over%/under%) after a cell's prices = that source's no-vig percent: each side's implied probability "
@@ -333,7 +344,7 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
     place = {game_id: i for i, game_id in enumerate(board.order)}
     rows = sorted(
         (
-            (game, _row(place[_game_key(game)], game, player, board.market))
+            (game, _row(place[_game_key(game)], game, player, board.market, now))
             for game in games
             for player in game.get("players") or []
         ),
@@ -375,14 +386,14 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
     start = 0
     if board.after is not None:
         start = next((i for i, (_, row) in enumerate(rows) if row.key > board.after), len(rows))
-    lines = [*header, LEGEND, *([NO_VIG_LEGEND] if no_vig else [])]
+    page = rows[start : start + PAGE_SIZE]
+    lines = [*header, LEGEND, *([NO_VIG_LEGEND] if no_vig else []), *_cell_legends([row for _, row in page])]
     unposted = [g["label"] for g in games if not g.get("players")]
     if unposted and not (board.game or board.team or board.sources):
         absent = (
             f"No named player has a {board.market} line" if named else f"CourtAI has no {board.market} line"
         )
         lines.append(f"{absent}: {', '.join(unposted)}.")
-    page = rows[start : start + PAGE_SIZE]
     order = _columns([row for _, row in rows])
     previous = None
     percents: list[dict[str, Any]] = []
@@ -448,6 +459,7 @@ async def _one_game(read: Read, board: Board, now: datetime, no_vig: bool) -> To
 
     sections: list[str] = []
     shown: list[dict[str, Any]] = []
+    shown_rows: list[Row] = []
     percents: list[dict[str, Any]] = []
     empty: list[dict[str, Any]] = []
     failed: list[str] = []
@@ -462,7 +474,7 @@ async def _one_game(read: Read, board: Board, now: datetime, no_vig: bool) -> To
         players = next(
             (g.get("players") or [] for g in body.get("games") or [] if _game_key(g) == game_id), []
         )
-        rows = sorted((_row(0, game, player, market) for player in players), key=lambda row: row.key)
+        rows = sorted((_row(0, game, player, market, now) for player in players), key=lambda row: row.key)
         if board.only == "disagreements":
             kept = [row for row in rows if row.differs]
             agreed, rows = agreed + len(rows) - len(kept), kept
@@ -487,6 +499,7 @@ async def _one_game(read: Read, board: Board, now: datetime, no_vig: bool) -> To
             continue
         size += section_size
         shown.append(entry)
+        shown_rows += rows
         sections += section
         percents += section_percents
 
@@ -506,7 +519,7 @@ async def _one_game(read: Read, board: Board, now: datetime, no_vig: bool) -> To
     if board.only == "disagreements":
         data["left_out"] = agreed
     if shown:
-        lines += [LEGEND, *([NO_VIG_LEGEND] if no_vig else [])]
+        lines += [LEGEND, *([NO_VIG_LEGEND] if no_vig else []), *_cell_legends(shown_rows)]
     lines += sections
     lines.append("")
     if empty:
@@ -611,10 +624,13 @@ class Row:
 
     @property
     def differs(self) -> bool:
-        return len({entry["line"] for entries in self.cells.values() for entry in entries}) > 1
+        """Whether the sources post different lines, leaving out a line the backend labels as not its source's
+        line for the player (crf04/statsplus#495)."""
+
+        return len({e["line"] for entries in self.cells.values() for e in entries if "label" not in e}) > 1
 
 
-def _row(place: int, game: dict[str, Any], player: dict[str, Any], market: str) -> Row:
+def _row(place: int, game: dict[str, Any], player: dict[str, Any], market: str, now: datetime) -> Row:
     """One player's entries by column: providers through `provider_entries`, books through `book_entries`,
     the shapes get_matchup reads, so a cell and get_matchup's posted lines are the same numbers. A player outside
     the Player Pool has book entries only, so every provider column reads —."""
@@ -624,10 +640,13 @@ def _row(place: int, game: dict[str, Any], player: dict[str, Any], market: str) 
 
     cells: dict[str, list[dict[str, Any]]] = {}
     for entry in provider_entries(
-        per_market(player.get("lines")), per_market(player.get("line_prices")), market
+        per_market(player.get("lines")),
+        per_market(player.get("line_prices")),
+        market,
+        per_market(player.get("line_labels")),
     ):
         cells.setdefault(entry["provider"], []).append(entry)
-    books = (book_entries({market: player.get("book_lines")}, market) or {}).get("books", [])
+    books = (book_entries({market: player.get("book_lines")}, market, now) or {}).get("books", [])
     for entry in books:
         cells.setdefault(entry["book"], []).append(entry)
     status = player.get("injury_status")
@@ -676,11 +695,19 @@ def _table_row(row: Row, order: list[str], no_vig: bool) -> str:
 
 def _entry_text(entry: dict[str, Any], no_vig: bool) -> str:
     line = line_text(entry["line"])
+    stale = f" ({stale_text(entry)})" if entry.get("stale") else ""
     if entry["over"] is None and entry["under"] is None:
-        return line
+        return line + (f" ({entry['label']})" if "label" in entry else "") + stale
     text = f"{line} {_side(entry['over'])}/{_side(entry['under'])}"
     percents = _no_vig(entry) if no_vig else None
-    return f"{text} ({percents[0]:.1f}%/{percents[1]:.1f}%)" if percents else text
+    return (f"{text} ({percents[0]:.1f}%/{percents[1]:.1f}%)" if percents else text) + stale
+
+
+def _cell_legends(rows: list[Row]) -> list[str]:
+    entries = [e for row in rows for entries in row.cells.values() for e in entries]
+    return [STALE_LEGEND] * any(e.get("stale") for e in entries) + [LABEL_LEGEND] * any(
+        "label" in e for e in entries
+    )
 
 
 def _no_vig(entry: dict[str, Any]) -> tuple[float, float] | None:

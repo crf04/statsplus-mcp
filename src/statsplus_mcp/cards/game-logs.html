@@ -307,7 +307,7 @@
   // Every provider and book posting the charted stat for the posted line's game, providers first.
   const lineSources = (prices) => prices ? [
     ...prices.providers.map((p) => ({ kind: "provider", key: p.provider, line: p.line, over: p.over, under: p.under })),
-    ...prices.books.map((b) => ({ kind: "book", key: b.book, line: b.line, over: b.over, under: b.under })),
+    ...prices.books.map((b) => ({ kind: "book", key: b.book, line: b.line, over: b.over, under: b.under, stale: b.stale === true })),
   ] : [];
 
   // Python's round(q, 1): the exact binary value of q, a tie to the even tenth. toFixed(1) breaks a tie
@@ -353,8 +353,9 @@
     });
     return groups.sort((a, b) => b.sources.length - a.sources.length);
   }
-  // The highest American price on one side among a group's sources, or null when none prices that side.
-  const bestPrice = (sources, side) => sources.reduce((best, s) => (s[side] != null && (best == null || s[side] > best) ? s[side] : best), null);
+  // The highest American price on one side among a group's sources, or null when none prices that side; a book
+  // quote the server marks stale is never best (crf04/statsplus#496).
+  const bestPrice = (sources, side) => sources.reduce((best, s) => (!s.stale && s[side] != null && (best == null || s[side] > best) ? s[side] : best), null);
 
   // One chip per line value with its best Over and Under; the open chip's sources in one scrolling row.
   function postedLines(d, view, openLine) {
@@ -378,7 +379,7 @@
       const bo = bestPrice(open.sources, "over"), bu = bestPrice(open.sources, "under");
       const side = (p, best) => `<span${p != null && p === best ? ' class="top"' : ""}>${odds(p)}</span>`;
       const srcs = open.sources.map((s) => `<button type="button" class="src${s.i === view.selected ? " on" : ""}" data-source="${s.i}" aria-pressed="${s.i === view.selected}"><span class="src-name">${esc(s.key)}</span> `
-        + (s.over == null && s.under == null ? '<span class="px">no price</span>' : `<span class="px">o${side(s.over, bo)} u${side(s.under, bu)}</span>`)
+        + (s.over == null && s.under == null ? `<span class="px">no price${s.stale ? " stale" : ""}</span>` : `<span class="px">o${side(s.over, bo)} u${side(s.under, bu)}${s.stale ? " stale" : ""}</span>`)
         + "</button>").join("");
       row = `<div class="ticker" role="group" aria-label="Sources posting ${open.line}">${srcs}</div><div class="hint">Best price per side in gold. Tap a source to count its line. American odds as posted.</div>`;
     }
