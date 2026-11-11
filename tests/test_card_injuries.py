@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from card_js import needs_node, render_card
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, with_two_season_minutes
 from statsplus_mcp.server import build_card
 
 pytestmark = [pytest.mark.anyio, needs_node]
@@ -304,3 +304,36 @@ async def test_a_name_and_reason_are_escaped_in_the_chip_and_its_tooltip(call):
 
 async def test_no_card_data_is_an_empty_state_not_a_crash():
     assert render_card("injuries", {}) == "No injury report."
+
+
+# --- this season's minutes, then last season's (crf04/statsplus#488) ----------------------------------------
+
+
+def two_seasons() -> FixtureTransport:
+    return report_with(lambda body: body.update(with_two_season_minutes(body)))
+
+
+async def test_two_season_chips_show_both_figures_by_this_seasons_then_last_seasons(call):
+    html = render_card("injuries", await structured(call, via=two_seasons()))
+
+    assert chips(html, "BOS") == [("Q", "Sam Hauser", "22.9 / —"), ("Doubt", "Jayson Tatum", "— / 28.4")]
+    assert chips(html, "CHA") == [
+        ("Q", "Kon Knueppel", "32.8 / 35.0"),
+        ("Out", "Brandon Miller", "32.8 / 28.9"),
+    ]
+    assert chips(html, "DAL") == [("Doubt", "Dereck Lively II", "21.7 / —"), ("Out", "Kyrie Irving", "— / —")]
+    assert "Official NBA injury report · Oct 22 · 4 games · minutes per game 2026-27 / 2025-26</div>" in html
+
+
+async def test_two_season_bars_sum_this_seasons_minutes_else_last_seasons(call):
+    html = render_card("injuries", await structured(call, via=two_seasons()))
+
+    # CHA 32.8 + 32.8 = 65.6 now passes DET's 64.5; BOS still counts Tatum's 2025-26 28.4 as its Doubtful part.
+    assert teams(html) == ["MEM", "CHA", "DET", "PHX", "BOS", "LAL", "DAL", "NYK"]
+    assert '<span class="tot"><b>28.4</b> out · 22.9 Q</span>' in block(html, "BOS")
+    assert "bar = summed minutes per game, 2026-27 or else 2025-26" in html
+    assert (
+        "<p>2 players on the report have no 2026-27 minutes: chips show — first, and the bar counts their "
+        "2025-26 minutes.</p>" in html
+    )
+    assert "fewer than 5 games" not in html

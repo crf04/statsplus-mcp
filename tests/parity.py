@@ -31,6 +31,10 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "live_count": (r"\b{v} live\b",),
     "players": (r"(?<![\d.]){v} players?\b",),
     "games_played": (r"\bover {v} games?\b",),
+    "prior_games_played": (
+        r"; [\d.]+ over {v} in \d{{4}}-\d{{2}}\b",
+        r"\bover {v} games? in \d{{4}}-\d{{2}}\b",
+    ),
     "missing_logs": (r"(?<![\d.]){v} games? played without a game log",),
     "fit_count": (r"(?<![\d.]){v} opposing players?\b",),
     "last_n": (r"\b[Ll]ast {v}\b",),
@@ -88,8 +92,9 @@ def _float_forms(value: float) -> set[str]:
 
 
 def _int_found(key: str | None, value: int, text: str) -> bool:
-    if key == "games_played" and value == 0:  # get_injuries: no minutes, so no games to state
-        patterns = ("no regular-season minutes on record",)
+    if key in ("games_played", "prior_games_played") and value == 0:
+        # get_injuries: no minutes that season, so no games to state; a line states the other season's, or none
+        patterns = ("no regular-season minutes on record", r"\bmin per game over \d+ games? in ")
     elif key in INT_CONTEXT:
         patterns = INT_CONTEXT[key]
     elif key:
