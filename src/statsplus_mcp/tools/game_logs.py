@@ -85,7 +85,9 @@ _DESCRIPTION = (
     "is not collected yet shows null, meaning not tracked yet, never 0, and no range or line counts it; with "
     "market REB or AST each game and both averages also carry that stat's chances (REB_CHANCES, POTENTIAL_AST) "
     "and its conversion (REB_CONV_PCT = REB / REB_CHANCES, AST_CONV_PCT = AST / POTENTIAL_AST; null when "
-    "untracked; averages use a ratio of sums), which are also `stats` filters on a 0-1 scale like FG_PCT. `last_n` keeps his last N games; "
+    "untracked; averages use a ratio of sums), which are also `stats` filters on a 0-1 scale like FG_PCT. `columns` (any `market` value or MIN) adds "
+    "more of his stats to every game row and both averages in one call, e.g. ['FGA', 'FG3A', 'FTA', 'POTENTIAL_AST']: "
+    "never call once per stat for that. `last_n` keeps his last N games; "
     "`season` is 'YYYY-YY' (default: CourtAI's default season, as the web app's Log Workspace reads it, the newest season "
     "CourtAI offers up to today's, or the date's own season when that is an earlier one). The answer says when its season "
     "is CourtAI's default but not yet its published season, or was chosen in place of the default, with his sample in it "
@@ -162,6 +164,8 @@ Market = Literal[
     "FG2M", "FGM", "FTA", "FTM", "REB_CHANCES", "POTENTIAL_AST",
 ]  # fmt: skip
 MarketArg = either_spelling(Market, MARKET_SPELLINGS)
+# A `columns` entry (crf04/statsplus#504): any market, or minutes.
+ColumnArg = either_spelling(Literal[(*get_args(Market), "MIN")], MARKET_SPELLINGS)
 # NBA.com player-tracking stats (crf04/statsplus#349): the backend serves null, never 0, for a game whose
 # tracking is not collected yet, so a null is "not tracked yet" and never counts as a game under a line.
 TRACKING_STATS = frozenset({"REB_CHANCES", "POTENTIAL_AST"})
@@ -581,6 +585,7 @@ async def run(
     to_date: str | None = None,
     line: float | None = None,
     line_date: str | None = None,
+    columns: list[str] | None = None,
     now: Callable[[], float] = time.time,
     defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> ToolOutput:
@@ -640,13 +645,17 @@ async def run(
 
     markets = [chart, *(m for m in DEFAULT_MARKETS if m != chart)]
     companions = list(COMPANIONS.get(chart, ()))
+    # Asked-for stats not already shown, in the asked order, each once.
+    extra_columns = list(dict.fromkeys(c for c in columns or () if c not in ("MIN", *markets, *companions)))
     # The opponent's whole-season rank in the charted stat, as the web app's Game Logs tooltip shows it
     # (crf04/statsplus#456): keyed by the web app's line type, with no entry for combos.
     opp_ranks = (body.get("opponent_ranks") or {}).get(line_type(chart)) or {}
     # Each `vs` filter's rank sits on the row under the `teams_against[]` value sent for it, one per filter in order.
     sent = [value for key, value in params if key == "teams_against[]"]
     vs_keys = [(f["metric"], key) for f, key in zip(filters, sent, strict=True)]
-    games = [_game(r, markets, opp_ranks.get("ranks") or {}, companions, vs_keys) for r in rows]
+    games = [
+        _game(r, markets, opp_ranks.get("ranks") or {}, companions, vs_keys, extra_columns) for r in rows
+    ]
     team = _team(rows)
     _, wanted_team = split_team_suffix(player)
     # A traded player's rows carry every team he played for; only a team he never
@@ -803,8 +812,10 @@ async def run(
         "rank_scale": RANK_SCALE,
         "markets": markets,
         "chart_stat": chart,
-        "averages": _averages(averages, markets, len(games), companions),
-        "season_averages": _averages(season_averages, markets, body.get("season_game_count"), companions),
+        "averages": _averages(averages, markets, len(games), companions, extra_columns),
+        "season_averages": _averages(
+            season_averages, markets, body.get("season_game_count"), companions, extra_columns
+        ),
         "games": games,
         "line": line_data,
         "display": _display(
@@ -814,6 +825,8 @@ async def run(
     }
     if companions:
         data["companions"] = companions
+    if extra_columns:
+        data["columns"] = extra_columns
     if not isinstance(merged := merge_stat_ranges(stats), str):
         link_params = filter_set_params(found, one_range_per_stat(params, merged[0]))
         url_limits = _url_limits(chart, line, line_day)
@@ -1127,6 +1140,7 @@ def _game(
     opp_ranks: dict[str, int],
     companions: list[str] | None = None,
     vs_keys: list[tuple[str, str]] | None = None,
+    columns: list[str] | None = None,
 ) -> dict[str, Any]:
     opp, home = _opponent(str(row.get("MATCHUP", "")))
     game = {
@@ -1140,13 +1154,19 @@ def _game(
         game[market] = row.get(MARKET_COLUMNS[market])
     for stat in companions or ():
         game[stat] = row.get(stat)
+    for stat in columns or ():
+        game[stat] = row.get(MARKET_COLUMNS[stat])
     if vs_keys and isinstance(ranks := row.get("teams_against_ranks"), dict):
         game["vs_ranks"] = [{"metric": metric, "rank": ranks.get(key)} for metric, key in vs_keys]
     return game
 
 
 def _averages(
-    row: dict[str, Any] | None, markets: list[str], games: int | None, companions: list[str] | None = None
+    row: dict[str, Any] | None,
+    markets: list[str],
+    games: int | None,
+    companions: list[str] | None = None,
+    columns: list[str] | None = None,
 ) -> dict[str, Any] | None:
     if not row:
         return None
@@ -1156,6 +1176,8 @@ def _averages(
         out[market] = row.get(MARKET_COLUMNS[market])
     for stat in companions or ():
         out[stat] = row.get(stat)
+    for stat in columns or ():
+        out[stat] = row.get(MARKET_COLUMNS[stat])
     return out
 
 
@@ -1562,7 +1584,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
     if a["last_n"]:
         lines.append(f"Last {a['last_n']} games only.")
     avg, season, games = d["averages"], d["season_averages"], d["games"]
-    stats = ["MIN", *d["markets"], *d.get("companions", [])]
+    stats = ["MIN", *d["markets"], *d.get("companions", []), *d.get("columns", [])]
     thin = " [thin sample]" if 0 < len(games) < 5 else ""
     if games and avg:
         lines.append(
