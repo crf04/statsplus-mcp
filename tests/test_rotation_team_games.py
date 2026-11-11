@@ -140,12 +140,15 @@ async def test_a_team_reads_each_players_minutes_over_team_games_and_games_playe
 
 
 async def test_no_team_games_answer_says_games_that_list_him_on_the_box_score(call):
-    player = text_of(
-        await call("get_rotation", {"player": "Ron Holland II"}, via=serving(team_window_player()))
-    )
-    team = text_of(await call("get_rotation", {"team": "DET"}, via=serving(team_window_team())))
+    answers = [
+        await call("get_rotation", {"player": "Ron Holland II"}, via=serving(team_window_player())),
+        await call("get_rotation", {"team": "DET"}, via=serving(team_window_team())),
+    ]
 
-    for text in (player, team):
+    for answer in answers:
+        text = text_of(answer)
+        assert not answer.is_error, text
+        assert "team games" in text
         assert "list him on the box score" not in text
         assert "that list him" not in text
 
@@ -288,6 +291,30 @@ async def test_a_team_lists_every_player_who_missed_all_the_recent_games_after_t
         "4 players left out of the 18 who appeared for HOU or are on its roster." in lines
     )
     assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+@pytest.mark.parametrize(
+    ("played", "missed", "left_out"),
+    [
+        pytest.param(4, 12, None, id="some of them among the first ten"),
+        pytest.param(13, 12, 3, id="more than ten"),
+    ],
+)
+async def test_a_team_lists_each_player_who_missed_them_all_once_however_many_there_are(
+    call, played, missed, left_out
+):
+    body = team_window_hou()
+    playing, out = body["players"][0], body["players"][-1]
+    body["players"] = [{**playing, "name": f"Playing {i}"} for i in range(played)] + [
+        {**out, "name": f"Missed {i}"} for i in range(missed)
+    ]
+
+    result = await call("get_rotation", {"team": "HOU"}, via=serving(body))
+
+    assert not result.is_error, text_of(result)
+    names = [p["name"] for p in result.structured_content["players"]]
+    assert names == [f"Playing {i}" for i in range(min(played, 10))] + [f"Missed {i}" for i in range(missed)]
+    assert result.structured_content.get("players_left_out") == left_out
 
 
 async def test_an_older_backend_still_cuts_a_team_at_the_ten_largest_changes(call):
