@@ -1685,6 +1685,23 @@ async def test_no_makes_limit_when_the_comparison_is_unavailable(call):
     assert makes_limits(result) == []
 
 
+async def test_no_makes_limit_from_comparison_players_the_answer_does_not_print(call):
+    """The comparison's makes count only on a printed row: here no asked player has a full-season row."""
+
+    def others_only(body):
+        ours_with_per36({p["name"]: MURRAY_SEASON_MAKES for p in body["players"]})(body)
+        for p in body["players"]:
+            p["player_id"] += 10_000_000
+
+    result = await call(
+        "get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=on_off_with(ours, compare=others_only)
+    )
+
+    assert lines_of(result)[1].endswith(" | full season: no minutes.")
+    assert "FGM" not in text_of(result)
+    assert makes_limits(result) == []
+
+
 async def test_a_split_without_makes_prints_none_and_derives_none(call):
     """A backend before crf04/statsplus-backend#796, or a split with an unfilled game: no FGM, FG2M or FTM,
     and FG2M is never derived from FGM and 3PM."""

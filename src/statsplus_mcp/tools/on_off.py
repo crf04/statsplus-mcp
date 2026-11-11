@@ -91,7 +91,7 @@ MARKETS = (
 # a side without one shows nothing for it rather than n/a, and none is derived here (2PA from FGA and 3PA,
 # FG2M from FGM and 3PM). The backend sends the makes only once every game in the split has them stored.
 REPORTED_MARKETS = (("fg2a", "2PA"), ("fgm", "FGM"), ("fg2m", "FG2M"), ("ftm", "FTM"))
-MAKES = ("fgm", "fg2m", "ftm")
+MAKES = ("FGM", "FG2M", "FTM")
 
 
 def _error(message: str, **data: Any) -> ToolOutput:
@@ -265,8 +265,8 @@ def _rates(row: dict[str, Any]) -> dict[str, Any]:
     return rates
 
 
-def _makes(body: dict[str, Any] | None) -> bool:
-    return any(key in (p.get("per36") or {}) for p in (body or {}).get("players") or [] for key in MAKES)
+def _makes(rates: list[dict[str, Any]]) -> bool:
+    return any(label in per36 for per36 in rates for label in MAKES)
 
 
 def _player(row: dict[str, Any], against: dict[str, Any] | None) -> dict[str, Any]:
@@ -448,9 +448,14 @@ def _output(
             f"{_games(alone)} missing from the comparison with {FULL_SEASON} (no StatsPlus "
             f"play-by-play): {'; '.join(alone)}. Say so next to its numbers."
         )
-    if status != "unavailable" and against["status"] == "ok" and players and _makes(body) != _makes(other):
+    # Only printed rows count: a comparison player with no asked-state row never reaches the answer.
+    compared_rates = (
+        [p["compare"]["per36"] for p in players if p["compare"]] if against["status"] == "ok" else []
+    )
+    asked_makes = _makes([p["per36"] for p in players])
+    if status != "unavailable" and compared_rates and asked_makes != _makes(compared_rates):
         asked, compared = "the asked state", f"the comparison with {FULL_SEASON}"
-        has, lacks = (asked, compared) if _makes(body) else (compared, asked)
+        has, lacks = (asked, compared) if asked_makes else (compared, asked)
         limits.append(
             f"FGM, FG2M and FTM appear only for a split in which every game has its makes stored; {has} has them "
             f"and {lacks} does not, so state them for {has} alone and compare them with nothing."
