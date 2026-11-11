@@ -149,9 +149,10 @@ def description(sheet_filters: bool) -> str:
 TOP_SCORES_PER_TEAM = 5
 READING_PLAYER = (
     "Reading: answer the asked market (points when none is named): its score, one bullet per Base naming the "
-    "drivers listed for it, each with its contribution and, when it is pulling against the score, the tool's "
-    "words for that (a Base with no driver listed: one line, its score); the other markets and slices are "
-    "reference. End by offering one next step. Under 150 words, no extra sections."
+    "drivers listed for it, each with the share, opponent rank, % vs league and contribution the tool gives, "
+    "and its words when one is pulling against the score (a Base with no driver listed: one line, its score); "
+    "the other markets and slices are reference. End by offering one next step. Under 150 words, no extra "
+    "sections."
 )
 READING_TEAM = (
     "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest "

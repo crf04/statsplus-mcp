@@ -48,9 +48,10 @@ ANSWER_SHAPE = (
 )
 READING_PLAYER = (
     "Reading: answer the asked market (points when none is named): its score, one bullet per Base naming the "
-    "drivers listed for it, each with its contribution and, when it is pulling against the score, the tool's "
-    "words for that (a Base with no driver listed: one line, its score); the other markets and slices are "
-    "reference. End by offering one next step. Under 150 words, no extra sections."
+    "drivers listed for it, each with the share, opponent rank, % vs league and contribution the tool gives, "
+    "and its words when one is pulling against the score (a Base with no driver listed: one line, its score); "
+    "the other markets and slices are reference. End by offering one next step. Under 150 words, no extra "
+    "sections."
 )
 READING_TEAM = (
     "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest "
@@ -87,6 +88,8 @@ CARD_LINE = (
 SLATE = ("get_slate", {"date": "2026-04-10"})
 PLAYER = ("get_matchup", {"game": "DET @ CHA", "date": "2026-04-10", "player": "Cade Cunningham"})
 TEAM = ("get_matchup", {"game": "DET @ CHA", "date": "2026-04-10"})
+ALL_PLAYERS = ("get_matchup", {"game": "DET @ CHA", "date": "2026-04-10", "all_players": True})
+ALL_DIETS = ("get_matchup", {"game": "DET @ CHA", "date": "2026-04-10", "all_players_diets": True})
 LOGS = ("query_game_logs", {"player": "Cade Cunningham"})
 LOGS_LINE = ("query_game_logs", {"player": "Cade Cunningham", "line": 27.5})
 
@@ -192,8 +195,10 @@ async def test_nothing_the_model_reads_asks_for_his_largest_slices(
     async with Client(server) as c:
         texts = [c.instructions, (await c.read_resource("statsplus://vocabulary")).contents[0].text]
     texts += [t.description for t in await server.list_tools()]
-    for name, arguments in (SLATE, PLAYER, TEAM, LOGS, LOGS_LINE):
+    for name, arguments in (SLATE, PLAYER, TEAM, ALL_PLAYERS, ALL_DIETS, LOGS, LOGS_LINE):
         texts.append(_lines(await call(name, arguments, sheet_filters=sheet_filters))[0])
+    assert len(texts) == 2 + len(await server.list_tools()) + 7
     for text in texts:
+        assert text
         assert "largest slices by share" not in text
         assert "two largest" not in text
