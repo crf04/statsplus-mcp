@@ -16,6 +16,19 @@ DATE = "2026-04-10"
 WHOLE = {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"}
 GAME = {**WHOLE, "market": "PTS"}
 
+PLAY_TYPES = (
+    "Transition",
+    "Isolation",
+    "PRBallHandler",
+    "PRRollMan",
+    "OffRebound",
+    "Spotup",
+    "Cut",
+    "Handoff",
+    "OffScreen",
+    "Misc",
+    "Postup",
+)
 # Cade's PTS is +8% (Blend), Play types +12% the driving Base. His Play types Diet: PnR ball handler 37%,
 # Isolation 14%, Misc 14%, Transition 13%, ... CHA's points rows: PnR ball handler +13.65% (rank 26),
 # Isolation +12.35% (25), Transition -12.35% (6), Handoff +18.85% (30), Misc -1.95% (14).
@@ -101,22 +114,7 @@ async def test_below_3_percent_the_drivers_run_by_size_whatever_their_sign(call)
 
 
 async def test_with_no_slice_on_the_scores_side_the_first_driver_says_it_pulls_against(call):
-    every_row_negative = {
-        f"{key}:PTS": -5.0
-        for key in (
-            "Transition",
-            "Isolation",
-            "PRBallHandler",
-            "PRRollMan",
-            "OffRebound",
-            "Spotup",
-            "Cut",
-            "Handoff",
-            "OffScreen",
-            "Misc",
-            "Postup",
-        )
-    }
+    every_row_negative = {f"{key}:PTS": -5.0 for key in PLAY_TYPES}
     result = await call("get_matchup", GAME, via=_transport(vs_league=every_row_negative))
 
     assert _play_type_drivers(result) == [
@@ -126,13 +124,17 @@ async def test_with_no_slice_on_the_scores_side_the_first_driver_says_it_pulls_a
 
 
 async def test_equal_contributions_rank_the_larger_share_first_then_the_slice(call):
-    # Isolation and Misc both hold 14%: at the same % vs league they tie, and the backend key decides.
+    # Handoff 5% x +20% and Cut 2% x +50% both contribute +1; every other slice sits at league average.
+    flat = {f"{key}:PTS": 0.0 for key in PLAY_TYPES}
     result = await call(
-        "get_matchup",
-        GAME,
-        via=_transport(vs_league={"PRBallHandler:PTS": 0.0, "Misc:PTS": 12.35, "Transition:PTS": 0.0}),
+        "get_matchup", GAME, via=_transport(vs_league={**flat, "Handoff:PTS": 20.0, "Cut:PTS": 50.0})
     )
+    assert [d[:3] for d in _play_type_drivers(result)] == [("Handoff", "5%", "+1%"), ("Cut", "2%", "+1%")]
 
+    # Isolation and Misc both hold 14%: at the same % vs league they tie on share too, and the key decides.
+    result = await call(
+        "get_matchup", GAME, via=_transport(vs_league={**flat, "Isolation:PTS": 10.0, "Misc:PTS": 10.0})
+    )
     assert [d[0] for d in _play_type_drivers(result)] == ["Isolation", "Misc"]
 
 
