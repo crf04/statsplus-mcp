@@ -58,7 +58,7 @@ DESCRIPTION = (
     f"in total; `on` takes at most {MAX_ON} names, `off` at most {MAX_OFF}, all from `team`), each compared with "
     "his full season: every minute he played for `team` that season, whatever the lineup (the asked minutes "
     "included). Each teammate comes with his minutes, possessions, usage and per-36 rates (PTS, REB, "
-    "AST, 3PM, FGA, 3PA, TOV, FTA, and 2PA when the split reports it) in the asked state, and his full-season minutes, usage and per-36 rates, so you can "
+    "AST, 3PM, FGA, 3PA, TOV, FTA, and 2PA, FGM, FG2M and FTM when the split reports them) in the asked state, and his full-season minutes, usage and per-36 rates, so you can "
     "apply your own sample thresholds; the result says when a split is stale (a cached copy served after a "
     "failed refresh) or unavailable, and a StatsPlus split instead says which games it covers ('covers 9 of 10 "
     "SAC games through 2026-11-08' counts the team's finished regular-season games with stored play-by-play, "
@@ -87,9 +87,11 @@ MARKETS = (
     ("tov", "TOV"),
     ("fta", "FTA"),
 )
-# Two-point attempts come only from a split served from lineup segments (crf04/statsplus#500); a side
-# without them shows no 2PA rather than n/a, and 2PA is never derived from FGA and 3PA here.
-REPORTED_MARKETS = (("fg2a", "2PA"),)
+# Two-point attempts and the makes come only from a split served from lineup segments (crf04/statsplus#500);
+# a side without one shows nothing for it rather than n/a, and none is derived here (2PA from FGA and 3PA,
+# FG2M from FGM and 3PM). The backend sends the makes only once every game in the split has them stored.
+REPORTED_MARKETS = (("fg2a", "2PA"), ("fgm", "FGM"), ("fg2m", "FG2M"), ("ftm", "FTM"))
+MAKES = ("FGM", "FG2M", "FTM")
 
 
 def _error(message: str, **data: Any) -> ToolOutput:
@@ -261,6 +263,10 @@ def _rates(row: dict[str, Any]) -> dict[str, Any]:
     rates = {label: per36.get(key) for key, label in MARKETS}
     rates.update({label: per36[key] for key, label in REPORTED_MARKETS if key in per36})
     return rates
+
+
+def _makes(rates: list[dict[str, Any]]) -> bool:
+    return any(label in per36 for per36 in rates for label in MAKES)
 
 
 def _player(row: dict[str, Any], against: dict[str, Any] | None) -> dict[str, Any]:
@@ -441,6 +447,18 @@ def _output(
         limits.append(
             f"{_games(alone)} missing from the comparison with {FULL_SEASON} (no StatsPlus "
             f"play-by-play): {'; '.join(alone)}. Say so next to its numbers."
+        )
+    # Only printed rows count: a comparison player with no asked-state row never reaches the answer.
+    compared_rates = (
+        [p["compare"]["per36"] for p in players if p["compare"]] if against["status"] == "ok" else []
+    )
+    asked_makes = _makes([p["per36"] for p in players])
+    if status != "unavailable" and compared_rates and asked_makes != _makes(compared_rates):
+        asked, compared = "the asked state", f"the comparison with {FULL_SEASON}"
+        has, lacks = (asked, compared) if asked_makes else (compared, asked)
+        limits.append(
+            f"FGM, FG2M and FTM appear only for a split in which every game has its makes stored; {has} has them "
+            f"and {lacks} does not, so state them for {has} alone and compare them with nothing."
         )
     data: dict[str, Any] = {
         "team": tricode,
