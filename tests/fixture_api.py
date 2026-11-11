@@ -1043,6 +1043,24 @@ GAME_CONTEXT: dict[str, Any] = {
 }
 
 
+#: `game_context.game_line` for DET @ CHA as a backend that ships crf04/statsplus#493 sends it (the
+#: contract in crf04/statsplus-backend#784, not recorded): DET favoured by 6.5, read 17:00 ET on game day.
+GAME_LINE: dict[str, Any] = {
+    "status": "available",
+    "source": "espn_scoreboard",
+    "provider": "DraftKings",
+    "read_at": "2026-04-10T21:00:00+00:00",
+    "favorite_team_id": 1610612765,
+    "favorite_tricode": "DET",
+    "spread": -6.5,
+    "total": 224.5,
+    "teams": [
+        {"team_id": 1610612765, "tricode": "DET", "is_home": False, "spread": -6.5, "implied_total": 115.5},
+        {"team_id": 1610612766, "tricode": "CHA", "is_home": True, "spread": 6.5, "implied_total": 109.0},
+    ],
+}
+
+
 def with_game_context(matchup: dict[str, Any], block: dict[str, Any] | None = None) -> dict[str, Any]:
     """`matchup` as a backend that ships crf04/statsplus#466 sends it: `GAME_CONTEXT`, or `block`."""
 
