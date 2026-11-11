@@ -6,8 +6,10 @@ from __future__ import annotations
 import re
 from typing import Any
 
+import httpx
 import pytest
 
+from fixture_api import FixtureTransport, load
 from parity import missing_from_text
 from test_board import DATE, board_api, full_slate, lines_of
 from test_board import board as board
@@ -133,22 +135,41 @@ async def test_the_input_schema_lists_both_spellings(server_for, transport, tool
 # --- attempts beside makes ----------------------------------------------------
 
 
+# Cade's games oldest first, and season averages set apart from the filtered ones so a swapped block shows.
+ATTEMPTS = {
+    "FG3A": [7, 6, 7, 7, 6, 6, 7, 6, 7, 6, 7],
+    "FGA": [21, 20, 21, 21, 18, 20, 23, 19, 21, 20, 22],
+    "FTA": [6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6],
+    "FG2A": [14, 14, 14, 14, 12, 14, 16, 13, 14, 14, 15],
+}
+SEASON_ATTEMPTS = {"FG3A": 5.9, "FGA": 19.8, "FTA": 7.1, "FG2A": 13.9}
+
+
+def season_apart() -> FixtureTransport:
+    body = load("game-logs-cade-cunningham.json")
+    body["season_averages"] = [{**body["season_averages"][0], **SEASON_ATTEMPTS}]
+    return FixtureTransport({"/games/game_logs": lambda request: httpx.Response(200, json=body)})
+
+
 @pytest.mark.parametrize(
-    ("market", "attempts", "newest", "averaged"),
-    [("3PM", "FG3A", 7, 6.55), ("FGM", "FGA", 22, 20.55), ("FTM", "FTA", 6, 6.0), ("FG2M", "FG2A", 15, 14.0)],
+    ("market", "attempts", "averaged"),
+    [("3PM", "FG3A", 6.55), ("FGM", "FGA", 20.55), ("FTM", "FTA", 6.0), ("FG2M", "FG2A", 14.0)],
 )
 async def test_a_makes_market_lists_its_attempts_on_every_game_and_both_averages(
-    call, market, attempts, newest, averaged
+    call, market, attempts, averaged
 ):
-    result = await call("query_game_logs", {**PLAYER, "market": market})
+    result = await call("query_game_logs", {**PLAYER, "market": market}, via=season_apart())
     data, text = result.structured_content, text_of(result)
     assert data["companions"] == [attempts]
-    assert all(attempts in game for game in data["games"])
-    assert data["games"][-1][attempts] == newest
+    assert [game[attempts] for game in data["games"]] == ATTEMPTS[attempts]
     assert data["averages"][attempts] == averaged
-    assert data["season_averages"][attempts] is not None
-    newest_line = next(line for line in text.splitlines() if line.startswith("2026-04-12 @ UTA"))
-    assert f", {attempts} {newest}" in newest_line
+    assert data["season_averages"][attempts] == SEASON_ATTEMPTS[attempts]
+    game_lines = [line for line in text.splitlines() if re.match(r"^20\d\d-\d\d-\d\d (vs|@) ", line)]
+    assert [line.rsplit(f", {attempts} ", 1)[-1] for line in game_lines] == [
+        str(v) for v in ATTEMPTS[attempts]
+    ]
+    season_line = next(line for line in text.splitlines() if line.startswith("Season averages (CourtAI"))
+    assert f"; {attempts} {SEASON_ATTEMPTS[attempts]}." in season_line
     assert missing_from_text(data, text) == []
 
 
