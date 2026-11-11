@@ -25,7 +25,7 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "opp_rank": (r"\bopp rank {v}(?![\d.\-–])",),
     "rank_in_base": (r"\(#{v} in ",),
     "game_count": (r"\b{v} games\b",),
-    "games": (r"(?<![\d.]){v} games?\b",),
+    "games": (r"(?<![\d.]){v} (?:team )?games?\b",),
     "periods": (r"(?<![\d.]){v} periods\b",),
     "excluded_thin": (r"\({v} low-confidence\b",),
     "live_count": (r"\b{v} live\b",),
@@ -51,6 +51,7 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "on_floor_minutes": (r"(?<![\d.]){v} on-floor minutes\b",),
     "off_floor_minutes": (r"(?<![\d.]){v} off-floor minutes\b",),
     "spots_left_out": (r"(?<![\d.]){v} flagged spots? left out\b",),
+    "players_left_out": (r"(?<![\d.]){v} players? left out\b",),
     "players_without_position": (
         r"(?<![\d.]){v} players? (?:was|were) left out because NBA\.com lists no Position",
     ),

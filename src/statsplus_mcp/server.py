@@ -1117,8 +1117,9 @@ def build_server(
     async def get_rotation_output(
         *, player, team, last_n, season, game, date, without, game_logs
     ) -> ToolOutput:
+        call_api = api_per_call()
         return await rotation.run(
-            await api(),
+            await call_api(),
             player,
             team,
             last_n,
@@ -1127,6 +1128,8 @@ def build_server(
             date=date,
             without=without,
             game_logs=game_logs,
+            # query_game_logs' default: the newest offered season not after today's.
+            defaults=defaults(today().isoformat(), call_api),
         )
 
     async def get_rotation(
@@ -1148,11 +1151,16 @@ def build_server(
             Field(
                 ge=1,
                 le=20,
-                description="His current team's last N games that list him on the box score; a listed game he missed counts as 0 minutes.",
+                description="His current team's last N games: 'N team games' in the answer include games he "
+                "missed; 'N games' only those whose box score lists him.",
             ),
         ] = 5,
         season: Annotated[
-            str | None, Field(description="Season as 'YYYY-YY', e.g. '2025-26'. Omit for the current season.")
+            str | None,
+            Field(
+                description="Season as 'YYYY-YY', e.g. '2025-26'. Omit for CourtAI's default season, the one "
+                "query_game_logs reads."
+            ),
         ] = None,
         game: Annotated[
             str | None,

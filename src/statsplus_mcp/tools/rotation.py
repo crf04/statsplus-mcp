@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import (
     PlayerMatch,
@@ -32,8 +33,10 @@ DESCRIPTION = (
     "for his starts, minutes, stints per game and closing games, recent vs season, his minutes by period "
     "(Q1-Q4, OT) and each recent game with starter or bench, minutes and the stints he played; or pass `team` "
     "(e.g. 'DET' or 'Pistons') for each recent game's starters and the players whose minutes changed most, "
-    "recent vs season. `last_n` (default 5, 1-20) counts his current team's games that list him on the box score, so a "
-    "listed game he missed counts as 0 minutes and games before a trade do not count. `season` is 'YYYY-YY'; omit it for the current season. Started = box-score starter; closed = on "
+    "recent vs season. `last_n` (default 5, 1-20) counts his current team's last games, games before a trade "
+    "excluded: an answer that counts 'N team games' includes games he missed and averages over the games he "
+    "played; one that counts 'N games' includes only games whose box score lists him, a missed one at 0 "
+    "minutes. `season` is 'YYYY-YY'; omit it for CourtAI's default season, the one query_game_logs reads. Started = box-score starter; closed = on "
     "court at the end of the fourth quarter. An ambiguous player returns `needs_choice` instead of data. "
     "Or pass `game` (e.g. 'DET @ CHA') with its `date` (YYYY-MM-DD) for one game's rotation, both teams, away "
     "first: each player's starter flag, minutes, closed flag, minutes by period and every stint with its in and "
@@ -102,14 +105,30 @@ def _games(count: int) -> str:
     return f"{count} game" if count == 1 else f"{count} games"
 
 
-def _summary_line(label: str, summary: dict[str, Any]) -> str:
+def _team_games(count: int) -> str:
+    return f"{count} team game" if count == 1 else f"{count} team games"
+
+
+def _summary_line(label: str, summary: dict[str, Any], team_window: bool) -> str:
+    """A player's Recent or Season sentence: today's wording on a backend that predates team windows
+    (crf04/statsplus-backend#767), else team games, games played and averages per game played."""
+
+    if not team_window:
+        return (
+            f"{label}: {_games(summary['games'])}, played {summary['played']}, starts {summary['starts']}, "
+            f"closed {summary['closed']}; per game {summary['minutes']} min, {summary['stints']} stints; "
+            f"minutes by period {_periods(summary['minutes_by_period'])}."
+        )
     line = (
-        f"{label}: {_games(summary['games'])}, played {summary['played']}, starts {summary['starts']}, "
+        f"{label}: {_team_games(summary['games'])}, played {summary['played']}, starts {summary['starts']}, "
         f"closed {summary['closed']}"
     )
-    if "stints" in summary:
-        line += f"; per game {summary['minutes']} min, {summary['stints']} stints"
-    return line
+    if summary["minutes"] is None:
+        return f"{line}; he has not played in these games."
+    return (
+        f"{line}; per game played {summary['minutes']} min, {summary['stints']} stints; minutes by period "
+        f"{_periods(summary['minutes_by_period'])}."
+    )
 
 
 async def run(
@@ -123,6 +142,7 @@ async def run(
     date: str | None = None,
     without: str | list[str] | None = None,
     game_logs: bool = False,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> ToolOutput:
     absent = [without] if isinstance(without, str) else list(without or [])
     absent = [name for name in absent if name and name.strip()]
@@ -173,6 +193,8 @@ async def run(
             params.append(("game_logs", "true"))
     elif last_n is not None:
         params.append(("last_n", str(last_n)))
+    default_season = None if season else await defaults.for_date(None)
+    season = season or default_season
     if season:
         params.append(("season", season))
 
@@ -221,7 +243,7 @@ async def run(
     else:
         output = _player_output(body) if "player" in body else _team_output(body)
         output.reading = READING
-    return read_from(body, output)
+    return read_from(body, output, default_season)
 
 
 #: `_meta` key for the per-game rows `game_logs=true` asks for: for a script or card, never in the text or
@@ -324,6 +346,8 @@ def _stats_text(label: str, split: dict[str, Any]) -> str:
     if "stats" not in split:
         return ""
     stats = split["stats"]
+    if stats is None and split["played"]:
+        return f"{label} game logs missing for the {_games(split['played'])} he played"
     if stats is None:
         return f"{label} no games played"
     # Every average the backend sends, in its order: the server relays the box score, it does not choose from it.
@@ -489,7 +513,30 @@ def _without_team_output(body: dict[str, Any]) -> ToolOutput:
     return ToolOutput({"season": body["season"], "team": body["team"], "without": shown}, lines)
 
 
+PLAYER_DEFINITION = (
+    "Recent is up to his current team's last {last_n} games that list him on the box score (games before a "
+    "trade do not count; a listed game he missed counts as 0 minutes). Season is all his stored games. "
+    "Started = box-score starter; closed = on court at the end of the fourth quarter."
+)
+TEAM_WINDOW_DEFINITION = (
+    "Recent is his current team's last {last_n} games inside his time with it (games before a trade do not "
+    "count), whether or not the box score lists him: a game he missed or sat out counts as a team game he "
+    "did not play. Season is every game of each team he played for inside his time with it. Minutes, stints "
+    "and minutes by period are per game played. Started = box-score starter; closed = on court at the end "
+    "of the fourth quarter."
+)
+
+
+def _counts_team_games(body: dict[str, Any]) -> bool:
+    """crf04/statsplus-backend#767 marks the player and team views `team_games_counted`: their summaries count
+    team games and average over games played. Without it, the backend counts games that list him, DNPs as 0
+    minutes."""
+
+    return body.get("team_games_counted") is True
+
+
 def _player_output(body: dict[str, Any]) -> ToolOutput:
+    team_window = _counts_team_games(body)
     games = [
         {
             "game_date": g["game_date"],
@@ -497,6 +544,7 @@ def _player_output(body: dict[str, Any]) -> ToolOutput:
             "started": g["started"],
             "minutes": g["minutes"],
             "closed": g["closed"],
+            **({"on_box_score": g["on_box_score"]} if "on_box_score" in g else {}),
             "minutes_by_period": g["minutes_by_period"],
             "stints": [_stint(s) for s in g["stints"]],
         }
@@ -514,16 +562,17 @@ def _player_output(body: dict[str, Any]) -> ToolOutput:
     recent, whole = body["recent"], body["season_summary"]
     lines = [
         f"{who['name']} ({who['team']}), {body['season']} regular season rotation.",
-        f"Recent is up to his current team's last {body['last_n']} games that list him on the box score "
-        "(games before a trade do not count; a listed game he missed counts as 0 minutes). Season is all "
-        "his stored games. Started = box-score starter; closed = on court at the end of the fourth quarter.",
-        _summary_line(f"Recent (up to last {body['last_n']} games)", recent)
-        + f"; minutes by period {_periods(recent['minutes_by_period'])}.",
-        _summary_line(f"Season ({body['season']})", whole)
-        + f"; minutes by period {_periods(whole['minutes_by_period'])}.",
+        (TEAM_WINDOW_DEFINITION if team_window else PLAYER_DEFINITION).format(last_n=body["last_n"]),
+        _summary_line(f"Recent (up to last {body['last_n']} games)", recent, team_window),
+        _summary_line(f"Season ({body['season']})", whole, team_window),
         "Recent games, newest first:",
     ]
     for game in games:
+        if team_window and game.get("on_box_score") is False:
+            lines.append(
+                f"- {game['game_date']} {game['matchup']}: missed, not on the box score ({game['minutes']} min)"
+            )
+            continue
         if game["minutes"] == 0 and not game["stints"]:
             lines.append(f"- {game['game_date']} {game['matchup']}: did not play ({game['minutes']} min)")
             continue
@@ -541,12 +590,24 @@ def _player_output(body: dict[str, Any]) -> ToolOutput:
     return ToolOutput(data, lines)
 
 
+def _window_text(label: str, summary: dict[str, Any]) -> str:
+    counts = (
+        f"over {_team_games(summary['games'])} (played {summary['played']}, starts {summary['starts']}, "
+        f"closed {summary['closed']})"
+    )
+    if summary["minutes"] is None:
+        return f"{label} {counts}, not played"
+    return f"{label} {summary['minutes']} min per game played {counts}"
+
+
 def _team_output(body: dict[str, Any]) -> ToolOutput:
     games = [
         {"game_date": g["game_date"], "matchup": g["matchup"], "starters": g["starters"]}
         for g in body["games"]
     ]
     players = body["players"][:TEAM_PLAYERS]
+    if _counts_team_games(body):
+        players += [p for p in body["players"][TEAM_PLAYERS:] if p["recent"]["played"] == 0]
     data = {
         "season": body["season"],
         "last_n": body["last_n"],
@@ -554,32 +615,74 @@ def _team_output(body: dict[str, Any]) -> ToolOutput:
         "games": games,
         "players": players,
     }
+    if _counts_team_games(body) and len(body["players"]) > len(players):
+        data["players_left_out"] = len(body["players"]) - len(players)
     lines = [
         f"{body['team']} rotation, {body['season']} regular season, last {body['last_n']} team games "
         "with rotation data.",
         f"Starters are the team's own games: its last {body['last_n']} games with rotation data, newest first:",
         *(f"- {g['game_date']} {g['matchup']}: {', '.join(g['starters'])}" for g in games),
-        "Minute changes are per player, each over his own windows (they are not the games above). Players "
-        "listed were on the team's box score in at least one of those games. Recent = up to his last "
-        f"{body['last_n']} games for {body['team']} that list him, where a DNP or inactive counts as 0 minutes; "
-        "season = all his games, every team included. Minutes are per game; started = box-score starter; "
-        "closed = on court at the end of the fourth quarter. Largest change first (the order CourtAI gives):",
     ]
-    for p in players:
-        recent, whole = p["recent"], p["season_summary"]
+    if not _counts_team_games(body):
         lines.append(
-            f"- {p['name']}: recent {recent['minutes']} min over {_games(recent['games'])} "
-            f"(played {recent['played']}, starts {recent['starts']}, closed {recent['closed']}); "
-            f"season {whole['minutes']} min over {_games(whole['games'])} "
-            f"(played {whole['played']}, starts {whole['starts']}, closed {whole['closed']}); "
-            f"change {p['minutes_change']:+.1f} min"
+            "Minute changes are per player, each over his own windows (they are not the games above). Players "
+            "listed were on the team's box score in at least one of those games. Recent = up to his last "
+            f"{body['last_n']} games for {body['team']} that list him, where a DNP or inactive counts as 0 "
+            "minutes; season = all his games, every team included. Minutes are per game; started = box-score "
+            "starter; closed = on court at the end of the fourth quarter. Largest change first (the order "
+            "CourtAI gives):"
         )
-    if len(body["players"]) > len(players):
+        for p in players:
+            recent, whole = p["recent"], p["season_summary"]
+            lines.append(
+                f"- {p['name']}: recent {recent['minutes']} min over {_games(recent['games'])} "
+                f"(played {recent['played']}, starts {recent['starts']}, closed {recent['closed']}); "
+                f"season {whole['minutes']} min over {_games(whole['games'])} "
+                f"(played {whole['played']}, starts {whole['starts']}, closed {whole['closed']}); "
+                f"change {p['minutes_change']:+.1f} min"
+            )
+        return ToolOutput(data, lines + _more_players(body, players))
+    lines.append(
+        "Minute changes are per player, each over his own windows (they are not the games above). Players "
+        "listed were on the team's box score in at least one of those games, or are on its roster and missed "
+        f"them all. Recent = {body['team']}'s last {body['last_n']} games inside his time with it (from his "
+        "first game for it); season = every game of each team he played for inside his time with it. A game "
+        "he missed or sat out counts as a team game he did not play. Minutes are per game played; started = "
+        "box-score starter; closed = on court at the end of the fourth quarter. Largest change first, players "
+        "with no minutes change last (the order CourtAI gives):"
+    )
+    for p in players:
+        change = (
+            "no minutes change (no game played on a side)"
+            if p["minutes_change"] is None
+            else f"change {p['minutes_change']:+.1f} min"
+        )
         lines.append(
-            f"Showing the {len(players)} largest minute changes of {len(body['players'])} players who "
-            f"appeared for {body['team']}."
+            f"- {p['name']}: {_window_text('recent', p['recent'])}; "
+            f"{_window_text('season', p['season_summary'])}; {change}"
+        )
+    if "players_left_out" in data:
+        missed = len(players) - TEAM_PLAYERS
+        lines.append(
+            f"Showing the {TEAM_PLAYERS} largest minute changes"
+            + (f", then the {_players(missed)} who played none of their recent games" if missed else "")
+            + f"; {_players(data['players_left_out'])} left out of the {len(body['players'])} who appeared "
+            f"for {body['team']} or are on its roster."
         )
     return ToolOutput(data, lines)
+
+
+def _players(count: int) -> str:
+    return f"{count} player" if count == 1 else f"{count} players"
+
+
+def _more_players(body: dict[str, Any], players: list[dict[str, Any]]) -> list[str]:
+    if len(body["players"]) == len(players):
+        return []
+    return [
+        f"Showing the {len(players)} largest minute changes of {len(body['players'])} players who "
+        f"appeared for {body['team']}."
+    ]
 
 
 # --- One game ------------------------------------------------------------------
