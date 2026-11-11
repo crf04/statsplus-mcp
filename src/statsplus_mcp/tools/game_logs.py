@@ -643,7 +643,10 @@ async def run(
     # The opponent's whole-season rank in the charted stat, as the web app's Game Logs tooltip shows it
     # (crf04/statsplus#456): keyed by the web app's line type, with no entry for combos.
     opp_ranks = (body.get("opponent_ranks") or {}).get(line_type(chart)) or {}
-    games = [_game(r, markets, opp_ranks.get("ranks") or {}, companions) for r in rows]
+    # Each `vs` filter's rank sits on the row under the `teams_against[]` value sent for it, one per filter in order.
+    sent = [value for key, value in params if key == "teams_against[]"]
+    vs_keys = [(f["metric"], key) for f, key in zip(filters, sent, strict=True)]
+    games = [_game(r, markets, opp_ranks.get("ranks") or {}, companions, vs_keys) for r in rows]
     team = _team(rows)
     _, wanted_team = split_team_suffix(player)
     # A traded player's rows carry every team he played for; only a team he never
@@ -1119,7 +1122,11 @@ def _teams(rows: list[dict[str, Any]]) -> set[str]:
 
 
 def _game(
-    row: dict[str, Any], markets: list[str], opp_ranks: dict[str, int], companions: list[str] | None = None
+    row: dict[str, Any],
+    markets: list[str],
+    opp_ranks: dict[str, int],
+    companions: list[str] | None = None,
+    vs_keys: list[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     opp, home = _opponent(str(row.get("MATCHUP", "")))
     game = {
@@ -1133,6 +1140,8 @@ def _game(
         game[market] = row.get(MARKET_COLUMNS[market])
     for stat in companions or ():
         game[stat] = row.get(stat)
+    if vs_keys and isinstance(ranks := row.get("teams_against_ranks"), dict):
+        game["vs_ranks"] = [{"metric": metric, "rank": ranks.get(key)} for metric, key in vs_keys]
     return game
 
 
@@ -1532,6 +1541,13 @@ def _lines(d: dict[str, Any]) -> list[str]:
             f"{a['rankings_as_of']}, 1-30 (30 = allows the most), for the charted stat {d['chart_stat']} only"
             + ("; it is not the filter's rank." if a["filters"] else ".")
         )
+    if any("vs_ranks" in g for g in d["games"]):
+        lines.append(
+            f"Filter rank: each game's opponent's whole-season rank on each vs filter's row as of "
+            f"{a['rankings_as_of']}, 1-30 (30 = allows the most), the number the filter's range was compared "
+            "with; it ranks by position with ties broken by team code, so a tied team's filter rank can differ "
+            "from its opp rank."
+        )
     for key, label in (("minutes", "Minutes"), ("location", "Location"), ("opponent", "Opponent")):
         if key in a:
             lines.append(f"{label} filter: {a[key]['words']}.")
@@ -1602,7 +1618,9 @@ def _lines(d: dict[str, Any]) -> list[str]:
         lines.append("Games, oldest first:")
     for g in games:
         where = "vs" if g["home"] else "@"
-        rank = f" (opp rank {g['opp_rank']})" if g["opp_rank"] is not None else ""
+        ranks = [f"opp rank {g['opp_rank']}"] if g["opp_rank"] is not None else []
+        ranks += [f"{r['metric']} rank {_fmt(r['rank'])}" for r in g.get("vs_ranks", [])]
+        rank = f" ({'; '.join(ranks)})" if ranks else ""
         game = f"{g['date']} {where} {g['opp']}{rank}: " + ", ".join(f"{k} {_fmt(g[k])}" for k in stats)
         if g.get("closing_line"):
             game += f", closing line {_line_text(g['closing_line']['value'])} ({g['closing_line']['book']})"

@@ -86,7 +86,9 @@ _INSTRUCTIONS = (
     "night's game), call get_rotation with `game` and `date`. "
     "For how teammates produce while a player is on or off the floor (sits, on the bench), call get_on_off; "
     "for games a player missed, query_game_logs `without`; for who benefits if a player on the day's injury "
-    'report sits, get_injury_scenarios. For how a player did over a whole past season ("how did X do in 2023-24", '
+    "report sits, get_injury_scenarios. For why a player missed a past game (his status and reason on the "
+    "stored injury reports), call get_injuries with `player` and `from_date`. "
+    'For how a player did over a whole past season ("how did X do in 2023-24", '
     "2024-25, the last two seasons), call get_season_stats once per season; the current season's averages stay "
     "with query_game_logs. For every posted line in one market across a slate (a board scan: which "
     "players each provider and sportsbook posts, at what line and price, and where sources post different "
@@ -113,7 +115,8 @@ _INSTRUCTIONS = (
     "mean. Limits come back as data: say them in the same sentence as the number. "
     "get_matchup carries each player's status on the official NBA injury report for a scheduled game (the "
     "Slate carries only each game's counts by status); when a player has one, state it in your opening sentence. "
-    "get_injuries lists the day's official report by date or team, and get_on_off gives a team's on/off-floor "
+    "get_injuries lists the day's official report by date or team, or one player's statuses over a date range, "
+    "and get_on_off gives a team's on/off-floor "
     "splits for named players, each teammate compared with his full season with the team: state a stale or "
     "unavailable result, and each rate's minutes, next to the number. get_injury_scenarios shows each Questionable, Doubtful or Out player's teammate spots for the "
     "plays and sits branches: lead with the flagged spots grouped by game, give both shifts with their "
@@ -1400,7 +1403,9 @@ def build_server(
             work=work,
         )
 
-    async def get_injuries_output(*, date, team) -> ToolOutput:
+    async def get_injuries_output(*, date, team, player=None, from_date=None, to_date=None) -> ToolOutput:
+        if player is not None or from_date is not None or to_date is not None:
+            return await injuries.history(await api(), player, from_date, to_date, date, team)
         return await injuries.run(await api(), date or eastern_today(clock), team)
 
     async def get_injuries(
@@ -1410,12 +1415,36 @@ def build_server(
             str | None,
             Field(description="Only this team's entries, e.g. 'DET' or 'Pistons'. Omit for every team."),
         ] = None,
+        player: Annotated[
+            str | None,
+            Field(
+                description="One player's statuses on the stored reports over `from_date` to `to_date` (why he "
+                "missed a past game), by full name, e.g. 'Isaiah Jackson', or 'Name (TEAM)' to pick between "
+                "namesakes. Pass with `from_date`, not with `date` or `team`."
+            ),
+        ] = None,
+        from_date: Annotated[
+            str | None,
+            Field(description="With `player`: the first game date, YYYY-MM-DD (US Eastern)."),
+        ] = None,
+        to_date: Annotated[
+            str | None,
+            Field(
+                description="With `player`: the last game date, YYYY-MM-DD (US Eastern), in `from_date`'s "
+                "season. Omit for today."
+            ),
+        ] = None,
     ) -> CallToolResult:
         # Not cached: the stored report is refreshed every 30 minutes on game days.
         async def work() -> ToolOutput:
-            return await get_injuries_output(date=date, team=team)
+            return await get_injuries_output(
+                date=date, team=team, player=player, from_date=from_date, to_date=to_date
+            )
 
-        return await call(ctx, date, tool="get_injuries", arguments={"date": date, "team": team}, work=work)
+        arguments = {"date": date, "team": team}
+        if player is not None or from_date is not None or to_date is not None:
+            arguments |= {"player": player, "from_date": from_date, "to_date": to_date}
+        return await call(ctx, date, tool="get_injuries", arguments=arguments, work=work)
 
     async def get_injury_scenarios(
         ctx: Context,

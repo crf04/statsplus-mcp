@@ -789,6 +789,12 @@ def _player_output(body: dict[str, Any]) -> ToolOutput:
             "minutes": g["minutes"],
             "closed": g["closed"],
             **({"on_box_score": g["on_box_score"]} if "on_box_score" in g else {}),
+            # A missed game's status on its stored report (crf04/statsplus#494); null when no report lists him.
+            **(
+                {"injury_status": g["injury_status"], "injury_reason": g.get("injury_reason") or None}
+                if g.get("injury_status")
+                else {}
+            ),
             "minutes_by_period": g["minutes_by_period"],
             "stints": [_stint(s) for s in g["stints"]],
         }
@@ -813,8 +819,10 @@ def _player_output(body: dict[str, Any]) -> ToolOutput:
     ]
     for game in games:
         if team_window and game.get("on_box_score") is False:
+            reported = ", ".join(r for r in (game.get("injury_status"), game.get("injury_reason")) if r)
+            missed = f"missed: {reported};" if reported else "missed,"
             lines.append(
-                f"- {game['game_date']} {game['matchup']}: missed, not on the box score ({game['minutes']} min)"
+                f"- {game['game_date']} {game['matchup']}: {missed} not on the box score ({game['minutes']} min)"
             )
             continue
         if game["minutes"] == 0 and not game["stints"]:

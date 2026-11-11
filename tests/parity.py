@@ -57,6 +57,7 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     ),
     "player_games": (r"(?<![\d.]){v} player-games\b",),
     "closing_games": (r"(?<![\d.]){v} of the \d+ games had a closing line\b",),
+    "games_with_report": (r"(?<![\d.]){v} of \d+ [A-Z]{{3}} games in the range had a stored report\b",),
     "excluded_games": (r"\({v} other [A-Z]{{3}} games? of his\b",),
     "games_without": (r"(?<![\d.]){v} games? without\b",),
     "games_with": (r"(?<![\d.]){v} games? with\b",),

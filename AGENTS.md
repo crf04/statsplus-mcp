@@ -115,7 +115,10 @@ simpler; ask for one only when a number would otherwise be wrong.
   web app also does in the browser (per 36, games over a line, and a Backtest's
   game-vs-own-season-average margins and their summary for every stat-preference
   column, following statsplus-frontend `src/targets/statValues.js` and
-  `TargetRecord.js`, ported in `tools/backtest_record.py`), and `get_board`'s no-vig percent
+  `TargetRecord.js`, ported in `tools/backtest_record.py`), a Matchup
+  driver's contribution, his Diet share times the opponent's % vs league on the
+  slice's row, the term the backend sums into the component, which picks the
+  driving slices (`matchup_reading.drivers_for`, crf04/statsplus#497), and `get_board`'s no-vig percent
   from one cell's own two prices (crf04/statsplus#490, owner decision 2026-11-10: CourtAI never
   says to bet; showing a probability is allowed). Whenever the
   structured data carries it, the text must state it too.
@@ -224,7 +227,9 @@ the text and `limits` state them (card work in crf04/statsplus-mcp#2 must too).
 - `games[].opp_rank` is the opponent's whole-season rank as of today in the
   charted stat only (`opponent_ranks`, crf04/statsplus-mcp#226), never a past
   date's or a `vs` filter's rank, and null for a combo or a backend without
-  `opponent_ranks`. The Slate and Matchup Defense Sheet ranks are Season ranks
+  `opponent_ranks`. A `vs` filter's rank is `games[].vs_ranks`, passed through
+  from the row's `teams_against_ranks` (crf04/statsplus#498), and absent when
+  the backend does not send it. The Slate and Matchup Defense Sheet ranks are Season ranks
   for only the teams on that Slate, taken at that date's snapshot, so they are
   not the game-log ranking and are not copied in.
 - `applied.teams_matched` lists only the matched opponents he faced; the backend

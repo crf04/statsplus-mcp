@@ -1,0 +1,27 @@
+{
+  "player": {"player_id": 1628402, "name": "Isaiah Jackson", "team": "LAC"},
+  "season": "2026-27",
+  "from_date": "2026-11-01",
+  "to_date": "2026-11-09",
+  "report_coverage": [{"team": "LAC", "team_games": 4, "games_with_report": 3}],
+  "statuses": [
+    {
+      "game_date": "2026-11-06",
+      "game_id": "0022600131",
+      "matchup": "LAC vs. MEM",
+      "team": "LAC",
+      "status": "Questionable",
+      "reason": "Right ankle sprain",
+      "report_time": "2026-11-06T17:30:00-05:00"
+    },
+    {
+      "game_date": "2026-11-08",
+      "game_id": "0022600150",
+      "matchup": "LAC @ DEN",
+      "team": "LAC",
+      "status": "Out",
+      "reason": "Right ankle sprain",
+      "report_time": "2026-11-08T17:30:00-05:00"
+    }
+  ]
+}
