@@ -378,6 +378,11 @@ class StatsPlusAPI:
 
         return await self.get("/injuries", [("date", date), *([("team", team)] if team else [])])
 
+    async def injury_history(self, params: Params) -> dict[str, Any]:
+        """One player's statuses on the stored reports over a date range (crf04/statsplus#494)."""
+
+        return await self.get("/injuries", params)
+
     async def injury_scenarios(
         self, date: str, game_id: str | None = None, player: str | None = None, teammate: str | None = None
     ) -> dict[str, Any]:

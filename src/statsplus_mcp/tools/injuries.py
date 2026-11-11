@@ -1,5 +1,6 @@
 """get_injuries: the official NBA injury report as the backend stored it, for one date or one team
-(crf04/statsplus#220, crf04/statsplus-mcp#70).
+(crf04/statsplus#220, crf04/statsplus-mcp#70), or one player's statuses on the stored reports over a date range
+(crf04/statsplus#494).
 
 Statuses are the report's own words, never a prediction. Limits (a stale report, an empty day, an
 unavailable report) come back as data to be said next to the statuses they qualify.
@@ -10,7 +11,15 @@ from __future__ import annotations
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
-from statsplus_mcp.resolve import resolve_team, team_list
+from statsplus_mcp.resolve import (
+    Candidate,
+    namesake_choice,
+    needs_choice_lines,
+    resolve_player,
+    resolve_team,
+    split_team_suffix,
+    team_list,
+)
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.matchup_reading import injury_words
 
@@ -24,7 +33,11 @@ DESCRIPTION = (
     "report is "
     "stored from 11:00 ET on game days; an empty list means no report is stored, not that nobody is hurt. "
     "Cannot answer: picks, predictions or probabilities; whether a player will play or how he will perform; "
-    "per-player Matchups (use get_matchup) or game logs (use query_game_logs)."
+    "per-player Matchups (use get_matchup) or game logs (use query_game_logs). "
+    "With `player` and `from_date` (optional `to_date`, both YYYY-MM-DD, one season), it lists instead each "
+    "game where a stored report listed him, oldest first, with the team, status, reason and report time, and how "
+    "many of his team's games in the range had a stored report: the stored report is the only record of why he "
+    "missed a game, and a game it does not list him for gives no reason."
 )
 READING = (
     "Reading: lead with the Out, Doubtful and Questionable players who average the most minutes, each with his "
@@ -187,4 +200,164 @@ def _line(i: dict[str, Any]) -> str:
     return (
         f"{i['player']} ({i['team']}): {injury_words(i['status'], i['reason'])}; {minutes}; {when}, "
         f"retrieved {i['retrieved_at']}{stale}."
+    )
+
+
+HISTORY_READING = (
+    "Reading: give each listed game with its status and reason, then how many of his team's games had a stored "
+    "report. A game with no row has no reason on record: never say why he missed it, and never that he was "
+    "healthy. Under 150 words."
+)
+NO_ROW = (
+    "A game whose stored report does not list him has no row; the report gives no reason for that game, and it "
+    "does not mean he was healthy."
+)
+
+
+async def history(
+    api: StatsPlusAPI,
+    player: str | None,
+    from_date: str | None,
+    to_date: str | None,
+    date: str | None,
+    team: str | None,
+) -> ToolOutput:
+    """One player's statuses on the stored reports (crf04/statsplus-backend#781). Every parameter given is sent
+    as given, so the backend alone decides which combinations it answers; a refusal is said naming its
+    parameters. 'Name (TEAM)' picks between namesakes the backend lists, asked again by player id."""
+
+    name = player and split_team_suffix(player)[0]
+    asked = {"player": player, "from_date": from_date, "to_date": to_date, "date": date, "team": team}
+
+    def params(who: str | None) -> list[tuple[str, str]]:
+        return [(k, v) for k, v in {**asked, "player": who}.items() if v]
+
+    who = name
+    while True:
+        try:
+            body = await api.injury_history(params(who))
+            break
+        except APIError as error:
+            parameters = error.details.get("parameters") or []
+            if error.status != 400 or not parameters:
+                raise
+            candidates = error.details.get("candidates") if "player" in parameters and who == name else None
+            if not candidates:
+                return _refused(asked, parameters, error.message)
+            found = resolve_player(
+                player, [Candidate(c["name"], c.get("team"), c["player_id"]) for c in candidates]
+            )
+            if found.player is None:
+                return _needs_choice(asked, candidates)
+            who = str(found.player.key)
+    if not isinstance(body.get("statuses"), list):
+        limit = (
+            "This CourtAI backend does not serve a player's injury report history yet; say so, and do not infer "
+            "why he missed a game."
+        )
+        data = {**_asked(asked), "unavailable": "not_served", "limits": [limit]}
+        return ToolOutput(data, [_not_read(asked), *limit_lines([limit])], unavailable="all")
+    return _history_output(body)
+
+
+def _asked(asked: dict[str, str | None]) -> dict[str, str | None]:
+    # `from_date` is always a key: the injury card draws nothing for an answer that carries it.
+    return {"player": asked["player"], "from_date": asked["from_date"], "to_date": asked["to_date"]}
+
+
+def _not_read(asked: dict[str, str | None]) -> str:
+    return f"{asked['player'] or 'The player'}'s stored injury report statuses: not read."
+
+
+def _refused(asked: dict[str, str | None], parameters: list[str], message: str) -> ToolOutput:
+    quoted = [f"`{p}`" for p in parameters]
+    names = quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} and {quoted[-1]}"
+    limit = f"CourtAI refused {names}: {message.rstrip('.')}."
+    data = {**_asked(asked), "refused": parameters, "limits": [limit]}
+    return ToolOutput(data, [_not_read(asked), *limit_lines([limit])])
+
+
+def _needs_choice(asked: dict[str, str | None], candidates: list[dict[str, Any]]) -> ToolOutput:
+    match = namesake_choice(candidates)
+    data = {**_asked(asked), "needs_choice": match.needs_choice, "reason": match.reason}
+    return ToolOutput(data, needs_choice_lines(asked["player"] or "", match))
+
+
+def _history_output(body: dict[str, Any]) -> ToolOutput:
+    who = body.get("player") or {}
+    statuses = [
+        {
+            "game_date": s.get("game_date"),
+            "matchup": s.get("matchup"),
+            "team": s.get("team"),
+            "status": s.get("status"),
+            "reason": s.get("reason") or None,
+            "report_time": s.get("report_time"),
+        }
+        for s in body["statuses"]
+    ]
+    coverage = [
+        {
+            "team": c.get("team"),
+            "team_games": c.get("team_games"),
+            "games_with_report": c.get("games_with_report"),
+        }
+        for c in body.get("report_coverage") or []
+    ]
+    limits = ["Statuses are the official NBA report's own words, not a prediction of who plays."]
+    limits.append(NO_ROW if statuses else _unlisted(coverage))
+    data = {
+        "player": {"name": who.get("name"), "team": who.get("team")},
+        "season": body.get("season"),
+        "from_date": body.get("from_date"),
+        "to_date": body.get("to_date"),
+        "statuses": statuses,
+        "report_coverage": coverage,
+        "limits": limits,
+    }
+    head = (
+        f"{who.get('name')}"
+        + (f" ({who['team']})" if who.get("team") else "")
+        + f" on the stored official NBA injury reports, {data['from_date']} to {data['to_date']} ({data['season']})"
+    )
+    count = len(statuses)
+    lines = [
+        f"{head}: listed for {count} game{'' if count == 1 else 's'}, oldest first."
+        if statuses
+        else f"{head}: not listed on any stored report."
+    ]
+    lines += [
+        f"- {s['game_date']} {s['matchup']} ({s['team']}): {injury_words(s['status'], s['reason'])}; "
+        + (f"report time {s['report_time']}." if s["report_time"] else "report time not given.")
+        for s in statuses
+    ]
+    lines += [
+        f"{c['games_with_report']} of {c['team_games']} {c['team']} games in the range had a stored report."
+        for c in coverage
+    ]
+    return read_from(body, ToolOutput(data, lines + limit_lines(limits), reading=HISTORY_READING))
+
+
+def _unlisted(coverage: list[dict[str, Any]]) -> str:
+    """Why no row came back: every game had a report and none listed him, no game had one, or some had one."""
+
+    games = sum(c["team_games"] or 0 for c in coverage)
+    reported = sum(c["games_with_report"] or 0 for c in coverage)
+    if not games:
+        teams = " or ".join(c["team"] for c in coverage if c["team"]) or "team"
+        return f"No {teams} game in the range is stored, so there is no report to read."
+    if not reported:
+        return (
+            "None of those games has a stored report, so the report cannot say whether he was listed or why he "
+            "missed a game; do not read this as healthy."
+        )
+    if reported == games:
+        return (
+            "Every one of those games had a stored report and none listed him; the report gives no reason for a "
+            "game he missed, and it does not mean he was healthy."
+        )
+    return (
+        f"The {reported} stored report{'' if reported == 1 else 's'} do{'es' if reported == 1 else ''} not list "
+        f"him, and the {games - reported} game{'' if games - reported == 1 else 's'} without one say"
+        f"{'s' if games - reported == 1 else ''} nothing about him; do not read this as healthy."
     )
