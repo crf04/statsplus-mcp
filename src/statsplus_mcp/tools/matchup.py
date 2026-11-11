@@ -1515,13 +1515,14 @@ def _for_diets(
     rows.sort(key=lambda r: "rotation" in r[1])  # every Player Pool row first, then each Rotation Player
     pool = sum("rotation" not in row for _, row in rows)
 
-    def build(shown: int) -> ToolOutput:
-        """Every Player Pool row and the first `shown - pool` Rotation Players, the rest named."""
+    def build(shown: int, named: bool = True) -> ToolOutput:
+        """Every Player Pool row and the first `shown - pool` Rotation Players, the rest named unless not
+        `named`."""
 
         data = {**head, "teams": [{**t, "players": []} for t in teams]}
         for index, row in rows[:shown]:
             data["teams"][index]["players"].append(row)
-        if shown < len(rows):
+        if shown < len(rows) and named:
             data["left_out"] = [
                 {"player": row["player"], "team": teams[i]["team"]} for i, row in rows[shown:]
             ]
@@ -1533,8 +1534,10 @@ def _for_diets(
 
     if fits(output := build(len(rows))):
         return output
-    if not fits(build(pool)):
+    if not fits(build(pool, named=False)):
         return ToolOutput({}, [DIETS_TOO_LARGE], error=True)
+    # A Player Pool that fits is returned even when naming the players left out passes the budget: the names
+    # are a few hundred characters of the headroom the budget keeps under the result cap.
     low, high = pool, len(rows) - 1
     while low < high:
         mid = (low + high + 1) // 2

@@ -69,6 +69,10 @@ def rotation(base: dict, name: str, canonical_id: int, *, book_lines: dict | Non
 
 def with_rotation() -> dict:
     matchup = load("matchup-injuries-0022501151.json")
+    # The fixture's rows say `game_logs`; a current Matchup's pool rows say `player_pool` (the other tests keep
+    # the fixture's, so a row that is neither stays a pool row there).
+    for row in matchup["players"]:
+        row["player_source"] = "player_pool"
     cade, lamelo = player(matchup, "Cade Cunningham"), player(matchup, "LaMelo Ball")
     sasser = rotation(cade, "Marcus Sasser", 1631204)
     diabate = rotation(lamelo, "Moussa Diabate", 1631217, book_lines=cade["book_lines"])
@@ -219,6 +223,7 @@ def full_game(pool: int, rotation_rows: int, provenance: int = 27_000) -> dict:
     ):
         cade["scores"][market] = deepcopy(cade["scores"]["PRA"])
     cade["injury_badge_ref"] = None
+    cade["player_source"] = "player_pool"
     rows = []
     for tricode, team_id in (("DET", 1610612765), ("CHA", 1610612766)):
         for n in range(pool):
@@ -243,8 +248,9 @@ def size_of(result) -> int:
 
 
 async def test_a_grid_over_budget_drops_rotation_rows_before_any_pool_row_and_names_them(call):
-    # Pool rows alone fill about 118,000 characters here, so only some Rotation Players fit.
-    matchup = full_game(pool=10, rotation_rows=6, provenance=60_000)
+    # Pool rows alone fill about 123,000 characters here, so only some Rotation Players fit, and a cut in team
+    # order would drop CHA's last pool rows while keeping DET's Rotation Players.
+    matchup = full_game(pool=10, rotation_rows=6, provenance=65_000)
     result = await read(call, matchup, all_players=True)
     assert size_of(result) < MAX_RESULT_CHARS
     grid = result.structured_content["all_players"]
@@ -317,6 +323,20 @@ async def test_a_diet_view_over_budget_returns_the_pool_and_names_the_rotation_r
         "Left out to keep this answer under its size limit, players with no line in CourtAI's books: "
     )
     assert line.endswith("CHA Rotation 05 (CHA); call get_matchup with `player` for each one's Diet.")
+
+
+async def test_a_diet_view_whose_pool_just_fits_returns_it_with_every_rotation_player_named(call):
+    # The Player Pool alone measures 129,900 of the 130,000 budget here: the names of the Rotation Players left
+    # out must not turn a fitting pool into an error.
+    matchup = full_game(pool=13, rotation_rows=6, provenance=50_125)
+    result = await read(call, matchup, all_players_diets=True)
+    assert size_of(result) < MAX_RESULT_CHARS
+    data = result.structured_content
+    shown = [p["player"] for t in data["teams"] for p in t["players"]]
+    assert shown == [p["name"] for p in matchup["players"] if p["player_source"] != "rotation"]
+    assert [(e["player"], e["team"]) for e in data["left_out"]] == [
+        (p["name"], p["tricode"]) for p in matchup["players"] if p["player_source"] == "rotation"
+    ]
 
 
 async def test_a_diet_view_whose_pool_alone_is_over_budget_is_still_an_error(call):
