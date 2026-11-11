@@ -593,6 +593,20 @@ async def test_started_in_his_place_is_claimed_only_for_a_season_he_was_a_regula
     assert lines[at + 1] == f"- OKC Teammate 00: {shown}"
 
 
+async def test_a_replacement_with_no_season_he_was_a_regular_starter_in_is_not_listed(call):
+    body = starts((0, 8), (53, 72))
+    starter = body["scenarios"][0]["replacement_starters"][0]
+    starter["by_season"] = starter["by_season"][:1]
+
+    lines = lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(body)))
+
+    assert not any(line.startswith("Started in his place") for line in lines)
+    assert (
+        "No teammate is listed as starting in his place (none started more often without him, or under 3 games "
+        "without him)." in lines
+    )
+
+
 async def test_no_replacement_is_claimed_when_he_was_a_regular_starter_in_no_season(call):
     text = "\n".join(
         lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(starts((4, 8), (36, 72)))))

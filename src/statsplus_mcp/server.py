@@ -1392,7 +1392,8 @@ def build_server(
         teammate: Annotated[
             str | None,
             Field(
-                description="Only this teammate's rows in each scenario of his team, by full name, e.g. 'Alex Caruso'."
+                description="Only this teammate's rows in each scenario of his team, by full name, e.g. "
+                "'Alex Caruso', or 'Name (TEAM)' to pick between namesakes."
             ),
         ] = None,
     ) -> CallToolResult:

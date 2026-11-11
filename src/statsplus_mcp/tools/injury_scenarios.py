@@ -31,7 +31,15 @@ import json
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
-from statsplus_mcp.resolve import Candidate, game_label, needs_choice_lines, resolve_game, resolve_player
+from statsplus_mcp.resolve import (
+    Candidate,
+    PlayerMatch,
+    game_label,
+    needs_choice_lines,
+    resolve_game,
+    resolve_player,
+    split_team_suffix,
+)
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.on_off import missing_game
 from statsplus_mcp.vocabulary import percent_text
@@ -55,7 +63,8 @@ DESCRIPTION = (
     "without and 3 with the injured player in it, otherwise on last season, and the other season's sample "
     "follows as context; a season under 3 games or 150 minutes with him is never flagged. Teammates come from "
     "this season's roster, less anyone listed Out. A G League or two-way assignment opens no scenario unless "
-    "`player` names him; the answer counts those skipped. `teammate` (a full name) keeps only his rows. "
+    "`player` names him; the answer counts those skipped. `teammate` (a full name; namesakes come back as "
+    "needs_choice) keeps only his rows. "
     "A whole-Slate or game answer uses on/off splits already fetched; one `player` fetches his. "
     "Cannot answer: picks, predictions or probabilities; whether the player will play or a teammate will go "
     "over a line; combinations of several absent players (use get_rotation `without` for the rotation, and "
@@ -128,6 +137,7 @@ SCENARIO_LIMIT_WORDS = {
 }
 # On/off limits that stop the backend from flagging a row (on_off_stale does not).
 MIN_WITHOUT_GAMES = 3  # the backend's sample floor for a rotation split, stated beside every insufficient one
+FLAG_SEASON_GAMES = 3  # games without and with him the Slate season needs to be a flag season
 BLOCKING = frozenset(
     {"on_off_unavailable", "on_off_not_warmed", "on_off_unsliceable", "on_off_seasons_differ", "no_baseline"}
 )
@@ -321,7 +331,10 @@ def _scenario(entry: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any
         summary["tally"] = _tally(scored)
         if seasonal:
             team = injured["team"]
-            flagged = _by_teammate(r for r in scored if _verdict(r)["flagged"])
+            flagged = sorted(
+                _by_teammate(r for r in scored if _verdict(r)["flagged"]),
+                key=lambda rows: rows[0]["flag_season"] != rows[0]["seasons"][0]["season"],
+            )
             summary["flagged_teammates"] = [_teammate_spots(rows, sits, team) for rows in flagged]
             stated = {rows[0]["player_id"] for rows in flagged}
             summary["other_teammates"] = [
@@ -413,12 +426,27 @@ def _market(row: dict[str, Any]) -> dict[str, Any]:
     flag = _verdict(row)
     seasons = sorted(row["seasons"], key=lambda s: s is not flag)
     market: dict[str, Any] = {"market": row["market"], "flag_season": row["flag_season"]}
+    if flag["flagged"] and flag is not row["seasons"][0]:
+        market["fallback"] = _short_text(row["seasons"][0])
     if flag["line"] is not None:
         market["line"] = {"value": row["line"]["value"], "source": row["line"]["source"]}
     market["seasons"] = [_season_sample(s, s is flag) for s in seasons]
     codes = [*flag["limits"], *([] if flag["line"] is not None else ["no_line"])]
     market["limits"] = [_words(ROW_LIMIT_WORDS, code) for code in codes]
     return market
+
+
+def _short_text(entry: dict[str, Any]) -> str:
+    """Why a flag fell back to last season: the side of the Slate season under 3 games."""
+
+    without, with_him = entry["without"]["games"], entry["baseline"]["games"]
+    if with_him >= FLAG_SEASON_GAMES:
+        short = f"{_plural(without, 'game')} without him"
+    elif without >= FLAG_SEASON_GAMES:
+        short = f"{_plural(with_him, 'game')} with him"
+    else:
+        short = f"{_plural(without, 'game')} without him and {with_him} with him"
+    return f"{entry['season']} has only {short}"
 
 
 def _teammate_rows(rows: list[dict[str, Any]], team: str, *, facts: bool = True) -> dict[str, Any]:
@@ -499,20 +527,26 @@ def _season_splits(rotation: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _season_replacement(entry: dict[str, Any]) -> dict[str, Any]:
-    """`_replacement`, per season."""
+    """`_replacement`, per season: who started in his place is claimed only for the seasons in which he started
+    more than half of the games he played."""
 
     own = entry.get("rotation_starts")
-    if not own or own["starts"] * 2 <= own["games"]:
+    regular = {s["season"] for s in (own or {}).get("by_season") or [] if s["starts"] * 2 > s["games"]}
+    if not regular:
         return {}
     keys = ("season", "starts_without", "games_without", "starts_with", "games_with")
+    starters = [
+        {
+            "name": r["name"],
+            "seasons": [{key: s[key] for key in keys} for s in r["by_season"] if s["season"] in regular],
+        }
+        for r in entry.get("replacement_starters") or []
+    ]
     return {
         "rotation_starts": [
             {"season": s["season"], "starts": s["starts"], "games": s["games"]} for s in own["by_season"]
         ],
-        "replacement_starters": [
-            {"name": r["name"], "seasons": [{key: s[key] for key in keys} for s in r["by_season"]]}
-            for r in entry.get("replacement_starters") or []
-        ],
+        "replacement_starters": [r for r in starters if r["seasons"]],
     }
 
 
@@ -597,21 +631,18 @@ async def run(
             return resolved
         player, asked = resolved
     try:
-        body = await api.injury_scenarios(date, game_id, asked, teammate)
+        body = await _scenarios(api, date, game_id, asked, teammate)
     except APIError as error:
-        if teammate and error.status == 400 and "teammate" in (error.details.get("parameters") or []):
-            return _no_such_teammate(date, teammate)
         if error.code not in UNAVAILABLE_CODES:
             raise
         return _unavailable(date, error)
+    if isinstance(body, ToolOutput):
+        return body
 
     day = body.get("date") or date
     if teammate:
-        # The other team's injured players come back with no rows for him: they are not his scenarios.
-        scenarios_of = [
-            s for s in body.get("scenarios") or [] if any(b["rows"] for b in s.get("branches") or [])
-        ]
-        body = {**body, "scenarios": scenarios_of}
+        # The other team's injured players come back with nothing of his: they are not his scenarios.
+        body = {**body, "scenarios": [s for s in body.get("scenarios") or [] if _mentions(s)]}
     groups = _group(body, _label_games(slate), day)
     flagged = sum(g["flagged_spots"] for g in groups)
     scenarios = sum(len(g["scenarios"]) for g in groups)
@@ -700,6 +731,51 @@ async def run(
         del data["omitted"]
     data = {key: value for key, value in data.items() if value is not None}
     return read_from(body, ToolOutput(data, _lines(data, games) + limit_lines(limits), reading=READING))
+
+
+async def _scenarios(
+    api: StatsPlusAPI, date: str, game_id: str | None, asked: str | None, teammate: str | None
+) -> dict[str, Any] | ToolOutput:
+    """The backend's scenarios, or the answer to give when it refuses `teammate`. A name two roster players
+    share comes back with both; 'Name (TEAM)' picks one of them, asked for again by his id."""
+
+    try:
+        return await api.injury_scenarios(date, game_id, asked, teammate and split_team_suffix(teammate)[0])
+    except APIError as error:
+        if not (teammate and error.status == 400 and "teammate" in (error.details.get("parameters") or [])):
+            raise
+        candidates = error.details.get("candidates")
+        if not candidates:
+            return _no_such_teammate(date, teammate)
+        found = resolve_player(
+            teammate, [Candidate(c["name"], c.get("team"), c["player_id"]) for c in candidates]
+        )
+        if found.player is not None:
+            return await api.injury_scenarios(date, game_id, asked, str(found.player.key))
+        choices = sorted(
+            (
+                {"name": c["name"], "team": c["team"]} if c.get("team") else {"name": c["name"]}
+                for c in candidates
+            ),
+            key=lambda c: (c["name"], c.get("team") or ""),
+        )
+        match = PlayerMatch(None, choices, "identical_names")
+        return ToolOutput(
+            {"needs_choice": choices, "reason": match.reason}, needs_choice_lines(teammate, match)
+        )
+
+
+def _mentions(entry: dict[str, Any]) -> bool:
+    """Whether a scenario the backend narrowed to one teammate says anything of him: his rows, his minutes
+    jump, or his start in the injured player's place when that is claimed."""
+
+    seasonal = "seasons" in entry["injured"]
+    replacement = (_season_replacement(entry) if seasonal else _replacement(entry)).get(
+        "replacement_starters"
+    )
+    return bool(
+        any(b["rows"] for b in entry.get("branches") or []) or entry.get("minutes_jumps") or replacement
+    )
 
 
 def _has_rotation(body: dict[str, Any]) -> bool:
@@ -1240,7 +1316,9 @@ def _market_text(m: dict[str, Any], verdict: str) -> str:
     first, *others = m["seasons"]
     line = m.get("line")
     parts = [
-        f"{m['market']}, {verdict} on {m['flag_season']}: "
+        f"{m['market']}, {verdict} on {m['flag_season']}"
+        + (f" because {m['fallback']}" if "fallback" in m else "")
+        + ": "
         + _sample_text(first, f"{_num(line['value'])} ({line['source']})" if line else None),
         *m["limits"],
     ]
