@@ -13,10 +13,12 @@ asked games with the other games.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.provenance import EASTERN
 from statsplus_mcp.resolve import (
     PlayerMatch,
     game_label,
@@ -35,7 +37,9 @@ DESCRIPTION = (
     "for his starts, minutes, stints per game and closing games, recent vs season, his minutes by period "
     "(Q1-Q4, OT) and each recent game with starter or bench, minutes and the stints he played; or pass `team` "
     "(e.g. 'DET' or 'Pistons') for each recent game's starters and every player's minutes, recent vs season, "
-    "largest change first. `last_n` (default 5, 1-20) counts his current team's last games, games before a trade "
+    "largest change first; when CourtAI has NBA.com's daily lineups feed for the team's game today or next, a "
+    "team's answer opens with it: the starters with position and NBA.com's word for each (Expected until the "
+    "team confirms, then Confirmed), the feed's time and the players it lists inactive. `last_n` (default 5, 1-20) counts his current team's last games, games before a trade "
     "excluded: an answer that counts 'N team games' includes games he missed and averages over the games he "
     "played; one that counts 'N games' includes only games whose box score lists him, a missed one at 0 "
     "minutes. `season` is 'YYYY-YY'; omit it for CourtAI's default season, the one query_game_logs reads. Started = box-score starter; closed = on "
@@ -61,7 +65,7 @@ DESCRIPTION = (
     "games (with `with` alone, those every `with` player missed; with both lists, every other game); with "
     "`with` alone, a game where the `with` players disagree is mixed and left out. `with` cannot be combined with `game`, and `last_n` "
     "is ignored with it. Fewer than 3 asked games is insufficient and not a finding. "
-    "Cannot answer: picks, predictions or probabilities; lineups or plus-minus (for on/off-floor splits use get_on_off)."
+    "Cannot answer: picks, predictions or probabilities; projected lineups, five-man lineup units or plus-minus (for on/off-floor splits use get_on_off)."
 )
 READING = (
     "Reading: for a player, give his starts and minutes recent vs season side by side, then when he plays "
@@ -233,13 +237,16 @@ async def run(
             )
         if error.status == 404:
             when = f"the {season} season" if season else "the current season"
-            return ToolOutput(
+            output = ToolOutput(
                 {"no_rotation_data": subject, "season": season},
                 [
                     f"CourtAI has no rotation data for {subject} in {when}. Rotation data covers "
                     "regular-season games only."
                 ],
             )
+            if not player and (lineup := error.details.get("lineup")):
+                _add_lineup(output, subject, lineup)
+            return output
         if present and error.status == 400 and (rejected := _with_rejected(error, present)):
             return rejected
         if error.status == 400 and error.details.get("parameter") == "without":
@@ -277,7 +284,89 @@ async def run(
     else:
         output = _player_output(body) if "player" in body else _team_output(body)
         output.reading = READING
+    if not player and (lineup := body.get("lineup")):
+        _add_lineup(output, subject, lineup)
+        output.reading += LINEUP_READING
     return read_from(body, output, default_season)
+
+
+# --- The team's game today or next (crf04/statsplus#492) -------------------------------
+
+LINEUP_READING = (
+    " Give the stated NBA.com lineup first, in the feed's own word with its time: never call Expected "
+    "starters confirmed."
+)
+
+
+def _eastern(stamp: str) -> str:
+    """`2026-11-10T22:29:43-05:00` -> `2026-11-10 10:29 PM ET`."""
+
+    at = datetime.fromisoformat(stamp).astimezone(EASTERN)
+    return f"{at:%Y-%m-%d} {at.hour % 12 or 12}:{at:%M} {at:%p} ET"
+
+
+def _add_lineup(output: ToolOutput, team: str, lineup: dict[str, Any]) -> None:
+    """The backend's `lineup` (crf04/statsplus-backend#783) as lines under the answer's first: what NBA.com's
+    daily lineups feed lists, in its own words, and nothing projected."""
+
+    status = lineup["status"]
+    if status == "no_game":
+        output.data["lineup"] = None
+        output.lines[1:1] = [
+            f"No {team} game today or scheduled after it, so NBA.com's daily lineups feed has no lineup for {team}."
+        ]
+        return
+    game = f"Lineup for {lineup['matchup']}, {lineup['game_date']} ({team}'s game today or next)"
+    if lineup.get("feed_timestamp"):
+        as_of = _eastern(lineup["feed_timestamp"])
+        source = f"from NBA.com's daily lineups feed at {as_of}"
+    elif lineup.get("collected_at"):
+        as_of = _eastern(lineup["collected_at"])
+        source = f"from NBA.com's daily lineups feed as CourtAI read it at {as_of} (the feed gave no time)"
+    else:
+        as_of = None
+        source = "from NBA.com's daily lineups feed (no time given)"
+    starters = [
+        {"name": s["name"], "position": s["position"], "lineup_status": s["lineup_status"]}
+        for s in lineup["starters"]
+    ]
+    output.data["lineup"] = {
+        "game_date": lineup["game_date"],
+        "matchup": lineup["matchup"],
+        "as_of": as_of,
+        "starters": starters,
+        "inactive": [p["name"] for p in lineup["inactive"]],
+    }
+    if status != "posted":
+        when = f" as of {as_of}" if as_of else ""
+        listed = output.data["lineup"]["inactive"]
+        inactive = f", which lists inactive: {', '.join(listed)}" if listed else ""
+        output.lines[1:1] = [f"{game}: not posted yet on NBA.com's daily lineups feed{when}{inactive}."]
+        return
+    inactive_ids = {p["player_id"] for p in lineup["inactive"]}
+    words = {s["lineup_status"] for s in starters}
+    shared = words.pop() if len(words) == 1 and words <= {"Expected", "Confirmed"} else None
+    named = []
+    for s, raw in zip(starters, lineup["starters"], strict=True):
+        notes = [s["position"]]
+        if shared is None:
+            notes.append(s["lineup_status"])
+        if raw["player_id"] in inactive_ids:
+            notes.append("also listed inactive")
+        named.append(f"{s['name']} ({', '.join(notes)})")
+    if shared == "Confirmed":
+        heading = "Confirmed starters (NBA.com's word)"
+    elif shared == "Expected":
+        heading = "Expected starters (NBA.com's word: not yet confirmed by the team)"
+    else:
+        heading = "Starters, each with NBA.com's word (Expected = not yet confirmed by the team)"
+    count = "" if len(starters) == 5 else f" The feed lists {len(starters)} starters, not five."
+    inactive = ", ".join(output.data["lineup"]["inactive"]) or "none listed"
+    output.lines[1:1] = [
+        f"{game}, {source}.",
+        f"{heading}: {', '.join(named)}.{count}",
+        f"Inactive on the feed: {inactive}.",
+    ]
 
 
 #: `_meta` key for the per-game rows `game_logs=true` asks for: for a script or card, never in the text or
