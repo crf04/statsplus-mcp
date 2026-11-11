@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
@@ -189,6 +190,26 @@ def _tellers(choice: dict[str, Any]) -> str:
     if "player_id" in choice:
         tellers[-1] = f"player id {tellers[-1]}"
     return f" ({', '.join(tellers)})" if tellers else ""
+
+
+def namesake_choice(candidates: list[dict[str, Any]]) -> PlayerMatch:
+    """The backend's candidates for a name it could not pick (`{player_id, name, team}`) as a choice to ask
+    the user: namesakes on one team are told apart by player id, which the backend accepts in the name's
+    place."""
+
+    shared = Counter((c["name"], c.get("team")) for c in candidates)
+    choices = sorted(
+        (
+            {
+                "name": c["name"],
+                **({"team": c["team"]} if c.get("team") else {}),
+                **({"player_id": c["player_id"]} if shared[(c["name"], c.get("team"))] > 1 else {}),
+            }
+            for c in candidates
+        ),
+        key=lambda c: (c["name"], c.get("team") or "", c.get("player_id") or 0),
+    )
+    return PlayerMatch(None, choices, "identical_names")
 
 
 def needs_choice_lines(query: str, match: PlayerMatch) -> list[str]:
