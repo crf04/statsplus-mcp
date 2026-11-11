@@ -180,7 +180,7 @@ def pulled(found: History, body: dict[str, Any], market: str) -> tuple[list[str]
                 f"{_value_text(item['line'], item['over_price'], item['under_price'])}, stored {stored}"
             )
             size += len(text) + len(json.dumps(item)) + 4
-            if left_out or size > PULLED_BUDGET:
+            if size > PULLED_BUDGET:
                 left_out += 1
                 continue
             data.append(item)
