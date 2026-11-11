@@ -41,6 +41,7 @@ from statsplus_mcp.tools.line_prices import (
 )
 from statsplus_mcp.vocabulary import (
     FILTER_BY_LABEL,
+    MARKET_SPELLINGS,
     RANK_SCALE,
     RANK_TEAMS,
     SHEET_LABEL_FILTERS,
@@ -48,6 +49,7 @@ from statsplus_mcp.vocabulary import (
     FilterLabel,
     describe_ranks,
     describe_row_ranks,
+    either_spelling,
     encode_rank_range,
     filter_for_row,
     parse_sheet_reference,
@@ -159,12 +161,22 @@ Market = Literal[
     "PTS", "REB", "AST", "3PM", "STL", "BLK", "TOV", "PRA", "PA", "PR", "RA", "STKS", "FGA", "FG3A", "FG2A",
     "FG2M", "FGM", "FTA", "FTM", "REB_CHANCES", "POTENTIAL_AST",
 ]  # fmt: skip
+MarketArg = either_spelling(Market, MARKET_SPELLINGS)
 # NBA.com player-tracking stats (crf04/statsplus#349): the backend serves null, never 0, for a game whose
 # tracking is not collected yet, so a null is "not tracked yet" and never counts as a game under a line.
 TRACKING_STATS = frozenset({"REB_CHANCES", "POTENTIAL_AST"})
 # With market REB or AST each game row and both averages blocks also carry that stat's chances and its
 # conversion (REB / REB_CHANCES, a 0-1 ratio; the backend computes it, ratio of sums in the averages).
-COMPANIONS = {"REB": ("REB_CHANCES", "REB_CONV_PCT"), "AST": ("POTENTIAL_AST", "AST_CONV_PCT")}
+# A makes market's rows and averages carry its attempts too, so a cold night reads apart from a low-volume one
+# (crf04/statsplus#498).
+COMPANIONS = {
+    "REB": ("REB_CHANCES", "REB_CONV_PCT"),
+    "AST": ("POTENTIAL_AST", "AST_CONV_PCT"),
+    "3PM": ("FG3A",),
+    "FGM": ("FGA",),
+    "FTM": ("FTA",),
+    "FG2M": ("FG2A",),
+}
 READING = (
     "Reading: the line is the standard, so lead with the games over it: overall, last 5 and last 10, naming "
     "the line (his season average when none was named); then the filtered vs season average and the per-36 "
@@ -263,6 +275,7 @@ Stat = Literal[
     "POTENTIAL_AST", "REB_CONV_PCT", "AST_CONV_PCT",
 ]  # fmt: skip
 STAT_COLUMNS = {stat: stat for stat in get_args(Stat)} | {"3PM": "FG3M", "USG%": "USG_PCT"}
+StatArg = either_spelling(Stat, MARKET_SPELLINGS)
 # The web app sends an open-ended range with these ends (statsplus-frontend src/filterUtils.js).
 OPEN_MIN, OPEN_MAX = 0, 999
 
@@ -270,7 +283,7 @@ OPEN_MIN, OPEN_MAX = 0, 999
 class StatFilter(BaseModel):
     """One range on the player's own stat line, inclusive; at least one end."""
 
-    stat: Stat
+    stat: StatArg
     # Explicit bounds may be negative (FD_PTS subtracts turnovers); only an omitted end takes 0 or 999.
     min: float | None = Field(default=None, allow_inf_nan=False, description="Inclusive lower bound.")
     max: float | None = Field(default=None, allow_inf_nan=False, description="Inclusive upper bound.")
