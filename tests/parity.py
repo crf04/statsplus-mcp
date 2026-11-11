@@ -25,12 +25,16 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "opp_rank": (r"\bopp rank {v}(?![\d.\-–])",),
     "rank_in_base": (r"\(#{v} in ",),
     "game_count": (r"\b{v} games\b",),
-    "games": (r"(?<![\d.]){v} games?\b",),
+    "games": (r"(?<![\d.]){v} (?:team )?games?\b",),
     "periods": (r"(?<![\d.]){v} periods\b",),
     "excluded_thin": (r"\({v} low-confidence\b",),
     "live_count": (r"\b{v} live\b",),
     "players": (r"(?<![\d.]){v} players?\b",),
     "games_played": (r"\bover {v} games?\b",),
+    "prior_games_played": (
+        r"; [\d.]+ over {v} in \d{{4}}-\d{{2}}\b",
+        r"\bover {v} games? in \d{{4}}-\d{{2}}\b",
+    ),
     "missing_logs": (r"(?<![\d.]){v} games? played without a game log",),
     "fit_count": (r"(?<![\d.]){v} opposing players?\b",),
     "last_n": (r"\b[Ll]ast {v}\b",),
@@ -47,6 +51,7 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "on_floor_minutes": (r"(?<![\d.]){v} on-floor minutes\b",),
     "off_floor_minutes": (r"(?<![\d.]){v} off-floor minutes\b",),
     "spots_left_out": (r"(?<![\d.]){v} flagged spots? left out\b",),
+    "players_left_out": (r"(?<![\d.]){v} players? left out\b",),
     "players_without_position": (
         r"(?<![\d.]){v} players? (?:was|were) left out because NBA\.com lists no Position",
     ),
@@ -76,6 +81,9 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "possession_games": (r"(?<![\d.]){v} with possessions\b",),
     "rest_days": (r"(?<![\d.]){v} days? of rest\b",),
     "margin": (r"\bmargin \+?{v}(?!\d)",),
+    "team_games": (r"\bof {v} [A-Z]{{3}} games\b",),
+    "games_included": (r"\bcovers {v} of\b",),
+    "split_games": (r"\bin {v} games?\b",),
     "book_only_unnamed": (r"(?<![\d.]){v} players? with (?:a )?sportsbook lines? (?:isn't|aren't) shown\b",),
 }
 
@@ -88,8 +96,9 @@ def _float_forms(value: float) -> set[str]:
 
 
 def _int_found(key: str | None, value: int, text: str) -> bool:
-    if key == "games_played" and value == 0:  # get_injuries: no minutes, so no games to state
-        patterns = ("no regular-season minutes on record",)
+    if key in ("games_played", "prior_games_played") and value == 0:
+        # get_injuries: no minutes that season, so no games to state; a line states the other season's, or none
+        patterns = ("no regular-season minutes on record", r"\bmin per game over \d+ games? in ")
     elif key in INT_CONTEXT:
         patterns = INT_CONTEXT[key]
     elif key:
