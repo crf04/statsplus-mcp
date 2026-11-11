@@ -450,7 +450,7 @@ async def test_a_side_with_stats_null_and_missing_logs_are_said_in_the_line(call
     holland = next(i for i, line in enumerate(lines) if line.startswith("- Ron Holland II: without"))
     assert lines[holland].endswith(
         "stats per game played: without PTS 14.0, REB 5.0, AST 3.0, 3PM 1.0, PRA 22.0, FGA 11.0, 28.0 min, "
-        "per game (played 4); 1 game played without a game log, left out; with no games played"
+        "per game (played 4); 1 game played without a game log, left out; with game logs missing for the 50 games he played"
     )
 
 
@@ -463,7 +463,7 @@ async def test_an_insufficient_player_with_stats_says_so_on_the_player_line(call
     lines = text_of(result).splitlines()
     levert = next(i for i, line in enumerate(lines) if line.startswith("- Caris LeVert: without"))
     assert lines[levert].endswith(
-        "with no games played (insufficient sample: 6 games without, under the 3 needed; not a finding)"
+        "with game logs missing for the 55 games he played (insufficient sample: 6 games without, under the 3 needed; not a finding)"
     )
 
 
@@ -477,7 +477,7 @@ async def test_a_player_states_his_stats_beside_his_rotation_split(call):
     assert (
         "Stats per game played, without vs with Cade Cunningham: without PTS 12.1, REB 8.0, AST 2.5, 3PM 0.3, "
         "PRA 22.6, FGA 9.0, 34.2 min, per game (played 4); 2 games played without a game log, left out; "
-        "with no games played."
+        "with game logs missing for the 64 games he played."
     ) in lines
     assert result.structured_content["without"]["without"]["stats"]["PTS"] == 12.1
     assert result.structured_content["without"]["without"]["stats"]["missing_logs"] == 2
@@ -499,7 +499,7 @@ async def test_every_stat_the_backend_sends_is_stated_in_its_order_and_a_null_on
     result = await call("get_rotation", {"player": "Ausar Thompson", "without": "Cade Cunningham"}, via=via)
     assert (
         "Stats per game played, without vs with Cade Cunningham: without PTS 12.1, REB 8.0, AST 2.5, 3PM 0.3, "
-        "PRA 22.6, FGA 9.0, FG3A 3.5, FTA 4.0, PLUS_MINUS -1.3, 34.2 min, per game (played 4); with no games played."
+        "PRA 22.6, FGA 9.0, FG3A 3.5, FTA 4.0, PLUS_MINUS -1.3, 34.2 min, per game (played 4); with game logs missing for the 64 games he played."
     ) in text_of(result).splitlines()
     assert result.structured_content["without"]["without"]["stats"]["FG3A"] == 3.5
     assert missing_from_text(result.structured_content, text_of(result)) == []

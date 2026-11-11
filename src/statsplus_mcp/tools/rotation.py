@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import (
     PlayerMatch,
@@ -34,7 +35,7 @@ DESCRIPTION = (
     "(e.g. 'DET' or 'Pistons') for each recent game's starters and the players whose minutes changed most, "
     "recent vs season. `last_n` (default 5, 1-20) counts his current team's last games inside his time with it, "
     "so games before a trade do not count and a game he missed or sat out counts as a team game he did not "
-    "play; minutes, stints and minutes by period average over the games he played. `season` is 'YYYY-YY'; omit it for the current season. Started = box-score starter; closed = on "
+    "play; minutes, stints and minutes by period average over the games he played. `season` is 'YYYY-YY'; omit it for CourtAI's default season, the one query_game_logs reads. Started = box-score starter; closed = on "
     "court at the end of the fourth quarter. An ambiguous player returns `needs_choice` instead of data. "
     "Or pass `game` (e.g. 'DET @ CHA') with its `date` (YYYY-MM-DD) for one game's rotation, both teams, away "
     "first: each player's starter flag, minutes, closed flag, minutes by period and every stint with its in and "
@@ -140,6 +141,7 @@ async def run(
     date: str | None = None,
     without: str | list[str] | None = None,
     game_logs: bool = False,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> ToolOutput:
     absent = [without] if isinstance(without, str) else list(without or [])
     absent = [name for name in absent if name and name.strip()]
@@ -190,6 +192,8 @@ async def run(
             params.append(("game_logs", "true"))
     elif last_n is not None:
         params.append(("last_n", str(last_n)))
+    default_season = None if season else await defaults.for_date(None)
+    season = season or default_season
     if season:
         params.append(("season", season))
 
@@ -238,7 +242,7 @@ async def run(
     else:
         output = _player_output(body) if "player" in body else _team_output(body)
         output.reading = READING
-    return read_from(body, output)
+    return read_from(body, output, default_season)
 
 
 #: `_meta` key for the per-game rows `game_logs=true` asks for: for a script or card, never in the text or
@@ -341,6 +345,8 @@ def _stats_text(label: str, split: dict[str, Any]) -> str:
     if "stats" not in split:
         return ""
     stats = split["stats"]
+    if stats is None and split["played"]:
+        return f"{label} game logs missing for the {_games(split['played'])} he played"
     if stats is None:
         return f"{label} no games played"
     # Every average the backend sends, in its order: the server relays the box score, it does not choose from it.
