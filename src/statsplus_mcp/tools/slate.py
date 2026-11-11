@@ -18,7 +18,7 @@ from statsplus_mcp.tools.matchup_reading import (
     OWN_ROW_STATS,
     answer_season,
     diet_slices,
-    driver_for,
+    drivers_for,
     fallback_note,
     matchup_limits,
     merge_trailing,
@@ -49,9 +49,10 @@ _DESCRIPTION = (
     "score, every slice of his Diet in that Base, largest share first (only his largest slices when the "
     "whole Diet would not fit the result, stated as a limit; for FG3A, 3PM, FG2A and FG2M a Shot types share "
     "is of his 3PA or 2PA), with the opponent's rank on a 1-30 "
-    "scale where 30 = allows the most and its % vs league for that slice's row, then the Base's top slice "
-    "(Traditional, which has no Diet: its one row) with the opponent's "
-    "metric and rank, and {chain} A low-confidence score is excluded and counted. `date` is the Slate date "
+    "scale where 30 = allows the most and its % vs league for that slice's row, then the Base's driving slice: "
+    "the largest contribution (his share times that % vs league; for a score of 3% or more either way, the "
+    "largest of the score's sign, with a larger slice pulling the other way named) (Traditional, which has "
+    "no Diet: its one row) with the opponent's metric and rank, and {chain} A low-confidence score is excluded and counted. `date` is the Slate date "
     "(YYYY-MM-DD, US Eastern); omit it for today, or, when today has no games, the next game day (the answer names the date and says so; the last game day when no next one is scheduled). Each game also carries its injury counts: how many players "
     "the official NBA injury report lists as Out, Doubtful, Questionable, Probable and Available, or that no "
     "report is stored yet (name them with get_injuries). Cannot answer: picks, predictions or probabilities; "
@@ -261,16 +262,23 @@ def _player(
         if not cell or cell.get("value") is None:
             continue
         value = float(cell["value"])
-        driver = driver_for(player, opponent, key, market) if opponent else None
-        driver_data = driver.as_dict(sheet_filters=sheet_filters) if driver else None
-        bases.append(
-            {
-                "base": label,
-                "component": {"value": value, "label": score_label(value), "thin": bool(cell.get("thin"))},
-                "slices": diet_slices(player, opponent, key, market),
-                "driver": _driver(driver_data),
-            }
-        )
+        found = drivers_for(player, opponent, key, market, score["value"]) if opponent else []
+        base = {
+            "base": label,
+            "component": {"value": value, "label": score_label(value), "thin": bool(cell.get("thin"))},
+            "slices": diet_slices(player, opponent, key, market),
+            "driver": _driver(found[0].as_dict(sheet_filters=sheet_filters)) if found else None,
+        }
+        # The Slate names one driver per Base; a larger slice pulling the other way is said, not hidden.
+        larger = found[1] if len(found) > 1 else None
+        if larger and larger.against and abs(larger.contribution) > abs(found[0].contribution):
+            d = larger.as_dict(sheet_filters=sheet_filters)
+            base["larger_against"] = (
+                f"{d['slice']} ({d['diet_share']} of his {d.get('share_of', 'Diet')}, {opponent['tricode']} ranks "
+                f"{d['opponent_rank']}, {d['vs_league']} vs league, contribution {d['contribution']}) pulls "
+                f"against the {d['against_score']} score"
+            )
+        bases.append(base)
     entry: dict[str, Any] = {
         "player": player.get("name"),
         "team": player.get("tricode"),
@@ -415,6 +423,8 @@ def _driver(full: dict[str, Any] | None) -> dict[str, Any] | None:
         "vs_league",
         "diet_share",
         "share_of",
+        "contribution",
+        "against_score",
         "row",
         "filter",
         "filter_match",
@@ -494,17 +504,26 @@ def _base_line(b: dict[str, Any], opponent: str | None) -> str:
     slices = [_slice_text(s, opponent) for s in b["slices"]]
     line += "; ".join(slices) if slices else "no Diet reported"
     if drv:
-        facts = []
-        if drv.get("diet_share"):
-            facts.append(f"{drv['diet_share']} of his {drv.get('share_of', 'Diet')}")
-        if drv.get("vs_league"):
-            facts.append(f"{drv['vs_league']} vs league")
-        detail = f" ({', '.join(facts)})" if facts else ""
         line += (
-            f". Top slice {drv['slice']}{detail}, opponent ranks {drv['opponent_rank']} in {drv['metric']}; "
-            f"{chain_text(drv)}"
+            f". Driving slice {drv['slice']}{_driver_facts(drv)}, opponent ranks {drv['opponent_rank']} in "
+            f"{drv['metric']}; {chain_text(drv)}"
         )
+    if b.get("larger_against"):
+        line += f". Larger contribution: {b['larger_against']}"
     return line + "."
+
+
+def _driver_facts(drv: dict[str, Any]) -> str:
+    facts = []
+    if drv.get("diet_share"):
+        facts.append(f"{drv['diet_share']} of his {drv.get('share_of', 'Diet')}")
+    if drv.get("vs_league"):
+        facts.append(f"{drv['vs_league']} vs league")
+    if drv.get("contribution"):
+        facts.append(f"contribution {drv['contribution']}")
+    if drv.get("against_score"):
+        facts.append(f"pulling against the {drv['against_score']} score")
+    return f" ({', '.join(facts)})" if facts else ""
 
 
 def _slice_text(s: dict[str, Any], opponent: str | None) -> str:

@@ -133,7 +133,7 @@ async def test_parity_catches_one_drivers_nearest_reason_dropped(call):
     )
     assert text.count(reason) == 1
     dropped = text.replace(reason, "", 1)
-    assert "$.markets[0].drivers[1]: no line" in " ".join(
+    assert "$.markets[0].drivers[3]: no line" in " ".join(
         missing_from_text(result.structured_content, dropped)
     )
 
@@ -300,13 +300,18 @@ async def test_slate_shape_and_parallel_matchups(call, transport):
         {"value": 0.07, "label": "+7% vs league (favourable)", "thin": False},
         {"value": 0.12, "label": "+12% vs league (favourable)", "thin": False},
     ]
-    assert all(set(b) == {"base", "component", "slices", "driver"} for b in first["bases"])
+    assert [set(b) - {"base", "component", "slices", "driver"} for b in first["bases"]] == [
+        {"larger_against"},  # Shot types: Pull-ups 47% x -15% pulls against his +8% score
+        set(),
+        set(),
+    ]
     assert _base(first, "Play types")["driver"] == {
         "slice": "PnR ball handler",
         "metric": "PnR ball handler points allowed per 48",
         "opponent_rank": 26,  # CHA's backend rank passes through (30 = allows the most).
         "vs_league": "+14%",
         "diet_share": "37%",
+        "contribution": "+5%",
         "filter": "Play type: PnR ball handler",
         "filter_match": "exact",
     }
@@ -544,30 +549,31 @@ async def test_slate_season_scoring_is_shown_to_one_decimal(call):
 async def test_slate_names_the_nearest_filter_for_a_shot_zone(call):
     result = await call("get_slate", {"date": DATE})
     cade = _cade(result.structured_content)
+    # Above-break 3 26% x +18% outweighs Restricted area 31% x +12%.
     assert _base(cade, "Shot zones")["driver"] == {
-        "slice": "Restricted area",
-        "metric": "Restricted area field goals made allowed per 48",
-        "opponent_rank": 25,
-        "vs_league": "+12%",
-        "diet_share": "31%",
-        "filter": "Shot type: Less Than 10 ft",
+        "slice": "Above-break 3",
+        "metric": "Above-break 3 field goals made allowed per 48",
+        "opponent_rank": 29,
+        "vs_league": "+18%",
+        "diet_share": "26%",
+        "contribution": "+5%",
+        "filter": "Traditional: 3s allowed",
         "filter_match": "nearest",
-        "nearest_reason": "Less Than 10 ft filter ranks 2PT makes allowed per 48; "
-        "the Matchup ranked Restricted area field goals made allowed per 48",
+        "nearest_reason": "3s allowed filter ranks 3PT makes allowed per 48; "
+        "the Matchup ranked Above-break 3 field goals made allowed per 48",
     }
-    exact = _base(cade, "Shot types")["driver"]
-    assert exact == {
-        "slice": "Pull-ups",
-        "metric": "Pull-ups 2PT makes allowed per 48",
-        "opponent_rank": 4,
-        "vs_league": "-15%",
-        "diet_share": "47%",
-        "filter": "Shot type: Pull-up 2s",
-        "filter_match": "exact",
-    }
+    assert _base(cade, "Shot types")["larger_against"] == (
+        "Pull-ups (47% of his Diet, CHA ranks 4, -15% vs league, contribution -7%) pulls against the +8% score"
+    )
     text = text_of(result)
-    assert "nearest filter: Shot type: Less Than 10 ft (" in text
-    assert "Top slice Restricted area (31% of his Diet, +12% vs league), opponent ranks 25 in " in text
+    assert "nearest filter: Traditional: 3s allowed (" in text
+    assert (
+        "Driving slice Above-break 3 (26% of his Diet, +18% vs league, contribution +5%), opponent ranks 29 in "
+    ) in text
+    assert (
+        "Larger contribution: Pull-ups (47% of his Diet, CHA ranks 4, -15% vs league, contribution -7%) pulls "
+        "against the +8% score."
+    ) in text
     assert "game-log filter" not in text
 
 
@@ -581,12 +587,13 @@ async def test_slate_with_sheet_filters_carries_the_exact_row(call):
         "opponent_rank": 26,
         "vs_league": "+14%",
         "diet_share": "37%",
+        "contribution": "+5%",
         "row": "sheet:play_types:PRBallHandler:PTS",
         "filter": "Play type: PnR ball handler",
         "filter_match": "exact",
     }
-    assert _base(cade, "Shot zones")["driver"]["row"] == "sheet:shot_zones:Restricted Area:FGM"
-    assert _base(cade, "Shot zones")["driver"]["filter"] == "Shot zone: Restricted Area Makes"
+    assert _base(cade, "Shot zones")["driver"]["row"] == "sheet:shot_zones:Above the Break 3:FGM"
+    assert _base(cade, "Shot zones")["driver"]["filter"] == "Shot zone: Above the Break 3 Makes"
     drivers = [b["driver"] for e in top for b in e["bases"]]
     assert all(d["filter_match"] == "exact" for d in drivers)
     assert all(
@@ -596,7 +603,9 @@ async def test_slate_with_sheet_filters_carries_the_exact_row(call):
     )
     text = text_of(result)
     assert "nearest" not in text
-    assert "Top slice PnR ball handler (37% of his Diet, +14% vs league), opponent ranks 26 in " in text
+    assert (
+        "Driving slice PnR ball handler (37% of his Diet, +14% vs league, contribution +5%), opponent ranks 26 in "
+    ) in text
 
 
 async def test_slate_fan_out_cancels_siblings_when_auth_fails(call):
@@ -677,10 +686,16 @@ async def test_matchup_player_shape(call):
         "opponent_rank": 26,
         "vs_league": "+14%",
         "diet_share": "37%",
+        "contribution": "+5%",
         "filter": "Play type: PnR ball handler",
         "filter_match": "exact",
     }
-    assert 1 <= len(pts["drivers"]) <= 2
+    assert [(d["base"], d["slice"]) for d in pts["drivers"]] == [
+        ("Play types", "PnR ball handler"),
+        ("Play types", "Isolation"),
+        ("Shot zones", "Above-break 3"),
+        ("Shot zones", "Restricted area"),
+    ]
     tov = next(m for m in data["markets"] if m["market"] == "TOV")
     # A defensive market's one Traditional component is its score (no Blend is sent).
     assert tov["season"]["value"] == 0.04

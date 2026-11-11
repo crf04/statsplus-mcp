@@ -18,6 +18,7 @@ from statsplus_mcp.vocabulary import (
     SLICE_LABELS,
     chain_filter,
     matchup_rank,
+    percent_text,
     row_metric,
     score_label,
     sd_text,
@@ -155,6 +156,8 @@ class Driver:
     share: float | None
     diet_thin: bool | None = None  # only the Rebound types Diet carries a thin flag in the tool's output
     share_of: str | None = None  # "3PA"/"2PA" when `share` is his share of those shots (`own_shot_shares`)
+    contribution: float | None = None  # share x % vs league; None for Traditional, which has no Diet
+    against: str | None = None  # the score it pulls against ("+8%"), when it does
 
     @property
     def slice_key(self) -> str:
@@ -170,6 +173,8 @@ class Driver:
             "vs_league": vs_league_text(self.season.get("percent_vs_league_average")),
             "diet_share": share_text(self.share),
             **({"share_of": self.share_of} if self.share_of else {}),
+            **({"contribution": vs_league_text(self.contribution)} if self.contribution is not None else {}),
+            **({"against_score": self.against} if self.against else {}),
             **thin,
             **chain_filter(self.base, self.row_key, sheet_filters=sheet_filters),
         }
@@ -287,41 +292,52 @@ def pick_slice_row(mine: list[dict[str, Any]], market: str) -> dict[str, Any] | 
     return max(mine, key=lambda r: abs(r["season"]["percent_vs_league_average"] or 0))
 
 
-def driver_for(player: dict[str, Any], opponent: dict[str, Any], base: str, market: str) -> Driver | None:
-    """The opponent's Defense Sheet row behind one component.
+def drivers_for(
+    player: dict[str, Any], opponent: dict[str, Any], base: str, market: str, score: float | None = None
+) -> list[Driver]:
+    """The one or two slices of a Base that moved its component most (crf04/statsplus#497).
 
-    The slice is the one holding the largest share of the player's own Diet in
-    that Base (Traditional has no Diet, so its single matching row); within a
-    slice, `pick_slice_row`'s row: the market's own stat row when there is one, else
-    the row that bears on the market and sits furthest from league average. Pure selection over backend values.
-    None for a component weighted by his own events (`own_event_weighting`): no row of his Diet stands for it.
+    A slice's contribution is his Diet share there (his share of 3PA or 2PA for `OWN_SHOT_KINDS`) times
+    the opponent's % vs league on `pick_slice_row`'s row for it; the drivers are the largest in size
+    (ties: the larger share, then the backend key). For a market `score` of 3% or more either way, the
+    first driver is the largest with the score's sign, and every driver of the other sign carries
+    `against`. Traditional has no Diet: its one row, with no contribution. Empty for a component weighted
+    by his own events (`own_event_weighting`), and when no slice of his Diet has an opponent row.
     """
 
     if own_event_weighting(base, market):
-        return None
+        return []
     rows = _market_rows(opponent, base, market)
-    scored_rows = [r for r in rows if split_row_key(r["key"])[1] != "POSS"]
-    rows = scored_rows or rows
-    if not rows:
-        return None
-    share = None
-    share_of = None
-    if base != "traditional":
-        own = own_shot_shares(player, base, market)
-        if own is not None:
-            # A shot type where he takes none of the market's shots weighs nothing in the score.
-            shares, share_of = {k: v for k, v in own[0].items() if v > 0}, own[1]
-        else:
-            shares = diet_shares(player, base)
-        by_slice = [r for r in rows if split_row_key(r["key"])[0] in shares]
-        if not by_slice:
-            return None
-        top_slice = max({split_row_key(r["key"])[0] for r in by_slice}, key=lambda s: (shares[s], s))
-        rows = [r for r in _market_rows(opponent, base, market) if split_row_key(r["key"])[0] == top_slice]
-        share = shares[top_slice]
-    row = pick_slice_row(rows, market)
+    scored_rows = [r for r in rows if split_row_key(r["key"])[1] != "POSS"] or rows
+    if not scored_rows:
+        return []
+    if base == "traditional":
+        row = pick_slice_row(scored_rows, market)
+        return [Driver(base, row["key"], row["season"], None)]
+    own = own_shot_shares(player, base, market)
+    if own is not None:
+        # A shot type where he takes none of the market's shots weighs nothing in the score.
+        shares, share_of = {k: v for k, v in own[0].items() if v > 0}, own[1]
+    else:
+        shares, share_of = diet_shares(player, base), None
     thin = (player.get("diet_thin") or {}).get(base) if base == "rebound_types" else None
-    return Driver(base, row["key"], row["season"], share, thin, share_of=share_of)
+    eligible = {split_row_key(r["key"])[0] for r in scored_rows}
+    ranked = []
+    for key, share in shares.items():
+        row = _slice_row(rows, key, market) if key in eligible else None
+        if row:
+            pull = share * float(row["season"]["percent_vs_league_average"])
+            ranked.append(Driver(base, row["key"], row["season"], share, thin, share_of, pull))
+    ranked.sort(key=lambda d: (-abs(d.contribution), -d.share, d.slice_key))
+    sign = 0 if score is None or round(abs(score) * 100) < 3 else (1 if score > 0 else -1)
+    first = next((d for d in ranked if d.contribution * sign > 0), None)
+    if first:
+        ranked = [first, *(d for d in ranked if d is not first)]
+    drivers = ranked[:2]
+    for d in drivers:
+        if d.contribution * sign < 0:
+            d.against = percent_text(score)
+    return drivers
 
 
 def diet_order(player: dict[str, Any], base: str) -> list[str]:
@@ -457,7 +473,7 @@ def diet_slices(
 ) -> list[dict[str, Any]]:
     """Every slice of the player's Diet in a Base, largest share first, against the opponent's row for it.
 
-    The per-slice opponent row follows `driver_for`'s rule applied to one slice: among the opponent's
+    The per-slice opponent row follows `drivers_for`'s rule applied to one slice: among the opponent's
     rows for that slice that bear on the market, `pick_slice_row`'s choice: the market's own stat
     row, else scored rows over `POSS`, then the one furthest from league average. A slice with no such row (or no opponent) has no rank and no % vs league.
     """

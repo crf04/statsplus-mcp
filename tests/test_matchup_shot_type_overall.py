@@ -98,6 +98,7 @@ async def test_the_points_driver_is_the_slice_points_row(call):
         "opponent_rank": 28,
         "vs_league": "+11%",
         "diet_share": "47%",
+        "contribution": "+5%",
         "row": "sheet:shot_types:Pullups:PTS",
         "filter_match": "exact",
     }
@@ -117,10 +118,11 @@ async def test_an_fga_market_names_each_slice_fga_row(call):
         "  FGA Shot types, CHA by slice of his Diet: Pull-ups ranks 21, +3% vs league; "
         "Less Than 10 ft ranks 30, +14% vs league; Catch & shoot ranks 9, -4% vs league."
     ) in text.splitlines()
+    # Less Than 10 ft 35% x +13.7% outweighs Pull-ups 47% x +2.6%.
     assert (
-        "  FGA driven by Shot types (Pull-ups): CHA ranks 21 in Pull-ups field goal attempts allowed per 48 "
-        "(+3% vs league), 47% of his Shot types Diet; exact filter: row sheet:shot_types:Pullups:FGA "
-        "(ranks the same Season metric)."
+        "  FGA driven by Shot types (Less Than 10 ft): CHA ranks 30 in Less Than 10 ft field goal attempts "
+        "allowed per 48 (+14% vs league), 35% of his Shot types Diet, contribution +5% (share x % vs league); "
+        "exact filter: row sheet:shot_types:Less Than 10 ft:FGA (ranks the same Season metric)."
     ) in text.splitlines()
 
 

@@ -330,6 +330,7 @@ async def test_field_goal_makes_without_an_fgm_row_read_the_ranked_makes_row(cal
         "opponent_rank": 26,
         "vs_league": "+25%",
         "diet_share": "47%",
+        "contribution": "+12%",
         "row": "sheet:shot_types:Pullups:FG3M",
         "filter_match": "exact",
     }

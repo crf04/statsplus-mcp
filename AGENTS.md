@@ -115,8 +115,11 @@ simpler; ask for one only when a number would otherwise be wrong.
   web app also does in the browser (per 36, games over a line, and a Backtest's
   game-vs-own-season-average margins and their summary for every stat-preference
   column, following statsplus-frontend `src/targets/statValues.js` and
-  `TargetRecord.js`, ported in `tools/backtest_record.py`). Whenever the
-  structured data carries it, the text must state it too.
+  `TargetRecord.js`, ported in `tools/backtest_record.py`), and a Matchup
+  driver's contribution, his Diet share times the opponent's % vs league on the
+  slice's row, the term the backend sums into the component, which picks the
+  driving slices (`matchup_reading.drivers_for`, crf04/statsplus#497). Whenever
+  the structured data carries it, the text must state it too.
 - **Line priority (crf04/statsplus#180, decided 2026-10-16).** The line is the standard a game-log answer leads with. A line the user names counts every game.
   With none named, the line day's line (backend `posted_line.lines[<market>]`, crf04/statsplus#238; the line day is today or the
   `line_date` the caller names) counts every game: `line.source` is `posted_line`, `line.value`/`display.line` is that value, `line.label`,
