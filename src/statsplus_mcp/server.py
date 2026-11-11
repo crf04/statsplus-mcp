@@ -71,7 +71,7 @@ from statsplus_mcp.tools import (
     slate,
     targets,
 )
-from statsplus_mcp.vocabulary import RANK_SCALE, StatColumn, vocabulary_markdown
+from statsplus_mcp.vocabulary import RANK_SCALE, StatColumnArg, vocabulary_markdown
 
 logger = logging.getLogger(__name__)
 
@@ -256,7 +256,7 @@ DraftPlayerMinutes = Annotated[
     Field(ge=0, le=48, description="Condition: keep only a player's games of more than N minutes."),
 ]
 DraftColumns = Annotated[
-    list[StatColumn] | None,
+    list[StatColumnArg] | None,
     Field(
         min_length=1,
         description="Stat columns to report; each comes with its raw or /36 twin (PTS -> PTS, PTS/36). "
@@ -264,7 +264,7 @@ DraftColumns = Annotated[
     ),
 ]
 DraftGradedBy = Annotated[
-    StatColumn | None,
+    StatColumnArg | None,
     Field(description="The column players are ordered by; one of `columns`. Default: the first."),
 ]
 DraftSeason = Annotated[
@@ -616,7 +616,7 @@ def build_server(
         ctx: Context,
         date: SlateDateArg = None,
         market: Annotated[
-            matchup.Market | None,
+            matchup.MarketArg | None,
             Field(
                 description="The market to rank, e.g. 'REB' for rebounds or 'TOV' for turnovers. Omit for "
                 "points (PTS). One market per call: call once per market for several."
@@ -723,7 +723,7 @@ def build_server(
             ),
         ] = None,
         market: Annotated[
-            matchup.Market | None,
+            matchup.MarketArg | None,
             Field(
                 description="With `player`: return only this market's block (his minutes and Diet stay). "
                 "With `all_players` and no `player`: narrow the grid to this one market. Omit for every market. "
@@ -839,7 +839,7 @@ def build_server(
         season: LogSeason = None,
         date: DateArg = None,
         market: Annotated[
-            game_logs.Market, Field(description="The stat the question is about (charted). Default PTS.")
+            game_logs.MarketArg, Field(description="The stat the question is about (charted). Default PTS.")
         ] = "PTS",
         minutes: game_logs.MinutesRange | None = None,
         location: LogLocation = None,
@@ -1288,6 +1288,15 @@ def build_server(
         cursor: Annotated[
             str | None, Field(description="The cursor the previous page returned; omit for the first page.")
         ] = None,
+        no_vig: Annotated[
+            bool,
+            Field(
+                description=(
+                    "True prints each cell with both prices with that source's no-vig over and under percent "
+                    "beside its odds."
+                )
+            ),
+        ] = False,
     ) -> CallToolResult:
         # The /games/board payload is shared (`cache.board`), so a scan's pages read it once; the answer is built
         # per call, so each source's age is the call's own.
@@ -1304,6 +1313,7 @@ def build_server(
                 only=only,
                 cursor=cursor,
                 now=datetime.fromtimestamp(clock(), tz=UTC),
+                no_vig=no_vig,
             )
 
         return await call(
@@ -1318,6 +1328,7 @@ def build_server(
                 "sources": sources,
                 "only": only,
                 "cursor": cursor,
+                "no_vig": no_vig,
             },
             work=work,
         )

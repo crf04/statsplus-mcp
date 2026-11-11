@@ -226,7 +226,9 @@ def _entries_missing(data: Any, lines: list[str], path: str, lo: int, hi: int) -
 # player, so "ids stay server-side" still holds.
 # `data_age` (crf04/statsplus#155) is the cards' one-line summary of the footer the text already states
 # (`data_as_of`, checked): its oldest date and its fresh/stale verdict, never a fact of its own.
-EXEMPT = {"provenance", "matchup_generation", "data_age"}
+# get_board's `no_vig` (crf04/statsplus#490) is in structuredContent on every call and in the text only when the
+# caller asks with `no_vig`, so the answer without it stays as it was; tests/test_board.py pins its text.
+EXEMPT = {"provenance", "matchup_generation", "data_age", "no_vig"}
 EXEMPT_PER_GAME = {"matchup_provenance"}
 
 

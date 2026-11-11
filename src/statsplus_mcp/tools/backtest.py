@@ -35,6 +35,7 @@ from statsplus_mcp.vocabulary import (
     ShotTypeSlice,
     ShotZoneSlice,
     StatColumn,
+    StatColumnArg,
     threshold_text,
     tip_text,
 )
@@ -122,7 +123,7 @@ class SeasonAverageQualifier(BaseModel):
     """A rule on the player's season average in one stat column, per game or per 36."""
 
     base: Literal["season_average"]
-    stat: StatColumn
+    stat: StatColumnArg
     comparator: Comparator
     threshold: Annotated[
         float,
