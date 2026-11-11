@@ -53,6 +53,14 @@ needs no Slate. A Backtest, on/off splits and defense ranks cover a season, so n
 
 **Seasons that differ (crf04/statsplus#304).** After a Season Cutover, a Matchup input whose family has not met its Readiness Rule is served from the previous season, and the backend lists it in `trailing`. While anything trails, `get_matchup` adds a limit naming each trailing family, its season and the rule it waits on ("Scores use 2025-26 Diets and team defense until every team has played 10 games; every other input is 2026-27", the last clause only when the Matchup names its Published Season), labels each Base whose Diet or opponent rows trail (text and card), and an Unscheduled Matchup's heading dates and seasons each input. `get_slate` states one such sentence (`season_note`), from the Slate's own `trailing` (crf04/statsplus-backend#552) or, from an older backend, its Matchups' lists merged. With nothing trailing, answers are unchanged.
 
+**Brief answers (crf04/statsplus#501).** Every read tool (not `save_target`, `save_filter_set` or `publish_report`)
+takes `brief`. With `brief: true` the text leaves out the `Reading:` line and the card line, `get_matchup`'s team
+and game context and its game line, and `query_game_logs`' Log Workspace link, and says the as-of footer in one
+line: the oldest date, each input read from another season, and every stale or unavailable group or source
+("Data as of 2026-09-15 at the oldest; stale: Diets (9 days old)."), after the chosen-season words when there are
+any. Every other line stays, `Limit:` lines included; `structuredContent`, the card and its `_meta` are unchanged,
+and so are errors and `needs_choice`. A `get_board` cursor does not keep it. Without it every answer is as before.
+
 Resource `statsplus://vocabulary` holds the glossary (including the as-of line
 and what "stale" means), the rank scale, the Base -> filter table, the
 shot-zone fallbacks and every Qualifier slice key with its label.
