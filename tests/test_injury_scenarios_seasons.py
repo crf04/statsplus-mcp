@@ -353,7 +353,7 @@ async def test_okc_at_por_shows_every_players_flagged_spots_within_the_budget(ca
 
 
 async def test_a_game_with_more_players_than_fit_stays_within_the_budget(call):
-    """25 listed players with 10 flagged spots each: whole players are kept while they fit, and the answer,
+    """40 listed players with 10 flagged spots each: whole players are kept while they fit, and the answer,
     the notices naming the players left out and the limits included, stays within the 130,000 budget."""
 
     body = {
@@ -367,7 +367,7 @@ async def test_a_game_with_more_players_than_fit_stays_within_the_budget(call):
                 10,
                 flag_season=NOW if i % 3 else LAST,
             )
-            for i in range(25)
+            for i in range(40)
         ],
     }
 
@@ -378,7 +378,7 @@ async def test_a_game_with_more_players_than_fit_stays_within_the_budget(call):
     game = result.structured_content["games"][0]
     shown = [s["player"] for s in game["scenarios"]]
     left = [p["player"] for p in game["left_out_players"]]
-    assert shown + left == [f"Listed Player {i:02d}" for i in range(25)]
+    assert shown + left == [f"Listed Player {i:02d}" for i in range(40)]
     assert left
     assert [line for line in lines_of(result) if line.startswith("Left out for size: ")] == [
         f"Left out for size: {player} (Out), 10 flagged spots; call get_injury_scenarios again with player= for "
@@ -644,27 +644,35 @@ async def test_a_replacement_with_no_season_he_was_a_regular_starter_in_is_not_l
 
 
 @pytest.mark.parametrize(
-    ("last", "shown"),
+    ("this_season", "last", "shown"),
     [
-        ((10, 72), None),
-        ((53, 72), "2025-26 started 7 of 9 games without him vs 0 of 72 games with him"),
+        ((0, 3), (10, 72), None),
+        ((3, 3), (10, 72), None),
+        ((0, 3), (53, 72), "2025-26 started 7 of 9 games without him vs 0 of 72 games with him"),
     ],
 )
 async def test_started_in_his_place_lists_only_seasons_the_teammate_started_more_often_without_him(
-    call, last, shown
+    call, this_season, last, shown
 ):
     """The backend qualifies a replacement on pooled rates: here only last season's 7 of 9 against 0 of 72
-    does, while this season he started 0 of 3 without him against 8 of 8 with him."""
+    does, while this season he started 0 of 3 (or all 3) without him against 8 of 8 with him."""
 
     body = starts((8, 8), last)
+    starts_without, games_without = this_season
     body["scenarios"][0]["replacement_starters"][0]["by_season"] = [
-        {"season": NOW, "starts_without": 0, "games_without": 3, "starts_with": 8, "games_with": 8},
+        {
+            "season": NOW,
+            "starts_without": starts_without,
+            "games_without": games_without,
+            "starts_with": 8,
+            "games_with": 8,
+        },
         {"season": LAST, "starts_without": 7, "games_without": 9, "starts_with": 0, "games_with": 72},
     ]
 
     lines = lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(body)))
 
-    assert not any("started 0 of 3 games without him" in line for line in lines)
+    assert not any(f"2026-27 started {starts_without} of 3 games without him" in line for line in lines)
     if shown is None:
         assert not any(line.startswith("Started in his place") for line in lines)
         assert (

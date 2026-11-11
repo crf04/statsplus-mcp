@@ -6,7 +6,8 @@ come from the backend (`/api/injury_scenarios`); this module only relabels them:
 by game, and every other row is summarised as a count. A spot is flagged by the backend when the full-game
 split and the on/off per-36 split both move at least 10% the same way against the teammate's baseline with the
 injured player; the server never computes a shift, a flag or a rate. Limits come back as data and are stated
-in the same line as the number they qualify. Game and player ids never reach a result.
+in the same line as the number they qualify. Game and player ids never reach a result, except the ids that tell
+apart two namesakes on one team when `teammate` names them.
 
 On/off source (crf04/statsplus#410): a row whose on/off split StatsPlus's own play-by-play serves, alone or
 beside PBPStats, names that source, labels its usage StatsPlus usage and names its missing games by teams and
@@ -28,6 +29,7 @@ A backend without the fields reads as it did.
 from __future__ import annotations
 
 import json
+from collections import Counter
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
@@ -527,8 +529,9 @@ def _season_splits(rotation: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _season_replacement(entry: dict[str, Any]) -> dict[str, Any]:
-    """`_replacement`, per season: who started in his place is claimed only for the seasons in which he started
-    more than half of the games he played."""
+    """`_replacement`, per season: a teammate started in his place in a season in which he started more than
+    half of the games he played and the teammate started more of the games without him than of those with him
+    (the backend qualifies a replacement on both seasons pooled)."""
 
     own = entry.get("rotation_starts")
     regular = {s["season"] for s in (own or {}).get("by_season") or [] if s["starts"] * 2 > s["games"]}
@@ -538,7 +541,12 @@ def _season_replacement(entry: dict[str, Any]) -> dict[str, Any]:
     starters = [
         {
             "name": r["name"],
-            "seasons": [{key: s[key] for key in keys} for s in r["by_season"] if s["season"] in regular],
+            "seasons": [
+                {key: s[key] for key in keys}
+                for s in r["by_season"]
+                if s["season"] in regular
+                and _rate(s["starts_without"], s["games_without"]) > _rate(s["starts_with"], s["games_with"])
+            ],
         }
         for r in entry.get("replacement_starters") or []
     ]
@@ -548,6 +556,10 @@ def _season_replacement(entry: dict[str, Any]) -> dict[str, Any]:
         ],
         "replacement_starters": [r for r in starters if r["seasons"]],
     }
+
+
+def _rate(starts: int, games: int) -> float:
+    return starts / games if games else 0.0
 
 
 def _spot_count(summary: dict[str, Any]) -> int:
@@ -646,91 +658,102 @@ async def run(
     groups = _group(body, _label_games(slate), day)
     flagged = sum(g["flagged_spots"] for g in groups)
     scenarios = sum(len(g["scenarios"]) for g in groups)
-    games, omitted, counts_only, trimmed = _fit(groups)
-    seasonal = any("seasons" in entry["injured"] for entry in body.get("scenarios") or [])
-    limits = list(RULES)
-    if seasonal:
-        limits.append(SEASON_RULE)
-    if _ours(body):
-        limits.append(STATSPLUS_RULE)
-    if _has_rotation(body):
-        limits.append(SEASON_ROTATION_RULE if seasonal else ROTATION_RULE)
-    if skipped := body.get("g_league_skipped"):
-        limits.append(
-            f"{_plural(skipped, 'G League or two-way assignment')} on the report "
-            f"{'opens' if skipped == 1 else 'open'} no scenario; call again with `player=` to see one."
-        )
-    if unnamed:
-        limits.append("The Slate could not be read, so games are named by the injured players' teams.")
-    if counts_only:
-        limits.append(
-            f"The result is too large for per-row detail on {counts_only}: its unflagged and insufficient "
-            "rows are counts only; call again with `player=` for their rows."
-        )
-    if trimmed:
-        limits.append(
-            f"{trimmed} is too large to show every player or flagged spot; the ones left out are named in the "
-            "answer, so call again with `player=` for them."
-        )
-    if omitted:
-        limits.append(
-            f"{len(omitted)} of {len(groups)} games are left out to keep the result within its size limit; "
-            "call again with `game=` or `player=` for them."
-        )
-    present = {
-        code
-        for entry in body.get("scenarios") or []
-        for branch in entry.get("branches") or []
-        for row in branch["rows"]
-        for code in _row_limits(row)
-        if code in BLOCKING or code == "on_off_stale"
-    }
-    # A whole-Slate or game answer reads cached splits only; asking for one injured
-    # player fetches his (crf04/statsplus#267).
-    not_fetched = sorted(
-        {
-            entry["injured"]["player"]
+
+    def answer(budget: int) -> ToolOutput:
+        games, omitted, counts_only, trimmed = _fit(groups, budget)
+        seasonal = any("seasons" in entry["injured"] for entry in body.get("scenarios") or [])
+        limits = list(RULES)
+        if seasonal:
+            limits.append(SEASON_RULE)
+        if _ours(body):
+            limits.append(STATSPLUS_RULE)
+        if _has_rotation(body):
+            limits.append(SEASON_ROTATION_RULE if seasonal else ROTATION_RULE)
+        if skipped := body.get("g_league_skipped"):
+            limits.append(
+                f"{_plural(skipped, 'G League or two-way assignment')} on the report "
+                f"{'opens' if skipped == 1 else 'open'} no scenario; call again with `player=` to see one."
+            )
+        if unnamed:
+            limits.append("The Slate could not be read, so games are named by the injured players' teams.")
+        if counts_only:
+            limits.append(
+                f"The result is too large for per-row detail on {counts_only}: its unflagged and insufficient "
+                "rows are counts only; call again with `player=` for their rows."
+            )
+        if trimmed:
+            limits.append(
+                f"{trimmed} is too large to show every player or flagged spot; the ones left out are named in the "
+                "answer, so call again with `player=` for them."
+            )
+        if omitted:
+            limits.append(
+                f"{len(omitted)} of {len(groups)} games are left out to keep the result within its size limit; "
+                "call again with `game=` or `player=` for them."
+            )
+        present = {
+            code
             for entry in body.get("scenarios") or []
             for branch in entry.get("branches") or []
             for row in branch["rows"]
-            if "on_off_not_warmed" in _row_limits(row)
+            for code in _row_limits(row)
+            if code in BLOCKING or code == "on_off_stale"
         }
-    )
-    for code in ROW_LIMIT_WORDS:
-        if code in present:
-            limits.append(
-                f"Some rows: {_words(ROW_LIMIT_WORDS, code)}"
-                + (
-                    f"; call again with `player=` for {', '.join(not_fetched)} to fetch it"
-                    if code == "on_off_not_warmed"
-                    else ""
-                )
-                + "."
-            )
-    if not groups:
-        limits.append(
-            f"No Injury Scenario for {day}"
-            + (f" and {game_name}" if game_name else "")
-            + (f" and {player}" if player else "")
-            + (f" and teammate {teammate}" if teammate else "")
-            + ": nobody matching is listed Questionable, Doubtful or Out, or no report is stored yet"
-            + ". That does not mean no one is hurt."
+        # A whole-Slate or game answer reads cached splits only; asking for one injured
+        # player fetches his (crf04/statsplus#267).
+        not_fetched = sorted(
+            {
+                entry["injured"]["player"]
+                for entry in body.get("scenarios") or []
+                for branch in entry.get("branches") or []
+                for row in branch["rows"]
+                if "on_off_not_warmed" in _row_limits(row)
+            }
         )
-    data: dict[str, Any] = {
-        "date": day,
-        "game": game_name,
-        "player": player,
-        "teammate": teammate,
-        "players": scenarios,
-        "flagged_spots": flagged,
-        "games": [_public(g) for g in games],
-        "omitted": omitted,
-        "limits": limits,
-    }
-    if not omitted:
-        del data["omitted"]
-    data = {key: value for key, value in data.items() if value is not None}
-    return read_from(body, ToolOutput(data, _lines(data, games) + limit_lines(limits), reading=READING))
+        for code in ROW_LIMIT_WORDS:
+            if code in present:
+                limits.append(
+                    f"Some rows: {_words(ROW_LIMIT_WORDS, code)}"
+                    + (
+                        f"; call again with `player=` for {', '.join(not_fetched)} to fetch it"
+                        if code == "on_off_not_warmed"
+                        else ""
+                    )
+                    + "."
+                )
+        if not groups:
+            limits.append(
+                f"No Injury Scenario for {day}"
+                + (f" and {game_name}" if game_name else "")
+                + (f" and {player}" if player else "")
+                + (f" and teammate {teammate}" if teammate else "")
+                + ": nobody matching is listed Questionable, Doubtful or Out, or no report is stored yet"
+                + ". That does not mean no one is hurt."
+            )
+        data: dict[str, Any] = {
+            "date": day,
+            "game": game_name,
+            "player": player,
+            "teammate": teammate,
+            "players": scenarios,
+            "flagged_spots": flagged,
+            "games": [_public(g) for g in games],
+            "omitted": omitted,
+            "limits": limits,
+        }
+        if not omitted:
+            del data["omitted"]
+        data = {key: value for key, value in data.items() if value is not None}
+        return read_from(body, ToolOutput(data, _lines(data, games) + limit_lines(limits), reading=READING))
+
+    # The fit counts whole games; the notices and limits it adds are counted here, by fitting again with less
+    # room until the whole answer is within the budget.
+    output = answer(BUDGET)
+    room = BUDGET
+    while (over := _built(output) - BUDGET) > 0 and room > 0:
+        room -= over
+        output = answer(room)
+    return output
 
 
 async def _scenarios(
@@ -752,12 +775,18 @@ async def _scenarios(
         )
         if found.player is not None:
             return await api.injury_scenarios(date, game_id, asked, str(found.player.key))
+        # Namesakes on one team are told apart by player id, which the backend accepts as `teammate`.
+        shared = Counter((c["name"], c.get("team")) for c in candidates)
         choices = sorted(
             (
-                {"name": c["name"], "team": c["team"]} if c.get("team") else {"name": c["name"]}
+                {
+                    "name": c["name"],
+                    **({"team": c["team"]} if c.get("team") else {}),
+                    **({"player_id": c["player_id"]} if shared[(c["name"], c.get("team"))] > 1 else {}),
+                }
                 for c in candidates
             ),
-            key=lambda c: (c["name"], c.get("team") or ""),
+            key=lambda c: (c["name"], c.get("team") or "", c.get("player_id") or 0),
         )
         match = PlayerMatch(None, choices, "identical_names")
         return ToolOutput(
@@ -819,6 +848,12 @@ def _view(game: dict[str, Any], detail: bool) -> dict[str, Any]:
     return {**game, "scenarios": scenarios}
 
 
+def _built(output: ToolOutput) -> int:
+    """The answer's size as the tool builds it: its Reading line and text, and its structured data."""
+
+    return len("\n".join([output.reading or "", *output.lines])) + len(json.dumps(output.data))
+
+
 def _size(game: dict[str, Any]) -> int:
     return len("\n".join(_game_lines(game))) + len(json.dumps(_public(game)))
 
@@ -854,7 +889,9 @@ def _public_scenario(sc: dict[str, Any]) -> dict[str, Any]:
 TRIM_RESERVE = 3_000
 
 
-def _fit(groups: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str, str]:
+def _fit(
+    groups: list[dict[str, Any]], budget: int
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str, str]:
     """Whole games, flagged first, until the next would pass the budget; the rest are named, not rendered.
 
     The first game is always answered. If its rows do not fit it keeps counts only for unflagged rows; if it
@@ -869,13 +906,13 @@ def _fit(groups: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[
     trimmed: list[str] = []
     for index, group in enumerate(groups):
         view = _view(group, True)
-        if not shown and _size(view) > BUDGET:
+        if not shown and _size(view) > budget:
             view = _view(group, False)
             counts_only.append(group["game"])
-            if _size(view) > BUDGET:
-                view = _trim(view, BUDGET - TRIM_RESERVE)
+            if _size(view) > budget:
+                view = _trim(view, budget - TRIM_RESERVE)
                 trimmed.append(group["game"])
-        if shown and used + _size(view) > BUDGET:
+        if shown and used + _size(view) > budget:
             omitted = [
                 {"game": g["game"], "flagged_spots": g["flagged_spots"], "players": len(g["scenarios"])}
                 for g in groups[index:]
