@@ -5,6 +5,7 @@ sets ≠ (crf04/statsplus#495). The MCP reads `books[].stale` and `line_labels`;
 
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 from typing import Any
 
@@ -13,10 +14,15 @@ import pytest
 from card_js import needs_node
 from fixture_api import POSTED_LINE_SPLIT, game_logs_with_closing, load
 from parity import missing_from_text
+from statsplus_mcp.results import MAX_RESULT_CHARS
 from test_board import BODIES, DATE, LEGEND, board_api, lines_of
 from test_board import NOW as BOARD_NOW
+from test_board_moves import NOW as MOVES_NOW
+from test_board_moves import moves_api, slate_with_moves, with_moves
 from test_game_log_posted_line import click, groups, sources
 from test_line_prices import GAME, PLAYER, matchup_via, stated, text_of
+from test_matchup_rotation_players import BOOKS_ONLY, served
+from test_matchup_rotation_players import with_rotation as matchup_with_rotation
 
 pytestmark = pytest.mark.anyio
 
@@ -380,3 +386,136 @@ async def test_one_games_empty_disagreement_market_says_labelled_lines_were_not_
         "unpriced ("
     )
     assert result.structured_content["markets_without_rows"][0] == {"market": "PTS"}
+
+
+# --- with origin/main's Rotation Players, line moves and brief answers ------------------------------
+
+MOVES_STALE_AT = "2026-01-15T04:55:00Z"  # 19 hours and 5 minutes before MOVES_NOW
+
+
+async def test_a_rotation_player_with_a_stale_quote_keeps_his_no_provider_line_wording(call):
+    matchup = matchup_with_rotation()
+    diabate = next(p for p in matchup["players"] if p["name"] == "Moussa Diabate")
+    diabate["book_lines"] = deepcopy(diabate["book_lines"])
+    for book in diabate["book_lines"]["PTS"]["books"]:
+        if book["book"] == "fanduel":
+            stale(book, MATCHUP_STALE_AT)
+            book["best_over"] = True
+    result = await call(
+        "get_matchup", {**GAME, "player": "Moussa Diabate", "market": "PTS"}, via=served(matchup)
+    )
+    assert not result.is_error, text_of(result)
+    lines = text_of(result).splitlines()
+    assert f"Moussa Diabate: {BOOKS_ONLY}." in lines
+    assert "PTS posted lines, American odds as posted (sportsbooks as of 2026-04-10T21:04:11Z):" in lines
+    assert "  FanDuel 27.5: Over -110, Under -110 (stale, read 19 h ago)." in lines
+    assert missing_from_text(stated(result.structured_content), text_of(result)) == []
+
+
+def tatum_stale_and_alternate(body: dict[str, Any]) -> dict[str, Any]:
+    tatum = player(body, "Jayson Tatum")
+    stale(tatum["book_lines"]["books"][0], MOVES_STALE_AT)
+    tatum["lines"]["novig"] = 9.5
+    tatum["line_labels"] = {"novig": "alternate", "prizepicks": "line-only"}
+    return body
+
+
+@pytest.mark.parametrize("no_vig", [False, True])
+async def test_with_moves_a_stale_cell_keeps_its_move_note_and_an_alternate_cell_has_none(call, no_vig):
+    body = tatum_stale_and_alternate(load("board-2026-01-15-pts.json"))
+    result = await call(
+        "get_board",
+        {"date": "2026-01-15", "market": "PTS", "moves": True, "no_vig": no_vig},
+        via=moves_api(body, with_moves(body)),
+        clock=MOVES_NOW.timestamp,
+    )
+    assert not result.is_error, text_of(result)
+    draftkings = "27.5 -128/+100" + (" (52.9%/47.1%)" if no_vig else "")
+    fanduel = "28.5 -105/-115" + (" (48.9%/51.1%)" if no_vig else "")
+    dabble = "27.5 -122/-104" + (" (51.9%/48.1%)" if no_vig else "")
+    assert row(result, "Jayson Tatum") == (
+        f"| ≠ Jayson Tatum (Questionable) | BOS | 28.5 | {dabble} | 9.5 (alternate) | {draftkings} (stale, read 19 h "
+        "ago) (opened 27.5 -110/-110, stored 10:00 PM Jan 14; was 28.5 -115/-105 until 6:57 PM) | "
+        f"{fanduel} (opened 28.5 -105/-115, stored 10:00 PM Jan 14; was 29.5 -110/-110 until 6:54 PM) |"
+    )
+    legends = lines_of(result)
+    assert STALE_LEGEND in legends and ALTERNATE_LEGEND in legends
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_moves_page_names_only_the_labels_on_its_40_rows(call):
+    body = slate_with_moves()
+    rows = [p for g in body["games"] for p in g["players"]]
+    last = rows[-1]  # row 150, on the fourth page
+    last["lines"] = {**(last.get("lines") or {}), "novig": 9.5}
+    last["line_labels"] = {"novig": "alternate"}
+    result = await call(
+        "get_board",
+        {"date": "2026-10-29", "market": "PTS", "moves": True},
+        via=moves_api(body, body),
+        clock=BOARD_NOW.timestamp,
+    )
+    assert not result.is_error, text_of(result)
+    assert ALTERNATE_LEGEND not in lines_of(result)
+
+
+async def test_every_moves_page_with_every_book_stale_stays_under_the_result_cap(call, capsys):
+    body = slate_with_moves()
+    for game in body["games"]:
+        for entry in game["players"]:
+            for book in (entry.get("book_lines") or {}).get("books", []):
+                stale(book, BOARD_STALE_AT)
+    transport = moves_api(body, body)
+    arguments: dict[str, Any] = {"date": "2026-10-29", "market": "PTS", "moves": True, "no_vig": True}
+    sizes = []
+    while True:
+        result = await call("get_board", arguments, via=transport, clock=BOARD_NOW.timestamp)
+        assert not result.is_error, text_of(result)
+        assert "(stale, read 19 h ago)" in text_of(result)
+        sizes.append(len(text_of(result)) + len(json.dumps(result.structured_content)))
+        cursor = result.structured_content["cursor"]
+        if cursor is None:
+            break
+        arguments = {"cursor": cursor, "no_vig": True}
+    assert len(sizes) == 4
+    assert max(sizes) < MAX_RESULT_CHARS, sizes
+    with capsys.disabled():
+        print(f"\nworst-case moves page with every book stale: {max(sizes)} chars of {MAX_RESULT_CHARS}")
+
+
+async def test_brief_answers_keep_the_stale_age_the_labels_and_their_legends(call):
+    def both(body):
+        stale(player(body, "Stephen Curry")["book_lines"]["books"][1], BOARD_STALE_AT)
+        doncic = player(body, "Luka Dončić")
+        del doncic["line_prices"]["dabble"]
+        doncic["line_labels"] = {"dabble": "alternate"}
+
+    result = await call(
+        "get_board",
+        {"date": DATE, "market": "PTS", "brief": True},
+        via=board_with(both),
+        clock=BOARD_NOW.timestamp,
+    )
+    lines = lines_of(result)
+    assert lines[2:5] == [LEGEND, STALE_LEGEND, ALTERNATE_LEGEND]
+    assert row(result, "Stephen Curry").endswith("26.5 -113/-113 (stale, read 19 h ago) |")
+    assert (
+        row(result, "Luka Dončić")
+        == "| Luka Dončić | LAL | 32.5 | — | 33.5 (alternate) | — | 32.5 -114/-112 | — |"
+    )
+
+    plain = await call(
+        "get_board",
+        {"date": DATE, "market": "PTS", "brief": True},
+        via=board_with(lambda body: None),
+        clock=BOARD_NOW.timestamp,
+    )
+    assert STALE_LEGEND not in lines_of(plain) and ALTERNATE_LEGEND not in lines_of(plain)
+
+    def fanduel_stale(matchup):
+        stale(next(b for b in pts_books(matchup) if b["book"] == "fanduel"), MATCHUP_STALE_AT)
+
+    matchup = await call(
+        "get_matchup", {**GAME, **PLAYER, "market": "PTS", "brief": True}, via=matchup_via(fanduel_stale)
+    )
+    assert "  FanDuel 27.5: Over -110, Under -110 (stale, read 19 h ago)." in text_of(matchup).splitlines()

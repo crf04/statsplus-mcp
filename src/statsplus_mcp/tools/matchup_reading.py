@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from statsplus_mcp.tools.line_prices import book_entries
+from statsplus_mcp.tools.line_prices import quotes_market
 from statsplus_mcp.vocabulary import (
     BASE_LABELS,
     BASES,
@@ -148,7 +148,7 @@ def rotation_words(player: dict[str, Any]) -> str | None:
     if player.get("player_source") != "rotation":
         return None
     books = player.get("book_lines")
-    quoted = isinstance(books, dict) and any(book_entries(books, market) for market in books)
+    quoted = isinstance(books, dict) and any(quotes_market(books, market) for market in books)
     return ROTATION_BOOKS_ONLY if quoted else ROTATION_NO_LINE
 
 

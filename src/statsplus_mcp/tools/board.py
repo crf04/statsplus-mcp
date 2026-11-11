@@ -435,7 +435,7 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
     start = 0
     if board.after is not None:
         start = next((i for i, (_, row) in enumerate(rows) if row.key > board.after), len(rows))
-    page = rows[start : start + PAGE_SIZE]
+    page = rows[start : start + (PAGE_SIZE if history is None else MOVES_PAGE_SIZE)]
     lines = [*header, LEGEND, *([NO_VIG_LEGEND] if no_vig else []), *_cell_legends([row for _, row in page])]
     unposted = [g["label"] for g in games if not g.get("players")]
     if unposted and not (board.game or board.team or board.sources):
@@ -445,7 +445,6 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
         lines.append(f"{absent}: {', '.join(unposted)}.")
     order = _columns([row for _, row in rows])
     if history is not None:
-        page = page[:MOVES_PAGE_SIZE]
         lines += board_moves.legend(history)
     moved: list[dict[str, Any]] = []
     previous = None

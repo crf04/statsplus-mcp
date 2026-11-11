@@ -8,7 +8,7 @@ module never turns one into a probability, a value or an edge, and never compare
 from __future__ import annotations
 
 import math
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 # The Odds API bookmaker keys on a row's `closing_line.book` (crf04/statsplus#216) and on `book_lines`, as
@@ -143,6 +143,12 @@ def book_entries(book_lines: Any, market: str, now: datetime) -> dict[str, Any] 
         "closing": entry.get("closing") is True,
         "books": books,
     }
+
+
+def quotes_market(book_lines: Any, market: str) -> bool:
+    """Whether any sportsbook has a line for `market`: `book_entries` with no age to state."""
+
+    return book_entries(book_lines, market, datetime.now(UTC)) is not None
 
 
 def stale_text(entry: dict[str, Any]) -> str:
