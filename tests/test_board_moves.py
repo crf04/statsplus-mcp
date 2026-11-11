@@ -560,7 +560,13 @@ def pulled_entries(body: dict[str, Any], count: int) -> dict[str, list[dict[str,
     }
 
 
-async def test_pulled_lines_past_the_size_budget_are_counted_and_named_to_read_by_team(call):
+LEFT_OUT = (
+    "Left out to keep this answer under its size limit: {n} more pulled lines; call get_board with `team` and one "
+    "sportsbook in `sources`, with `moves: true`, for that book's pulled lines for one team."
+)
+
+
+async def test_pulled_lines_past_the_size_budget_are_counted_and_named_to_read_by_team_and_book(call):
     body = slate_with_moves()
     body["pulled"] = pulled_entries(body, 50)
     result = await call(
@@ -572,19 +578,13 @@ async def test_pulled_lines_past_the_size_budget_are_counted_and_named_to_read_b
 
     assert not result.is_error, text_of(result)
     assert len(text_of(result)) + len(json.dumps(result.structured_content)) < MAX_RESULT_CHARS
-    shown = result.structured_content["pulled"]
-    left_out = result.structured_content["pulled_left_out"]
-    assert len(shown) + left_out == 300 and left_out > 0
-    # The tail is left out, in book order: every shown line comes before every left-out one.
-    assert [entry["source"] for entry in shown] == sorted(
-        (entry["source"] for entry in shown),
-        key=["DraftKings", "FanDuel", "BetMGM", "Caesars", "BetRivers", "Fanatics"].index,
-    )
-    lines = lines_of(result)
-    assert (
-        f"Left out to keep this answer under its size limit: {left_out} more pulled lines; call get_board with "
-        "`team` and `moves: true` for one team's."
-    ) in lines
+    # 127 lines fit the budget: DraftKings's 50 and FanDuel's 50, then BetMGM's first 27, in the backend's order.
+    assert [(e["source"], e["player"]) for e in result.structured_content["pulled"]] == [
+        *((book, f"Pulled Player {n:03d}") for book in ("DraftKings", "FanDuel") for n in range(50)),
+        *(("BetMGM", f"Pulled Player {n:03d}") for n in range(27)),
+    ]
+    assert result.structured_content["pulled_left_out"] == 173
+    assert LEFT_OUT.format(n=173) in lines_of(result)
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
@@ -593,3 +593,34 @@ async def test_pulled_lines_within_the_budget_leave_none_out(board):
 
     assert "pulled_left_out" not in result.structured_content
     assert not any(line.startswith("Left out") for line in lines_of(result))
+
+
+async def test_pulled_lines_past_the_budget_on_a_board_without_rows_are_counted_too(call):
+    body = slate_with_moves()
+    for game in body["games"]:
+        game["players"] = []
+    body["pulled"] = pulled_entries(body, 50)
+    result = await call(
+        "get_board",
+        {"date": "2026-10-29", "market": "PTS", "moves": True},
+        via=moves_api(full_slate(), body),
+        clock=NOW.timestamp,
+    )
+
+    assert result.structured_content["pulled_left_out"] == 173
+    assert len(result.structured_content["pulled"]) == 127
+    assert LEFT_OUT.format(n=173) in lines_of(result)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_the_left_out_advice_sends_team_and_one_book_with_moves(board):
+    body = load("board-2026-01-15-pts.json")
+    transport = moves_api(body, with_moves(body))
+    result = await board(
+        {"market": "PTS", "team": "BOS", "sources": ["DraftKings"], "moves": True}, via=transport
+    )
+
+    assert not result.is_error, text_of(result)
+    assert board_params(transport) == [
+        {"date": DAY, "market": "PTS", "team": "BOS", "sources": "draftkings", "moves": "true"}
+    ]

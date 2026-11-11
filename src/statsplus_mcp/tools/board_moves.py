@@ -37,7 +37,8 @@ UNREPORTED = "(no history reported)"
 # Room the pulled list may fill on a page, text and structured data together: the backend sets no limit on it,
 # and 40 rows with every book cell moved and no-vig on take 79,955 characters of the 150,000 cap, so a page
 # measures at most about 110,200 however many lines are pulled. A line past it is counted and named to read with
-# `team`.
+# `team` and one book in `sources`: a book pulls at most one line per player in a market, so that read lists at most
+# one team's players.
 PULLED_BUDGET = 30_000
 # structuredContent.moves names its cell fields once, as `no_vig` does: positional cells keep a full page small.
 FIELDS = [
@@ -199,7 +200,7 @@ def pulled(found: History, body: dict[str, Any], market: str) -> tuple[list[str]
     if left_out:
         lines.append(
             f"Left out to keep this answer under its size limit: {left_out} more pulled lines; call get_board with "
-            "`team` and `moves: true` for one team's."
+            "`team` and one sportsbook in `sources`, with `moves: true`, for that book's pulled lines for one team."
         )
     return lines, data, left_out
 
