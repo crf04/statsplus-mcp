@@ -1118,7 +1118,7 @@ def build_server(
         return await save_filter_set_impl(*args, **kwargs)
 
     async def get_rotation_output(
-        *, player, team, last_n, season, game, date, without, game_logs
+        *, player, team, last_n, season, game, date, without, game_logs, with_=None
     ) -> ToolOutput:
         call_api = api_per_call()
         return await rotation.run(
@@ -1130,6 +1130,7 @@ def build_server(
             game=game,
             date=date,
             without=without,
+            with_=with_,
             game_logs=game_logs,
             # query_game_logs' default: the newest offered season not after today's.
             defaults=defaults(today().isoformat(), call_api),
@@ -1185,10 +1186,20 @@ def build_server(
                 "played; `last_n` is ignored and `game` cannot be combined with it."
             ),
         ] = None,
+        with_: Annotated[
+            str | list[str] | None,
+            Field(
+                alias="with",
+                description="With `player` or `team`: a player who played, or a list of them, e.g. ['Jalen Duren'], "
+                "alone or beside `without`. Splits the whole season into the asked games, where every `with` player "
+                "played (and every `without` player missed), and the other games; `last_n` is ignored and `game` "
+                "cannot be combined with it.",
+            ),
+        ] = None,
         game_logs: Annotated[
             bool,
             Field(
-                description="With `without`, for a script or card: also send each side's games (date, started, "
+                description="With `without` or `with`, for a script or card: also send each side's games (date, started, "
                 "minutes, box score) as the result's `_meta`. The answer's text is unchanged; leave it off to answer a "
                 "question."
             ),
@@ -1204,6 +1215,7 @@ def build_server(
                 game=game,
                 date=date,
                 without=without,
+                with_=with_,
                 game_logs=game_logs,
             )
 
@@ -1219,10 +1231,20 @@ def build_server(
                 "game": game,
                 "date": date,
                 "without": without,
+                "with": with_,
                 "game_logs": game_logs,
             },
             work=work,
         )
+
+    # The SDK calls a tool with each argument under its alias (see query_game_logs).
+    get_rotation_impl = get_rotation
+
+    @functools.wraps(get_rotation_impl)
+    async def get_rotation(*args: Any, **kwargs: Any) -> CallToolResult:
+        if "with" in kwargs:
+            kwargs["with_"] = kwargs.pop("with")
+        return await get_rotation_impl(*args, **kwargs)
 
     async def get_season_stats(
         ctx: Context,

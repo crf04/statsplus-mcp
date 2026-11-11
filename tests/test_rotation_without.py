@@ -50,7 +50,7 @@ async def test_a_player_reads_without_vs_with_side_by_side_then_the_games_withou
     assert missing_from_text(data, text_of(result)) == []
 
 
-async def test_a_team_lists_who_started_without_him_then_the_ten_largest_minute_changes(call, transport):
+async def test_a_team_lists_who_started_without_him_then_every_player_by_minute_change(call, transport):
     result = await call("get_rotation", {"team": "Pistons", "without": ["Cade Cunningham"]})
     assert not result.is_error
     lines = strip_opening(text_of(result)).splitlines()
@@ -80,8 +80,12 @@ async def test_a_team_lists_who_started_without_him_then_the_ten_largest_minute_
         "Tobias Harris",
         "Jalen Duren",
         "Caris LeVert",
+        "Duncan Robinson",
     ]
-    assert lines[-1] == "Showing the 10 largest minute changes of 11 players who appeared for DET."
+    assert lines[-1] == (
+        "- Duncan Robinson: without 28.1 min over 6 games (played 6, starts 4, closed 4); with 28.6 min over "
+        "70 games (played 64, starts 30, closed 30); change -0.5 min"
+    )
     assert transport.rotation_params() == [{"team": "DET", "without": "Cade Cunningham"}]
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
@@ -376,9 +380,9 @@ def served_stats(mutate=lambda body: None):
     return served_team(add)
 
 
-async def test_a_team_with_stats_lists_every_player_who_played_without_him_and_their_averages(call):
+async def test_a_team_with_stats_lists_every_player_on_the_box_score_without_him_and_their_averages(call):
     def drop_dnp(body):
-        # Isaiah Stewart never played without him: not listed.
+        # Isaiah Stewart never played without him: listed all the same, with no stats on that side.
         stewart = entry(body, "Isaiah Stewart")
         stewart["without"] = {"games": 6, "played": 0, "starts": 0, "minutes": 0.0, "closed": 0}
         stewart["without"]["stats"] = None
@@ -390,8 +394,8 @@ async def test_a_team_with_stats_lists_every_player_who_played_without_him_and_t
     assert not result.is_error
     lines = strip_opening(text_of(result)).splitlines()
     assert lines[8:10] == [
-        "Every player who played in a game without Cade Cunningham: minutes per game, then stats per game "
-        "played, without vs with, largest minute change first (the order CourtAI gives):",
+        "Every player on DET's box score in a game without Cade Cunningham: minutes per game, then stats per "
+        "game played, without vs with, largest minute change first (the order CourtAI gives):",
         "- Ausar Thompson: without 34.2 min over 6 games (played 6, starts 6, closed 5); with 27.1 min over "
         "70 games (played 64, starts 54, closed 40); change +7.1 min; "
         "stats per game played: without PTS 12.1, REB 8.0, AST 2.5, 3PM 0.3, PRA 22.6, FGA 9.0, 34.2 min, "
@@ -405,7 +409,12 @@ async def test_a_team_with_stats_lists_every_player_who_played_without_him_and_t
         "per game (played 30)"
     )
     names = [p["name"] for p in result.structured_content["without"]["players"]]
-    assert len(names) == 10 and "Isaiah Stewart" not in names
+    assert len(names) == 11
+    stewart = next(line for line in lines if line.startswith("- Isaiah Stewart: without"))
+    assert stewart.startswith(
+        "- Isaiah Stewart: without 0.0 min over 6 games (played 0, starts 0, closed 0);"
+    )
+    assert "stats per game played: without no games played; with PTS 5.0, REB 4.0" in stewart
     assert not any(line.startswith("Showing the") for line in lines)
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
@@ -519,8 +528,9 @@ async def test_null_minutes_are_left_out_like_any_null_average(call):
 async def test_an_older_backend_without_stats_keeps_todays_text(call):
     result = await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"})
     text = text_of(result)
-    assert "Stats per game played" not in text and "Every player who played" not in text
-    assert "Showing the 10 largest minute changes of 11 players who appeared for DET." in text
+    assert "Stats per game played" not in text and "Every player on" not in text
+    assert len(result.structured_content["without"]["players"]) == 11
+    assert "Showing the" not in text
     assert "stats" not in result.structured_content["without"]["players"][0]["without"]
     player = await call("get_rotation", {"player": "Ausar Thompson", "without": "Cade Cunningham"})
     assert "Stats per game" not in text_of(player)
