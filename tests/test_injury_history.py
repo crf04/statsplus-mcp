@@ -376,6 +376,12 @@ async def test_an_empty_argument_is_sent_as_given_for_the_backend_to_judge(call)
 
 async def test_an_empty_player_is_the_player_form_not_the_days_report(call):
     transport = refusing(["player", "from_date"], "player and from_date are required together")
-    await call("get_injuries", {"player": ""}, via=transport)
+    result = await call("get_injuries", {"player": ""}, via=transport)
 
     assert transport.injuries_params() == [{"player": ""}]
+    assert not result.is_error, text_of(result)
+    assert lines_of(result) == [
+        "The player's stored injury report statuses: not read.",
+        "Limit: CourtAI refused `player` and `from_date`: player and from_date are required together.",
+    ]
+    assert result.structured_content["refused"] == ["player", "from_date"]
