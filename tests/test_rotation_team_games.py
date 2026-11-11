@@ -1,8 +1,9 @@
 """get_rotation counts team games and games played, and lists missed games (crf04/statsplus-mcp#248).
 
-crf04/statsplus-backend#767 counts every team game inside his team window, marks a game with no box-score
-line for him `on_box_score: false`, and averages minutes over the games he played (null with none). A
-backend without `on_box_score` keeps today's wording.
+crf04/statsplus-backend#767 marks the player and team views `team_games_counted: true`: it counts every
+team game inside his team window, marks a game with no box-score line for him `on_box_score: false`, and
+averages minutes over the games he played (null with none). A response without `team_games_counted` keeps
+today's wording, in both views.
 """
 
 from __future__ import annotations
@@ -24,12 +25,31 @@ def team_window_player() -> dict:
     """Ron Holland II as #767 sends him: DET's last 5 games, the two newest missed (no box-score line)."""
 
     body = load("rotation-player-ron-holland-ii.json")
+    body["team_games_counted"] = True
     for index, game in enumerate(body["games"]):
         game["on_box_score"] = index >= 2
     for game in body["games"][:2]:
         game.update(minutes=0.0, started=False, closed=False, stints=[])
         game["minutes_by_period"] = {period: 0.0 for period in game["minutes_by_period"]}
     body["recent"].update(games=5, played=3, minutes=16.2, stints=2.4)
+    return body
+
+
+def team_window_team() -> dict:
+    """DET as #767 sends it: Ron Holland II played 3 of the last 5, Bobi Klintman none of his 9."""
+
+    body = load("rotation-team-det.json")
+    body["team_games_counted"] = True
+    holland = next(p for p in body["players"] if p["name"] == "Ron Holland II")
+    holland["recent"] = {"games": 5, "played": 3, "starts": 0, "minutes": 16.2, "closed": 1}
+    body["players"].append(
+        {
+            "name": "Bobi Klintman",
+            "recent": {"games": 5, "played": 0, "starts": 0, "minutes": None, "closed": 0},
+            "season_summary": {"games": 9, "played": 0, "starts": 0, "minutes": None, "closed": 0},
+            "minutes_change": None,
+        }
+    )
     return body
 
 
@@ -93,19 +113,7 @@ async def test_a_player_who_has_not_played_in_the_window_says_so_instead_of_a_nu
 
 
 async def test_a_team_reads_each_players_minutes_over_team_games_and_games_played(call):
-    body = load("rotation-team-det.json")
-    holland = next(p for p in body["players"] if p["name"] == "Ron Holland II")
-    holland["recent"] = {"games": 5, "played": 3, "starts": 0, "minutes": 16.2, "closed": 1}
-    body["players"].append(
-        {
-            "name": "Bobi Klintman",
-            "recent": {"games": 5, "played": 0, "starts": 0, "minutes": None, "closed": 0},
-            "season_summary": {"games": 9, "played": 0, "starts": 0, "minutes": None, "closed": 0},
-            "minutes_change": None,
-        }
-    )
-
-    result = await call("get_rotation", {"team": "DET"}, via=serving(body))
+    result = await call("get_rotation", {"team": "DET"}, via=serving(team_window_team()))
 
     assert not result.is_error, text_of(result)
     lines = text_of(result).splitlines()
@@ -113,6 +121,15 @@ async def test_a_team_reads_each_players_minutes_over_team_games_and_games_playe
         "- Ron Holland II: recent 16.2 min per game played over 5 team games (played 3, starts 0, closed 1); "
         "season 17.4 min per game played over 82 team games (played 70, starts 3, closed 9); change -2.8 min"
         in lines
+    )
+    assert (
+        "Minute changes are per player, each over his own windows (they are not the games above). Players "
+        "listed were on the team's box score in at least one of those games, or are on its roster and missed "
+        "them all. Recent = DET's last 5 games inside his time with it (from his first game for it); season = "
+        "every game of each team he played for inside his time with it. A game he missed or sat out counts as "
+        "a team game he did not play. Minutes are per game played; started = box-score starter; closed = on "
+        "court at the end of the fourth quarter. Largest change first, players with no minutes change last "
+        "(the order CourtAI gives):" in lines
     )
     assert lines[-1] == (
         "- Bobi Klintman: recent over 5 team games (played 0, starts 0, closed 0), not played; season over "
@@ -128,7 +145,7 @@ async def test_no_answer_or_description_says_games_that_list_him_on_the_box_scor
     player = text_of(
         await call("get_rotation", {"player": "Ron Holland II"}, via=serving(team_window_player()))
     )
-    team = text_of(await call("get_rotation", {"team": "DET"}))
+    team = text_of(await call("get_rotation", {"team": "DET"}, via=serving(team_window_team())))
     tools = {tool.name: tool for tool in await server_for(transport).list_tools()}
     rotation = tools["get_rotation"]
     served = rotation.description + str(rotation.input_schema)
@@ -138,11 +155,68 @@ async def test_no_answer_or_description_says_games_that_list_him_on_the_box_scor
         assert "that list him" not in text
 
 
-async def test_an_older_backend_without_on_box_score_keeps_todays_player_wording(call):
-    text = text_of(await call("get_rotation", {"player": "Ron Holland II"}))
+async def test_an_older_backend_without_team_games_counted_keeps_todays_player_answer(call):
+    body = load("rotation-player-ron-holland-ii.json")
+    body["games"][0]["on_box_score"] = False
 
-    assert (
+    result = await call("get_rotation", {"player": "Ron Holland II"}, via=serving(body))
+
+    assert not result.is_error, text_of(result)
+    assert strip_opening(text_of(result)).splitlines() == [
+        "Ron Holland II (DET), 2025-26 regular season rotation.",
+        "Recent is up to his current team's last 5 games that list him on the box score (games before a trade "
+        "do not count; a listed game he missed counts as 0 minutes). Season is all his stored games. Started "
+        "= box-score starter; closed = on court at the end of the fourth quarter.",
         "Recent (up to last 5 games): 5 games, played 4, starts 0, closed 1; per game 14.6 min, 2.2 stints; "
-        "minutes by period Q1 3.1, Q2 4.2, Q3 3.5, Q4 3.8, OT 0.0." in text.splitlines()
-    )
-    assert "- 2026-04-12 DET @ CHA: did not play (0.0 min)" in text.splitlines()
+        "minutes by period Q1 3.1, Q2 4.2, Q3 3.5, Q4 3.8, OT 0.0.",
+        "Season (2025-26): 82 games, played 70, starts 3, closed 9; per game 17.4 min, 2.8 stints; minutes "
+        "by period Q1 3.9, Q2 5.0, Q3 4.2, Q4 4.3, OT 0.0.",
+        "Recent games, newest first:",
+        "- 2026-04-12 DET @ CHA: did not play (0.0 min)",
+        "- 2026-04-10 DET vs. BOS: bench, 18.3 min, closed; by period Q1 4.0, Q2 5.3, Q3 4.0, Q4 5.0, OT 0.0",
+        "  Stints: Q1 6:00 to Q1 2:00 (4.0 min); Q2 12:00 to Q2 6:42 (5.3 min); Q3 6:00 to Q3 2:00 (4.0 min); "
+        "Q4 7:00 to Q4 2:00 (5.0 min)",
+        "- 2026-04-08 DET @ MIA: bench, 15.1 min; by period Q1 3.1, Q2 4.0, Q3 4.0, Q4 4.0, OT 0.0",
+        "  Stints: Q1 7:06 to Q1 4:00 (3.1 min); Q2 12:00 to Q2 8:00 (4.0 min); Q3 6:00 to Q3 2:00 (4.0 min); "
+        "Q4 12:00 to Q4 8:00 (4.0 min)",
+        "- 2026-04-06 DET vs. NYK: bench, 22.4 min; by period Q1 4.4, Q2 6.0, Q3 6.0, Q4 6.0, OT 0.0",
+        "  Stints: Q1 6:24 to Q1 2:00 (4.4 min); Q2 12:00 to Q2 6:00 (6.0 min); Q3 6:00 to Q3 0:00 (6.0 min); "
+        "Q4 12:00 to Q4 6:00 (6.0 min)",
+        "- 2026-04-04 DET @ ORL: bench, 17.2 min; by period Q1 4.0, Q2 5.5, Q3 3.7, Q4 4.0, OT 0.0",
+        "  Stints: Q1 6:00 to Q1 2:00 (4.0 min); Q2 12:00 to Q2 6:30 (5.5 min); Q3 4:42 to Q3 1:00 (3.7 min); "
+        "Q4 10:00 to Q4 6:00 (4.0 min)",
+    ]
+
+
+async def test_an_older_backend_without_team_games_counted_keeps_todays_team_answer(call):
+    result = await call("get_rotation", {"team": "DET"})
+
+    assert not result.is_error, text_of(result)
+    assert strip_opening(text_of(result)).splitlines() == [
+        "DET rotation, 2025-26 regular season, last 5 team games with rotation data.",
+        "Starters are the team's own games: its last 5 games with rotation data, newest first:",
+        "- 2026-04-12 DET @ CHA: Cade Cunningham, Ausar Thompson, Jalen Duren, Tobias Harris, Duncan Robinson",
+        "- 2026-04-10 DET vs. BOS: Cade Cunningham, Ausar Thompson, Jalen Duren, Tobias Harris, Caris LeVert",
+        "- 2026-04-08 DET @ MIA: Cade Cunningham, Ausar Thompson, Jalen Duren, Tobias Harris, Duncan Robinson",
+        "- 2026-04-06 DET vs. NYK: Cade Cunningham, Ausar Thompson, Jalen Duren, Tobias Harris, Duncan Robinson",
+        "- 2026-04-04 DET @ ORL: Cade Cunningham, Ausar Thompson, Jalen Duren, Tobias Harris, Caris LeVert",
+        "Minute changes are per player, each over his own windows (they are not the games above). Players "
+        "listed were on the team's box score in at least one of those games. Recent = up to his last 5 games "
+        "for DET that list him, where a DNP or inactive counts as 0 minutes; season = all his games, every "
+        "team included. Minutes are per game; started = box-score starter; closed = on court at the end of "
+        "the fourth quarter. Largest change first (the order CourtAI gives):",
+        "- Ausar Thompson: recent 31.2 min over 5 games (played 5, starts 5, closed 4); season 27.9 min over "
+        "82 games (played 76, starts 60, closed 41); change +3.3 min",
+        "- Ron Holland II: recent 14.6 min over 5 games (played 4, starts 0, closed 1); season 17.4 min over "
+        "82 games (played 70, starts 3, closed 9); change -2.8 min",
+        "- Caris LeVert: recent 24.0 min over 5 games (played 5, starts 2, closed 3); season 26.4 min over "
+        "82 games (played 74, starts 20, closed 30); change -2.4 min",
+        "- Duncan Robinson: recent 22.8 min over 5 games (played 5, starts 3, closed 2); season 20.9 min over "
+        "82 games (played 78, starts 40, closed 25); change +1.9 min",
+        "- Jalen Duren: recent 30.5 min over 5 games (played 5, starts 5, closed 4); season 29.1 min over "
+        "82 games (played 75, starts 75, closed 50); change +1.4 min",
+        "- Cade Cunningham: recent 35.9 min over 5 games (played 5, starts 5, closed 5); season 35.0 min over "
+        "82 games (played 80, starts 80, closed 60); change +0.9 min",
+        "- Tobias Harris: recent 28.6 min over 5 games (played 5, starts 5, closed 4); season 28.0 min over "
+        "82 games (played 79, starts 79, closed 48); change +0.6 min",
+    ]

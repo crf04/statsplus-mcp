@@ -526,10 +526,16 @@ TEAM_WINDOW_DEFINITION = (
 )
 
 
+def _counts_team_games(body: dict[str, Any]) -> bool:
+    """crf04/statsplus-backend#767 marks the player and team views `team_games_counted`: their summaries count
+    team games and average over games played. Without it, the backend counts games that list him, DNPs as 0
+    minutes."""
+
+    return body.get("team_games_counted") is True
+
+
 def _player_output(body: dict[str, Any]) -> ToolOutput:
-    # crf04/statsplus-backend#767 marks each game `on_box_score`; its summaries count team games and average
-    # over games played. Without the field, the backend counts games that list him, DNPs as 0 minutes.
-    team_window = any("on_box_score" in g for g in body["games"])
+    team_window = _counts_team_games(body)
     games = [
         {
             "game_date": g["game_date"],
@@ -561,7 +567,7 @@ def _player_output(body: dict[str, Any]) -> ToolOutput:
         "Recent games, newest first:",
     ]
     for game in games:
-        if game.get("on_box_score") is False:
+        if team_window and game.get("on_box_score") is False:
             lines.append(
                 f"- {game['game_date']} {game['matchup']}: missed, not on the box score ({game['minutes']} min)"
             )
@@ -611,14 +617,35 @@ def _team_output(body: dict[str, Any]) -> ToolOutput:
         "with rotation data.",
         f"Starters are the team's own games: its last {body['last_n']} games with rotation data, newest first:",
         *(f"- {g['game_date']} {g['matchup']}: {', '.join(g['starters'])}" for g in games),
+    ]
+    if not _counts_team_games(body):
+        lines.append(
+            "Minute changes are per player, each over his own windows (they are not the games above). Players "
+            "listed were on the team's box score in at least one of those games. Recent = up to his last "
+            f"{body['last_n']} games for {body['team']} that list him, where a DNP or inactive counts as 0 "
+            "minutes; season = all his games, every team included. Minutes are per game; started = box-score "
+            "starter; closed = on court at the end of the fourth quarter. Largest change first (the order "
+            "CourtAI gives):"
+        )
+        for p in players:
+            recent, whole = p["recent"], p["season_summary"]
+            lines.append(
+                f"- {p['name']}: recent {recent['minutes']} min over {_games(recent['games'])} "
+                f"(played {recent['played']}, starts {recent['starts']}, closed {recent['closed']}); "
+                f"season {whole['minutes']} min over {_games(whole['games'])} "
+                f"(played {whole['played']}, starts {whole['starts']}, closed {whole['closed']}); "
+                f"change {p['minutes_change']:+.1f} min"
+            )
+        return ToolOutput(data, lines + _more_players(body, players))
+    lines.append(
         "Minute changes are per player, each over his own windows (they are not the games above). Players "
         "listed were on the team's box score in at least one of those games, or are on its roster and missed "
         f"them all. Recent = {body['team']}'s last {body['last_n']} games inside his time with it (from his "
         "first game for it); season = every game of each team he played for inside his time with it. A game "
         "he missed or sat out counts as a team game he did not play. Minutes are per game played; started = "
         "box-score starter; closed = on court at the end of the fourth quarter. Largest change first, players "
-        "with no minutes change last (the order CourtAI gives):",
-    ]
+        "with no minutes change last (the order CourtAI gives):"
+    )
     for p in players:
         change = (
             "no minutes change (no game played on a side)"
@@ -629,12 +656,16 @@ def _team_output(body: dict[str, Any]) -> ToolOutput:
             f"- {p['name']}: {_window_text('recent', p['recent'])}; "
             f"{_window_text('season', p['season_summary'])}; {change}"
         )
-    if len(body["players"]) > len(players):
-        lines.append(
-            f"Showing the {len(players)} largest minute changes of {len(body['players'])} players who "
-            f"appeared for {body['team']}."
-        )
-    return ToolOutput(data, lines)
+    return ToolOutput(data, lines + _more_players(body, players))
+
+
+def _more_players(body: dict[str, Any], players: list[dict[str, Any]]) -> list[str]:
+    if len(body["players"]) == len(players):
+        return []
+    return [
+        f"Showing the {len(players)} largest minute changes of {len(body['players'])} players who "
+        f"appeared for {body['team']}."
+    ]
 
 
 # --- One game ------------------------------------------------------------------

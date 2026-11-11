@@ -82,10 +82,10 @@ async def test_a_team_lists_each_games_starters_then_the_backends_biggest_minute
     ]
     changes = [line for line in lines if line.startswith("- ") and "change" in line]
     assert changes[:2] == [
-        "- Ausar Thompson: recent 31.2 min per game played over 5 team games (played 5, starts 5, closed 4); "
-        "season 27.9 min per game played over 82 team games (played 76, starts 60, closed 41); change +3.3 min",
-        "- Ron Holland II: recent 14.6 min per game played over 5 team games (played 4, starts 0, closed 1); "
-        "season 17.4 min per game played over 82 team games (played 70, starts 3, closed 9); change -2.8 min",
+        "- Ausar Thompson: recent 31.2 min over 5 games (played 5, starts 5, closed 4); season 27.9 min over "
+        "82 games (played 76, starts 60, closed 41); change +3.3 min",
+        "- Ron Holland II: recent 14.6 min over 5 games (played 4, starts 0, closed 1); season 17.4 min over "
+        "82 games (played 70, starts 3, closed 9); change -2.8 min",
     ]
     assert [p["name"] for p in result.structured_content["players"]] == [
         "Ausar Thompson",
@@ -109,8 +109,8 @@ async def test_the_team_view_lists_only_the_ten_largest_changes_and_says_so(call
     assert names == [f"Player {n:02d}" for n in range(10)]
     lines = text_of(result).splitlines()
     assert lines[-2] == (
-        "- Player 09: recent 31.2 min per game played over 5 team games (played 5, starts 5, closed 4); season "
-        "27.9 min per game played over 82 team games (played 76, starts 60, closed 41); change +3.0 min"
+        "- Player 09: recent 31.2 min over 5 games (played 5, starts 5, closed 4); season 27.9 min over "
+        "82 games (played 76, starts 60, closed 41); change +3.0 min"
     )
     assert lines[-1] == "Showing the 10 largest minute changes of 13 players who appeared for DET."
     assert "Player 10" not in text_of(result)
@@ -282,12 +282,12 @@ async def test_a_traded_player_with_fewer_games_than_last_n_says_how_many_games(
 async def test_a_team_player_with_one_recent_game_reads_one_game(call):
     body = load(REAL["team-hou"][1])
     adams = next(p for p in body["players"] if p["name"] == "Steven Adams")
-    adams["recent"].update(games=1, minutes=None)
+    adams["recent"]["games"] = 1
     via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
     text = text_of(await call("get_rotation", {"team": "HOU"}, via=via))
     assert (
-        "- Steven Adams: recent over 1 team game (played 0, starts 0, closed 0), not played; season 4.9 min "
-        "per game played over 9 team games (played 2, starts 1, closed 0); change -4.9 min"
+        "- Steven Adams: recent 0.0 min over 1 game (played 0, starts 0, closed 0); season 4.9 min over "
+        "9 games (played 2, starts 1, closed 0); change -4.9 min"
     ) in text
 
 
@@ -323,10 +323,9 @@ async def test_the_team_text_defines_the_starters_and_the_per_player_windows(cal
     assert "Starters are the team's own games: its last 5 games with rotation data, newest first:" in text
     assert (
         "Minute changes are per player, each over his own windows (they are not the games above). Players "
-        "listed were on the team's box score in at least one of those games, or are on its roster and missed "
-        "them all. Recent = DET's last 5 games inside his time with it (from his first game for it); season = "
-        "every game of each team he played for inside his time with it. A game he missed or sat out counts as "
-        "a team game he did not play. Minutes are per game played;" in text
+        "listed were on the team's box score in at least one of those games. Recent = up to his last 5 "
+        "games for DET that list him, where a DNP or inactive counts as 0 minutes; season = all his games, "
+        "every team included." in text
     )
 
 
