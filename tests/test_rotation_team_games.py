@@ -139,20 +139,43 @@ async def test_a_team_reads_each_players_minutes_over_team_games_and_games_playe
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
-async def test_no_answer_or_description_says_games_that_list_him_on_the_box_score(
-    call, server_for, transport
-):
+async def test_no_team_games_answer_says_games_that_list_him_on_the_box_score(call):
     player = text_of(
         await call("get_rotation", {"player": "Ron Holland II"}, via=serving(team_window_player()))
     )
     team = text_of(await call("get_rotation", {"team": "DET"}, via=serving(team_window_team())))
-    tools = {tool.name: tool for tool in await server_for(transport).list_tools()}
-    rotation = tools["get_rotation"]
-    served = rotation.description + str(rotation.input_schema)
 
-    for text in (player, team, served):
+    for text in (player, team):
         assert "list him on the box score" not in text
         assert "that list him" not in text
+
+
+async def test_the_descriptions_and_vocabulary_tell_team_games_from_listed_games_by_the_answers_words(
+    server_for, transport
+):
+    from mcp import Client
+
+    server = server_for(transport)
+    rotation = {tool.name: tool for tool in await server.list_tools()}["get_rotation"]
+    async with Client(server) as client:
+        vocabulary = (await client.read_resource("statsplus://vocabulary")).contents[0].text
+
+    assert (
+        "`last_n` (default 5, 1-20) counts his current team's last games, games before a trade excluded: an "
+        "answer that counts 'N team games' includes games he missed and averages over the games he played; one "
+        "that counts 'N games' includes only games whose box score lists him, a missed one at 0 minutes."
+        in rotation.description
+    )
+    assert rotation.input_schema["properties"]["last_n"]["description"] == (
+        "His current team's last N games: 'N team games' in the answer include games he missed; 'N games' only "
+        "those whose box score lists him."
+    )
+    assert (
+        "**Recent** is his current team's last N games (games before a trade do not count); **season** is his "
+        "whole season. An answer that counts **team games** includes the games he missed inside his time with "
+        "each team and averages over the games he played; one that counts plain games includes only games "
+        "whose box score lists him, a missed one as 0 minutes." in vocabulary
+    )
 
 
 async def test_an_older_backend_without_team_games_counted_keeps_todays_player_answer(call):
