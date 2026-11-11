@@ -42,6 +42,7 @@ from statsplus_mcp.tools.line_prices import (
     price_text,
     provider_entries,
 )
+from statsplus_mcp.vocabulary import MARKET_SPELLINGS
 
 DESCRIPTION = (
     "Every posted line for one `market` (PTS, REB, AST, FG3A, PRA, ...) across a Slate date (YYYY-MM-DD, US "
@@ -238,8 +239,9 @@ def _asked(
             return _invalid(f'"{name}" is not a source. Sources: {", ".join(SOURCE_NAMES.values())}.')
         if key not in keys:
             keys.append(key)
+    code = (market or "").strip().upper()
     return Board(
-        date, (market or "").strip().upper(), None, tricode, tuple(sorted(keys, key=_source_rank)), only
+        date, MARKET_SPELLINGS.get(code, code), None, tricode, tuple(sorted(keys, key=_source_rank)), only
     )
 
 
