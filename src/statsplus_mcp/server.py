@@ -1148,7 +1148,8 @@ def build_server(
             Field(
                 ge=1,
                 le=20,
-                description="His current team's last N games that list him on the box score; a listed game he missed counts as 0 minutes.",
+                description="His current team's last N games inside his time with it; a game he missed or sat out "
+                "counts as a team game he did not play.",
             ),
         ] = 5,
         season: Annotated[
