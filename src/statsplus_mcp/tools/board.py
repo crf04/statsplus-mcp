@@ -89,6 +89,9 @@ NO_VIG_LEGEND = (
     "(over%/under%) after a cell's prices = that source's no-vig percent: each side's implied probability "
     "divided by the sum of both sides'."
 )
+# structuredContent.no_vig names its cell fields once: positional cells keep a busy game's percents a third the size
+# of keyed ones, so a one-game answer that fit before still fits (crf04/statsplus#490).
+NO_VIG_FIELDS = ["source", "line", "over_pct", "under_pct"]
 CURSOR_VERSION = 4
 # A slate has at most 15 games; the recorded order also keeps games that appeared or went after page 1. A page
 # whose order outgrows this emits no cursor (ORDER_FULL), so every cursor get_board writes is one it reads.
@@ -364,7 +367,7 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
             header.append(
                 f"CourtAI has no {board.market} line for these games and filters; CourtAI does not carry every book."
             )
-        data |= {"shown": 0, "omitted": 0, "disagreements": 0, "cursor": None, "no_vig": []}
+        data |= {"shown": 0, "omitted": 0, "disagreements": 0, "cursor": None, "no_vig": _no_vig_data([])}
         header += ["", _closing(0, 0, 0, [], 0, None, _unnamed_text(data))]
         return _finish(body, ToolOutput(data, header, reading=READING))
     start = 0
@@ -397,7 +400,7 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
     disagreements = sum(row.differs for _, row in page)
     data |= {"shown": len(page), "omitted": len(rows) - len(page), "disagreements": disagreements}
     data["cursor"] = next_cursor
-    data["no_vig"] = percents
+    data["no_vig"] = _no_vig_data(percents)
     lines += [
         "",
         _closing(start, len(page), len(rows), later, disagreements, next_cursor, _unnamed_text(data)),
@@ -496,7 +499,7 @@ async def _one_game(read: Read, board: Board, now: datetime, no_vig: bool) -> To
         "game": label,
         "sources": columns,
         "markets": shown,
-        "no_vig": percents,
+        "no_vig": _no_vig_data(percents),
     }
     if board.only == "disagreements":
         data["left_out"] = agreed
@@ -589,7 +592,7 @@ def _no_such_game(game: str, day: str, candidates: list[str], index: dict[str, A
 def _no_games(body: dict[str, Any], day: str, market: str | None) -> ToolOutput:
     data: dict[str, Any] = {"date": day, "games": 0}
     if market:
-        data["market"] = market
+        data |= {"market": market, "no_vig": _no_vig_data([])}
     suffix = f", so no {market} board" if market else ""
     lines = [f"The {day} slate has 0 games{suffix}; ask the user which date they mean."]
     return read_from(body, ToolOutput(data, lines))
@@ -694,13 +697,18 @@ def _implied(price: int) -> float:
     return 100 / (price + 100) if price > 0 else -price / (100 - price)
 
 
+def _no_vig_data(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"fields": NO_VIG_FIELDS, "rows": rows}
+
+
 def _no_vig_entries(game: str, market: str, rows: list[Row], order: list[str]) -> list[dict[str, Any]]:
-    """Each row's no-vig percents by cell, in the table's column order; a row with no two-sided cell has none."""
+    """Each row's no-vig cells as `NO_VIG_FIELDS`, in the table's column order; a row with no two-sided cell has
+    none."""
 
     found = []
     for row in rows:
         cells = [
-            {"source": column, "line": entry["line"], "over_pct": percents[0], "under_pct": percents[1]}
+            [column, entry["line"], *percents]
             for column in order
             for entry in row.cells.get(column, [])
             if (percents := _no_vig(entry))

@@ -166,7 +166,7 @@ async def test_the_structured_content_is_counts_sources_and_no_vig_cells_never_r
         "omitted": 0,
         "disagreements": 3,
         "cursor": None,
-        "no_vig": PTS_NO_VIG,
+        "no_vig": no_vig(PTS_NO_VIG),
     }
 
 
@@ -1188,42 +1188,44 @@ async def test_a_game_with_no_market_is_every_markets_table_for_that_game_in_one
         "date": DATE,
         "game": "GSW @ LAL",
         "markets": [{"market": "PTS", "players": 2}, {"market": "FG3A", "players": 2}],
-        "no_vig": [
-            {
-                "game": "GSW @ LAL",
-                "market": "PTS",
-                "player": "Stephen Curry",
-                "team": "GSW",
-                "cells": [
-                    cell("Underdog", 26.5, 51.0, 49.0),
-                    cell("Dabble", 26.5, 50.0, 50.0),
-                    cell("Novig", 26.5, 49.1, 50.9),
-                    cell("DraftKings", 26.5, 49.4, 50.6),
-                    cell("FanDuel", 26.5, 50.0, 50.0),
-                ],
-            },
-            {
-                "game": "GSW @ LAL",
-                "market": "PTS",
-                "player": "Luka Dončić",
-                "team": "LAL",
-                "cells": [cell("Dabble", 33.5, 50.0, 50.0), cell("DraftKings", 32.5, 50.2, 49.8)],
-            },
-            {
-                "game": "GSW @ LAL",
-                "market": "FG3A",
-                "player": "Stephen Curry",
-                "team": "GSW",
-                "cells": [cell("Underdog", 11.5, 45.9, 54.1)],
-            },
-            {
-                "game": "GSW @ LAL",
-                "market": "FG3A",
-                "player": "Luka Dončić",
-                "team": "LAL",
-                "cells": [cell("Underdog", 9.5, 51.0, 49.0)],
-            },
-        ],
+        "no_vig": no_vig(
+            [
+                {
+                    "game": "GSW @ LAL",
+                    "market": "PTS",
+                    "player": "Stephen Curry",
+                    "team": "GSW",
+                    "cells": [
+                        cell("Underdog", 26.5, 51.0, 49.0),
+                        cell("Dabble", 26.5, 50.0, 50.0),
+                        cell("Novig", 26.5, 49.1, 50.9),
+                        cell("DraftKings", 26.5, 49.4, 50.6),
+                        cell("FanDuel", 26.5, 50.0, 50.0),
+                    ],
+                },
+                {
+                    "game": "GSW @ LAL",
+                    "market": "PTS",
+                    "player": "Luka Dončić",
+                    "team": "LAL",
+                    "cells": [cell("Dabble", 33.5, 50.0, 50.0), cell("DraftKings", 32.5, 50.2, 49.8)],
+                },
+                {
+                    "game": "GSW @ LAL",
+                    "market": "FG3A",
+                    "player": "Stephen Curry",
+                    "team": "GSW",
+                    "cells": [cell("Underdog", 11.5, 45.9, 54.1)],
+                },
+                {
+                    "game": "GSW @ LAL",
+                    "market": "FG3A",
+                    "player": "Luka Dončić",
+                    "team": "LAL",
+                    "cells": [cell("Underdog", 9.5, 51.0, 49.0)],
+                },
+            ]
+        ),
     }
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
@@ -1352,7 +1354,7 @@ async def test_a_game_not_on_the_slate_with_no_market_lists_the_slates_games(boa
 async def test_markets_past_the_size_budget_are_named_to_read_one_by_one(board, monkeypatch):
     from statsplus_mcp.tools import board as board_tool
 
-    # Room for the PTS section (337 characters with its newlines, 715 of structured no-vig entries) and not
+    # Room for the PTS section (337 characters with its newlines, 414 of structured no-vig rows) and not
     # FG3A's 179 and 300 after it.
     monkeypatch.setattr(board_tool, "GAME_BUDGET", 1100)
     result = await board({"date": DATE, "game": "GSW @ LAL"}, via=game_api())
@@ -1437,8 +1439,12 @@ CURRY_PTS_NV = (
 )
 
 
-def cell(source: str, line: float, over: float, under: float) -> dict[str, Any]:
-    return {"source": source, "line": line, "over_pct": over, "under_pct": under}
+def cell(source: str, line: float, over: float, under: float) -> list[Any]:
+    return [source, line, over, under]
+
+
+def no_vig(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"fields": ["source", "line", "over_pct", "under_pct"], "rows": rows}
 
 
 PTS_NO_VIG = [
@@ -1531,7 +1537,7 @@ async def test_no_vig_prints_each_two_sided_cells_over_and_under_percent_beside_
         "Shown: 6 of 6 players (players 1-6). Omitted: 0 players. ≠ on 3 of the 6 shown. Last page: no cursor.",
         *FOOTER,
     ]
-    assert result.structured_content["no_vig"] == PTS_NO_VIG
+    assert result.structured_content["no_vig"] == no_vig(PTS_NO_VIG)
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
@@ -1539,7 +1545,7 @@ async def test_structured_content_carries_every_two_sided_cells_percents_without
     plain = await board({"date": DATE, "market": "PTS"})
     asked = await board({"date": DATE, "market": "PTS", "no_vig": True})
 
-    assert plain.structured_content["no_vig"] == PTS_NO_VIG
+    assert plain.structured_content["no_vig"] == no_vig(PTS_NO_VIG)
     assert {k: v for k, v in plain.structured_content.items() if k != "data_age"} == {
         k: v for k, v in asked.structured_content.items() if k != "data_age"
     }
@@ -1549,10 +1555,12 @@ async def test_structured_content_carries_every_two_sided_cells_percents_without
 async def test_a_cell_with_one_price_or_none_has_no_no_vig_percent(board):
     result = await board({"date": DATE, "market": "PTS", "no_vig": True})
 
-    porter = next(e for e in result.structured_content["no_vig"] if e["player"] == "Michael Porter Jr.")
-    assert [c["source"] for c in porter["cells"]] == ["Underdog", "Dabble", "DraftKings"]
-    demin = next(e for e in result.structured_content["no_vig"] if e["player"] == "Egor Dëmin")
-    assert "PrizePicks" not in [c["source"] for c in demin["cells"]]
+    porter = next(
+        e for e in result.structured_content["no_vig"]["rows"] if e["player"] == "Michael Porter Jr."
+    )
+    assert [c[0] for c in porter["cells"]] == ["Underdog", "Dabble", "DraftKings"]
+    demin = next(e for e in result.structured_content["no_vig"]["rows"] if e["player"] == "Egor Dëmin")
+    assert "PrizePicks" not in [c[0] for c in demin["cells"]]
     assert "| 21.5 -122/— |" in text_of(result) and "| 10.5 | 10.5 +110/-136 (45.2%/54.8%) |" in text_of(
         result
     )
@@ -1572,9 +1580,9 @@ async def test_even_money_on_either_side_is_fifty_percent(board):
         "| Stephen Curry | GSW | 26.5 | 26.5 +100/-100 (50.0%/50.0%) | 26.5 -100/+100 (50.0%/50.0%) | "
         "26.5 +100/+100 (50.0%/50.0%) | 26.5 -110/-116 (49.4%/50.6%) | 26.5 -113/-113 (50.0%/50.0%) |"
     ) in lines_of(result)
-    curry_cells = next(e for e in result.structured_content["no_vig"] if e["player"] == "Stephen Curry")[
-        "cells"
-    ]
+    curry_cells = next(
+        e for e in result.structured_content["no_vig"]["rows"] if e["player"] == "Stephen Curry"
+    )["cells"]
     assert curry_cells[:3] == [
         cell("Underdog", 26.5, 50.0, 50.0),
         cell("Dabble", 26.5, 50.0, 50.0),
@@ -1602,7 +1610,7 @@ async def test_one_games_every_market_carries_no_vig_per_market_and_prints_it_on
             "cells": [cell("Underdog", 9.5, 51.0, 49.0)],
         },
     ]
-    assert plain.structured_content["no_vig"] == asked.structured_content["no_vig"] == expected
+    assert plain.structured_content["no_vig"] == asked.structured_content["no_vig"] == no_vig(expected)
     lines = lines_of(asked)
     assert lines[2:9] == [
         LEGEND,
@@ -1623,12 +1631,12 @@ async def test_a_one_game_market_whose_no_vig_data_would_pass_the_budget_is_name
 ):
     from statsplus_mcp.tools import board as board_tool
 
-    # PTS's text (337 characters) fits in 900; with its structured no-vig entries it does not.
-    monkeypatch.setattr(board_tool, "GAME_BUDGET", 900)
+    # PTS's text (337 characters) fits in 600; with its structured no-vig rows (414) it does not.
+    monkeypatch.setattr(board_tool, "GAME_BUDGET", 600)
     result = await board({"date": DATE, "game": "GSW @ LAL"}, via=game_api())
 
     assert result.structured_content["markets_left_for_size"] == ["PTS", "FG3A"]
-    assert result.structured_content["no_vig"] == []
+    assert result.structured_content["no_vig"] == no_vig([])
 
 
 async def test_the_index_ignores_no_vig(board):
@@ -1646,11 +1654,11 @@ async def test_a_full_page_with_no_vig_on_stays_well_under_the_result_cap(board)
         {"date": DATE, "market": "PTS", "no_vig": True}, via=board_api({"PTS": full_slate()})
     )
 
-    cells = sum(len(e["cells"]) for e in result.structured_content["no_vig"])
+    cells = sum(len(e["cells"]) for e in result.structured_content["no_vig"]["rows"])
     size = len(text_of(result)) + len(json.dumps(result.structured_content))
     assert (cells, closing(result)[:28]) == (660, "Shown: 60 of 150 players (pl")
-    # 660 cells at about 75 characters of structured data each, beside the text's own percents: about 81,000.
-    assert size < MAX_RESULT_CHARS * 0.6
+    # 660 cells at about 40 characters of structured data each, beside the text's own percents: about 53,000.
+    assert size < MAX_RESULT_CHARS * 0.4
 
 
 async def test_the_description_allows_a_no_vig_percent_and_still_forbids_saying_which_side_is_better(call):
@@ -1659,5 +1667,17 @@ async def test_the_description_allows_a_no_vig_percent_and_still_forbids_saying_
     for text in (board_tool.DESCRIPTION, board_tool.READING):
         assert "implied probability" not in text.replace("each side's implied probability", "")
         assert "which side or price is better" in text
-        assert "edge" in text and "Matchup Score" in text
+        assert "edge" in text and "a value" in text and "Matchup Score" in text
     assert "`no_vig: true`" in board_tool.DESCRIPTION
+
+
+async def test_an_empty_market_answer_still_carries_an_empty_no_vig(board):
+    empty_slate = {**load(BODIES["PTS"]), "games": []}
+    no_slate = await board({"date": DATE, "market": "PTS"}, via=board_api({"PTS": empty_slate}))
+    pts = load(BODIES["PTS"])
+    for game in pts["games"]:
+        game["players"] = []
+    no_players = await board({"date": DATE, "market": "PTS"}, via=board_api({"PTS": pts}))
+
+    assert no_slate.structured_content["no_vig"] == no_vig([])
+    assert no_players.structured_content["no_vig"] == no_vig([])
