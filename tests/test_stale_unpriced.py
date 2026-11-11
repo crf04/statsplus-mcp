@@ -412,6 +412,19 @@ async def test_a_rotation_player_with_a_stale_quote_keeps_his_no_provider_line_w
     assert missing_from_text(stated(result.structured_content), text_of(result)) == []
 
 
+async def test_a_rotation_player_whose_every_quote_is_stale_still_has_sportsbook_quotes(call):
+    matchup = matchup_with_rotation()
+    diabate = next(p for p in matchup["players"] if p["name"] == "Moussa Diabate")
+    diabate["book_lines"] = deepcopy(diabate["book_lines"])
+    for entry in diabate["book_lines"].values():
+        for book in entry["books"]:
+            stale(book, MATCHUP_STALE_AT)
+    result = await call("get_matchup", {**GAME, "player": "Moussa Diabate"}, via=served(matchup))
+    assert not result.is_error, text_of(result)
+    assert result.structured_content["player"]["rotation"] == BOOKS_ONLY
+    assert f"Moussa Diabate: {BOOKS_ONLY}." in text_of(result).splitlines()
+
+
 def tatum_stale_and_alternate(body: dict[str, Any]) -> dict[str, Any]:
     tatum = player(body, "Jayson Tatum")
     stale(tatum["book_lines"]["books"][0], MOVES_STALE_AT)
@@ -445,18 +458,27 @@ async def test_with_moves_a_stale_cell_keeps_its_move_note_and_an_alternate_cell
 
 async def test_a_moves_page_names_only_the_labels_on_its_40_rows(call):
     body = slate_with_moves()
-    rows = [p for g in body["games"] for p in g["players"]]
-    last = rows[-1]  # row 150, on the fourth page
-    last["lines"] = {**(last.get("lines") or {}), "novig": 9.5}
-    last["line_labels"] = {"novig": "alternate"}
-    result = await call(
+    # Row 41 opens page 2 of a moves board, inside the 60 rows a plain page holds.
+    row_41 = next(p for g in body["games"] for p in g["players"] if p["name"] == "Player 041")
+    row_41["lines"] = {**(row_41.get("lines") or {}), "novig": 9.5}
+    row_41["line_prices"] = {k: v for k, v in (row_41.get("line_prices") or {}).items() if k != "novig"}
+    row_41["line_labels"] = {"novig": "alternate"}
+    transport = moves_api(body, body)
+    first = await call(
         "get_board",
         {"date": "2026-10-29", "market": "PTS", "moves": True},
-        via=moves_api(body, body),
+        via=transport,
         clock=BOARD_NOW.timestamp,
     )
-    assert not result.is_error, text_of(result)
-    assert ALTERNATE_LEGEND not in lines_of(result)
+    assert not first.is_error, text_of(first)
+    assert first.structured_content["shown"] == 40
+    assert ALTERNATE_LEGEND not in lines_of(first)
+    assert not any("Player 041" in line for line in lines_of(first))
+    second = await call(
+        "get_board", {"cursor": first.structured_content["cursor"]}, via=transport, clock=BOARD_NOW.timestamp
+    )
+    assert ALTERNATE_LEGEND in lines_of(second)
+    assert "9.5 (alternate)" in row(second, "Player 041")
 
 
 async def test_every_moves_page_with_every_book_stale_stays_under_the_result_cap(call, capsys):
