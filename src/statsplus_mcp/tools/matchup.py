@@ -38,13 +38,14 @@ from statsplus_mcp.tools.matchup_reading import (
     CORE_BASES,
     InjuryReport,
     active_bases,
+    against_text,
     answer_season,
     base_season,
     components_by_base,
     diet_of,
     diet_slices,
     diet_table,
-    driver_for,
+    drivers_for,
     fallback_note,
     full_sheet,
     injury_report,
@@ -88,9 +89,11 @@ _DESCRIPTION = (
     "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', and pass the Slate "
     "`date` (YYYY-MM-DD; omit for today, or the next game day when today has no games, which the answer says). With `player`: per market, the Season Matchup Score (and Last 15, "
     "saying whether it agrees), the component score for each Base (Shot types, Shot zones, Play types, Assist "
-    "locations, Traditional, and Rebound types once the backend sends it; null = no component), low-confidence flags, and the 1-2 driving Bases: the opponent's "
-    "Defense Sheet row (its metric), the opponent's rank on a 1-30 scale where 30 = allows the most, % vs "
-    "league, the player's Diet share and {chain} It also gives his minutes in his last 10 games, his whole "
+    "locations, Traditional, and Rebound types once the backend sends it; null = no component), low-confidence flags, and the 1-2 driving Bases, each with its 1-2 driving slices "
+    "(the largest contributions, his Diet share times the opponent's % vs league; for a score of 3% or more "
+    "either way the first has the score's sign, and a slice pulling against the score says so): the "
+    "opponent's Defense Sheet row (its metric), the opponent's rank on a 1-30 scale where 30 = allows the "
+    "most, % vs league, the player's Diet share, the contribution and {chain} It also gives his minutes in his last 10 games, his whole "
     "Diet in each Base (largest share first, with the league-average share) once, and per market the "
     "opponent's rank and % vs league in every slice of that Diet. Without `player`: each team's top scores, the "
     "opponent's 3 softest and 3 toughest slices, and each defense's full Defense Sheet: every slice of every "
@@ -806,7 +809,8 @@ def _drivers(
     season: dict[str, Any] | None,
     sheet_filters: bool,
 ) -> list[dict[str, Any]]:
-    """The 1-2 Bases whose components pull the score its way, strongest first."""
+    """The 1-2 Bases whose components pull the score its way, strongest first, each with its 1-2 driving
+    slices (`drivers_for`)."""
 
     if opponent is None:
         return []
@@ -822,14 +826,14 @@ def _drivers(
     pulls = [c for c in cells if (c[1] > 0) == positive and c[1] != 0]
     chosen = [cells[0]] + [c for c in cells[1:2] if c in pulls]
     if any(own_event_weighting(base, market) for base, _ in cells):
-        # That component names no row (`driver_for`) and may be what pulls: name another only when it pulls too.
+        # That component names no row (`drivers_for`) and may be what pulls: name another only when it pulls too.
         chosen = [c for c in chosen if c in pulls]
-    drivers = []
-    for base, _ in chosen:
-        found = driver_for(player, opponent, base, market)
-        if found:
-            drivers.append(found.as_dict(sheet_filters=sheet_filters))
-    return drivers
+    score = season["value"] if season else None
+    return [
+        found.as_dict(sheet_filters=sheet_filters)
+        for base, _ in chosen
+        for found in drivers_for(player, opponent, base, market, score)
+    ]
 
 
 def _market_bases(
@@ -857,7 +861,7 @@ def _market_bases(
         if not cell or cell.get("value") is None:
             continue
         if key == "traditional":
-            found = driver_for(player, opponent, key, market) if opponent else None
+            found = next(iter(drivers_for(player, opponent, key, market)), None) if opponent else None
             if found:
                 bases.append(
                     {
@@ -952,7 +956,13 @@ def _driver_text(d: dict[str, Any], opponent: str | None) -> str:
             if d["diet_share"]
             else ", no Diet share for this Base"
         )
-    return f"{text}; {chain_text(d)}"
+    return f"{text}{_contribution_text(d)}; {chain_text(d)}"
+
+
+def _contribution_text(d: dict[str, Any]) -> str:
+    if "contribution" not in d:
+        return ""
+    return f", contribution {d['contribution']} (share x % vs league){against_text(d)}"
 
 
 def _rebound_driver_text(d: dict[str, Any], opponent: str | None) -> str:
@@ -969,7 +979,7 @@ def _rebound_driver_text(d: dict[str, Any], opponent: str | None) -> str:
         text += f", {d['diet_share']} of his {d['base']} Diet{thin}"
     else:
         text += ", no Diet share for this Base"
-    return f"{text}; {chain_text(d)}"
+    return f"{text}{_contribution_text(d)}; {chain_text(d)}"
 
 
 def _player_lines(d: dict[str, Any]) -> list[str]:

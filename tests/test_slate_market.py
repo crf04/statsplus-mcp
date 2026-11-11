@@ -114,16 +114,18 @@ async def test_reb_ranks_by_the_season_reb_score_with_its_components_and_diet(ca
                     "vs_league": "-28%",
                 },
             ],
+            # His largest slice (38% at +5%) pulls against his -5% score; 34% at -11% moved it most.
             "driver": {
-                "slice": "DREB off 3PT misses",
-                "metric": "defensive rebounds off three-point misses allowed per 48",
-                "opponent_rank": 27,
-                "vs_league": "+5%",
-                "diet_share": "38%",
+                "slice": "DREB off 2PT misses",
+                "metric": "defensive rebounds off two-point misses allowed per 48",
+                "opponent_rank": 7,
+                "vs_league": "-11%",
+                "diet_share": "34%",
+                "contribution": "-4%",
                 "filter": "Traditional: Rebounds allowed",
                 "filter_match": "nearest",
                 "nearest_reason": "Rebounds allowed filter ranks rebounds allowed per 48; the Matchup ranked "
-                "defensive rebounds off three-point misses allowed per 48",
+                "defensive rebounds off two-point misses allowed per 48",
             },
         },
     ]
@@ -249,22 +251,22 @@ async def test_a_six_base_market_on_a_full_slate_cuts_each_diet_to_fit_the_resul
         "Traditional",
         "Rebound types",
     ]
-    # His largest slices only, largest share first; the top slice is still named.
+    # His largest slices only, largest share first; the driving slice is still named.
     play_types = data["top"][0]["bases"][2]
-    assert [s["slice"] for s in play_types["slices"]] == ["PnR ball handler", "Isolation", "Misc"]
+    assert [s["slice"] for s in play_types["slices"]] == ["PnR ball handler", "Isolation"]
     assert play_types["driver"]["slice"] == "PnR ball handler"
     limit = (
-        "To keep the result within its size limit, each Base lists only his 3 largest Diet slices; 300 of 600 "
+        "To keep the result within its size limit, each Base lists only his 2 largest Diet slices; 400 of 600 "
         "slices are left out (get_matchup lists his whole Diet)."
     )
     assert limit in data["limits"]
     text = text_of(result)
     assert limit in text
-    assert "Each Base lists his 3 largest Diet slices, largest share first" in text
+    assert "Each Base lists his 2 largest Diet slices, largest share first" in text
     assert (
         "   Play types +7% vs league (favourable): PnR ball handler 37% (+0.5 SD; CHA ranks 26, +14% vs league); "
-        "Isolation 14% (+0.1 SD; CHA ranks 25, +12% vs league); Misc 14% (+0.1 SD; CHA ranks 14, -2% vs league). "
-        "Top slice PnR ball handler"
+        "Isolation 14% (+0.1 SD; CHA ranks 25, +12% vs league). Driving slice PnR ball handler (37% of his Diet, "
+        "+14% vs league, contribution +5%)"
     ) in text
 
 
@@ -293,14 +295,14 @@ async def test_a_slate_too_large_at_one_slice_names_fewer_players_to_fit_the_res
     assert len(text_of(result)) + len(json.dumps(data)) < MAX_RESULT_CHARS
     assert len(data["matchup_generation"]) == 90
     assert data["diet_slices"] == 1
-    assert (len(data["top"]), len(data["bottom"])) == (8, 8)
+    assert (len(data["top"]), len(data["bottom"])) == (7, 7)
     limit = (
-        "To keep the result within its size limit, each list names only its first 8 players; 2 favourable and "
-        "2 unfavourable players are left out (get_matchup lists every player in one game)."
+        "To keep the result within its size limit, each list names only its first 7 players; 3 favourable and "
+        "3 unfavourable players are left out (get_matchup lists every player in one game)."
     )
     assert limit in data["limits"]
     assert limit in text_of(result)
-    assert "Top 8 players by Season PRA Matchup Score" in text_of(result)
+    assert "Top 7 players by Season PRA Matchup Score" in text_of(result)
 
 
 @needs_node
@@ -311,11 +313,11 @@ async def test_a_trimmed_diet_draws_each_kept_slice_at_its_share_beside_the_rest
     )
     strip = html.split('<span class="bl">Play</span><div class="seg">', 1)[1].split("</div>", 1)[0]
     widths = [float(w) for w in re.findall(r'style="flex:([\d.]+)', strip)]
-    # PnR ball handler 37%, Isolation 14%, Misc 14%, then the 35% of his Diet left out.
-    assert widths == [37, 14, 14, 35]
+    # PnR ball handler 37%, Isolation 14%, then the 49% of his Diet left out.
+    assert widths == [37, 14, 49]
     assert widths[0] / sum(widths) == 0.37
     assert (
-        '<span class="rest" style="flex:35" data-tip="Other slices: 35% of his Diet, not listed"><i>other 35%</i></span>'
+        '<span class="rest" style="flex:49" data-tip="Other slices: 49% of his Diet, not listed"><i>other 49%</i></span>'
         in strip
     )
-    assert "<span>· his 3 largest slices per Base; blank = the rest of his Diet</span>" in html
+    assert "<span>· his 2 largest slices per Base; blank = the rest of his Diet</span>" in html
