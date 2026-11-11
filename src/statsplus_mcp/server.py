@@ -890,6 +890,14 @@ def build_server(
                 "day's game (a game or Matchup the user named); default: the Slate `date`, else today."
             ),
         ] = None,
+        columns: Annotated[
+            list[game_logs.ColumnArg] | None,
+            Field(
+                description="More of his stats on every game row and in both averages, beside `market`, PTS, REB, "
+                "AST and MIN, e.g. ['FGA', 'FG3A', 'FTA', 'POTENTIAL_AST']: any `market` value or MIN. A tracking "
+                "stat not collected for a game reads n/a, never 0."
+            ),
+        ] = None,
         brief: Brief = False,
     ) -> CallToolResult:
         # Per-user (game_logs.run resolves the player itself); never put in the shared cache.
@@ -911,6 +919,7 @@ def build_server(
                 to_date=to_date,
                 line=line,
                 line_date=line_date,
+                columns=columns,
             )
 
         return await call(
@@ -934,6 +943,7 @@ def build_server(
                 "to_date": to_date,
                 "line": line,
                 "line_date": line_date,
+                "columns": columns,
             },
             work=work,
             brief=brief,
@@ -1223,9 +1233,10 @@ def build_server(
         game_logs: Annotated[
             bool,
             Field(
-                description="With `without` or `with`, for a script or card: also send each side's games (date, started, "
-                "minutes, box score) as the result's `_meta`. The answer's text is unchanged; leave it off to answer a "
-                "question."
+                description="With `team` alone: every listed player's games in the last `last_n` team games, one line "
+                "per player in the text (date, started, minutes, PTS/REB/AST, FGA, FG3A, FTA, DNP). With `without` or "
+                "`with`, for a script or card: also send each side's games (date, started, minutes, box score) as the "
+                "result's `_meta`, and that answer's text is unchanged."
             ),
         ] = False,
         brief: Brief = False,
