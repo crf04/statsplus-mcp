@@ -4,7 +4,9 @@ The backend's `/api/games/board` returns each game's players with that market's 
 `line_prices` and sportsbook `book_lines`. This module pivots them into one markdown table per game, a column
 per source posting the market, and pages the players. The pivoted table was the measured winner in the #373
 eval (as accurate as compact JSON at half its tokens). A price is a posted fact, quoted as American odds with
-its source: never an implied probability, a value, an edge, a consensus line or a median. Game and player ids
+its source: never a value, an edge, a consensus line or a median. A cell with both prices also has its no-vig
+percent (crf04/statsplus#490): each side's implied probability over the sum of both, from that one source's two
+prices, in the structured data always and in the text when the caller asks with `no_vig`. Game and player ids
 never reach the text. The opaque cursor carries the slate's game order as page 1 read it (game ids) and the key
 of the last row a page showed, so the next page starts after that row however the board's lines or tip times
 changed in between.
@@ -53,13 +55,16 @@ DESCRIPTION = (
     "`team` ('LAL' or 'Lakers'), `sources` (names such as 'Dabble', 'DraftKings'; the index then counts only "
     "their lines) and `only='disagreements'` (players whose sources post different lines). About "
     "60 players per page; pass the returned `cursor` for the next page. "
-    "Cannot answer: picks, predictions or probabilities; which side or price is better, an implied "
-    "probability, an edge, a consensus line or a median; several markets across a whole slate at once (call "
+    "With `no_vig: true` each cell with both prices adds that source's no-vig over and under percent "
+    "('(52.4%/47.6%)': each side's implied probability divided by the sum of both sides'). "
+    "Cannot answer: picks, predictions or CourtAI's own probabilities; which side or price is better, an edge, "
+    "a value, a consensus line or a median; a no-vig percent compared with a Matchup Score; several markets across a whole slate at once (call "
     "once per market, or once per game with `game`); a player's game logs (query_game_logs) or Matchup (get_matchup)."
 )
 READING = (
-    "Reading: quote each line and price as posted, in American odds with its source; never an implied "
-    "probability, a value, an edge, a consensus line or a median. Say a stale-served or missing source in the "
+    "Reading: quote each line and price as posted, in American odds with its source, and a no-vig percent with "
+    "its source and line; never say which side or price is better, and never a value, an edge, a consensus "
+    "line, a median or a no-vig percent compared with a Matchup Score. Say a stale-served or missing source in the "
     "same sentence as the lines it affects. Page with the cursor before saying a player has no line."
 )
 PAGE_SIZE = 60
@@ -79,6 +84,10 @@ FOOTER_STATUS = {"fresh": "fresh", "stale-served": "stale", "missing": "missing"
 LEGEND = (
     "Each cell: line over/under; — = no line, or no price on that side; a line alone = no per-pick price; "
     "≠ before a name = sources post different lines."
+)
+NO_VIG_LEGEND = (
+    "(over%/under%) after a cell's prices = that source's no-vig percent: each side's implied probability "
+    "divided by the sum of both sides'."
 )
 CURSOR_VERSION = 4
 # A slate has at most 15 games; the recorded order also keeps games that appeared or went after page 1. A page
@@ -183,6 +192,7 @@ async def run(
     only: Only | None,
     cursor: str | None,
     now: datetime,
+    no_vig: bool = False,
 ) -> ToolOutput:
     asked = _asked(date or today, market, team, sources, only or "all")
     if isinstance(asked, ToolOutput):
@@ -201,10 +211,10 @@ async def run(
     elif game:
         asked = Board(asked.date, asked.market, game, asked.team, asked.sources, asked.only)
     if not asked.market and asked.game:
-        return await _one_game(read, asked, now)
+        return await _one_game(read, asked, now, no_vig)
     if not asked.market:
         return await _index(read, asked, filtered=bool(team or only == "disagreements"), now=now)
-    return await _market(read, asked, now)
+    return await _market(read, asked, now, no_vig)
 
 
 def _asked(
@@ -295,7 +305,7 @@ async def _index(read: Read, board: Board, *, filtered: bool, now: datetime) -> 
     return _finish(body, ToolOutput(data, lines, reading=READING))
 
 
-async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
+async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> ToolOutput:
     params: list[tuple[str, str]] = [("date", board.date), ("market", board.market)]
     if board.game:
         index = await read([("date", board.date)])
@@ -354,13 +364,13 @@ async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
             header.append(
                 f"CourtAI has no {board.market} line for these games and filters; CourtAI does not carry every book."
             )
-        data |= {"shown": 0, "omitted": 0, "disagreements": 0, "cursor": None}
+        data |= {"shown": 0, "omitted": 0, "disagreements": 0, "cursor": None, "no_vig": []}
         header += ["", _closing(0, 0, 0, [], 0, None, _unnamed_text(data))]
         return _finish(body, ToolOutput(data, header, reading=READING))
     start = 0
     if board.after is not None:
         start = next((i for i, (_, row) in enumerate(rows) if row.key > board.after), len(rows))
-    lines = [*header, LEGEND]
+    lines = [*header, LEGEND, *([NO_VIG_LEGEND] if no_vig else [])]
     unposted = [g["label"] for g in games if not g.get("players")]
     if unposted and not (board.game or board.team or board.sources):
         absent = (
@@ -370,13 +380,15 @@ async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
     page = rows[start : start + PAGE_SIZE]
     order = _columns([row for _, row in rows])
     previous = None
+    percents: list[dict[str, Any]] = []
     for index, (game, row) in enumerate(page):
         if game is not previous:
             started = start + index > 0 and rows[start + index - 1][0] is game
             lines += ["", f"## {game['label']} ({_tip(game)}){' continued' if started else ''}", _head(order)]
             lines.append("|" + "---|" * (len(order) + 2))
             previous = game
-        lines.append(_table_row(row, order))
+        lines.append(_table_row(row, order, no_vig))
+        percents += _no_vig_entries(game["label"], board.market, [row], order)
     end = start + len(page)
     if end < len(rows) and len(board.order) > MAX_ORDER:
         return _invalid(ORDER_FULL)
@@ -385,6 +397,7 @@ async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
     disagreements = sum(row.differs for _, row in page)
     data |= {"shown": len(page), "omitted": len(rows) - len(page), "disagreements": disagreements}
     data["cursor"] = next_cursor
+    data["no_vig"] = percents
     lines += [
         "",
         _closing(start, len(page), len(rows), later, disagreements, next_cursor, _unnamed_text(data)),
@@ -392,7 +405,7 @@ async def _market(read: Read, board: Board, now: datetime) -> ToolOutput:
     return _finish(body, ToolOutput(data, lines, reading=READING))
 
 
-async def _one_game(read: Read, board: Board, now: datetime) -> ToolOutput:
+async def _one_game(read: Read, board: Board, now: datetime, no_vig: bool) -> ToolOutput:
     """One game's board in every market posted for it (crf04/statsplus#465): the game's index, then each market's
     board for the game, side by side. Each market's table is the market mode's, so a cell is the same numbers."""
 
@@ -430,6 +443,7 @@ async def _one_game(read: Read, board: Board, now: datetime) -> ToolOutput:
 
     sections: list[str] = []
     shown: list[dict[str, Any]] = []
+    percents: list[dict[str, Any]] = []
     empty: list[dict[str, Any]] = []
     failed: list[str] = []
     too_big: list[str] = []
@@ -458,15 +472,18 @@ async def _one_game(read: Read, board: Board, now: datetime) -> ToolOutput:
             f"## {market}: {_count(len(rows), 'player')}, ≠ on {differing}.{_unnamed_text(entry)}",
             _head(order),
             "|" + "---|" * (len(order) + 2),
-            *(_table_row(row, order) for row in rows),
+            *(_table_row(row, order, no_vig) for row in rows),
         ]
-        section_size = sum(len(line) + 1 for line in section)
+        section_percents = _no_vig_entries(label, market, rows, order)
+        # The structured no-vig entries count too: structuredContent shares the result cap with the text.
+        section_size = sum(len(line) + 1 for line in section) + len(json.dumps(section_percents))
         if too_big or size + section_size > GAME_BUDGET:
             too_big.append(market)
             continue
         size += section_size
         shown.append(entry)
         sections += section
+        percents += section_percents
 
     lines = [
         f"{label} board for {day} ({_tip(game)}): {_count(len(shown), 'market')} with lines shown of "
@@ -474,11 +491,17 @@ async def _one_game(read: Read, board: Board, now: datetime) -> ToolOutput:
         *_filter_lines(replace(board, game=None), agreed),
         _sources_line(columns),
     ]
-    data: dict[str, Any] = {"date": day, "game": label, "sources": columns, "markets": shown}
+    data: dict[str, Any] = {
+        "date": day,
+        "game": label,
+        "sources": columns,
+        "markets": shown,
+        "no_vig": percents,
+    }
     if board.only == "disagreements":
         data["left_out"] = agreed
     if shown:
-        lines.append(LEGEND)
+        lines += [LEGEND, *([NO_VIG_LEGEND] if no_vig else [])]
     lines += sections
     lines.append("")
     if empty:
@@ -638,17 +661,55 @@ def _head(order: list[str]) -> str:
     return "| " + " | ".join(["player", "team", *order]) + " |"
 
 
-def _table_row(row: Row, order: list[str]) -> str:
+def _table_row(row: Row, order: list[str], no_vig: bool) -> str:
     name = ("≠ " if row.differs else "") + row.name + (f" ({row.status})" if row.status else "")
-    cells = [", ".join(_entry_text(e) for e in row.cells[c]) if c in row.cells else "—" for c in order]
+    cells = [
+        ", ".join(_entry_text(e, no_vig) for e in row.cells[c]) if c in row.cells else "—" for c in order
+    ]
     return "| " + " | ".join([name, row.team, *cells]) + " |"
 
 
-def _entry_text(entry: dict[str, Any]) -> str:
+def _entry_text(entry: dict[str, Any], no_vig: bool) -> str:
     line = line_text(entry["line"])
     if entry["over"] is None and entry["under"] is None:
         return line
-    return f"{line} {_side(entry['over'])}/{_side(entry['under'])}"
+    text = f"{line} {_side(entry['over'])}/{_side(entry['under'])}"
+    percents = _no_vig(entry) if no_vig else None
+    return f"{text} ({percents[0]:.1f}%/{percents[1]:.1f}%)" if percents else text
+
+
+def _no_vig(entry: dict[str, Any]) -> tuple[float, float] | None:
+    """One entry's no-vig over and under percent, to one decimal, from its own two prices: each side's implied
+    probability over their sum. The under is the over's complement, so the pair always sums to 100. None
+    without both prices: a one-sided entry is never paired with another entry's price."""
+
+    if entry["over"] is None or entry["under"] is None:
+        return None
+    over, under = _implied(entry["over"]), _implied(entry["under"])
+    percent = round(100 * over / (over + under), 1)
+    return percent, round(100 - percent, 1)
+
+
+def _implied(price: int) -> float:
+    return 100 / (price + 100) if price > 0 else -price / (100 - price)
+
+
+def _no_vig_entries(game: str, market: str, rows: list[Row], order: list[str]) -> list[dict[str, Any]]:
+    """Each row's no-vig percents by cell, in the table's column order; a row with no two-sided cell has none."""
+
+    found = []
+    for row in rows:
+        cells = [
+            {"source": column, "line": entry["line"], "over_pct": percents[0], "under_pct": percents[1]}
+            for column in order
+            for entry in row.cells.get(column, [])
+            if (percents := _no_vig(entry))
+        ]
+        if cells:
+            found.append(
+                {"game": game, "market": market, "player": row.name, "team": row.team, "cells": cells}
+            )
+    return found
 
 
 def _side(price: int | None) -> str:

@@ -1288,6 +1288,15 @@ def build_server(
         cursor: Annotated[
             str | None, Field(description="The cursor the previous page returned; omit for the first page.")
         ] = None,
+        no_vig: Annotated[
+            bool,
+            Field(
+                description=(
+                    "True prints each cell with both prices with that source's no-vig over and under percent "
+                    "beside its odds."
+                )
+            ),
+        ] = False,
     ) -> CallToolResult:
         # The /games/board payload is shared (`cache.board`), so a scan's pages read it once; the answer is built
         # per call, so each source's age is the call's own.
@@ -1304,6 +1313,7 @@ def build_server(
                 only=only,
                 cursor=cursor,
                 now=datetime.fromtimestamp(clock(), tz=UTC),
+                no_vig=no_vig,
             )
 
         return await call(
@@ -1318,6 +1328,7 @@ def build_server(
                 "sources": sources,
                 "only": only,
                 "cursor": cursor,
+                "no_vig": no_vig,
             },
             work=work,
         )
