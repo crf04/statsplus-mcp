@@ -73,6 +73,7 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     # get_board's pulled lines, "9.5 -120/+100"
     "over_price": (r"(?<![\d.])\+?{v}/",),
     "under_price": (r"/\+?{v}(?![\d.])",),
+    "pulled_left_out": (r"(?<![\d.]){v} more pulled lines\b",),
     "under": (r"\bUnder \+?{v}(?!\d|\.\d)",),
     "posted_by": (r"\bposted by {v} of \d+ sources?\b",),
     "source_count": (r"\bposted by \d+ of {v} sources?\b",),

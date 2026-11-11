@@ -539,3 +539,57 @@ async def test_a_cursor_with_moves_and_an_explicit_moves_false_still_pages_moves
     assert not second.is_error, text_of(second)
     assert "moves" in second.structured_content
     assert any(re.search(r"\(opened 99\.5 -105/-125", line) for line in lines_of(second))
+
+
+def pulled_entries(body: dict[str, Any], count: int) -> dict[str, list[dict[str, Any]]]:
+    return {
+        book: [
+            {
+                "game_id": body["games"][n % 10]["game_id"],
+                "player_id": 1_700_000 + n,
+                "name": f"Pulled Player {n:03d}",
+                "team": "BOS",
+                "line": 20.5,
+                "over": -110,
+                "under": -110,
+                "seen_at": "2026-10-29T16:00:00Z",
+            }
+            for n in range(count)
+        ]
+        for book in BOOKS
+    }
+
+
+async def test_pulled_lines_past_the_size_budget_are_counted_and_named_to_read_by_team(call):
+    body = slate_with_moves()
+    body["pulled"] = pulled_entries(body, 50)
+    result = await call(
+        "get_board",
+        {"date": "2026-10-29", "market": "PTS", "moves": True, "no_vig": True},
+        via=moves_api(full_slate(), body),
+        clock=NOW.timestamp,
+    )
+
+    assert not result.is_error, text_of(result)
+    assert len(text_of(result)) + len(json.dumps(result.structured_content)) < MAX_RESULT_CHARS
+    shown = result.structured_content["pulled"]
+    left_out = result.structured_content["pulled_left_out"]
+    assert len(shown) + left_out == 300 and left_out > 0
+    # The tail is left out, in book order: every shown line comes before every left-out one.
+    assert [entry["source"] for entry in shown] == sorted(
+        (entry["source"] for entry in shown),
+        key=["DraftKings", "FanDuel", "BetMGM", "Caesars", "BetRivers", "Fanatics"].index,
+    )
+    lines = lines_of(result)
+    assert (
+        f"Left out to keep this answer under its size limit: {left_out} more pulled lines; call get_board with "
+        "`team` and `moves: true` for one team's."
+    ) in lines
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_pulled_lines_within_the_budget_leave_none_out(board):
+    result = await board({"market": "PTS", "moves": True})
+
+    assert "pulled_left_out" not in result.structured_content
+    assert not any(line.startswith("Left out") for line in lines_of(result))

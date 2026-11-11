@@ -10,6 +10,7 @@ and when; it never reads a move as a direction, a signal or a side.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -33,6 +34,11 @@ PULLED_HEAD = (
     "that value was stored (when the book pulled it is not recorded)."
 )
 UNREPORTED = "(no history reported)"
+# Room the pulled list may fill on a page, text and structured data together: the backend sets no limit on it,
+# and 40 rows with every book cell moved and no-vig on take 79,955 characters of the 150,000 cap, so a page
+# measures at most about 110,200 however many lines are pulled. A line past it is counted and named to read with
+# `team`.
+PULLED_BUDGET = 30_000
 # structuredContent.moves names its cell fields once, as `no_vig` does: positional cells keep a full page small.
 FIELDS = [
     "source",
@@ -139,15 +145,17 @@ def moves_data(found: History, rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {"sources": [name for _, name in _books(found)], "fields": FIELDS, "rows": rows}
 
 
-def pulled(found: History, body: dict[str, Any], market: str) -> tuple[list[str], list[dict[str, Any]]]:
-    """The pulled lines' text and data, per book in book order, each entry in the backend's order."""
+def pulled(found: History, body: dict[str, Any], market: str) -> tuple[list[str], list[dict[str, Any]], int]:
+    """The pulled lines' text and data, per book in book order, each entry in the backend's order, up to
+    `PULLED_BUDGET`, and how many lines past it were left out."""
 
     if not found.sources:
-        return [], []
+        return [], [], 0
     labels = {str(g.get("game_id")): str(g.get("label")) for g in body.get("games") or []}
     by_book = body.get("pulled") if isinstance(body.get("pulled"), dict) else {}
     data: list[dict[str, Any]] = []
     lines = ["", PULLED_HEAD]
+    size, left_out = 0, 0
     for key, name in _books(found):
         entries = [
             e for e in by_book.get(key) or [] if isinstance(e, dict) and _number(e.get("line")) is not None
@@ -166,20 +174,34 @@ def pulled(found: History, body: dict[str, Any], market: str) -> tuple[list[str]
                 "under_price": _price(entry.get("under")),
                 "stored": stored,
             }
-            data.append(item)
             where = f"{item['team']}, {game}" if game else item["team"]
-            texts.append(
+            text = (
                 f"{item['player']} ({where}) "
                 f"{_value_text(item['line'], item['over_price'], item['under_price'])}, stored {stored}"
             )
+            size += len(text) + len(json.dumps(item)) + 4
+            if left_out or size > PULLED_BUDGET:
+                left_out += 1
+                continue
+            data.append(item)
+            texts.append(text)
         if texts:
             lines.append(f"{name}: {'; '.join(texts)}.")
     if not data:
-        return [
-            "",
-            f"Pulled today: no sportsbook with line history pulled a {market} line on this board.",
-        ], []
-    return lines, data
+        return (
+            [
+                "",
+                f"Pulled today: no sportsbook with line history pulled a {market} line on this board.",
+            ],
+            [],
+            0,
+        )
+    if left_out:
+        lines.append(
+            f"Left out to keep this answer under its size limit: {left_out} more pulled lines; call get_board with "
+            "`team` and `moves: true` for one team's."
+        )
+    return lines, data, left_out
 
 
 def _books(found: History) -> list[tuple[str, str]]:

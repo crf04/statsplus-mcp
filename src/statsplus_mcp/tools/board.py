@@ -78,7 +78,8 @@ MOVES_READING = (
 )
 PAGE_SIZE = 60
 # A page with line history (crf04/statsplus#491): with every book cell moved, no-vig on and 30 pulled lines per
-# book, 60 rows measured 160,008 characters, over the result cap, and 40 rows 122,557.
+# book, 60 rows measured 160,008 characters, over the result cap; 40 rows with the pulled list's budget measure
+# 110,173.
 MOVES_PAGE_SIZE = 40
 # One game's market boards read side by side, as get_slate reads its Matchups.
 MAX_CONCURRENCY = 6
@@ -405,7 +406,8 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
             )
         data |= {"shown": 0, "omitted": 0, "disagreements": 0, "cursor": None, "no_vig": _no_vig_data([])}
         if history is not None:
-            pulled_lines, data["pulled"] = board_moves.pulled(history, body, board.market)
+            pulled_lines, data["pulled"], left_out = board_moves.pulled(history, body, board.market)
+            data |= {"pulled_left_out": left_out} if left_out else {}
             data["moves"] = board_moves.moves_data(history, [])
             header += [board_moves.coverage(history), *pulled_lines]
         header += ["", _closing(0, 0, 0, [], 0, None, _unnamed_text(data))]
@@ -451,7 +453,8 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
     data["cursor"] = next_cursor
     data["no_vig"] = _no_vig_data(percents)
     if history is not None:
-        pulled_lines, data["pulled"] = board_moves.pulled(history, body, board.market)
+        pulled_lines, data["pulled"], left_out = board_moves.pulled(history, body, board.market)
+        data |= {"pulled_left_out": left_out} if left_out else {}
         data["moves"] = board_moves.moves_data(history, moved)
         lines += pulled_lines
     lines += [
