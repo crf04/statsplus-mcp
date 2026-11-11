@@ -323,6 +323,19 @@ async def test_a_backend_that_ignores_moves_says_line_history_is_not_available(b
     assert not any(line.startswith("| ") for line in lines_of(result))
 
 
+async def test_one_games_market_with_moves_reads_that_game_with_moves(board):
+    body = load("board-2026-01-15-pts.json")
+    transport = moves_api(body, with_moves(body))
+    result = await board({"market": "PTS", "game": "Celtics at Knicks", "moves": True}, via=transport)
+
+    assert not result.is_error, text_of(result)
+    assert board_params(transport) == [
+        {"date": DAY},
+        {"date": DAY, "market": "PTS", "game": "0022500602", "moves": "true"},
+    ]
+    assert TATUM in lines_of(result)
+
+
 @pytest.mark.parametrize(
     "arguments",
     [{}, {"game": "BOS @ NYK"}, {"team": "BOS"}],
