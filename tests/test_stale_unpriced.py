@@ -253,22 +253,30 @@ async def test_an_alternate_cell_shows_its_label_and_never_sets_the_disagreement
     assert result.structured_content["disagreements"] == 2
 
 
-async def test_the_legend_names_only_the_labels_shown(call):
-    def both(body):
-        doncic = player(body, "Luka Dončić")
-        del doncic["line_prices"]["dabble"]
-        doncic["line_labels"] = {"dabble": "alternate"}
-        tatum = player(body, "Jayson Tatum")
-        del tatum["line_prices"]["dabble"]
-        tatum["line_labels"] = {"dabble": "unpriced"}
+@pytest.mark.parametrize(
+    ("doncic_label", "tatum_label", "legends"),
+    [
+        ("alternate", None, [ALTERNATE_LEGEND, ""]),
+        (None, "unpriced", [UNPRICED_LEGEND, ""]),
+        ("alternate", "unpriced", [ALTERNATE_LEGEND, UNPRICED_LEGEND]),
+    ],
+)
+async def test_the_legend_names_only_the_labels_shown(call, doncic_label, tatum_label, legends):
+    def label(body):
+        for name, given in (("Luka Dončić", doncic_label), ("Jayson Tatum", tatum_label)):
+            if given:
+                entry = player(body, name)
+                del entry["line_prices"]["dabble"]
+                entry["line_labels"] = {"dabble": given}
 
     result = await call(
-        "get_board", {"date": DATE, "market": "PTS"}, via=board_with(both), clock=BOARD_NOW.timestamp
+        "get_board", {"date": DATE, "market": "PTS"}, via=board_with(label), clock=BOARD_NOW.timestamp
     )
-    assert lines_of(result)[2:5] == [LEGEND, ALTERNATE_LEGEND, UNPRICED_LEGEND]
-    assert row(result, "Jayson Tatum").startswith(
-        "| Jayson Tatum (Questionable) | BOS | 25.5 | 25.5 -120/-103 | 25.5 (unpriced) |"
-    )
+    assert lines_of(result)[2:5] == [LEGEND, *legends]
+    if tatum_label:
+        assert row(result, "Jayson Tatum").startswith(
+            "| Jayson Tatum (Questionable) | BOS | 25.5 | 25.5 -120/-103 | 25.5 (unpriced) |"
+        )
 
 
 async def test_only_disagreements_leaves_out_a_row_whose_only_other_line_is_unpriced(call):
