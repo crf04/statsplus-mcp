@@ -206,6 +206,22 @@ async def test_a_backend_that_sends_no_games_for_any_player_says_the_grid_is_not
     assert "game_logs" not in json.dumps(result.structured_content)
 
 
+@pytest.mark.parametrize("drop", ["missing", "null"])
+async def test_one_player_without_a_games_list_beside_teammates_with_games_says_not_available(call, drop):
+    body = grid_body()
+    if drop == "missing":
+        del body["players"][2]["game_logs"]
+    else:
+        body["players"][2]["game_logs"] = None
+    result = await call("get_rotation", GRID, via=serving(body))
+
+    assert not result.is_error, text_of(result)
+    lines = text_of(result).splitlines()
+    assert lines[-1] == NOT_AVAILABLE
+    assert not any(line.startswith("  Games: ") for line in lines)
+    assert "game_logs" not in json.dumps(result.structured_content)
+
+
 async def test_a_player_with_no_games_reads_none_listed_beside_teammates_with_games(call):
     body = grid_body()
     body["players"][-1]["game_logs"] = []
