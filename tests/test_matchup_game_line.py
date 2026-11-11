@@ -96,11 +96,14 @@ async def test_a_home_favourite_leads_the_implied_totals(call):
     ]
 
 
-async def test_a_pickem_says_so_and_lists_the_away_team_first(call):
+@pytest.mark.parametrize("home_first", [False, True])
+async def test_a_pickem_says_so_and_lists_the_away_team_first(call, home_first):
     line = deepcopy(GAME_LINE)
     line.update(favorite_team_id=None, favorite_tricode=None, spread=0.0, total=221.0)
     for team in line["teams"]:
         team.update(spread=0.0, implied_total=110.5)
+    if home_first:
+        line["teams"].reverse()
 
     result = await call("get_matchup", TEAM_VIEW, via=served(line))
 
@@ -183,3 +186,24 @@ async def test_a_null_game_context_adds_no_line(call):
 
     assert result.content[0].text == plain.content[0].text
     assert result.structured_content == plain.structured_content
+
+
+async def test_a_winter_read_time_is_converted_to_eastern_standard_time(call):
+    line = {**GAME_LINE, "read_at": "2026-11-10T22:00:00+00:00"}
+
+    result = await call("get_matchup", TEAM_VIEW, via=served(line))
+
+    assert "DraftKings via ESPN, read 2026-11-10 17:00 ET." in result.content[0].text
+    assert result.structured_content["game_line"]["read_at"] == "2026-11-10 17:00 ET"
+
+
+async def test_the_provider_is_the_one_espn_names(call):
+    line = {**GAME_LINE, "provider": "Caesars Sportsbook"}
+
+    result = await call("get_matchup", TEAM_VIEW, via=served(line))
+
+    assert (
+        "Game line: DET -6.5, total 224.5; implied DET 115.5, CHA 109.0; Caesars Sportsbook via ESPN, read "
+        "2026-04-10 17:00 ET."
+    ) in result.content[0].text.splitlines()
+    assert result.structured_content["game_line"]["provider"] == "Caesars Sportsbook"
