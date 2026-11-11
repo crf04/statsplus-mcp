@@ -88,6 +88,7 @@ async def test_a_player_range_lists_each_stored_status_oldest_first_then_each_te
 async def test_a_player_range_never_shows_ids(call):
     result = await call("get_injuries", ASK, via=history())
 
+    assert not result.is_error and len(result.structured_content["statuses"]) == 2
     blob = text_of(result) + json.dumps(result.structured_content)
     assert "0022600150" not in blob and "1628402" not in blob and "_id" not in blob
 
@@ -185,6 +186,8 @@ async def test_an_ambiguous_name_asks_which_player(call):
         {"name": "Jalen Williams", "team": "OKC"},
     ]
     assert lines_of(result)[0].startswith('"Jalen Williams" matches 2 active players')
+    assert lines_of(result)[-1] == "Range asked: 2026-11-01 to 2026-11-09."
+    assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
 async def test_a_name_with_a_team_picks_the_candidate_and_asks_again_by_id(call):
@@ -233,7 +236,7 @@ async def test_a_refusal_of_the_retry_by_id_is_a_limit_too(call):
     result = await call("get_injuries", {**ASK, "player": "Jalen Williams (OKC)"}, via=transport)
 
     assert lines_of(result) == [
-        "Jalen Williams (OKC)'s stored injury report statuses: not read.",
+        "Jalen Williams (OKC)'s stored injury report statuses, 2026-11-01 to 2026-11-09: not read.",
         "Limit: CourtAI refused `to_date`: bad range.",
     ]
     assert len(transport.injuries_params()) == 2
@@ -253,10 +256,11 @@ async def test_a_refused_request_is_a_limit_naming_the_parameter(call, parameter
 
     names = " and ".join(f"`{p}`" for p in parameters)  # at most two here
     assert lines_of(result) == [
-        f"{asked['player']}'s stored injury report statuses: not read.",
+        f"{asked['player']}'s stored injury report statuses, 2026-11-01 to 2026-11-09: not read.",
         f"Limit: CourtAI refused {names}: {message}.",
     ]
     assert result.structured_content["refused"] == parameters
+    assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
 async def test_date_and_team_are_sent_with_player_only_when_given(call):
@@ -272,7 +276,7 @@ async def test_a_backend_before_the_player_form_is_a_limit_naming_its_parameters
     result = await call("get_injuries", ASK, via=transport)
 
     assert lines_of(result) == [
-        "Isaiah Jackson's stored injury report statuses: not read.",
+        "Isaiah Jackson's stored injury report statuses, 2026-11-01 to 2026-11-09: not read.",
         "Limit: CourtAI refused `from_date`, `player` and `to_date`: The injuries parameters are invalid.",
     ]
 
@@ -281,10 +285,11 @@ async def test_an_answer_without_statuses_says_the_history_is_not_served(call):
     result = await call("get_injuries", ASK, via=history(lambda body: body.pop("statuses")))
 
     assert lines_of(result) == [
-        "Isaiah Jackson's stored injury report statuses: not read.",
+        "Isaiah Jackson's stored injury report statuses, 2026-11-01 to 2026-11-09: not read.",
         "Limit: This CourtAI backend does not serve a player's injury report history yet; say so, and do not "
         "infer why he missed a game.",
     ]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
 async def test_a_full_season_range_stays_well_under_the_size_limit(call):
@@ -359,3 +364,18 @@ async def test_a_missed_game_without_a_report_status_reads_as_before(call, field
     assert strip_opening(text_of(result)).splitlines()[5] == MISSED
     assert text_of(result) == text_of(before)
     assert result.structured_content == before.structured_content
+
+
+async def test_an_empty_argument_is_sent_as_given_for_the_backend_to_judge(call):
+    transport = refusing(["to_date"], "to_date must use YYYY-MM-DD")
+    result = await call("get_injuries", {**ASK, "to_date": ""}, via=transport)
+
+    assert transport.injuries_params() == [{**ASK, "to_date": ""}]
+    assert lines_of(result)[1] == "Limit: CourtAI refused `to_date`: to_date must use YYYY-MM-DD."
+
+
+async def test_an_empty_player_is_the_player_form_not_the_days_report(call):
+    transport = refusing(["player", "from_date"], "player and from_date are required together")
+    await call("get_injuries", {"player": ""}, via=transport)
+
+    assert transport.injuries_params() == [{"player": ""}]

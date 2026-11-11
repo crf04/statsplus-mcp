@@ -1382,7 +1382,7 @@ def build_server(
         )
 
     async def get_injuries_output(*, date, team, player=None, from_date=None, to_date=None) -> ToolOutput:
-        if player or from_date or to_date:
+        if player is not None or from_date is not None or to_date is not None:
             return await injuries.history(await api(), player, from_date, to_date, date, team)
         return await injuries.run(await api(), date or eastern_today(clock), team)
 
@@ -1420,7 +1420,7 @@ def build_server(
             )
 
         arguments = {"date": date, "team": team}
-        if player or from_date or to_date:
+        if player is not None or from_date is not None or to_date is not None:
             arguments |= {"player": player, "from_date": from_date, "to_date": to_date}
         return await call(ctx, date, tool="get_injuries", arguments=arguments, work=work)
 

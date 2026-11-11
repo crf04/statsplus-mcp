@@ -226,11 +226,11 @@ async def history(
     as given, so the backend alone decides which combinations it answers; a refusal is said naming its
     parameters. 'Name (TEAM)' picks between namesakes the backend lists, asked again by player id."""
 
-    name = player and split_team_suffix(player)[0]
+    name = None if player is None else split_team_suffix(player)[0]
     asked = {"player": player, "from_date": from_date, "to_date": to_date, "date": date, "team": team}
 
     def params(who: str | None) -> list[tuple[str, str]]:
-        return [(k, v) for k, v in {**asked, "player": who}.items() if v]
+        return [(k, v) for k, v in {**asked, "player": who}.items() if v is not None]
 
     who = name
     while True:
@@ -255,7 +255,7 @@ async def history(
             "This CourtAI backend does not serve a player's injury report history yet; say so, and do not infer "
             "why he missed a game."
         )
-        data = {**_asked(asked), "unavailable": "not_served", "limits": [limit]}
+        data = {**_asked(asked), "limits": [limit]}
         return ToolOutput(data, [_not_read(asked), *limit_lines([limit])], unavailable="all")
     return _history_output(body)
 
@@ -265,8 +265,16 @@ def _asked(asked: dict[str, str | None]) -> dict[str, str | None]:
     return {"player": asked["player"], "from_date": asked["from_date"], "to_date": asked["to_date"]}
 
 
+def _range(asked: dict[str, str | None]) -> str:
+    start, end = asked["from_date"], asked["to_date"]
+    if start is not None and end is not None:
+        return f"{start} to {end}"
+    return f"from {start}" if start is not None else (f"to {end}" if end is not None else "")
+
+
 def _not_read(asked: dict[str, str | None]) -> str:
-    return f"{asked['player'] or 'The player'}'s stored injury report statuses: not read."
+    scope = f", {span}" if (span := _range(asked)) else ""
+    return f"{asked['player'] or 'The player'}'s stored injury report statuses{scope}: not read."
 
 
 def _refused(asked: dict[str, str | None], parameters: list[str], message: str) -> ToolOutput:
@@ -279,8 +287,11 @@ def _refused(asked: dict[str, str | None], parameters: list[str], message: str) 
 
 def _needs_choice(asked: dict[str, str | None], candidates: list[dict[str, Any]]) -> ToolOutput:
     match = namesake_choice(candidates)
-    data = {**_asked(asked), "needs_choice": match.needs_choice, "reason": match.reason}
-    return ToolOutput(data, needs_choice_lines(asked["player"] or "", match))
+    data = {**_asked(asked), "needs_choice": match.needs_choice}
+    span = _range(asked)
+    return ToolOutput(
+        data, needs_choice_lines(asked["player"] or "", match) + ([f"Range asked: {span}."] if span else [])
+    )
 
 
 def _history_output(body: dict[str, Any]) -> ToolOutput:
