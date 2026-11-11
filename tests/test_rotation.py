@@ -98,7 +98,7 @@ async def test_a_team_lists_each_games_starters_then_the_backends_biggest_minute
     ]
 
 
-async def test_the_team_view_lists_only_the_ten_largest_changes_and_says_so(call):
+async def test_the_team_view_lists_every_player_in_the_backends_order(call):
     body = load("rotation-team-det.json")
     body["players"] = [
         {**body["players"][0], "name": f"Player {n:02d}", "minutes_change": 12.0 - n} for n in range(13)
@@ -106,14 +106,13 @@ async def test_the_team_view_lists_only_the_ten_largest_changes_and_says_so(call
     via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
     result = await call("get_rotation", {"team": "DET"}, via=via)
     names = [p["name"] for p in result.structured_content["players"]]
-    assert names == [f"Player {n:02d}" for n in range(10)]
-    lines = text_of(result).splitlines()
-    assert lines[-2] == (
-        "- Player 09: recent 31.2 min over 5 games (played 5, starts 5, closed 4); season 27.9 min over "
-        "82 games (played 76, starts 60, closed 41); change +3.0 min"
+    assert names == [f"Player {n:02d}" for n in range(13)]
+    lines = strip_opening(text_of(result)).splitlines()
+    assert lines[-1] == (
+        "- Player 12: recent 31.2 min over 5 games (played 5, starts 5, closed 4); season 27.9 min over "
+        "82 games (played 76, starts 60, closed 41); change +0.0 min"
     )
-    assert lines[-1] == "Showing the 10 largest minute changes of 13 players who appeared for DET."
-    assert "Player 10" not in text_of(result)
+    assert not any(line.startswith("Showing the") for line in lines)
 
 
 @pytest.mark.parametrize(

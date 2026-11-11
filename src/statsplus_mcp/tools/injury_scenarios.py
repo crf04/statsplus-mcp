@@ -29,14 +29,13 @@ A backend without the fields reads as it did.
 from __future__ import annotations
 
 import json
-from collections import Counter
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import (
     Candidate,
-    PlayerMatch,
     game_label,
+    namesake_choice,
     needs_choice_lines,
     resolve_game,
     resolve_player,
@@ -775,22 +774,9 @@ async def _scenarios(
         )
         if found.player is not None:
             return await api.injury_scenarios(date, game_id, asked, str(found.player.key))
-        # Namesakes on one team are told apart by player id, which the backend accepts as `teammate`.
-        shared = Counter((c["name"], c.get("team")) for c in candidates)
-        choices = sorted(
-            (
-                {
-                    "name": c["name"],
-                    **({"team": c["team"]} if c.get("team") else {}),
-                    **({"player_id": c["player_id"]} if shared[(c["name"], c.get("team"))] > 1 else {}),
-                }
-                for c in candidates
-            ),
-            key=lambda c: (c["name"], c.get("team") or "", c.get("player_id") or 0),
-        )
-        match = PlayerMatch(None, choices, "identical_names")
+        match = namesake_choice(candidates)
         return ToolOutput(
-            {"needs_choice": choices, "reason": match.reason}, needs_choice_lines(teammate, match)
+            {"needs_choice": match.needs_choice, "reason": match.reason}, needs_choice_lines(teammate, match)
         )
 
 

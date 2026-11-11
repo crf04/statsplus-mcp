@@ -76,6 +76,9 @@
 
   window.renderCard = function (d) {
     const root = document.getElementById("root");
+    // A player's status history (crf04/statsplus#494) is text only, but an Apps host mounts this card for every
+    // get_injuries call, so it draws nothing.
+    if (d && "from_date" in d) { root.className = ""; root.innerHTML = ""; return; }
     if (!d || !Array.isArray(d.injuries)) { root.className = "empty"; root.innerHTML = "No injury report."; return; }
     const all = d.injuries, season = d.minutes_published_season || null;
     // A backend that sends both seasons names this one at the top level (crf04/statsplus#488).

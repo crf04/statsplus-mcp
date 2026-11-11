@@ -5,14 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Iterable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from difflib import get_close_matches
 from typing import Any, Literal
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.ops.cache import SharedCache
-from statsplus_mcp.provenance import raw_block
+from statsplus_mcp.provenance import EASTERN, raw_block
 from statsplus_mcp.resolve import (
     Candidate,
     PlayerMatch,
@@ -1729,8 +1729,69 @@ def game_context_lines(teams: list[dict[str, Any]] | None) -> list[str]:
     return lines
 
 
+# --- Game line (crf04/statsplus#493) --------------------------------------------
+
+
+def game_line_of(matchup: dict[str, Any]) -> dict[str, Any] | None:
+    """The game's line from ESPN's scoreboard, as posted, favourite first (away first for a pick'em); `None`
+    from a backend that predates it (no `game_context.game_line`)."""
+
+    block = matchup.get("game_context")
+    line = block.get("game_line") if isinstance(block, dict) else None
+    if not isinstance(line, dict):
+        return None
+    if line.get("status") != "available":
+        return {"stored": False, "source": "ESPN"}
+    favorite = line.get("favorite_tricode")
+    teams = sorted(
+        line.get("teams") or [], key=lambda t: (t.get("tricode") != favorite, bool(t.get("is_home")))
+    )
+    return {
+        "stored": True,
+        "favorite": favorite,
+        "spread": _one_decimal(line.get("spread")),
+        "total": _one_decimal(line.get("total")),
+        "implied_totals": [
+            {"team": t.get("tricode"), "implied_total": _one_decimal(t.get("implied_total"))} for t in teams
+        ],
+        "provider": line.get("provider"),
+        "source": "ESPN",
+        "read_at": _eastern_time(line.get("read_at")),
+    }
+
+
+def _one_decimal(value: Any) -> float | None:
+    return None if value is None else round(float(value), 1)
+
+
+def _eastern_time(iso: Any) -> str | None:
+    try:
+        moment = datetime.fromisoformat(iso)
+    except (TypeError, ValueError):
+        return None
+    if moment.tzinfo is None:
+        return None
+    return moment.astimezone(EASTERN).strftime("%Y-%m-%d %H:%M ET")
+
+
+def _num(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:.1f}"
+
+
+def game_line_text(line: dict[str, Any]) -> str:
+    if not line["stored"]:
+        return "Game line: none stored from ESPN for this game."
+    spread = _num(line["spread"])
+    side = f"{line['favorite']} {spread}" if line["favorite"] else f"pick'em (spread {spread})"
+    implied = ", ".join(f"{t['team']} {_num(t['implied_total'])}" for t in line["implied_totals"])
+    by = f"{line['provider']} via ESPN" if line["provider"] else "via ESPN"
+    read = f"read {line['read_at']}" if line["read_at"] else "read time not reported"
+    return f"Game line: {side}, total {_num(line['total'])}; implied {implied}; {by}, {read}."
+
+
 def _add_game_context(output: ToolOutput, matchup: dict[str, Any]) -> None:
-    """Both views carry the game's team context: in the data, and in the text right after the heading."""
+    """Both views carry the game's team context and its line: in the data, and in the text right after the
+    heading."""
 
     teams = game_context_of(matchup)
     if teams is None or output.error or "needs_choice" in output.data or not output.lines:
@@ -1738,7 +1799,11 @@ def _add_game_context(output: ToolOutput, matchup: dict[str, Any]) -> None:
     if "player" not in output.data and "teams" not in output.data:
         return  # a not-found or Out answer has no Matchup to put context on
     output.data["game_context"] = teams
-    output.lines[1:1] = game_context_lines(teams)
+    lines = game_context_lines(teams)
+    if (line := game_line_of(matchup)) is not None:
+        output.data["game_line"] = line
+        lines.append(game_line_text(line))
+    output.lines[1:1] = lines
 
 
 def _slice_text(s: dict[str, Any]) -> str:
