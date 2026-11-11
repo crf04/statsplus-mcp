@@ -152,6 +152,15 @@ async def test_a_backend_without_the_field_answers_as_before(call):
     assert "Filter rank" not in text and "per 48 rank" not in text
 
 
+@pytest.mark.parametrize("malformed", [[], "27", 27])
+async def test_a_malformed_field_answers_as_before(call, malformed):
+    result = await call("query_game_logs", FRANZ, via=logs([malformed] * 3), sheet_filters=True)
+    assert ["vs_ranks" in g for g in result.structured_content["games"]] == [False, False, False]
+    text = text_of(result)
+    assert "2026-11-01 vs NYK (opp rank 11): MIN " in text
+    assert "Filter rank" not in text
+
+
 async def test_without_vs_a_stray_field_is_ignored(call):
     no_vs = {k: v for k, v in FRANZ.items() if k != "vs"}
     result = await call("query_game_logs", no_vs, via=logs([{ARC3: 27}] * 3))
@@ -176,3 +185,21 @@ async def test_the_card_adds_the_filter_rank_beside_the_opp_rank(call):
         'aria-label="Nov 4 @ MIA (10th of 30 Assists Allowed · 22nd of 30 arc 3 assists allowed per 48): '
         in svg
     )
+
+
+@needs_node
+async def test_the_card_leaves_out_a_filter_rank_the_row_did_not_report(call):
+    data = (
+        await call("query_game_logs", FRANZ, via=logs([{}, {ARC3: 22}, {}]), sheet_filters=True)
+    ).structured_content
+    tip = "window.gameTip(input.games[0], 'AST', 8.5, ['PTS', 'REB'], false, input.opp_rank_metric)"
+    assert run_js(card_scripts("game-logs"), tip, data).startswith(
+        '<div class="tip-h">Nov 1 · vs NYK · 11th of 30 Assists Allowed</div>'
+    )
+    svg = run_js(
+        card_scripts("game-logs"),
+        '(window.renderCard(input), document.getElementById("chart").innerHTML)',
+        data,
+    )
+    assert 'aria-label="Nov 1 vs NYK (11th of 30 Assists Allowed): ' in svg
+    assert "null" not in svg
