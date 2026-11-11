@@ -345,7 +345,34 @@ async def test_okc_at_por_shows_every_players_flagged_spots_within_the_budget(ca
     assert [
         (s["player"], sum(len(t["markets"]) for t in s["flagged_teammates"])) for s in game["scenarios"]
     ] == [(player, flagged) for player, _, flagged in OKC_AT_POR]
+    expected = flagged_samples(okc_at_por())
+    shown = [line for line in lines_of(result) if ", flagged on " in line]
+    assert len(expected) == len(shown) == 106
+    assert [line[: len(e)] for line, e in zip(shown, expected, strict=True)] == expected
     assert missing_from_text(result.structured_content, text) == []
+
+
+def flagged_samples(body):
+    """Each flagged spot's line as far as its two shifts, from the fixture's flag-season entry, in the order
+    the answer lists them. A fallback flag's Slate season always has 2 games without him in this fixture."""
+
+    expected = []
+    for entry in body["scenarios"]:
+        for row in entry["branches"][0]["rows"]:
+            if row["kind"] != "scored":
+                continue
+            flag = next(s for s in row["seasons"] if s["season"] == row["flag_season"])
+            if not flag["flagged"]:
+                continue
+            wo, w, off = flag["without"], flag["baseline"], flag["off_floor"]
+            because = "" if row["flag_season"] == NOW else f" because {NOW} has only 2 games without him"
+            expected.append(
+                f"- {row['market']}, flagged on {row['flag_season']}{because}: avg {wo['avg']:g} in {wo['games']} "
+                f"games without him vs {w['avg']:g} in {w['games']} games with him, +35%; per 36 "
+                f"{off['per36']:g} in {off['minutes']} off-floor minutes vs {w['per36']:g} in {w['minutes']} "
+                "on-floor minutes, +24%"
+            )
+    return expected
 
 
 async def test_no_line_spans_two_seasons(call):
@@ -370,7 +397,7 @@ TEAMMATE = (
     "games of his in these seasons came when the two were not teammates and are left out)."
 )
 PTS_LAST = (
-    "- PTS, flagged on 2025-26: avg 9.48 in 6 games without him vs 7.47 in 11 games with him, +35%; per 36 17.22 "
+    "- PTS, flagged on 2025-26 because 2026-27 has only 2 games without him: avg 9.48 in 6 games without him vs 7.47 in 11 games with him, +35%; per 36 17.22 "
     "in 256 off-floor minutes vs 14.19 in 430 on-floor minutes, +24%; beat 6.5 (dabble) in 4 of 6 games without "
     "him; 2026-27 as context: avg 8.61 in 2 games without him vs 6.36 in 8 games with him; per 36 16.83 in 241 "
     "off-floor minutes vs 13.56 in 409 on-floor minutes; beat it in 1 of 2 games without him; insufficient."
@@ -485,6 +512,96 @@ async def test_an_insufficient_baseline_is_counted_insufficient_and_said(call):
     )
 
 
+@pytest.mark.parametrize(
+    ("without", "with_him", "short"),
+    [
+        (8, 2, "only 2 games with him"),
+        (2, 8, "only 2 games without him"),
+        (1, 2, "only 1 game without him and 2 with him"),
+    ],
+)
+async def test_a_fallback_flag_says_which_side_of_this_season_fell_short(call, without, with_him, short):
+    body = wallace()
+    for row in body["scenarios"][0]["branches"][0]["rows"]:
+        if row["kind"] == "scored":
+            now = row["seasons"][0]
+            now["without"]["games"], now["baseline"]["games"] = without, with_him
+
+    lines = lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(body)))
+
+    assert next(line for line in lines if line.startswith("- PTS")).startswith(
+        f"- PTS, flagged on 2025-26 because 2026-27 has {short}: avg 9.48 in 6 games without him"
+    )
+    assert next(line for line in lines if line.startswith("- AST")).startswith(
+        "- AST, not flagged on 2025-26: "
+    )
+
+
+async def test_this_seasons_flags_are_listed_before_last_seasons(call):
+    body = wallace()
+    current = scenario("unused", 999, "OKC", 2, teammates=1, flag_season=NOW)["branches"][0]["rows"]
+    for row in current:
+        row["player"] = "Current-season teammate"
+    body["scenarios"][0]["branches"][0]["rows"] += current
+
+    result = await call("get_injury_scenarios", {"date": DATE}, via=served(body))
+
+    assert [line.split(":")[0] for line in lines_of(result) if ", flagged on " in line] == [
+        "- PTS, flagged on 2026-27",
+        "- REB, flagged on 2026-27",
+        "- PTS, flagged on 2025-26 because 2026-27 has only 2 games without him",
+        "- REB, flagged on 2025-26 because 2026-27 has only 2 games without him",
+    ]
+    assert [
+        t["teammate"] for t in result.structured_content["games"][0]["scenarios"][0]["flagged_teammates"]
+    ] == ["Current-season teammate", "OKC Teammate 00"]
+
+
+def starts(now, last):
+    """Wallace's body with his own starts per season set to `now` and `last` (starts, games), the pooled count
+    their sum, and OKC Teammate 00 as the one replacement starter."""
+
+    body = wallace()
+    entry = body["scenarios"][0]
+    entry["rotation_starts"] = {
+        "starts": now[0] + last[0],
+        "games": now[1] + last[1],
+        "by_season": [
+            {"season": NOW, "starts": now[0], "games": now[1]},
+            {"season": LAST, "starts": last[0], "games": last[1]},
+        ],
+    }
+    entry["replacement_starters"] = scenario("x", 1000, "OKC", 0, teammates=1)["replacement_starters"]
+    return body
+
+
+@pytest.mark.parametrize(
+    ("now", "last", "shown"),
+    [
+        ((8, 8), (10, 72), "2026-27 started 2 of 3 games without him vs 1 of 8 games with him"),
+        ((0, 8), (53, 72), "2025-26 started 5 of 8 games without him vs 14 of 72 games with him"),
+    ],
+)
+async def test_started_in_his_place_is_claimed_only_for_a_season_he_was_a_regular_starter(
+    call, now, last, shown
+):
+    lines = lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(starts(now, last))))
+
+    at = lines.index(
+        "Started in his place, teammates who started more often without him, most starts without him first:"
+    )
+    assert lines[at + 1] == f"- OKC Teammate 00: {shown}"
+
+
+async def test_no_replacement_is_claimed_when_he_was_a_regular_starter_in_no_season(call):
+    text = "\n".join(
+        lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(starts((4, 8), (36, 72)))))
+    )
+
+    assert "in his place" not in text
+    assert "he starts" not in text
+
+
 # --- one teammate ---------------------------------------------------------------------
 
 
@@ -535,6 +652,107 @@ async def test_a_teammate_on_no_listed_players_team_is_said_not_raised(call):
         'Limit: No player named "Alex Carusoo" is on the team of a player listed Questionable, Doubtful or Out on '
         "2026-11-10. `teammate` takes his full name; call again without it to see every teammate.",
     ]
+
+
+async def test_a_teammate_with_only_a_minutes_jump_or_a_replacement_start_keeps_those_scenarios(call):
+    def bare(player, pid):
+        entry = scenario(player, pid, "OKC", 0, teammates=0)
+        entry["minutes_jumps"] = []
+        return entry
+
+    jumped, replaced, neither = (
+        bare("Cason Wallace", 1000),
+        bare("Chet Holmgren", 1001),
+        bare("Lu Dort", 1002),
+    )
+    jumped["minutes_jumps"] = [{"name": "OKC Bench 0", "rotation": rotation(0)}]
+    replaced["replacement_starters"] = [
+        {**scenario("x", 1000, "OKC", 0, teammates=1)["replacement_starters"][0], "name": "OKC Bench 0"}
+    ]
+    body = {"date": DATE, "g_league_skipped": 0, "scenarios": [jumped, replaced, neither]}
+
+    result = await call("get_injury_scenarios", {"date": DATE, "teammate": "OKC Bench 0"}, via=served(body))
+
+    lines = lines_of(result)
+    assert lines[0] == (
+        "2026-11-10 Injury Scenarios for teammate OKC Bench 0: 2 players listed Questionable, Doubtful or Out, "
+        "0 flagged spots."
+    )
+    assert (
+        "- OKC Bench 0: rotation 2026-27: starts 0 in 3 games without him (played 3, 24.9 min a game played) vs "
+        "starts 1 in 8 games with him (played 7, 16.69 min a game played), 1 game without him has no stored "
+        "rotation; rotation 2025-26: starts 2 in 9 games without him (played 6, 14.4 min a game played) vs starts "
+        "48 in 72 games with him (played 70, 13.68 min a game played)." in lines
+    )
+    assert (
+        "- OKC Bench 0: 2026-27 started 2 of 3 games without him vs 1 of 8 games with him; 2025-26 started 5 of 8 "
+        "games without him vs 14 of 72 games with him" in lines
+    )
+    assert not any("Lu Dort" in line for line in lines)
+
+
+def namesakes(body):
+    """A backend that refuses the name two roster players share, with both as candidates, and answers `body`
+    when one is named by id."""
+
+    error = {
+        "error": {
+            "code": "invalid_input",
+            "message": "The teammate name matches more than one player.",
+            "details": {
+                "parameter": "teammate",
+                "parameters": ["teammate"],
+                "candidates": [
+                    {"player_id": 1631114, "name": "Jalen Williams", "team": "OKC"},
+                    {"player_id": 1642450, "name": "Jalen Williams", "team": "DEN"},
+                ],
+            },
+        }
+    }
+
+    def answer(request):
+        if request.url.params["teammate"] == "Jalen Williams":
+            return httpx.Response(400, json=error)
+        return httpx.Response(200, json=deepcopy(body))
+
+    return FixtureTransport(
+        {
+            "/games/slate": lambda r: httpx.Response(200, json=slate_with("OKC", "POR")),
+            "/injury_scenarios": answer,
+        }
+    )
+
+
+async def test_a_name_two_teammates_share_is_a_choice_with_their_teams(call):
+    result = await call(
+        "get_injury_scenarios", {"date": DATE, "teammate": "Jalen Williams"}, via=namesakes({})
+    )
+
+    assert not result.is_error
+    assert lines_of(result) == [
+        '"Jalen Williams" matches 2 active players with the identical display name. They are flagged, not '
+        "resolved: ask the user which one they mean:",
+        "- Jalen Williams (DEN)",
+        "- Jalen Williams (OKC)",
+        "Pass the player as 'Name (TEAM)' where a team tells them apart.",
+    ]
+    assert result.structured_content["needs_choice"] == [
+        {"name": "Jalen Williams", "team": "DEN"},
+        {"name": "Jalen Williams", "team": "OKC"},
+    ]
+
+
+async def test_a_namesake_named_with_his_team_is_asked_for_by_id(call):
+    via = namesakes(wallace())
+
+    result = await call("get_injury_scenarios", {"date": DATE, "teammate": "Jalen Williams (OKC)"}, via=via)
+
+    assert [p["teammate"] for p in via.injury_scenarios_params()] == ["Jalen Williams", "1631114"]
+    assert lines_of(result)[0] == (
+        "2026-11-10 Injury Scenarios for teammate Jalen Williams (OKC): 1 players listed Questionable, Doubtful "
+        "or Out, 2 flagged spots."
+    )
+    assert "1631114" not in text_of(result)
 
 
 async def test_description_states_the_season_rule_and_the_skip_rule(server_for, transport):
