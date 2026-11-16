@@ -140,7 +140,9 @@ simpler; ask for one only when a number would otherwise be wrong.
   as received, and each game's `matchup_provenance`); the as-of footer states them in the
   text, and the footer's `data_as_of` lines are checked. `data_age`, the cards' one-line summary
   of that footer (crf04/statsplus#155), is exempt too, and so is `get_board`'s `no_vig` (crf04/statsplus#490), which the text
-  states only when the caller passes `no_vig`; `tests/test_board.py` pins that text. Never repeat a full Matchup block
+  states only when the caller passes `no_vig`; `tests/test_board.py` pins that text. So is `get_board`'s `moves`
+  (crf04/statsplus#491): positional cells, each beside its row's cell in the text, which `tests/test_board_moves.py`
+  pins. Never repeat a full Matchup block
   per Slate game: fifteen of them overflow the result cap. `matchup_generation` lists each
   Publication read once (`provenance.read_identity`: everything but the read-time
   `age_seconds` and `freshness`, available and unavailable kept apart), as its least fresh
