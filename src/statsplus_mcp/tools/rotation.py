@@ -70,6 +70,9 @@ DESCRIPTION = (
     "team's last `last_n` games in one call, one line under his own, newest first: date, started or bench, "
     "minutes, PTS/REB/AST, FGA, FG3A and FTA, and DNP for a game he missed; use it to read a team's roles and "
     "shot volume instead of query_game_logs once per player. The answer says when the grid is not available. "
+    "With a team's `without` or `with`, `game_logs: true` prints the same grid for the asked games under each "
+    "player's split, a game he sat out as DNP: who played the minutes in exactly the games like tonight. A grid "
+    "over the size cap leaves out the least-used players' games and names them. "
     "Cannot answer: picks, predictions or probabilities; projected lineups, five-man lineup units or plus-minus (for on/off-floor splits use get_on_off)."
 )
 READING = (
@@ -278,13 +281,13 @@ async def run(
     if present:
         if "split" not in body:
             return _with_unavailable(present)
-        output = _with_player_output(body) if "player" in body else _with_team_output(body)
+        output = _with_player_output(body) if "player" in body else _with_team_output(body, game_logs)
         output.reading = WITH_READING
         if game_logs:
             output.meta = {GAME_LOGS_KEY: _game_logs(body["split"], ("asked", "other"))}
             output.meta_requested = True
     elif absent:
-        output = _without_player_output(body) if "player" in body else _without_team_output(body)
+        output = _without_player_output(body) if "player" in body else _without_team_output(body, game_logs)
         output.reading = WITHOUT_READING
         if game_logs:
             output.meta = {GAME_LOGS_KEY: _game_logs(body["without"])}
@@ -563,7 +566,7 @@ def _without_player_output(body: dict[str, Any]) -> ToolOutput:
     return ToolOutput({"season": body["season"], "player": who, "without": shown}, lines)
 
 
-def _without_team_output(body: dict[str, Any]) -> ToolOutput:
+def _without_team_output(body: dict[str, Any], grid: bool = False) -> ToolOutput:
     split = body["without"]
     absent = split["absent"]
     n_without, n_with = split["games_without"], split["games_with"]
@@ -628,7 +631,10 @@ def _without_team_output(body: dict[str, Any]) -> ToolOutput:
         else f"Minutes per game without vs with, each over his own games for {body['team']}, largest "
         f"change first (the order CourtAI gives){note}:"
     )
-    for p in players:
+    grids, left_out = _split_grids(split["players"], "without") if grid else ([], [])
+    if any(g is not None for g in grids):
+        lines.append(_grid_legend(f"his games without {names}"))
+    for n, p in enumerate(players):
         change = (
             "not available (a side has no games)"
             if p["minutes_change"] is None
@@ -643,7 +649,10 @@ def _without_team_output(body: dict[str, Any]) -> ToolOutput:
             f"- {p['name']}: {_side_text('without', p['without'])}; {_side_text('with', p['with'])}; "
             f"change {change}{stats_text}{_insufficient(p.get('insufficient', False), p['without']['games'])}"
         )
-    return ToolOutput({"season": body["season"], "team": body["team"], "without": shown}, lines)
+        if grids and grids[n] is not None:
+            lines.append(_grid_line({"game_logs": grids[n]}))
+    data = {"season": body["season"], "team": body["team"], "without": shown}
+    return _with_split_left_out(ToolOutput(data, lines), left_out)
 
 
 # --- `with` (crf04/statsplus#499) -------------------------------------------------
@@ -767,7 +776,7 @@ def _with_player_output(body: dict[str, Any]) -> ToolOutput:
     return ToolOutput({"season": body["season"], "player": who, "split": shown}, lines)
 
 
-def _with_team_output(body: dict[str, Any]) -> ToolOutput:
+def _with_team_output(body: dict[str, Any], grid: bool = False) -> ToolOutput:
     split = body["split"]
     n_asked = split["games_asked"]
     note = _asked_insufficient(split["insufficient"], n_asked)
@@ -817,7 +826,10 @@ def _with_team_output(body: dict[str, Any]) -> ToolOutput:
             f"Every player on {body['team']}'s box score in an asked game: minutes per game, then stats per game "
             f"played, asked vs other, largest minute change first (the order CourtAI gives){note}:"
         )
-    for p in players:
+    grids, left_out = _split_grids(split["players"], "asked") if grid else ([], [])
+    if any(g is not None for g in grids):
+        lines.append(_grid_legend(f"his asked games ({_asked_label(split)})"))
+    for n, p in enumerate(players):
         change = (
             "not available (a side has no games)"
             if p["minutes_change"] is None
@@ -829,7 +841,10 @@ def _with_team_output(body: dict[str, Any]) -> ToolOutput:
             f"{_stats_text('other', p['other'])}"
             f"{_asked_insufficient(p.get('insufficient', False), p['asked']['games'])}"
         )
-    return ToolOutput({"season": body["season"], "team": body["team"], "split": shown}, lines)
+        if grids and grids[n] is not None:
+            lines.append(_grid_line({"game_logs": grids[n]}))
+    data = {"season": body["season"], "team": body["team"], "split": shown}
+    return _with_split_left_out(ToolOutput(data, lines), left_out)
 
 
 def _with_rejected(error: APIError, present: list[str]) -> ToolOutput | None:
@@ -1005,11 +1020,10 @@ def _grid_cell(game: dict[str, Any]) -> str:
     )
 
 
-def _grid_legend(body: dict[str, Any]) -> str:
+def _grid_legend(games: str) -> str:
     return (
-        f"Under each player, his games in {body['team']}'s last {body['last_n']} games, newest first (the order "
-        "CourtAI gives): date, S = started or B = bench, minutes, PTS/REB/AST, FGA, FG3A, FTA; DNP = he did not "
-        "play (no box score)."
+        f"Under each player, {games}, newest first (the order CourtAI gives): date, S = started or B = bench, "
+        "minutes, PTS/REB/AST, FGA, FG3A, FTA; DNP = he did not play (no box score)."
     )
 
 
@@ -1017,21 +1031,58 @@ def _grid_line(player: dict[str, Any]) -> str:
     return "  Games: " + ("; ".join(_grid_cell(g) for g in player["game_logs"]) or "none listed")
 
 
-def _with_grids(players: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
-    """Each player with his grid games, in CourtAI's order, until the grid budget is spent; the players after
-    that keep their minutes but not their games, and are named."""
+def _fit_grids(grids: list[list[dict[str, Any]]], structured: bool) -> list[list[dict[str, Any]] | None]:
+    """The grids that fit the budget, taken most-used player first (his minutes over the listed games, only
+    to order them): once one does not fit, he and every less-used player are left out (`None`), so the
+    players left out are the least used. `structured` counts each grid's structured copy too."""
 
-    shown, left_out, used = [], [], 0
-    for p in players:
-        games = _grid_games(p["game_logs"])
-        size = len(_grid_line({"game_logs": games})) + len(json.dumps(games))
-        if left_out or used + size > GRID_BUDGET:
-            left_out.append(p["name"])
-            shown.append({k: v for k, v in p.items() if k != "game_logs"})
-            continue
+    def used_minutes(n: int) -> float:
+        return -sum(g["minutes"] or 0 for g in grids[n])
+
+    kept: list[list[dict[str, Any]] | None] = [None] * len(grids)
+    used = 0
+    for n in sorted(range(len(grids)), key=used_minutes):
+        size = len(_grid_line({"game_logs": grids[n]})) + (len(json.dumps(grids[n])) if structured else 0)
+        if used + size > GRID_BUDGET:
+            break
         used += size
-        shown.append({**p, "game_logs": games})
-    return shown, left_out
+        kept[n] = grids[n]
+    return kept
+
+
+def _with_grids(players: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Each player with his grid games, in CourtAI's order, while the grid budget lasts; the players left out
+    keep their minutes but not their games, and are named."""
+
+    kept = _fit_grids([_grid_games(p["game_logs"]) for p in players], structured=True)
+    shown = [
+        {k: v for k, v in p.items() if k != "game_logs"} if games is None else {**p, "game_logs": games}
+        for p, games in zip(players, kept, strict=True)
+    ]
+    return shown, [p["name"] for p, games in zip(players, kept, strict=True) if games is None]
+
+
+def _split_grids(
+    players: list[dict[str, Any]], side: str
+) -> tuple[list[list[dict[str, Any]] | None], list[str]]:
+    """A team split's grid (crf04/statsplus#520): each player's games on the asked `side`, printed in the text
+    only (both sides already ride `_meta`), while the grid budget lasts. No grid when no player has a game."""
+
+    logs = [p[side].get("game_logs") for p in players]
+    if not any(isinstance(games, list) and games for games in logs):
+        return [], []
+    kept = _fit_grids([_grid_games(games or []) for games in logs], structured=False)
+    return kept, [p["name"] for p, games in zip(players, kept, strict=True) if games is None]
+
+
+def _with_split_left_out(output: ToolOutput, left_out: list[str]) -> ToolOutput:
+    if left_out:
+        output.data["grid_left_out"] = left_out
+        output.lines.append(
+            f"Games left out to fit the size cap ({len(left_out)} players): {', '.join(left_out)}. Read one "
+            "player's games with query_game_logs."
+        )
+    return output
 
 
 def _grid_tail(grid: bool, has_grid: bool, left_out: list[str]) -> list[str]:
@@ -1088,7 +1139,7 @@ def _team_output(body: dict[str, Any], grid: bool = False) -> ToolOutput:
             "CourtAI gives):"
         )
         if has_grid:
-            lines.append(_grid_legend(body))
+            lines.append(_grid_legend(f"his games in {body['team']}'s last {body['last_n']} games"))
         for p in players:
             recent, whole = p["recent"], p["season_summary"]
             lines.append(
@@ -1111,7 +1162,7 @@ def _team_output(body: dict[str, Any], grid: bool = False) -> ToolOutput:
         "with no minutes change last (the order CourtAI gives):"
     )
     if has_grid:
-        lines.append(_grid_legend(body))
+        lines.append(_grid_legend(f"his games in {body['team']}'s last {body['last_n']} games"))
     for p in players:
         change = (
             "no minutes change (no game played on a side)"

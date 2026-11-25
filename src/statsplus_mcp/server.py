@@ -1236,9 +1236,10 @@ def build_server(
             bool,
             Field(
                 description="With `team` alone: every listed player's games in the last `last_n` team games, one line "
-                "per player in the text (date, started, minutes, PTS/REB/AST, FGA, FG3A, FTA, DNP). With `without` or "
-                "`with`, for a script or card: also send each side's games (date, started, minutes, box score) as the "
-                "result's `_meta`, and that answer's text is unchanged."
+                "per player in the text (date, started, minutes, PTS/REB/AST, FGA, FG3A, FTA, DNP). With `team` and "
+                "`without` or `with`: the same lines for the asked games under each player's split. With `without` "
+                "or `with`, for a script or card: also send each side's games (date, started, minutes, box score) as "
+                "the result's `_meta`; a player's answer text is unchanged."
             ),
         ] = False,
         brief: Brief = False,

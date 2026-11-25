@@ -250,7 +250,128 @@ async def test_another_refusal_is_not_retried(call):
     assert len(requests) == 1
 
 
-async def test_a_split_keeps_its_games_in_meta_and_out_of_the_text(call):
+def without_split() -> dict:
+    """DET without Cade Cunningham in the backend's split shape (crf04/statsplus-backend#812): each side lists
+    every player's rows for that side's games, newest first, a game he missed at 0 minutes with no box score."""
+
+    def side(games, played_, starts, minutes, closed, logs):
+        return {
+            "games": games, "played": played_, "starts": starts, "minutes": minutes, "closed": closed,
+            "game_logs": logs,
+        }  # fmt: skip
+
+    without_dates = ["2026-04-10", "2026-03-02", "2026-01-15"]
+    return {
+        "season": "2025-26",
+        "team": "DET",
+        "without": {
+            "absent": ["Cade Cunningham"],
+            "games_without": 3,
+            "games_with": 70,
+            "insufficient": False,
+            "starters": [{"name": "Ausar Thompson", "starts_without": 3, "starts_with": 54}],
+            "players": [
+                {
+                    "name": "Ausar Thompson",
+                    "without": side(3, 3, 3, 34.2, 2, [
+                        played(d, True, 34.2, pts=21.0, reb=6.0, ast=5.0, fga=17.0, fg3a=3.0, fta=6.0)
+                        for d in without_dates
+                    ]),
+                    "with": side(70, 64, 54, 27.1, 40, [
+                        played("2026-04-12", True, 30.0, pts=12.0, reb=5.0, ast=2.0, fga=10.0, fg3a=2.0, fta=2.0)
+                    ]),
+                    "minutes_change": 7.1,
+                },
+                {
+                    "name": "Ron Holland II",
+                    "without": side(3, 2, 0, 15.0, 0, [
+                        played(without_dates[0], False, 22.5, pts=9.0, reb=4.0, ast=1.0, fga=8.0, fg3a=2.0, fta=1.0),
+                        missed(without_dates[1]),
+                        played(without_dates[2], False, 22.5, pts=7.0, reb=3.0, ast=0.0, fga=6.0, fg3a=1.0, fta=0.0),
+                    ]),
+                    "with": side(70, 60, 2, 16.2, 3, [missed("2026-04-12")]),
+                    "minutes_change": -1.2,
+                },
+            ],
+        },
+    }  # fmt: skip
+
+
+SPLIT_GRID = {**GRID, "without": "Cade Cunningham"}
+
+
+async def test_a_without_split_prints_the_games_without_under_each_players_averages(call):
+    via = serving(without_split())
+    result = await call("get_rotation", SPLIT_GRID, via=via)
+
+    assert not result.is_error, text_of(result)
+    assert ("game_logs", "true") in rotation_queries(via)[0]
+    lines = strip_opening(text_of(result)).splitlines()
+    start = lines.index(
+        "Under each player, his games without Cade Cunningham, newest first (the order CourtAI gives): date, S = "
+        "started or B = bench, minutes, PTS/REB/AST, FGA, FG3A, FTA; DNP = he did not play (no box score)."
+    )
+    assert lines[start - 1].startswith("Minutes per game without vs with, each over his own games for DET")
+    assert lines[start + 1 :] == [
+        "- Ausar Thompson: without 34.2 min over 3 games (played 3, starts 3, closed 2); with 27.1 min over 70 "
+        "games (played 64, starts 54, closed 40); change +7.1 min",
+        "  Games: 2026-04-10 S 34.2m 21/6/5 FGA 17 FG3A 3 FTA 6; 2026-03-02 S 34.2m 21/6/5 FGA 17 FG3A 3 FTA 6; "
+        "2026-01-15 S 34.2m 21/6/5 FGA 17 FG3A 3 FTA 6",
+        "- Ron Holland II: without 15.0 min over 3 games (played 2, starts 0, closed 0); with 16.2 min over 70 "
+        "games (played 60, starts 2, closed 3); change -1.2 min",
+        "  Games: 2026-04-10 B 22.5m 9/4/1 FGA 8 FG3A 2 FTA 1; 2026-03-02 DNP; "
+        "2026-01-15 B 22.5m 7/3/0 FGA 6 FG3A 1 FTA 0",
+    ]
+    games = result.meta["courtai/game_logs"]["players"]
+    assert [g["game_date"] for g in games["Ausar Thompson"]["with"]] == ["2026-04-12"]
+    assert [g["game_date"] for g in games["Ron Holland II"]["without"]] == [
+        "2026-04-10", "2026-03-02", "2026-01-15",
+    ]  # fmt: skip
+
+
+async def test_a_with_split_prints_the_asked_games_and_not_the_other_side(call):
+    body = without_split()
+    split = body.pop("without")
+    body["split"] = {
+        "with": ["Jalen Duren"],
+        "without": ["Cade Cunningham"],
+        "games_asked": 3,
+        "games_other": 70,
+        "games_mixed": 2,
+        "insufficient": False,
+        "starters": [{"name": "Ausar Thompson", "starts_asked": 3, "starts_other": 54}],
+        "players": [
+            {
+                "name": p["name"],
+                "asked": {**p["without"], "stats": None},
+                "other": {**p["with"], "stats": None},
+                "minutes_change": p["minutes_change"],
+            }
+            for p in split["players"]
+        ],
+    }
+    result = await call("get_rotation", {**SPLIT_GRID, "with": "Jalen Duren"}, via=serving(body))
+
+    assert not result.is_error, text_of(result)
+    lines = strip_opening(text_of(result)).splitlines()
+    start = lines.index(
+        "Under each player, his asked games (with Jalen Duren and without Cade Cunningham), newest first (the "
+        "order CourtAI gives): date, S = started or B = bench, minutes, PTS/REB/AST, FGA, FG3A, FTA; DNP = he did "
+        "not play (no box score)."
+    )
+    grid = [line for line in lines[start + 1 :] if line.startswith("  Games: ")]
+    assert grid == [
+        "  Games: 2026-04-10 S 34.2m 21/6/5 FGA 17 FG3A 3 FTA 6; 2026-03-02 S 34.2m 21/6/5 FGA 17 FG3A 3 FTA 6; "
+        "2026-01-15 S 34.2m 21/6/5 FGA 17 FG3A 3 FTA 6",
+        "  Games: 2026-04-10 B 22.5m 9/4/1 FGA 8 FG3A 2 FTA 1; 2026-03-02 DNP; "
+        "2026-01-15 B 22.5m 7/3/0 FGA 6 FG3A 1 FTA 0",
+    ]
+    assert lines[start + 1].startswith("- Ausar Thompson: asked 34.2 min over 3 games")
+    assert "2026-04-12" not in text_of(result)
+    assert result.meta["courtai/game_logs"]["players"]["Ron Holland II"]["other"] == [missed("2026-04-12")]
+
+
+async def test_a_split_with_no_asked_games_prints_no_grid(call):
     body = {
         "season": "2025-26",
         "team": "DET",
@@ -264,10 +385,10 @@ async def test_a_split_keeps_its_games_in_meta_and_out_of_the_text(call):
         },
     }
     via = serving(body)
-    result = await call("get_rotation", {**GRID, "without": "Cade Cunningham"}, via=via)
+    result = await call("get_rotation", SPLIT_GRID, via=via)
 
     assert result.meta["courtai/game_logs"] == {"players": {}}
-    assert LEGEND not in text_of(result) and NOT_AVAILABLE not in text_of(result)
+    assert "Under each player" not in text_of(result) and NOT_AVAILABLE not in text_of(result)
 
 
 def roster(players: int, games: int) -> dict:
@@ -330,5 +451,59 @@ async def test_a_grid_over_the_size_cap_names_the_players_whose_games_are_left_o
         f"Games left out to fit the size cap ({30 - len(printed)} players): "
         + ", ".join(data["grid_left_out"])
         + ". Ask again with a smaller `last_n`, or read one player's games with query_game_logs."
+    ) in lines
+    assert missing_from_text(data, text_of(result)) == []
+
+
+def season_roster() -> dict:
+    """DET's whole season, 82 games, for 18 players in the backend's largest-minute-change order, which here
+    lists the least used first: Player 00 plays 36 minutes a game, each next player 2 fewer, down to Player 17
+    at 2, every game with a two-digit box score."""
+
+    body = team_window_team()
+    template = body["players"][0]
+    body["last_n"] = 82
+    body["players"] = [
+        {
+            **template,
+            "name": f"Player {n:02d}",
+            "game_logs": [
+                played(
+                    f"2026-{1 + g // 28:02d}-{1 + g % 28:02d}", n < 5, 36.0 - 2 * n,
+                    pts=18.0, reb=7.0, ast=3.0, fga=14.0, fg3a=4.0, fta=5.0,
+                )
+                for g in range(82)
+            ],
+        }
+        for n in reversed(range(18))
+    ]  # fmt: skip
+    return body
+
+
+async def test_a_whole_season_grid_leaves_out_the_least_used_players_and_names_them(call):
+    result = await call("get_rotation", {**GRID, "last_n": 82}, via=serving(season_roster()))
+
+    assert not result.is_error, text_of(result)
+    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    assert size < MAX_RESULT_CHARS, size
+    data = result.structured_content
+    left_out = [
+        "Player 17", "Player 16", "Player 15", "Player 14", "Player 13", "Player 12", "Player 11", "Player 10",
+        "Player 09", "Player 08", "Player 07",
+    ]  # fmt: skip
+    assert data["grid_left_out"] == left_out
+    assert [p["name"] for p in data["players"] if "game_logs" in p] == [
+        "Player 06", "Player 05", "Player 04", "Player 03", "Player 02", "Player 01", "Player 00",
+    ]  # fmt: skip
+    lines = text_of(result).splitlines()
+    grid = [line for line in lines if line.startswith("  Games: ")]
+    assert len(grid) == 7
+    assert grid[-1].startswith("  Games: 2026-01-01 S 36m 18/7/3 FGA 14 FG3A 4 FTA 5; 2026-01-02 S 36m ")
+    assert grid[-1].endswith("; 2026-03-26 S 36m 18/7/3 FGA 14 FG3A 4 FTA 5")
+    assert grid[-1].count("; ") == 81
+    assert (
+        "Games left out to fit the size cap (11 players): Player 17, Player 16, Player 15, Player 14, Player 13, "
+        "Player 12, Player 11, Player 10, Player 09, Player 08, Player 07. Ask again with a smaller `last_n`, or "
+        "read one player's games with query_game_logs."
     ) in lines
     assert missing_from_text(data, text_of(result)) == []
