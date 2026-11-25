@@ -74,8 +74,11 @@ async def test_skills_get_returns_the_listed_entry_and_refuses_an_unknown_skill(
     async with host() as client:
         entry = (await request(client, "skills/list", {}))["skills"][0]
         got = await request(client, "skills/get", {"uri": INJURY_BRIEF})
-        with pytest.raises(MCPError) as unknown:
-            await request(client, "skills/get", {"uri": "skill://nope/SKILL.md"})
+        codes = []
+        for uri in ("skill://nope/SKILL.md", "skill://courtai-injury-brief/ANALYSIS.md"):
+            with pytest.raises(MCPError) as refused:
+                await request(client, "skills/get", {"uri": uri})
+            codes.append(refused.value.code)
 
     assert (got["resultType"], got["skill"], got["ttlMs"], got["cacheScope"]) == (
         "complete",
@@ -83,23 +86,36 @@ async def test_skills_get_returns_the_listed_entry_and_refuses_an_unknown_skill(
         300000,
         "public",
     )
-    assert unknown.value.code == -32602
+    assert codes == [-32602, -32602]  # an unknown skill, and a supporting file that is not a SKILL.md
 
 
 async def test_a_client_without_the_extension_sees_the_skill_files_as_plain_resources() -> None:
     async with Client(build_server()) as client:
         resources = {str(r.uri): r for r in (await client.list_resources()).resources}
 
+    skill_md = (SKILLS_DIR / "courtai-injury-brief" / "SKILL.md").read_text()
+    description = re.search(r"^description: (.*)$", skill_md, re.MULTILINE).group(1)
     skill_resources = {
-        uri: (r.name, r.mime_type) for uri, r in resources.items() if uri.startswith("skill://")
+        uri: (r.name, r.mime_type, r.description)
+        for uri, r in resources.items()
+        if uri.startswith("skill://")
     }
     assert skill_resources == {
-        INJURY_BRIEF: ("courtai-injury-brief", "text/markdown"),
-        "skill://courtai-injury-brief/ANALYSIS.md": ("courtai-injury-brief/ANALYSIS.md", "text/markdown"),
-        "skill://courtai-injury-brief/EXAMPLES.md": ("courtai-injury-brief/EXAMPLES.md", "text/markdown"),
+        INJURY_BRIEF: ("courtai-injury-brief", "text/markdown", description),
+        "skill://courtai-injury-brief/ANALYSIS.md": (
+            "courtai-injury-brief/ANALYSIS.md",
+            "text/markdown",
+            None,
+        ),
+        "skill://courtai-injury-brief/EXAMPLES.md": (
+            "courtai-injury-brief/EXAMPLES.md",
+            "text/markdown",
+            None,
+        ),
         "skill://courtai-injury-brief/SEASON-START.md": (
             "courtai-injury-brief/SEASON-START.md",
             "text/markdown",
+            None,
         ),
     }
 
