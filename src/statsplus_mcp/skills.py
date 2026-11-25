@@ -49,7 +49,10 @@ def _skill(folder: Path) -> tuple[dict[str, Any], list[ResourceBinding]]:
     if meta.get("name") != folder.name:
         raise ValueError(f"{folder.name}/SKILL.md names {meta.get('name')!r}, not its folder")
     skill_uri = f"skill://{folder.name}/SKILL.md"
-    files = sorted((p for p in folder.rglob("*") if p.is_file()), key=lambda p: (p != folder / "SKILL.md", p))
+    files = sorted(
+        (p for p in folder.rglob("*") if p.is_file() and not p.name.startswith(".")),
+        key=lambda p: (p != folder / "SKILL.md", p),
+    )
     manifest, resources = [], []
     for path in files:
         raw = path.read_bytes()

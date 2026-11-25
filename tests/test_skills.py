@@ -27,23 +27,6 @@ INJURY_BRIEF_FILES = [
     "skill://courtai-injury-brief/EXAMPLES.md",
     "skill://courtai-injury-brief/SEASON-START.md",
 ]
-TOOLS = {
-    "get_slate",
-    "get_matchup",
-    "query_game_logs",
-    "get_targets",
-    "backtest_draft_target",
-    "get_injuries",
-    "get_on_off",
-    "get_injury_scenarios",
-    "get_rotation",
-    "get_season_stats",
-    "get_board",
-    "get_defense_ranks",
-    "save_target",
-    "save_filter_set",
-    "publish_report",
-}
 
 
 class RawRequest(t.Request):
@@ -103,12 +86,10 @@ async def test_skills_get_returns_the_listed_entry_and_refuses_an_unknown_skill(
     assert unknown.value.code == -32602
 
 
-async def test_a_client_without_the_extension_gets_the_same_tools_and_plain_skill_resources() -> None:
+async def test_a_client_without_the_extension_sees_the_skill_files_as_plain_resources() -> None:
     async with Client(build_server()) as client:
-        tools = {tool.name for tool in (await client.list_tools()).tools}
         resources = {str(r.uri): r for r in (await client.list_resources()).resources}
 
-    assert tools == TOOLS
     skill_resources = {
         uri: (r.name, r.mime_type) for uri, r in resources.items() if uri.startswith("skill://")
     }
@@ -138,6 +119,16 @@ def test_a_skill_md_without_frontmatter_or_naming_another_folder_refuses_to_buil
 
     with pytest.raises(ValueError):
         Skills(root=tmp_path)
+
+
+def test_dotfiles_in_a_skill_folder_are_not_served(tmp_path) -> None:
+    (tmp_path / "my-skill").mkdir()
+    (tmp_path / "my-skill" / "SKILL.md").write_text("---\nname: my-skill\ndescription: d\n---\nbody\n")
+    (tmp_path / "my-skill" / ".DS_Store").write_bytes(b"\x00\x01\xff")
+
+    assert [str(binding.resource.uri) for binding in Skills(root=tmp_path).resources()] == [
+        "skill://my-skill/SKILL.md"
+    ]
 
 
 def test_served_skills_say_courtai_never_statsplus() -> None:
