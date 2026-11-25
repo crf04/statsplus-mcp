@@ -126,6 +126,15 @@ say so whenever one is used.
 Scores are labelled on the value, for example `+9% vs league (favourable)`.
 No tool answers picks or probabilities.
 
+## Skills
+
+The server also serves the Agent Skills under `src/statsplus_mcp/skills/` over the Skills extension
+(`io.modelcontextprotocol/skills`, crf04/statsplus#523), today only `courtai-injury-brief`. A client that
+supports the extension offers the skill and reads each file from the server at `skill://<name>/<file>`; any
+other client sees the files as plain `text/markdown` resources. That folder is the skill's only copy. After
+editing it, run `python3 scripts/package-skill.py --out <frontend>/public/skills` and ship the zip in a
+statsplus-frontend pull request, for the download page at courtai.app/skills/injury-brief.
+
 ## Local setup
 
 Requires Python 3.11 or later.
