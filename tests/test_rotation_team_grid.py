@@ -114,20 +114,15 @@ async def test_each_player_has_one_line_of_his_games_under_his_own(call):
     assert len(by_player) == 8
 
 
-async def test_the_grid_is_structured_with_the_fields_it_prints(call):
+async def test_the_grid_is_in_the_text_only_and_not_copied_into_the_structured_players(call):
     result = await call("get_rotation", GRID, via=serving(grid_body()))
 
     data = result.structured_content
-    holland = next(p for p in data["players"] if p["name"] == "Ron Holland II")
-    assert holland["game_logs"][1:3] == [
-        {"game_date": "2026-04-10", "started": False, "minutes": 0.0, "box": None},
-        {
-            "game_date": "2026-04-08",
-            "started": False,
-            "minutes": 16.0,
-            "box": {"PTS": 6.0, "REB": 4.0, "AST": 1.0, "FGA": 5.0, "FG3A": 0.0, "FTA": 0.0},
-        },
+    assert [sorted(p) for p in data["players"]] == [
+        ["minutes_change", "name", "recent", "season_summary"] for _ in range(8)
     ]
+    assert "grid_left_out" not in data
+    assert "game_logs" not in json.dumps(data)
     assert missing_from_text(data, text_of(result)) == []
 
 
@@ -428,32 +423,18 @@ async def test_an_eighteen_player_twenty_game_grid_is_printed_whole_under_the_re
     assert all(
         [cell.split()[0] for cell in line.removeprefix("  Games: ").split("; ")] == dates for line in grid
     )
-    assert all(
-        [g["game_date"] for g in p["game_logs"]] == dates for p in result.structured_content["players"]
-    )
+    assert "game_logs" not in json.dumps(result.structured_content)
     assert "grid_left_out" not in result.structured_content
 
 
-async def test_a_grid_over_the_size_cap_names_the_players_whose_games_are_left_out(call):
+async def test_a_thirty_player_twenty_game_grid_of_three_digit_stats_is_printed_whole(call):
     result = await call("get_rotation", {**GRID, "last_n": 20}, via=serving(roster(30, 20)))
 
     assert not result.is_error, text_of(result)
     size = len(text_of(result)) + len(json.dumps(result.structured_content))
     assert size < MAX_RESULT_CHARS, size
-    data = result.structured_content
-    printed = [p["name"] for p in data["players"] if "game_logs" in p]
-    assert data["grid_left_out"] == [
-        f"Player Number{n:02d} Longname-Hyphenated" for n in range(len(printed), 30)
-    ]
-    assert 18 <= len(printed) < 30
-    lines = text_of(result).splitlines()
-    assert len([line for line in lines if line.startswith("  Games: ")]) == len(printed)
-    assert (
-        f"Games left out to fit the size cap ({30 - len(printed)} players): "
-        + ", ".join(data["grid_left_out"])
-        + ". Ask again with a smaller `last_n`, or read one player's games with query_game_logs."
-    ) in lines
-    assert missing_from_text(data, text_of(result)) == []
+    assert len([line for line in text_of(result).splitlines() if line.startswith("  Games: ")]) == 30
+    assert "grid_left_out" not in result.structured_content
 
 
 SEASON_DATES = [(date(2026, 4, 12) - timedelta(days=2 * g)).isoformat() for g in range(82)]  # newest first
@@ -516,33 +497,72 @@ async def test_a_whole_season_lists_every_game_newest_first_with_its_starters(ca
     assert [g["game_date"] for g in result.structured_content["games"]] == SEASON_DATES
 
 
-async def test_a_whole_season_grid_leaves_out_the_least_used_players_and_names_them(call):
+async def test_a_whole_season_grid_prints_every_players_games(call):
     result = await call("get_rotation", {**GRID, "last_n": 82}, via=serving(season_roster()))
 
     assert not result.is_error, text_of(result)
     size = len(text_of(result)) + len(json.dumps(result.structured_content))
     assert size < MAX_RESULT_CHARS, size
     data = result.structured_content
-    left_out = [
-        "Player 17", "Player 16", "Player 15", "Player 14", "Player 13", "Player 12", "Player 11", "Player 10",
-        "Player 09", "Player 08", "Player 07",
-    ]  # fmt: skip
-    assert data["grid_left_out"] == left_out
-    assert [p["name"] for p in data["players"] if "game_logs" in p] == [
-        "Player 06", "Player 05", "Player 04", "Player 03", "Player 02", "Player 01", "Player 00",
-    ]  # fmt: skip
+    assert "grid_left_out" not in data
+    assert "game_logs" not in json.dumps(data)
     lines = text_of(result).splitlines()
-    grid = [line for line in lines if line.startswith("  Games: ")]
-    assert len(grid) == 7
-    assert grid[-1].startswith("  Games: 2026-04-12 S 36m 18/7/3 FGA 14 FG3A 4 FTA 5; 2026-04-10 S 36m ")
-    assert grid[-1].endswith("; 2025-11-01 S 36m 18/7/3 FGA 14 FG3A 4 FTA 5")
-    assert [cell[:10] for cell in grid[-1].removeprefix("  Games: ").split("; ")] == SEASON_DATES
-    assert (
-        "Games left out to fit the size cap (11 players): Player 17, Player 16, Player 15, Player 14, Player 13, "
-        "Player 12, Player 11, Player 10, Player 09, Player 08, Player 07. Ask again with a smaller `last_n`, or "
-        "read one player's games with query_game_logs."
-    ) in lines
+    assert not [line for line in lines if line.startswith("Games left out")]
+    under = {
+        lines[n - 1].split(":")[0]: lines[n] for n, line in enumerate(lines) if line.startswith("  Games: ")
+    }
+    assert list(under) == [f"- Player {n:02d}" for n in reversed(range(18))]
+    assert under["- Player 00"].startswith(
+        "  Games: 2026-04-12 S 36m 18/7/3 FGA 14 FG3A 4 FTA 5; 2026-04-10 S 36m "
+    )
+    assert under["- Player 17"].endswith("; 2025-11-01 B 2m 18/7/3 FGA 14 FG3A 4 FTA 5")
+    assert all(
+        [cell[:10] for cell in grid.removeprefix("  Games: ").split("; ")] == SEASON_DATES
+        for grid in under.values()
+    )
     assert missing_from_text(data, text_of(result)) == []
+
+
+def oversized_season_roster() -> dict:
+    """DET's whole season for 40 players listed least used first: Player 00 plays 40 minutes a game, each next
+    player 1 fewer, down to Player 39 at 1. Their text grid alone is wider than the room left under the cap."""
+
+    body = season_roster()
+    template = body["players"][0]
+    body["players"] = [
+        {
+            **template,
+            "name": f"Player {n:02d}",
+            "game_logs": [
+                played(day, False, 40.0 - n, pts=18.0, reb=7.0, ast=3.0, fga=14.0, fg3a=4.0, fta=5.0)
+                for day in SEASON_DATES
+            ],
+        }
+        for n in reversed(range(40))
+    ]
+    return body
+
+
+#: How many of oversized_season_roster's 40 players' grids fit: the most used, Player 00 up.
+LEFT_IN = 28
+
+
+async def test_a_grid_whose_text_alone_passes_the_cap_leaves_out_the_least_used_and_names_them(call):
+    result = await call("get_rotation", {**GRID, "last_n": 82}, via=serving(oversized_season_roster()))
+
+    assert not result.is_error, text_of(result)
+    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    assert size < MAX_RESULT_CHARS, size
+    lines = text_of(result).splitlines()
+    printed = [lines[n - 1].split(":")[0] for n, line in enumerate(lines) if line.startswith("  Games: ")]
+    assert printed == [f"- Player {n:02d}" for n in reversed(range(LEFT_IN))]
+    left_out = [f"Player {n:02d}" for n in reversed(range(LEFT_IN, 40))]
+    assert result.structured_content["grid_left_out"] == left_out
+    assert (
+        f"Games left out to fit the size cap ({40 - LEFT_IN} players): "
+        + ", ".join(left_out)
+        + ". Ask again with a smaller `last_n`, or read one player's games with query_game_logs."
+    ) in lines
 
 
 def big_without_split() -> dict:
