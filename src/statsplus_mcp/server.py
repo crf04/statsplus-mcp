@@ -1189,9 +1189,10 @@ def build_server(
             int,
             Field(
                 ge=1,
-                le=20,
-                description="His current team's last N games: 'N team games' in the answer include games he "
-                "missed; 'N games' only those whose box score lists him.",
+                le=82,
+                description="His current team's last N games (default 5, 1-82; `last_n: 82` with `team` for a "
+                "whole season): 'N team games' in the answer include games he missed; 'N games' only those whose "
+                "box score lists him.",
             ),
         ] = 5,
         season: Annotated[

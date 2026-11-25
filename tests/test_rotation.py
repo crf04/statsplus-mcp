@@ -225,11 +225,18 @@ async def test_a_call_with_neither_player_nor_team_is_a_tool_error(call, transpo
     assert transport.rotation_params() == []
 
 
-@pytest.mark.parametrize("last_n", [0, 21])
-async def test_last_n_outside_1_to_20_is_refused_before_the_backend(call, transport, last_n):
+@pytest.mark.parametrize("last_n", [0, 83])
+async def test_last_n_outside_1_to_82_is_refused_before_the_backend(call, transport, last_n):
     result = await call("get_rotation", {"team": "DET", "last_n": last_n})
     assert result.is_error
     assert transport.rotation_params() == []
+
+
+async def test_a_whole_season_last_n_of_82_is_sent(call, transport):
+    result = await call("get_rotation", {"team": "DET", "last_n": 82, "game_logs": True})
+
+    assert not result.is_error, text_of(result)
+    assert transport.rotation_params() == [{"team": "DET", "last_n": "82", "game_logs": "true"}]
 
 
 async def test_another_backend_error_surfaces_as_the_tool_error(call):

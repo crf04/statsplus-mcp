@@ -164,14 +164,15 @@ async def test_the_descriptions_and_vocabulary_tell_team_games_from_listed_games
         vocabulary = (await client.read_resource("statsplus://vocabulary")).contents[0].text
 
     assert (
-        "`last_n` (default 5, 1-20) counts his current team's last games, games before a trade excluded: an "
+        "`last_n` (default 5, 1-82) counts his current team's last games, games before a trade excluded (pass "
+        "`last_n: 82` with `team` to read every stretch of its season): an "
         "answer that counts 'N team games' includes games he missed and averages over the games he played; one "
         "that counts 'N games' includes only games whose box score lists him, a missed one at 0 minutes."
         in rotation.description
     )
     assert rotation.input_schema["properties"]["last_n"]["description"] == (
-        "His current team's last N games: 'N team games' in the answer include games he missed; 'N games' only "
-        "those whose box score lists him."
+        "His current team's last N games (default 5, 1-82; `last_n: 82` with `team` for a whole season): 'N team "
+        "games' in the answer include games he missed; 'N games' only those whose box score lists him."
     )
     assert (
         "**Recent** is his current team's last N games (games before a trade do not count); **season** is his "
