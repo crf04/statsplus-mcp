@@ -229,7 +229,14 @@ async def test_a_call_with_neither_player_nor_team_is_a_tool_error(call, transpo
 async def test_last_n_outside_1_to_82_is_refused_before_the_backend(call, transport, last_n):
     result = await call("get_rotation", {"team": "DET", "last_n": last_n})
     assert result.is_error
+    assert f"last_n must be 1-82 (a team's whole season is 82), got {last_n}." in text_of(result)
     assert transport.rotation_params() == []
+
+
+async def test_the_last_n_schema_states_the_1_to_82_range(server_for, transport):
+    tools = {tool.name: tool for tool in await server_for(transport).list_tools()}
+    schema = tools["get_rotation"].input_schema["properties"]["last_n"]
+    assert (schema["minimum"], schema["maximum"], schema["default"]) == (1, 82, 5)
 
 
 async def test_a_whole_season_last_n_of_82_is_sent(call, transport):

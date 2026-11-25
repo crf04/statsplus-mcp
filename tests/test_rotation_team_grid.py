@@ -6,6 +6,7 @@ shape (statsplus-backend app/services/rotation_service.py): a missed game has `b
 from __future__ import annotations
 
 import json
+from datetime import date, timedelta
 
 import httpx
 import pytest
@@ -455,29 +456,64 @@ async def test_a_grid_over_the_size_cap_names_the_players_whose_games_are_left_o
     assert missing_from_text(data, text_of(result)) == []
 
 
+SEASON_DATES = [(date(2026, 4, 12) - timedelta(days=2 * g)).isoformat() for g in range(82)]  # newest first
+
+
+def season_starters(g: int) -> list[str]:
+    """Player 04 started the 30 newest games; Player 05 started the 52 before them."""
+
+    return ["Player 00", "Player 01", "Player 02", "Player 03", "Player 04" if g < 30 else "Player 05"]
+
+
 def season_roster() -> dict:
-    """DET's whole season, 82 games, for 18 players in the backend's largest-minute-change order, which here
-    lists the least used first: Player 00 plays 36 minutes a game, each next player 2 fewer, down to Player 17
-    at 2, every game with a two-digit box score."""
+    """DET's whole season, 82 team games newest first, each with its starters, for 18 players in the backend's
+    largest-minute-change order, which here lists the least used first: Player 00 plays 36 minutes a game,
+    each next player 2 fewer, down to Player 17 at 2, every game with a two-digit box score."""
 
     body = team_window_team()
     template = body["players"][0]
     body["last_n"] = 82
+    body["games"] = [
+        {
+            "game_date": day,
+            "matchup": "DET @ CHA" if g % 2 == 0 else "DET vs. BOS",
+            "starters": season_starters(g),
+        }
+        for g, day in enumerate(SEASON_DATES)
+    ]
     body["players"] = [
         {
             **template,
             "name": f"Player {n:02d}",
             "game_logs": [
                 played(
-                    f"2026-{1 + g // 28:02d}-{1 + g % 28:02d}", n < 5, 36.0 - 2 * n,
+                    day, f"Player {n:02d}" in season_starters(g), 36.0 - 2 * n,
                     pts=18.0, reb=7.0, ast=3.0, fga=14.0, fg3a=4.0, fta=5.0,
                 )
-                for g in range(82)
+                for g, day in enumerate(SEASON_DATES)
             ],
         }
         for n in reversed(range(18))
     ]  # fmt: skip
     return body
+
+
+async def test_a_whole_season_lists_every_game_newest_first_with_its_starters(call):
+    result = await call("get_rotation", {**GRID, "last_n": 82}, via=serving(season_roster()))
+
+    assert not result.is_error, text_of(result)
+    lines = strip_opening(text_of(result)).splitlines()
+    head = lines.index(
+        "Starters are the team's own games: its last 82 games with rotation data, newest first:"
+    )
+    starters = lines[head + 1 : head + 83]
+    assert starters[0] == "- 2026-04-12 DET @ CHA: Player 00, Player 01, Player 02, Player 03, Player 04"
+    assert starters[29] == "- 2026-02-13 DET vs. BOS: Player 00, Player 01, Player 02, Player 03, Player 04"
+    assert starters[30] == "- 2026-02-11 DET @ CHA: Player 00, Player 01, Player 02, Player 03, Player 05"
+    assert starters[81] == "- 2025-11-01 DET vs. BOS: Player 00, Player 01, Player 02, Player 03, Player 05"
+    assert [line[2:12] for line in starters] == SEASON_DATES
+    assert lines[head + 83].startswith("Minute changes are per player")
+    assert [g["game_date"] for g in result.structured_content["games"]] == SEASON_DATES
 
 
 async def test_a_whole_season_grid_leaves_out_the_least_used_players_and_names_them(call):
@@ -498,12 +534,68 @@ async def test_a_whole_season_grid_leaves_out_the_least_used_players_and_names_t
     lines = text_of(result).splitlines()
     grid = [line for line in lines if line.startswith("  Games: ")]
     assert len(grid) == 7
-    assert grid[-1].startswith("  Games: 2026-01-01 S 36m 18/7/3 FGA 14 FG3A 4 FTA 5; 2026-01-02 S 36m ")
-    assert grid[-1].endswith("; 2026-03-26 S 36m 18/7/3 FGA 14 FG3A 4 FTA 5")
-    assert grid[-1].count("; ") == 81
+    assert grid[-1].startswith("  Games: 2026-04-12 S 36m 18/7/3 FGA 14 FG3A 4 FTA 5; 2026-04-10 S 36m ")
+    assert grid[-1].endswith("; 2025-11-01 S 36m 18/7/3 FGA 14 FG3A 4 FTA 5")
+    assert [cell[:10] for cell in grid[-1].removeprefix("  Games: ").split("; ")] == SEASON_DATES
     assert (
         "Games left out to fit the size cap (11 players): Player 17, Player 16, Player 15, Player 14, Player 13, "
         "Player 12, Player 11, Player 10, Player 09, Player 08, Player 07. Ask again with a smaller `last_n`, or "
         "read one player's games with query_game_logs."
     ) in lines
     assert missing_from_text(data, text_of(result)) == []
+
+
+def big_without_split() -> dict:
+    """DET without Cade Cunningham in 81 of 82 games, 30 players each with every box-score average on both
+    sides, listed least used first: Teammate 00 plays 40 minutes a game, each next teammate 1 fewer."""
+
+    body = without_split()
+    split = body["without"]
+    split.update(games_without=81, games_with=1)
+    template = split["players"][0]
+    averages = {**box(18.4, 7.2, 3.5, 14.1, 4.2, 5.3), "played": 81, "missing_logs": 0}
+    split["players"] = []
+    for n in reversed(range(30)):
+        minutes = 40.0 - n
+        logs = [
+            played(day, True, minutes, pts=18.4, reb=7.2, ast=3.5, fga=14.1, fg3a=4.2, fta=5.3)
+            for day in SEASON_DATES[1:]
+        ]
+        split["players"].append(
+            {
+                **template,
+                "name": f"Teammate {n:02d} Longname-Hyphenated",
+                "without": {
+                    **template["without"], "games": 81, "played": 81, "starts": 81, "minutes": minutes,
+                    "game_logs": logs, "stats": averages,
+                },
+                "with": {**template["with"], "games": 1, "played": 1, "starts": 1, "stats": {**averages, "played": 1}},
+            }
+        )  # fmt: skip
+    return body
+
+
+async def test_a_long_split_grid_fits_the_result_cap_and_names_the_least_used_left_out(call):
+    result = await call("get_rotation", SPLIT_GRID, via=serving(big_without_split()))
+
+    assert not result.is_error, text_of(result)
+    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    assert size < MAX_RESULT_CHARS, size
+    data = result.structured_content
+    left_out = [f"Teammate {n} Longname-Hyphenated" for n in range(29, 19, -1)]
+    assert data["grid_left_out"] == left_out
+    lines = text_of(result).splitlines()
+    assert len([line for line in lines if line.startswith("  Games: ")]) == 20
+    assert (
+        "Games left out to fit the size cap (10 players): Teammate 29 Longname-Hyphenated, Teammate 28 "
+        "Longname-Hyphenated, Teammate 27 Longname-Hyphenated, Teammate 26 Longname-Hyphenated, Teammate 25 "
+        "Longname-Hyphenated, Teammate 24 Longname-Hyphenated, Teammate 23 Longname-Hyphenated, Teammate 22 "
+        "Longname-Hyphenated, Teammate 21 Longname-Hyphenated, Teammate 20 Longname-Hyphenated. Read one "
+        "player's games with query_game_logs."
+    ) in lines
+    teammate_00 = lines.index(
+        next(line for line in lines if line.startswith("- Teammate 00 Longname-Hyphenated:"))
+    )
+    assert lines[teammate_00 + 1].startswith(
+        "  Games: 2026-04-10 S 40m 18.4/7.2/3.5 FGA 14.1 FG3A 4.2 FTA 5.3; "
+    )

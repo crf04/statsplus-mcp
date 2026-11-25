@@ -36,7 +36,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata, func_metadata
 from mcp_types import CallToolResult, Icon, ToolAnnotations
-from pydantic import Field, ValidationError
+from pydantic import AfterValidator, Field, ValidationError
 
 from statsplus_mcp import season_choice, web_cards
 from statsplus_mcp.api import (
@@ -1187,9 +1187,11 @@ def build_server(
         ] = None,
         last_n: Annotated[
             int,
+            AfterValidator(rotation.last_n_in_range),
             Field(
-                ge=1,
-                le=82,
+                # The bounds are stated in the schema and checked by `last_n_in_range`, whose refusal names the
+                # range (a pydantic `ge`/`le` refusal names only the bound passed).
+                json_schema_extra={"minimum": 1, "maximum": rotation.MAX_LAST_N},
                 description="His current team's last N games (default 5, 1-82; `last_n: 82` with `team` for a "
                 "whole season): 'N team games' in the answer include games he missed; 'N games' only those whose "
                 "box score lists him.",
