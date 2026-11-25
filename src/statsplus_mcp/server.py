@@ -1,6 +1,6 @@
 """Builds the StatsPlus `MCPServer`: twelve read tools, the create-only `save_target` and
-`save_filter_set` (crf04/statsplus#255) and `publish_report` (crf04/statsplus#342), and the vocabulary
-resource.
+`save_filter_set` (crf04/statsplus#255) and `publish_report` (crf04/statsplus#342), the vocabulary
+resource, and the skills under `skills/` over the Skills extension (`skills.py`, crf04/statsplus#523).
 
 SDK traps from crf04/statsplus#79:
 - `MCPServer(extensions=[apps])` reads the Apps extension at construction, so a
@@ -55,6 +55,7 @@ from statsplus_mcp.ops.caller import web_caller
 from statsplus_mcp.ops.limits import LimitDecision, RateLimiter, caller_uid, limit_reached_output
 from statsplus_mcp.resolve import valid_date
 from statsplus_mcp.results import ToolOutput, error_result, to_result
+from statsplus_mcp.skills import Skills
 from statsplus_mcp.tools import (
     backtest,
     board,
@@ -1722,7 +1723,7 @@ def build_server(
         website_url="https://courtai.app",
         icons=ICONS,
         instructions=instructions(sheet_filters, hide_data_age),
-        extensions=[apps],
+        extensions=[apps, Skills()],
         auth_server_provider=auth_server_provider,
         auth=auth,
     )
