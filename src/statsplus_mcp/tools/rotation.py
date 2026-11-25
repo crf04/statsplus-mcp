@@ -995,7 +995,8 @@ GRID_NOT_AVAILABLE = (
     "The game-by-game grid is not available: CourtAI's rotation service does not send each player's games on the "
     "team view yet, so none is printed. query_game_logs reads one player's games."
 )
-# The grid's text plus its structured copy, leaving room under the result cap for the rest of the team view.
+# The grid's text, leaving room under the result cap for the rest of the team view. The grid is text only: its
+# rows are never copied into structuredContent, which would triple its size (crf04/statsplus#521).
 GRID_BUDGET = MAX_RESULT_CHARS - 30_000
 # Kept free under the result cap when a grid is fitted into the room the rest of the answer leaves: the opening
 # Reading line, the as-of footer and provenance, the lineup lines and the left-out line, all added after it.
@@ -1044,12 +1045,10 @@ def _grid_line(player: dict[str, Any]) -> str:
     return "  Games: " + ("; ".join(_grid_cell(g) for g in player["game_logs"]) or "none listed")
 
 
-def _fit_grids(
-    grids: list[list[dict[str, Any]]], structured: bool, room: int
-) -> list[list[dict[str, Any]] | None]:
+def _fit_grids(grids: list[list[dict[str, Any]]], room: int) -> list[list[dict[str, Any]] | None]:
     """The grids that fit in `room` characters, taken most-used player first (his minutes over the listed
     games, only to order them): once one does not fit, he and every less-used player are left out (`None`), so
-    the players left out are the least used. `structured` counts each grid's structured copy too."""
+    the players left out are the least used."""
 
     def used_minutes(n: int) -> float:
         return -sum(g["minutes"] or 0 for g in grids[n])
@@ -1057,7 +1056,7 @@ def _fit_grids(
     kept: list[list[dict[str, Any]] | None] = [None] * len(grids)
     used = 0
     for n in sorted(range(len(grids)), key=used_minutes):
-        size = len(_grid_line({"game_logs": grids[n]})) + (len(json.dumps(grids[n])) if structured else 0)
+        size = len(_grid_line({"game_logs": grids[n]}))
         if used + size > room:
             break
         used += size
@@ -1066,14 +1065,14 @@ def _fit_grids(
 
 
 def _add_grid(
-    output: ToolOutput, first: int, grids: list[list[dict[str, Any]]], legend: str, structured: bool
+    output: ToolOutput, first: int, grids: list[list[dict[str, Any]]], legend: str
 ) -> list[list[dict[str, Any]] | None]:
     """Fit one grid per player line (the lines from `first`, one per player) into the grid budget and the room
     the rest of the answer leaves under the result cap, then print the legend before those lines and each kept
     grid under its player's line. Returns the kept grids, `None` for a player left out."""
 
     rest = len(output.text) + len(json.dumps(output.data))
-    kept = _fit_grids(grids, structured, min(GRID_BUDGET, MAX_RESULT_CHARS - RESULT_RESERVE - rest))
+    kept = _fit_grids(grids, min(GRID_BUDGET, MAX_RESULT_CHARS - RESULT_RESERVE - rest))
     lines = output.lines
     shown = [*lines[:first], legend]
     for n, games in enumerate(kept):
@@ -1095,7 +1094,7 @@ def _add_split_grid(
     if not any(isinstance(listed, list) and listed for listed in logs):
         return output
     grids = [_grid_games(listed or []) for listed in logs]
-    kept = _add_grid(output, first, grids, _grid_legend(games), structured=False)
+    kept = _add_grid(output, first, grids, _grid_legend(games))
     left_out = [p["name"] for p, grid in zip(players, kept, strict=True) if grid is None]
     if left_out:
         output.data["grid_left_out"] = left_out
@@ -1180,8 +1179,7 @@ def _team_output(body: dict[str, Any], grid: bool = False) -> ToolOutput:
         return output
     legend = _grid_legend(f"his games in {body['team']}'s last {body['last_n']} games")
     grids = [_grid_games(p["game_logs"]) for p in players]
-    kept = _add_grid(output, first, grids, legend, structured=True)
-    data["players"] = [p if g is None else {**p, "game_logs": g} for p, g in zip(shown, kept, strict=True)]
+    kept = _add_grid(output, first, grids, legend)
     if left_out := [p["name"] for p, g in zip(shown, kept, strict=True) if g is None]:
         data["grid_left_out"] = left_out
         output.lines.append(
