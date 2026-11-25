@@ -117,6 +117,7 @@ async def test_each_player_has_one_line_of_his_games_under_his_own(call):
 async def test_the_grid_is_in_the_text_only_and_not_copied_into_the_structured_players(call):
     result = await call("get_rotation", GRID, via=serving(grid_body()))
 
+    assert "game_logs" not in json.dumps(result.meta or {})
     data = result.structured_content
     assert [sorted(p) for p in data["players"]] == [
         ["minutes_change", "name", "recent", "season_summary"] for _ in range(8)
@@ -506,6 +507,7 @@ async def test_a_whole_season_grid_prints_every_players_games(call):
     data = result.structured_content
     assert "grid_left_out" not in data
     assert "game_logs" not in json.dumps(data)
+    assert "game_logs" not in json.dumps(result.meta or {})
     lines = text_of(result).splitlines()
     assert not [line for line in lines if line.startswith("Games left out")]
     under = {
