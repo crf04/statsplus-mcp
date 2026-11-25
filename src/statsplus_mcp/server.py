@@ -36,7 +36,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata, func_metadata
 from mcp_types import CallToolResult, Icon, ToolAnnotations
-from pydantic import Field, ValidationError
+from pydantic import AfterValidator, Field, ValidationError
 
 from statsplus_mcp import season_choice, web_cards
 from statsplus_mcp.api import (
@@ -1187,11 +1187,14 @@ def build_server(
         ] = None,
         last_n: Annotated[
             int,
+            AfterValidator(rotation.last_n_in_range),
             Field(
-                ge=1,
-                le=20,
-                description="His current team's last N games: 'N team games' in the answer include games he "
-                "missed; 'N games' only those whose box score lists him.",
+                # The bounds are stated in the schema and checked by `last_n_in_range`, whose refusal names the
+                # range (a pydantic `ge`/`le` refusal names only the bound passed).
+                json_schema_extra={"minimum": 1, "maximum": rotation.MAX_LAST_N},
+                description="His current team's last N games (default 5, 1-82; `last_n: 82` with `team` for a "
+                "whole season): 'N team games' in the answer include games he missed; 'N games' only those whose "
+                "box score lists him.",
             ),
         ] = 5,
         season: Annotated[
@@ -1235,9 +1238,10 @@ def build_server(
             bool,
             Field(
                 description="With `team` alone: every listed player's games in the last `last_n` team games, one line "
-                "per player in the text (date, started, minutes, PTS/REB/AST, FGA, FG3A, FTA, DNP). With `without` or "
-                "`with`, for a script or card: also send each side's games (date, started, minutes, box score) as the "
-                "result's `_meta`, and that answer's text is unchanged."
+                "per player in the text (date, started, minutes, PTS/REB/AST, FGA, FG3A, FTA, DNP). With `team` and "
+                "`without` or `with`: the same lines for the asked games under each player's split. With `without` "
+                "or `with`, for a script or card: also send each side's games (date, started, minutes, box score) as "
+                "the result's `_meta`; a player's answer text is unchanged."
             ),
         ] = False,
         brief: Brief = False,

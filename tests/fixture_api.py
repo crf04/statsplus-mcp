@@ -688,8 +688,8 @@ def _rotation(request: httpx.Request) -> httpx.Response:
     if "player_team" in params and "player_name" not in params:
         return invalid("player_team needs player_name.")
     last_n = params.get("last_n", "5")
-    if not last_n.isdigit() or not 1 <= int(last_n) <= 20:
-        return invalid("last_n must be 1 to 20.")
+    if not last_n.isdigit() or not 1 <= int(last_n) <= 82:
+        return invalid("last_n must be 1 to 82.")
     not_found = httpx.Response(
         404,
         json={"error": {"code": "resource_not_found", "message": "The requested player was not found."}},
