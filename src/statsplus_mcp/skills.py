@@ -99,4 +99,4 @@ class Skills(Extension):
         entry = self._entries.get(params.uri)
         if entry is None:
             raise MCPError(INVALID_PARAMS, f"Unknown skill: {params.uri}")
-        return {"resultType": "complete", "skill": entry}
+        return {"resultType": "complete", "skill": entry, "ttlMs": TTL_MS, "cacheScope": "public"}

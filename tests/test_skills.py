@@ -94,7 +94,12 @@ async def test_skills_get_returns_the_listed_entry_and_refuses_an_unknown_skill(
         with pytest.raises(MCPError) as unknown:
             await request(client, "skills/get", {"uri": "skill://nope/SKILL.md"})
 
-    assert (got["resultType"], got["skill"]) == ("complete", entry)
+    assert (got["resultType"], got["skill"], got["ttlMs"], got["cacheScope"]) == (
+        "complete",
+        entry,
+        300000,
+        "public",
+    )
     assert unknown.value.code == -32602
 
 
