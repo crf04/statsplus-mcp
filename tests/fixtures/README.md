@@ -258,7 +258,7 @@ for `team=DET`. It answers the other documented outcomes:
   candidates, not the code, and the tests send both.
 - Any other player, team or season is `404 resource_not_found` with `/games/game_logs`'s player-not-found
   message ("The requested player was not found."), for the season having no rotation rows.
-- A missing or doubled selector, `player_team` without `player_name`, or a `last_n` outside 1-20 is
+- A missing or doubled selector, `player_team` without `player_name`, or a `last_n` outside 1-82 is
   `400 invalid_input`.
 
 Amended against the backend's real responses (crf04/statsplus#223 comments, 2026-10-16): the shapes, key sets and
