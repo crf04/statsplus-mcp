@@ -277,7 +277,7 @@ async def test_an_unknown_source_or_team_is_an_invalid_argument(board):
 
     assert source.is_error and text_of(source) == (
         '"Bovada" is not a source. Sources: PrizePicks, Underdog, Dabble, Polymarket, Kalshi, Novig, '
-        "DraftKings, FanDuel, BetMGM, Caesars, BetRivers, Fanatics."
+        "DraftKings, FanDuel, BetMGM, Caesars, BetRivers, Fanatics, ProphetX, Pinnacle, Hard Rock."
     )
     assert (
         team.is_error
