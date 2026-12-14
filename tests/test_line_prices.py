@@ -475,3 +475,26 @@ async def test_tool_descriptions_and_instructions_state_the_price_rule(server_fo
         "price, such as PrizePicks, has only its line), and never turn it into an implied probability, a "
         "'value' or an 'edge', or relate it to a Matchup Score."
     ) in told
+
+
+@pytest.mark.parametrize(
+    ("key", "name"),
+    [("prophetx", "ProphetX"), ("pinnacle", "Pinnacle"), ("hardrockbet", "Hard Rock")],
+)
+def test_the_newer_sportsbooks_are_named_for_the_user(key, name):
+    from datetime import UTC, datetime
+
+    from statsplus_mcp.tools.line_prices import book_entries
+
+    entries = book_entries(
+        {
+            "PTS": {
+                "as_of": "2026-12-14T20:00:00Z",
+                "books": [{"book": key, "line": 24.5, "over": -110, "under": -110}],
+            }
+        },
+        "PTS",
+        datetime(2026, 12, 14, 20, 5, tzinfo=UTC),
+    )
+
+    assert [book["book"] for book in entries["books"]] == [name]

@@ -20,6 +20,9 @@ BOOK_NAMES = {
     "williamhill_us": "Caesars",
     "betrivers": "BetRivers",
     "fanatics": "Fanatics",
+    "prophetx": "ProphetX",
+    "pinnacle": "Pinnacle",
+    "hardrockbet": "Hard Rock",
 }
 # Posted-line providers (crf04/statsplus#238), as the backend's pool names them.
 PROVIDER_NAMES = {
