@@ -883,10 +883,12 @@ async def test_gemini_card_transport_is_per_client_even_on_a_cached_slate(app_an
 
 
 @pytest.mark.anyio
-async def test_gemini_without_inline_cards_gets_one_prominent_filtered_chart_link(app_and_key) -> None:
+async def test_gemini_without_cards_gets_a_chart_link_and_inline_plot_guidance(
+    app_and_key, monkeypatch
+) -> None:
     app, private_key = app_and_key
 
-    async def logs(token, **filters):
+    async def logs(token, extensions=None, **filters):
         client = httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=app),
             base_url=ISSUER,
@@ -894,7 +896,7 @@ async def test_gemini_without_inline_cards_gets_one_prominent_filtered_chart_lin
         )
         async with (
             streamable_http_client(f"{ISSUER}/mcp", http_client=client) as (read, write),
-            ClientSession(read, write) as session,
+            ClientSession(read, write, extensions=extensions) as session,
         ):
             await session.initialize()
             result = await session.call_tool(
@@ -902,7 +904,7 @@ async def test_gemini_without_inline_cards_gets_one_prominent_filtered_chart_lin
             )
             assert not result.is_error, result.content[0].text
             assert result.structured_content is None
-            assert len(result.content) == 1
+            assert len(result.content) == (2 if extensions else 1)
             return result.content[0].text
 
     async with app.router.lifespan_context(app):
@@ -924,11 +926,42 @@ async def test_gemini_without_inline_cards_gets_one_prominent_filtered_chart_lin
         )
         assert f"[Open interactive chart in CourtAI]({url})" in answer.splitlines()[1]
         assert answer.count(url) == 1
+        plot = "draw one interactive bar chart inline"
+        assert plot in answer.splitlines()[2]
+        assert "unless the user wants a different format" in answer
+        assert "only the returned game rows" in answer
+        assert "Label the season average if available" in answer
+        assert "leave missing values as gaps" in answer
+        assert "No external requests or publishing" in answer
+        assert "If inline charts are unavailable, keep the text and CourtAI link" in answer
         assert "Games, oldest first:" in answer
+        apps = {"io.modelcontextprotocol/ui": {"mimeTypes": ["text/html;profile=mcp-app"]}}
+        assert plot not in await logs(google, extensions=apps, **args)
         regular = await logs(other, **args)
         assert "Open interactive chart" not in regular
+        assert plot not in regular
         assert regular.index("Games, oldest first:") < regular.index(url)
-        assert "https://courtai.app/" not in await logs(google, **args, brief=True)
+        brief = await logs(google, **args, brief=True)
+        assert "https://courtai.app/" not in brief
+        assert plot not in brief
         limited = await logs(google, market="POTENTIAL_AST", line=14.5)
         assert "The web app cannot chart POTENTIAL_AST" in limited.splitlines()[1]
-        assert "Open interactive chart" not in await logs(google, **{"with": ["Jayson Tatum"]})
+        empty = await logs(google, **{"with": ["Jayson Tatum"]})
+        assert "Open interactive chart" not in empty
+        assert plot not in empty
+        uncertain = await logs(google, player="Cade Cuningham")
+        assert "closest match" in uncertain and plot not in uncertain
+        mismatch = await logs(google, player="Cade Cunningham (MEM)")
+        assert "a namesake cannot be selected by team" in mismatch and plot not in mismatch
+
+        # The fixture API ordinarily returns the whole season regardless of last_n.
+        body = load("game-logs-cade-cunningham.json")
+        short = {**body, "game_logs": body["game_logs"][:1]}
+        monkeypatch.setattr(
+            "fixture_api.load",
+            lambda name: short if name == "game-logs-cade-cunningham.json" else load(name),
+        )
+        one = await logs(google, last_n=1)
+        assert "Open interactive chart" in one and plot not in one
+        short["game_logs"] = body["game_logs"][:2]
+        assert plot in await logs(google, last_n=2)

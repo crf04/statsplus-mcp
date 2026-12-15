@@ -1535,14 +1535,24 @@ class _WorkspaceLink(Aside):
 
 
 def with_chart_link(output: ToolOutput) -> ToolOutput:
-    """Give Gemini a copyable link beside the takeaway when it cannot show a card."""
+    """Give Gemini the workspace link and suggest a native chart for game-by-game questions."""
     data = output.data
     if not data.get("games") or "url" not in data:
         return output
     link = f"[Open interactive chart in CourtAI]({data['url']})"
-    lead = Aside(" ".join([f"Include this link just below the takeaway: {link}", *data["url_limits"]]))
+    lead = [Aside(" ".join([f"Include this link just below the takeaway: {link}", *data["url_limits"]]))]
+    if "identity_warning" not in data["player"] and len(data["games"]) > 1:
+        lead.append(
+            Aside(
+                "For game-by-game trends or consistency, draw one interactive bar chart inline in this "
+                "reply using Gemini's own tools unless the user wants a different format. Plot the requested "
+                "stat for the relevant split using only the returned game rows in date order. Label the "
+                "season average if available and leave missing values as gaps. No external requests or "
+                "publishing. If inline charts are unavailable, keep the text and CourtAI link."
+            )
+        )
     return replace(
-        output, lines=[lead, *(line for line in output.lines if not isinstance(line, _WorkspaceLink))]
+        output, lines=[*lead, *(line for line in output.lines if not isinstance(line, _WorkspaceLink))]
     )
 
 

@@ -270,9 +270,12 @@ A Gemini client that negotiates cards receives the public card data as a second 
 In a Gemini web test the client requested no card and displayed only text, even when a
 tool returned a PNG. For non-brief game logs with results and a shareable URL, Gemini
 gets an **Open interactive chart in CourtAI** link beside the takeaway, including any
-limits on the filters the link can reproduce. Gemini chooses the final wording. Game-by-game records stay in
-`_meta` and require a host that forwards it. The local harness exercises both delivery
-formats. Verify an actual Gemini account separately before promising inline graphics.
+limits on the filters the link can reproduce. For a confirmed player with multiple
+games, the same response suggests that Gemini draw one interactive chart from the
+returned rows for questions about trends or consistency. Gemini decides whether to
+generate a preview and may ask the user to allow it. The CourtAI link remains
+available either way. Targets and Backtest game records stay in `_meta` and require
+a host that forwards it.
 
 Discovery, PKCE and the token endpoint are the SDK's; this server supplies the
 Firebase bridge, the grant store (one row per signed-in viewer,
