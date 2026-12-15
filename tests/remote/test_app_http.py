@@ -1297,7 +1297,11 @@ def gemini_redirects(connector: str = "0123456789abcdef01234567") -> list[str]:
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("state", ["s" * 1019, "s" * 2046 + "é"], ids=["observed-size", "2048-bytes"])
+@pytest.mark.parametrize(
+    "state",
+    ["s" * 1019, "s" * 2048, "s" * 2046 + "é"],
+    ids=["observed-size", "2048-ascii", "2048-multibyte"],
+)
 async def test_gemini_state_round_trips_through_sign_in(
     client: httpx.AsyncClient, app_and_key, state: str
 ) -> None:
