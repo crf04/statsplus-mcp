@@ -1541,7 +1541,7 @@ def with_chart_link(output: ToolOutput) -> ToolOutput:
         return output
     link = f"[Open interactive chart in CourtAI]({data['url']})"
     lead = [Aside(" ".join([f"Include this link just below the takeaway: {link}", *data["url_limits"]]))]
-    if data["player"]["name_confirmed"] and len(data["games"]) > 1:
+    if "identity_warning" not in data["player"] and len(data["games"]) > 1:
         lead.append(
             Aside(
                 "For game-by-game trends or consistency, draw one interactive bar chart inline in this "

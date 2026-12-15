@@ -930,8 +930,10 @@ async def test_gemini_without_cards_gets_a_chart_link_and_inline_plot_guidance(
         assert plot in answer.splitlines()[2]
         assert "unless the user wants a different format" in answer
         assert "only the returned game rows" in answer
+        assert "Label the season average if available" in answer
         assert "leave missing values as gaps" in answer
         assert "No external requests or publishing" in answer
+        assert "If inline charts are unavailable, keep the text and CourtAI link" in answer
         assert "Games, oldest first:" in answer
         apps = {"io.modelcontextprotocol/ui": {"mimeTypes": ["text/html;profile=mcp-app"]}}
         assert plot not in await logs(google, extensions=apps, **args)
@@ -949,13 +951,17 @@ async def test_gemini_without_cards_gets_a_chart_link_and_inline_plot_guidance(
         assert plot not in empty
         uncertain = await logs(google, player="Cade Cuningham")
         assert "closest match" in uncertain and plot not in uncertain
+        mismatch = await logs(google, player="Cade Cunningham (MEM)")
+        assert "a namesake cannot be selected by team" in mismatch and plot not in mismatch
 
-        # The fixture API ordinarily returns the whole season even for last_n=1.
+        # The fixture API ordinarily returns the whole season regardless of last_n.
         body = load("game-logs-cade-cunningham.json")
-        single = {**body, "game_logs": body["game_logs"][:1]}
+        short = {**body, "game_logs": body["game_logs"][:1]}
         monkeypatch.setattr(
             "fixture_api.load",
-            lambda name: single if name == "game-logs-cade-cunningham.json" else load(name),
+            lambda name: short if name == "game-logs-cade-cunningham.json" else load(name),
         )
         one = await logs(google, last_n=1)
         assert "Open interactive chart" in one and plot not in one
+        short["game_logs"] = body["game_logs"][:2]
+        assert plot in await logs(google, last_n=2)
