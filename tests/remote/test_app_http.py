@@ -94,11 +94,11 @@ def _pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
-async def _register_client(client: httpx.AsyncClient, redirect_uri: str) -> dict:
+async def _register_client(client: httpx.AsyncClient, redirect_uri: str | list[str]) -> dict:
     response = await client.post(
         "/register",
         json={
-            "redirect_uris": [redirect_uri],
+            "redirect_uris": [redirect_uri] if isinstance(redirect_uri, str) else redirect_uri,
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],
             "token_endpoint_auth_method": "none",
@@ -1285,3 +1285,64 @@ async def test_post_authorize_with_an_oversized_challenge_or_2000_scopes(
     # What the server retained for that login: one scope, not 2,000.
     pending = list(server._auth_server_provider._pending.values())
     assert [p.scopes for p in pending] == [["statsplus.read"]]
+
+
+# Representative custom-app registrations. One connector ID on all three Google hosts.
+def gemini_redirects(connector: str = "0123456789abcdef01234567") -> list[str]:
+    return [
+        f"https://oauth-redirect{host}.googleusercontent.com/{path}/user_bound_custom-mcp-{connector}"
+        for path in ("r", "a")
+        for host in ("", "-sandbox", "-test")
+    ]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "connector", ["0123456789abcdef01234567", "123456789012345678901-mcp_statsplus_test"]
+)
+async def test_gemini_consent_and_redirect_binding(client: httpx.AsyncClient, connector: str) -> None:
+    urls = gemini_redirects(connector)
+    info = await _register_client(client, urls[::-1])
+    assert sorted(info["redirect_uris"]) == sorted(urls)
+    for url in urls:
+        authorize = await _authorize(client, info["client_id"], url)
+        assert authorize.status_code == 302
+        page = await client.get(authorize.headers["location"])
+        assert "<h1>Connect CourtAI to Gemini</h1>" in page.text
+    other = await _authorize(client, info["client_id"], gemini_redirects("ffffffffffffffffffffffff")[0])
+    assert other.status_code == 400
+    assert "location" not in other.headers
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "urls",
+    [
+        gemini_redirects()[:-1],
+        [*gemini_redirects(), gemini_redirects()[0]],
+        [*gemini_redirects()[:5], gemini_redirects()[0]],
+        [*gemini_redirects()[:5], gemini_redirects("ffffffffffffffffffffffff")[5]],
+        [*gemini_redirects()[:5], "http://localhost:1234/callback"],
+        [
+            u.replace(".googleusercontent.com", ".googleusercontent.com.example.org")
+            for u in gemini_redirects()
+        ],
+        [u.replace("https://", "http://") for u in gemini_redirects()],
+        [u.replace("https://", "https://user@") for u in gemini_redirects()],
+        [u.replace("user_bound_custom-mcp-", "other-") for u in gemini_redirects()],
+        gemini_redirects("123456789012345678901-elsewhere_com"),
+        gemini_redirects("0123456789abcdef01234567/other"),
+        gemini_redirects("0123456789abcdef01234567?redirect=elsewhere"),
+        gemini_redirects("0123456789abcdef01234567#fragment"),
+        gemini_redirects("*"),
+    ],
+)
+async def test_gemini_dcr_rejects_incomplete_or_untrusted_sets(
+    client: httpx.AsyncClient, urls: list[str]
+) -> None:
+    result = await client.post(
+        "/register",
+        json={"client_name": "Gemini", "redirect_uris": urls, "token_endpoint_auth_method": "none"},
+    )
+    assert result.status_code == 400
+    assert result.json()["error"] in ("invalid_client_metadata", "invalid_redirect_uri")

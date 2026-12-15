@@ -17,6 +17,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from urllib.parse import urlsplit
 
 import httpx
 from mcp.server.auth.provider import (
@@ -76,6 +77,14 @@ MAX_PENDING_TOTAL = 2000
 # registrations (Claude, ChatGPT, Grok Bot, Claude Code) are well under 1 KB.
 MAX_CLIENT_NAME_CHARS = 100
 MAX_REDIRECT_URIS = 5
+# Google registers a single custom connector on all six endpoints at once.
+# Only this exact set qualifies for the extra slot. Each URL is still bound
+# individually to the SDK-issued client ID at authorization and code exchange.
+_GOOGLE_CALLBACKS = tuple(
+    f"https://oauth-redirect{env}.googleusercontent.com/{path}/user_bound_custom-mcp-"
+    for env in ("", "-sandbox", "-test")
+    for path in ("r", "a")
+)
 MAX_REDIRECT_URI_CHARS = 2048
 MAX_CLIENT_DOCUMENT_BYTES = 4096
 
@@ -109,6 +118,8 @@ class PendingAuthorization:
 
     @property
     def app_name(self) -> str | None:
+        if str(self.redirect_uri).startswith(_GOOGLE_CALLBACKS):
+            return "Gemini"
         return CALLBACK_APP_NAMES.get(str(self.redirect_uri))
 
 
@@ -184,16 +195,32 @@ class StatsPlusAuthProvider(
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
         return await self.client_store.get(client_id)
 
+    def is_gemini(self, client: OAuthClientInformationFull) -> bool:
+        uris = client.redirect_uris or []
+        if len(uris) != len(_GOOGLE_CALLBACKS):
+            return False
+        # Current custom apps use an opaque key. Older registrations bind a
+        # numeric ID to the server hostname. Never trust the client display name.
+        key = str(uris[0]).rsplit("/user_bound_custom-mcp-", 1)[-1]
+        domain = (urlsplit(self.resource_url).hostname or "").replace(".", "_")
+        if not re.fullmatch(r"[0-9a-f]{24}|[0-9]{21}-" + re.escape(domain), key):
+            return False
+        return {str(uri) for uri in uris} == {prefix + key for prefix in _GOOGLE_CALLBACKS}
+
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         self._check_client_metadata_size(client_info)
-        for uri in client_info.redirect_uris or []:
-            if not redirect_allowed(uri):
+        if not self.is_gemini(client_info):
+            if len(client_info.redirect_uris or []) > MAX_REDIRECT_URIS:
                 raise RegistrationError(
-                    error="invalid_redirect_uri",
-                    error_description=(
-                        f"{uri} is not the Claude, ChatGPT or Grok Bot connector callback or an http loopback redirect"
-                    ),
+                    error="invalid_client_metadata",
+                    error_description=f"more than {MAX_REDIRECT_URIS} redirect_uris",
                 )
+            for uri in client_info.redirect_uris or []:
+                if not redirect_allowed(uri):
+                    raise RegistrationError(
+                        error="invalid_redirect_uri",
+                        error_description="Use a supported CourtAI connector callback or an HTTP loopback redirect.",
+                    )
         await self.client_store.put(client_info)
 
     @staticmethod
@@ -204,8 +231,6 @@ class StatsPlusAuthProvider(
         if client_info.client_name is not None and len(client_info.client_name) > MAX_CLIENT_NAME_CHARS:
             raise refuse(f"client_name is longer than {MAX_CLIENT_NAME_CHARS} characters")
         uris = client_info.redirect_uris or []
-        if len(uris) > MAX_REDIRECT_URIS:
-            raise refuse(f"more than {MAX_REDIRECT_URIS} redirect_uris")
         if any(len(str(uri)) > MAX_REDIRECT_URI_CHARS for uri in uris):
             raise refuse(f"a redirect_uri is longer than {MAX_REDIRECT_URI_CHARS} characters")
         if len(client_info.model_dump_json().encode()) > MAX_CLIENT_DOCUMENT_BYTES:

@@ -58,6 +58,7 @@ const variants = [
 const only = process.env.ONLY || "";
 const jobs = [
   ...base.flatMap((c) => variants.map((v) => ({ ...c, ...v, file: `${c.card}-${v.name}` }))),
+  ...base.flatMap((c) => variants.map((v) => ({ ...c, ...v, jsonCard: true, file: `gemini-${c.card}-${v.name}` }))),
   ...edges.flatMap((c) => variants.map((v) => ({ ...c, ...v, file: `${c.name}-${v.name}` }))),
 ].filter((j) => j.file.startsWith(only));
 
@@ -167,7 +168,7 @@ for (const j of jobs) {
   await page.setContent(
     `<!doctype html><body style="margin:0;padding:20px;background:${j.bg}"><div id="slot" style="border:1px solid rgba(127,127,127,.3);border-radius:12px;overflow:hidden;width:${j.width}px"></div><script>${bundle}</script></body>`
   );
-  await page.evaluate((a) => window.mountCard(a), { html: j.html, structured: j.structured, text: j.text, meta: j.meta, theme: j.theme, width: j.width });
+  await page.evaluate((a) => window.mountCard(a), { html: j.html, structured: j.structured, text: j.text, meta: j.meta, jsonCard: j.jsonCard, theme: j.theme, width: j.width });
   await page.waitForFunction(() => window.__log.initialized && window.__log.sizes.length > 0, null, { timeout: 5000 });
   await page.waitForTimeout(300);
   const frame = page.frames()[1];

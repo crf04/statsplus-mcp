@@ -73,7 +73,13 @@ class ToolOutput:
 
 
 def to_result(
-    output: ToolOutput, *, structured: bool, now: datetime, data_age: bool = True, brief: bool = False
+    output: ToolOutput,
+    *,
+    structured: bool,
+    now: datetime,
+    data_age: bool = True,
+    brief: bool = False,
+    json_card: bool = False,
 ) -> CallToolResult:
     """The one place every tool's result is built: the text, then the as-of footer rendered from
     the output's own (possibly cached) provenance. `structuredContent` carries the backend's block
@@ -93,7 +99,7 @@ def to_result(
         text = "\n".join([*lines, *told])
     else:
         opening = [output.reading] if output.reading else []
-        if opening and output.card and structured:
+        if opening and output.card and structured and not json_card:
             opening.append(CARD_LINE)
         text = "\n".join([*opening, *output.lines, *footer])
     data = output.data
@@ -103,12 +109,22 @@ def to_result(
         data = {**data, "data_as_of": footer}
         if (age := data_age_of(output.as_of, now, output.season_context)) is not None:
             data = {**data, "data_age": age}
-    size = len(text) + (len(json.dumps(data)) if structured else 0)
+    content = [TextContent(type="text", text=text)]
+    # Google Connected Apps expects JSON in TextContent. Replace the structured
+    # payload only for a negotiated card. Keep private card-only rows in _meta.
+    encoded = structured and output.card and json_card
+    if encoded:
+        content.append(
+            TextContent(type="text", text=json.dumps({"courtai/card": data}, separators=(",", ":")))
+        )
+    size = sum(len(block.text) for block in content) + (
+        len(json.dumps(data)) if structured and not encoded else 0
+    )
     if size > MAX_RESULT_CHARS:  # pragma: no cover - guarded by trimming; a safety net only
         raise ValueError(f"tool result is {size} chars, over the {MAX_RESULT_CHARS} limit")
     return CallToolResult(
-        content=[TextContent(type="text", text=text)],
-        structured_content=data if structured else None,
+        content=content,
+        structured_content=data if structured and not encoded else None,
         meta=output.meta if output.meta and (structured or output.meta_requested) else None,
     )
 
