@@ -1334,6 +1334,7 @@ async def test_gemini_consent_and_redirect_binding(client: httpx.AsyncClient, co
         gemini_redirects("0123456789abcdef01234567/other"),
         gemini_redirects("0123456789abcdef01234567?redirect=elsewhere"),
         gemini_redirects("0123456789abcdef01234567#fragment"),
+        gemini_redirects("z" * 24),
         gemini_redirects("*"),
     ],
 )

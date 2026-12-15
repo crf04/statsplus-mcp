@@ -228,7 +228,7 @@ async def test_a_result_that_is_not_a_backtest_renders_no_broken_card(call):
     )
     unknown = await call("backtest_draft_target", {**DRAFT, "opponent": "Gotham"})
     assert drive("backtest", ambiguous.structured_content) == [
-        "Several players match that defender; Claude will ask which one you mean."
+        "Several players match that defender. Enter the full name in your chat."
     ]
     assert drive("backtest", unknown.structured_content) == ['"Gotham" does not name one NBA team.']
     assert drive("backtest", None) == ["No Backtest."]
@@ -351,3 +351,29 @@ async def test_gemini_backtest_draws_the_private_record_without_putting_it_in_te
     assert "3 of 12" in html and "Hit rate <b>33%</b>" in html
     assert html.count('<li tabindex="0" data-i=') == 3
     assert "Jan 16" in html and "Nov 3" in html
+
+
+@pytest.mark.parametrize(
+    ("error", "text"),
+    [
+        (True, '{"courtai/card":{"draft":{}}}'),
+        (False, '{"courtai/card":[]}'),
+        (False, '{"courtai/card":'),
+        (False, '{"other":"data"}'),
+    ],
+)
+async def test_gemini_card_ignores_failed_or_malformed_results(error, text):
+    listener = 'window.addEventListener = (name, fn) => { if (name === "message") window.receive = fn; };'
+    shown = run_js(
+        [listener, *card_scripts("backtest")],
+        """(() => {
+      const events = [];
+      window.renderCard = value => events.push(value ?? "no card");
+      const send = params => window.receive({source:window.parent,data:{jsonrpc:"2.0",method:"ui/notifications/tool-result",params}});
+      send({structuredContent: {date:"2026-04-10"}});
+      send(input);
+      return events;
+    })()""",
+        {"isError": error, "content": [{"type": "text", "text": text}]},
+    )
+    assert shown == [{"date": "2026-04-10"}, "no card"]
