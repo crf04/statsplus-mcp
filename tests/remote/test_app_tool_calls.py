@@ -18,7 +18,7 @@ from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.transport_security import TransportSecuritySettings
 
-from fixture_api import load
+from fixture_api import FixtureTransport, load
 from remote.test_app_http import _pkce_pair, _register_client, gemini_redirects
 from remote.test_firebase import PROJECT_ID, _jwk, _token, keypair  # noqa: F401
 from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
@@ -58,8 +58,12 @@ def _firebase_handler(request: httpx.Request) -> httpx.Response:
 def api_calls():
     calls: list[httpx.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    games = FixtureTransport()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
         calls.append(request)
+        if request.url.path in {"/api/games/game_logs", "/api/players", "/api/games/seasons"}:
+            return await games.handle_async_request(request)
         return httpx.Response(200, json=load("slate-2026-04-10.json"))
 
     return calls, handler
@@ -876,3 +880,55 @@ async def test_gemini_card_transport_is_per_client_even_on_a_cached_slate(app_an
         assert plain.structured_content is None
         assert len(plain.content) == 1
         assert "2026-04-10" in plain.content[0].text
+
+
+@pytest.mark.anyio
+async def test_gemini_without_inline_cards_gets_one_prominent_filtered_chart_link(app_and_key) -> None:
+    app, private_key = app_and_key
+
+    async def logs(token, **filters):
+        client = httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app),
+            base_url=ISSUER,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        async with (
+            streamable_http_client(f"{ISSUER}/mcp", http_client=client) as (read, write),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+            result = await session.call_tool(
+                "query_game_logs", {"player": "Cade Cunningham", "season": "2025-26", **filters}
+            )
+            assert not result.is_error, result.content[0].text
+            assert result.structured_content is None
+            assert len(result.content) == 1
+            return result.content[0].text
+
+    async with app.router.lifespan_context(app):
+        google = await _sign_in_and_get_token(
+            app,
+            private_key,
+            uid="uid-a",
+            firebase_refresh_token="firebase-refresh-a",
+            redirects=gemini_redirects(),
+        )
+        other = await _sign_in_and_get_token(
+            app, private_key, uid="uid-a", firebase_refresh_token="firebase-refresh-a"
+        )
+        args = {"market": "AST", "line": 8.5, "without": ["Jalen Duren"]}
+        answer = await logs(google, **args)
+        url = (
+            "https://courtai.app/?player_name=Cade+Cunningham&season_filter=2025-26"
+            "&players_off%5B%5D=Jalen+Duren&line_type=AST&line=8.5"
+        )
+        assert f"[Open interactive chart in CourtAI]({url})" in answer.splitlines()[1]
+        assert answer.count(url) == 1
+        assert "Games, oldest first:" in answer
+        regular = await logs(other, **args)
+        assert "Open interactive chart" not in regular
+        assert regular.index("Games, oldest first:") < regular.index(url)
+        assert "https://courtai.app/" not in await logs(google, **args, brief=True)
+        limited = await logs(google, market="POTENTIAL_AST", line=14.5)
+        assert "The web app cannot chart POTENTIAL_AST" in limited.splitlines()[1]
+        assert "Open interactive chart" not in await logs(google, **{"with": ["Jayson Tatum"]})
