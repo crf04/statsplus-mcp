@@ -1298,6 +1298,49 @@ def gemini_redirects(connector: str = "0123456789abcdef01234567") -> list[str]:
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
+    "state",
+    ["s" * 1019, "s" * 2048, "s" * 2046 + "é"],
+    ids=["observed-size", "2048-ascii", "2048-multibyte"],
+)
+async def test_gemini_state_round_trips_through_sign_in(
+    client: httpx.AsyncClient, app_and_key, state: str
+) -> None:
+    _app, private_key, _server = app_and_key
+    urls = gemini_redirects()
+    info = await _register_client(client, urls)
+    response = await _authorize(client, info["client_id"], urls[0], resource=f"{ISSUER}/mcp", state=state)
+    assert response.status_code == 302
+    destination, params = _split_redirect(response.headers["location"])
+    assert destination == f"{ISSUER}/login"
+    callback = await client.post(
+        "/login/callback",
+        json={
+            "flow": params["flow"][0],
+            "id_token": _token(private_key, "key-1", uid="uid-1"),
+            "refresh_token": "firebase-refresh-1",
+        },
+    )
+    assert callback.status_code == 200
+    destination, params = _split_redirect(callback.json()["redirect"])
+    assert destination == urls[0]
+    assert params["code"][0]
+    assert params["state"] == [state]
+
+
+@pytest.mark.anyio
+async def test_gemini_refuses_a_2049_byte_state(client: httpx.AsyncClient) -> None:
+    urls = gemini_redirects()
+    info = await _register_client(client, urls)
+    response = await _authorize(client, info["client_id"], urls[0], state="s" * 2047 + "é")
+    assert response.status_code == 302
+    destination, params = _split_redirect(response.headers["location"])
+    assert destination == urls[0]
+    assert params["error"] == ["invalid_request"]
+    assert params["error_description"] == ["state is longer than 2048 bytes"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
     "connector", ["0123456789abcdef01234567", "123456789012345678901-mcp_statsplus_test"]
 )
 async def test_gemini_consent_and_redirect_binding(client: httpx.AsyncClient, connector: str) -> None:
