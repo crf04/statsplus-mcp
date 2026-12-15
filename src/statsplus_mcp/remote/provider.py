@@ -64,13 +64,15 @@ AUTH_CODE_TTL = timedelta(minutes=10)
 PENDING_FLOW_TTL = timedelta(minutes=10)
 
 # Bounds on what an unauthenticated caller can make this process or its database hold.
-# `state` is opaque to us and echoed back; real clients send 16-64 random characters.
+# Gemini sent 1,019 bytes of opaque state during account linking. Only a complete
+# Google callback registration gets room for that value and some variation.
 MAX_STATE_BYTES = 512
+MAX_GEMINI_STATE_BYTES = 2048
 # RFC 7636 S256: base64url of a 32-byte SHA-256 digest, unpadded, always 43 characters.
 CODE_CHALLENGE_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 # Pending logins live in memory for PENDING_FLOW_TTL. A login holds one entry, so a client with
 # more than this many in flight is abandoning flows: its oldest are evicted. The total is a hard
-# ceiling (~2 KB each, about 4 MB); past it `/authorize` refuses until entries expire.
+# ceiling. At capacity, Gemini state adds at most 3 MiB of encoded data over the default.
 MAX_PENDING_PER_CLIENT = 20
 MAX_PENDING_TOTAL = 2000
 # Dynamic Client Registration is open and its documents persist, so each is small. Real
@@ -245,9 +247,10 @@ class StatsPlusAuthProvider(
             raise AuthorizeError(
                 error="invalid_target", error_description=f"unknown resource {params.resource!r}"
             )
-        if params.state is not None and len(params.state.encode()) > MAX_STATE_BYTES:
+        state_limit = MAX_GEMINI_STATE_BYTES if self.is_gemini(client) else MAX_STATE_BYTES
+        if params.state is not None and len(params.state.encode()) > state_limit:
             raise AuthorizeError(
-                error="invalid_request", error_description=f"state is longer than {MAX_STATE_BYTES} bytes"
+                error="invalid_request", error_description=f"state is longer than {state_limit} bytes"
             )
         if not CODE_CHALLENGE_PATTERN.fullmatch(params.code_challenge):
             raise AuthorizeError(
