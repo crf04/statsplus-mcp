@@ -621,9 +621,23 @@ def build_server(
         else:
             now = datetime.fromtimestamp(clock(), tz=UTC)
             apps = client_supports_apps(ctx)
-            json_card = apps and output.card and json_card_client is not None and await json_card_client()
+            # Gemini web currently calls tools without negotiating MCP Apps.
+            link_fallback = tool == "query_game_logs" and not apps and not brief
+            gemini = (
+                output.card
+                and (apps or link_fallback)
+                and json_card_client is not None
+                and await json_card_client()
+            )
+            if gemini and link_fallback:
+                output = game_logs.with_chart_link(output)
             result = to_result(
-                output, structured=apps, now=now, data_age=not hide_data_age, brief=brief, json_card=json_card
+                output,
+                structured=apps,
+                now=now,
+                data_age=not hide_data_age,
+                brief=brief,
+                json_card=gemini and apps,
             )
             response_size = len(output.text) + (len(json.dumps(output.data)) if output.data else 0)
         log(

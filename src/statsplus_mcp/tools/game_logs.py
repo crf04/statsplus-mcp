@@ -8,7 +8,7 @@ import re
 import time
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from datetime import date as Date
 from decimal import ROUND_HALF_UP, Decimal
@@ -106,7 +106,7 @@ _DESCRIPTION = (
     "price as posted (American odds, with its provider or book); never as a probability, value or edge, and "
     "never against a Matchup Score. A named `line` is still the line counted; the posted prices are listed "
     "beside it. "
-    "Every answer ends with a Log Workspace link, https://courtai.app/?<filters>, that opens the same "
+    "When available, the Log Workspace link, https://courtai.app/?<filters>, opens the same "
     "filters in the web app on the charted stat and a named `line`; offer it when the user wants to see or "
     "share the logs, with any limit stated beside it (a line day or a stat the web app cannot chart). "
     "Cannot answer: picks, predictions or probabilities; sportsbook lines for any other game or market; opponent "
@@ -1530,6 +1530,22 @@ def _fmt(value: Any) -> str:
     return f"{value:g}" if isinstance(value, float) else str(value)
 
 
+class _WorkspaceLink(Aside):
+    """The game-log link and its limits, kept together when moved above the rows."""
+
+
+def with_chart_link(output: ToolOutput) -> ToolOutput:
+    """Give Gemini a copyable link beside the takeaway when it cannot show a card."""
+    data = output.data
+    if not data.get("games") or "url" not in data:
+        return output
+    link = f"[Open interactive chart in CourtAI]({data['url']})"
+    lead = Aside(" ".join([f"Include this link just below the takeaway: {link}", *data["url_limits"]]))
+    return replace(
+        output, lines=[lead, *(line for line in output.lines if not isinstance(line, _WorkspaceLink))]
+    )
+
+
 def _lines(d: dict[str, Any]) -> list[str]:
     a, p = d["applied"], d["player"]
     team = p["team"] or "team n/a"
@@ -1649,7 +1665,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         lines.append(game)
     if "url" in d:
         lines.append(
-            Aside(
+            _WorkspaceLink(
                 " ".join(
                     [
                         f"Log Workspace link (share it to open these game logs in the CourtAI web app): {d['url']}",
