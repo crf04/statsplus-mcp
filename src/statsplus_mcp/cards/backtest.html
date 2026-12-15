@@ -76,7 +76,7 @@
   // A result that is not a Backtest (a defender to choose, a team not found, no defender logs).
   function notBacktest(d) {
     const { esc } = window.rec;
-    if (d && d.needs_choice) return "Several players match that defender; Claude will ask which one you mean.";
+    if (d && d.needs_choice) return "Several players match that defender. Enter the full name in your chat.";
     if (d && d.team_not_found) return `"${esc(d.team_not_found)}" does not name one NBA team.`;
     if (d && d.defender_not_found) return esc((d.limits || [])[0] || "No defender to apply.");
     return "No Backtest.";

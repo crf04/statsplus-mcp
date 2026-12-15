@@ -4,11 +4,14 @@ through the card's own document listeners."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import httpx
 import pytest
 
 from card_js import card_scripts, needs_node, run_js
 from fixture_api import FixtureTransport, load
+from statsplus_mcp.results import ToolOutput, to_result
 
 pytestmark = [pytest.mark.anyio, needs_node]
 
@@ -225,7 +228,7 @@ async def test_a_result_that_is_not_a_backtest_renders_no_broken_card(call):
     )
     unknown = await call("backtest_draft_target", {**DRAFT, "opponent": "Gotham"})
     assert drive("backtest", ambiguous.structured_content) == [
-        "Several players match that defender; Claude will ask which one you mean."
+        "Several players match that defender. Enter the full name in your chat."
     ]
     assert drive("backtest", unknown.structured_content) == ['"Gotham" does not name one NBA team.']
     assert drive("backtest", None) == ["No Backtest."]
@@ -323,3 +326,54 @@ async def test_the_saved_target_card_shows_position_in_its_record_and_waffle_tip
     _, tip = drive("targets", result.structured_content, result.meta, [hover(0, 0)])
 
     assert tip == "Jan 17 · Cade Cunningham (Big) · 27.1 PTS/36 · season 25.4 · +1.7"
+
+
+async def test_gemini_backtest_draws_the_private_record_without_putting_it_in_text(call):
+    original = await call("backtest_draft_target", DRAFT)
+    output = ToolOutput(
+        data=original.structured_content, lines=["Three games"], card=True, meta=original.meta
+    )
+    result = to_result(output, structured=True, json_card=True, now=datetime.now(UTC))
+    assert result.structured_content is None
+    assert result.content[0].text == "Three games"
+    assert all(
+        "courtai/record" not in block.text and "2026-01-16" not in block.text for block in result.content
+    )
+    listener = 'window.addEventListener = (name, fn) => { if (name === "message") window.receive = fn; };'
+    html = run_js(
+        [CAPTURE, listener, *card_scripts("backtest")],
+        """(() => {
+      window.receive({source:window.parent,data:{jsonrpc:"2.0",method:"ui/notifications/tool-result",params:input}});
+      return document.getElementById("root").innerHTML;
+    })()""",
+        result.model_dump(mode="json", by_alias=True, exclude_none=True),
+    )
+    assert "3 of 12" in html and "Hit rate <b>33%</b>" in html
+    assert html.count('<li tabindex="0" data-i=') == 3
+    assert "Jan 16" in html and "Nov 3" in html
+
+
+@pytest.mark.parametrize(
+    ("error", "text"),
+    [
+        (True, '{"courtai/card":{"draft":{}}}'),
+        (False, '{"courtai/card":[]}'),
+        (False, '{"courtai/card":'),
+        (False, '{"other":"data"}'),
+    ],
+)
+async def test_gemini_card_ignores_failed_or_malformed_results(error, text):
+    listener = 'window.addEventListener = (name, fn) => { if (name === "message") window.receive = fn; };'
+    shown = run_js(
+        [listener, *card_scripts("backtest")],
+        """(() => {
+      const events = [];
+      window.renderCard = value => events.push(value ?? "no card");
+      const send = params => window.receive({source:window.parent,data:{jsonrpc:"2.0",method:"ui/notifications/tool-result",params}});
+      send({structuredContent: {date:"2026-04-10"}});
+      send(input);
+      return events;
+    })()""",
+        {"isError": error, "content": [{"type": "text", "text": text}]},
+    )
+    assert shown == [{"date": "2026-04-10"}, "no card"]

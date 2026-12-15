@@ -244,13 +244,32 @@ at `/login` (Firebase `signInWithRedirect(GoogleAuthProvider)`, no popup, from a
 connector's public URL (`https://<host>/mcp`) in Claude (web, Desktop or
 mobile), ChatGPT (Developer mode) or Grok Bot (custom connector), signs in with Google, and every tool call
 after that runs against their own StatsPlus account, never the owner's.
-Registration accepts exactly three HTTPS redirect URIs, Claude's
+Registration accepts three fixed HTTPS redirect URIs, Claude's
 `https://claude.ai/api/mcp/auth_callback`, ChatGPT's
 `https://chatgpt.com/connector_platform_oauth_redirect` and Grok Bot's
 `https://www.cursor.com/agents/mcp/oauth/callback`, plus HTTP loopback on
 any port. Discovery advertises RFC 9207 issuer identification and every
 authorization response carries `iss`, which ChatGPT requires before it uses that
 stable callback.
+
+**Gemini custom apps (experimental).** On the [Gemini web app](https://gemini.google.com/apps),
+open Connected Apps, choose Custom apps, paste `https://mcp.courtai.app/mcp` and
+review access before signing in. Try asking `@CourtAI Show Cade Cunningham’s assists matchup against Charlotte.`
+[Google's eligibility requirements](https://support.google.com/gemini/answer/17209137?hl=en)
+include a personal US account, age 18+, English and History on. After setup, try the same app on mobile.
+
+Gemini registers [six callbacks](https://developers.google.com/connected-apps/mcp/oauth)
+together. The only exception to the five-URL limit is the complete set on Google's
+production, sandbox and test hosts, with both paths and one matching custom-app key.
+Each URL must still match the registration at sign-in. The sign-in page uses the
+registered destination to name the app. Neither the client-supplied name nor a
+wildcard redirect grants access.
+
+Google documents [MCP Apps support for selected journeys](https://developers.google.com/connected-apps/mcp/server-optimization).
+A Gemini client that negotiates cards receives the public card data as a second JSON text block.
+The normal answer stays readable without a graphic. Game-by-game records stay in
+`_meta` and require a host that forwards it. The local harness exercises both delivery
+formats. Verify an actual Gemini account separately before promising inline graphics.
 
 Discovery, PKCE and the token endpoint are the SDK's; this server supplies the
 Firebase bridge, the grant store (one row per signed-in viewer,

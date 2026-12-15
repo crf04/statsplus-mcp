@@ -24,6 +24,21 @@
     if (ctx.theme) { root.dataset.theme = ctx.theme; root.style.colorScheme = ctx.theme; }
   }
 
+  // Connected Apps delivers the same public data in a JSON text block.
+  // Ordinary prose, errors and card-only metadata are never parsed as data.
+  function cardData(result) {
+    if (!result || result.isError) return;
+    if (result.structuredContent) return result.structuredContent;
+    if (!Array.isArray(result.content)) return;
+    for (const block of result.content) {
+      if (block?.type !== "text" || typeof block.text !== "string" || !block.text.trimStart().startsWith("{")) continue;
+      try {
+        const card = JSON.parse(block.text)["courtai/card"];
+        if (card && typeof card === "object" && !Array.isArray(card)) return card;
+      } catch { /* Other text blocks may contain prose. */ }
+    }
+  }
+
   window.addEventListener("message", (event) => {
     if (event.source !== window.parent) return;
     const msg = event.data;
@@ -33,7 +48,7 @@
       pending.delete(msg.id);
       msg.error ? reject(msg.error) : resolve(msg.result);
     } else if (msg.method === "ui/notifications/tool-result") {
-      window.renderCard(msg.params && msg.params.structuredContent, msg.params && msg.params._meta);
+      window.renderCard(cardData(msg.params), msg.params && msg.params._meta);
     } else if (msg.method === "ui/notifications/host-context-changed") {
       applyHost(msg.params);
     } else if (msg.method === "ui/resource-teardown" && msg.id !== undefined) {

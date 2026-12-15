@@ -431,6 +431,7 @@ def build_server(
     cache: SharedCache | None = None,
     auth_server_provider: OAuthAuthorizationServerProvider | None = None,
     auth: AuthSettings | None = None,
+    json_card_client: Callable[[], Awaitable[bool]] | None = None,
     auth_errors: tuple[type[Exception], ...] = (AuthError,),
     auth_error_text: Callable[[Exception], str] = lambda error: f"CourtAI is not configured: {error}",
     web: web_cards.WebAccess | None = None,
@@ -619,8 +620,10 @@ def build_server(
             response_size = len(error_text or "")
         else:
             now = datetime.fromtimestamp(clock(), tz=UTC)
+            apps = client_supports_apps(ctx)
+            json_card = apps and output.card and json_card_client is not None and await json_card_client()
             result = to_result(
-                output, structured=client_supports_apps(ctx), now=now, data_age=not hide_data_age, brief=brief
+                output, structured=apps, now=now, data_age=not hide_data_age, brief=brief, json_card=json_card
             )
             response_size = len(output.text) + (len(json.dumps(output.data)) if output.data else 0)
         log(

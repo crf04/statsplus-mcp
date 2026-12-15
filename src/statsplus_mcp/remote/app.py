@@ -198,6 +198,23 @@ def build_remote_server(
         api_cache[grant_id] = api
         return api
 
+    # SDK registrations have unique client IDs. Cache only the wire format,
+    # never the client secret or any user's result, across calls and grants.
+    formats: dict[str, bool] = {}
+
+    async def json_card_client() -> bool:
+        token = get_access_token()
+        if token is None:
+            return False
+        if token.client_id not in formats:
+            client = await auth_provider.get_client(token.client_id)
+            if client is None:
+                return False
+            if len(formats) >= 256:
+                formats.pop(next(iter(formats)))
+            formats[token.client_id] = auth_provider.is_gemini(client)
+        return formats[token.client_id]
+
     web_api_settings = replace(api_settings, timeout_seconds=WEB_TIMEOUT_SECONDS)
 
     async def verify_web_token(id_token: str) -> str | None:
@@ -215,6 +232,7 @@ def build_remote_server(
         limiter=limiter,
         cache=cache,
         auth_server_provider=auth_provider,
+        json_card_client=json_card_client,
         auth=AuthSettings(
             issuer_url=AnyHttpUrl(issuer),
             resource_server_url=AnyHttpUrl(settings.resource_url),

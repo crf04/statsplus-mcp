@@ -19,7 +19,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.server.transport_security import TransportSecuritySettings
 
 from fixture_api import load
-from remote.test_app_http import _pkce_pair, _register_client
+from remote.test_app_http import _pkce_pair, _register_client, gemini_redirects
 from remote.test_firebase import PROJECT_ID, _jwk, _token, keypair  # noqa: F401
 from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
 from statsplus_mcp.remote.app import build_remote_server
@@ -126,16 +126,19 @@ def app_and_key_with_limiter(keypair, api_calls):  # noqa: F811 (the fixture imp
     return app, private_key
 
 
-async def _sign_in_and_get_token(app, private_key, *, uid: str, firebase_refresh_token: str) -> str:
+async def _sign_in_and_get_token(
+    app, private_key, *, uid: str, firebase_refresh_token: str, redirects: list[str] | None = None
+) -> str:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url=ISSUER) as client:
-        client_info = await _register_client(client, "https://claude.ai/api/mcp/auth_callback")
+        urls = redirects or ["https://claude.ai/api/mcp/auth_callback"]
+        client_info = await _register_client(client, urls)
         verifier, challenge = _pkce_pair()
         authorize = await client.get(
             "/authorize",
             params={
                 "client_id": client_info["client_id"],
-                "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+                "redirect_uri": urls[0],
                 "response_type": "code",
                 "code_challenge": challenge,
                 "code_challenge_method": "S256",
@@ -153,13 +156,14 @@ async def _sign_in_and_get_token(app, private_key, *, uid: str, firebase_refresh
             },
         )
         redirect_url = callback.json()["redirect"]
+        assert redirect_url.split("?")[0] == urls[0]
         code = dict(pair.split("=") for pair in redirect_url.split("?", 1)[1].split("&"))["code"]
         token_response = await client.post(
             "/token",
             data={
                 "grant_type": "authorization_code",
                 "code": code,
-                "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+                "redirect_uri": urls[0],
                 "client_id": client_info["client_id"],
                 "code_verifier": verifier,
             },
@@ -826,3 +830,49 @@ async def test_a_second_call_from_the_same_uid_is_actually_capped_by_the_injecte
 
     assert json.loads(first_line)["outcome"] == "ok"
     assert json.loads(second_line)["outcome"] == "limit"
+
+
+@pytest.mark.anyio
+async def test_gemini_card_transport_is_per_client_even_on_a_cached_slate(app_and_key) -> None:
+    app, private_key = app_and_key
+    apps = {"io.modelcontextprotocol/ui": {"mimeTypes": ["text/html;profile=mcp-app"]}}
+
+    async def slate(token, extensions):
+        http_client = httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app),
+            base_url=ISSUER,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        async with (
+            streamable_http_client(f"{ISSUER}/mcp", http_client=http_client) as (read, write),
+            ClientSession(read, write, extensions=extensions) as session,
+        ):
+            await session.initialize()
+            return await session.call_tool("get_slate", {"date": "2026-04-10"})
+
+    async with app.router.lifespan_context(app):
+        gemini = await _sign_in_and_get_token(
+            app,
+            private_key,
+            uid="uid-a",
+            firebase_refresh_token="firebase-refresh-a",
+            redirects=gemini_redirects(),
+        )
+        claude = await _sign_in_and_get_token(
+            app, private_key, uid="uid-a", firebase_refresh_token="firebase-refresh-a"
+        )
+        google = await slate(gemini, apps)
+        assert not google.is_error
+        assert google.structured_content is None
+        assert "2026-04-10" in google.content[0].text
+        assert "user sees this answer" not in google.content[0].text
+        payload = json.loads(google.content[1].text)["courtai/card"]
+        assert payload["date"] == "2026-04-10"
+        assert payload["game_count"] == 2
+        regular = await slate(claude, apps)
+        assert regular.structured_content["game_count"] == 2
+        assert len(regular.content) == 1
+        plain = await slate(gemini, None)
+        assert plain.structured_content is None
+        assert len(plain.content) == 1
+        assert "2026-04-10" in plain.content[0].text
