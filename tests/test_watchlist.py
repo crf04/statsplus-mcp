@@ -335,42 +335,57 @@ async def test_a_hundred_watched_players_fit_the_whole_result_cap(call):
 async def test_players_past_the_budget_are_named_with_the_call_that_reads_them(call, monkeypatch):
     from statsplus_mcp.tools import watchlist
 
-    monkeypatch.setattr(watchlist, "CHANGES_BUDGET", 2700)
+    monkeypatch.setattr(watchlist, "CHANGES_BUDGET", 2800)
     result = await call("get_changes", {"date": DAY})
     lines = text_of(result).splitlines()
 
     assert lines[1] == "## Jayson Tatum (BOS)"
     assert "## Jalen Brunson (NYK)" not in lines
-    again = "get_changes(date='2026-12-17', since='2026-12-16T23:10:04Z', players=[\"Jalen Brunson (NYK)\"])"
+    again = "get_changes(date='2026-12-17', from_check='k3Jx9QpLm2Vw4RtY', players=[\"Jalen Brunson (NYK)\"])"
     assert lines[-1] == (
-        f"1 player left out to fit this answer: Jalen Brunson (NYK). Their changes are counted as seen; {again} "
-        "reads them."
+        "1 player left out to fit this answer: Jalen Brunson (NYK). The next check starts after this one; "
+        f"{again} reads them as of this check and records nothing."
     )
     assert result.structured_content["read_left_out"] == again
 
 
-async def test_the_left_out_call_reads_the_players_left_out(call, transport, monkeypatch):
+def _rereading() -> FixtureTransport:
+    """The fixture backend, answering a `from_check` re-read with that answer, recorded false, as the contract
+    says."""
+
+    def changes(request: httpx.Request) -> httpx.Response:
+        body = load("changes-2026-12-17.json")
+        if "from_check" in json.loads(request.content):
+            body["recorded"] = False
+        return httpx.Response(200, json=body)
+
+    return FixtureTransport({"/user/changes": changes})
+
+
+async def test_the_left_out_call_rereads_that_answer_for_the_players_left_out(call, monkeypatch):
     from statsplus_mcp.tools import watchlist
 
-    monkeypatch.setattr(watchlist, "CHANGES_BUDGET", 2700)
-    first = await call("get_changes", {"date": DAY})
+    monkeypatch.setattr(watchlist, "CHANGES_BUDGET", 2800)
+    via = _rereading()
+    first = await call("get_changes", {"date": DAY}, via=via)
     hint = first.structured_content["read_left_out"]
     arguments = {
         "date": hint.split("date='")[1].split("'")[0],
-        "since": hint.split("since='")[1].split("'")[0],
+        "from_check": hint.split("from_check='")[1].split("'")[0],
         "players": json.loads(hint.split("players=")[1].removesuffix(")")),
     }
-    again = await call("get_changes", arguments)
+    again = await call("get_changes", arguments, via=via)
     lines = text_of(again).splitlines()
 
-    assert lines[0].startswith(
-        "What changed for Jalen Brunson (NYK) on your watchlist on the 2026-12-17 Slate"
+    assert via.bodies("/user/changes") == [{"date": DAY}, {"date": DAY, "from_check": "k3Jx9QpLm2Vw4RtY"}]
+    assert lines[0] == (
+        "What changed for Jalen Brunson (NYK) on your watchlist on the 2026-12-17 Slate, since 6:10 PM Dec 16 ET "
+        "(your last check); a re-read of the check at 4:40 PM ET, which records nothing."
     )
     assert lines[1] == "## Jalen Brunson (NYK)"
     assert "## Jayson Tatum (BOS)" not in lines
     assert [p["player"] for p in again.structured_content["players"]] == ["Jalen Brunson (NYK)"]
     assert "players_left_out" not in again.structured_content
-    assert transport.bodies("/user/changes")[-1] == {"date": DAY, "since": "2026-12-16T23:10:04Z"}
 
 
 async def test_players_names_without_a_team_and_unchanged_players_are_nothing_changed(call):
@@ -436,6 +451,9 @@ async def test_get_changes_says_each_call_records_the_check_and_since_rereads(se
     tool = {t.name: t for t in await server_for(transport).list_tools()}["get_changes"]
 
     assert "Each call records this check, so the next call starts from it" in tool.description
-    assert "pass `since` to re-read a window already checked" in tool.description
+    assert (
+        "`from_check` (an earlier answer's check, as in its read_left_out call) re-reads exactly that answer and records nothing"
+        in tool.description
+    )
     hints = tool.annotations
     assert (hints.read_only_hint, hints.destructive_hint, hints.idempotent_hint) == (False, False, False)

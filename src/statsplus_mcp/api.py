@@ -451,11 +451,19 @@ class StatsPlusAPI:
 
         return await self.post("/user/watchlist/remove", {"players": list(players)})
 
-    async def changes(self, date: str, since: str | None) -> dict[str, Any]:
+    async def changes(self, date: str, since: str | None, from_check: str | None = None) -> dict[str, Any]:
         """What changed for the caller's watched players since `since` (default the caller's last check),
-        which the backend records as the new last check (crf04/statsplus#558)."""
+        which the backend records as the new last check; with `from_check`, that earlier answer again, which
+        records nothing (crf04/statsplus#558)."""
 
-        return await self.post("/user/changes", {"date": date, **({"since": since} if since else {})})
+        return await self.post(
+            "/user/changes",
+            {
+                "date": date,
+                **({"since": since} if since else {}),
+                **({"from_check": from_check} if from_check else {}),
+            },
+        )
 
 
 def _api_error(response: httpx.Response) -> APIError:

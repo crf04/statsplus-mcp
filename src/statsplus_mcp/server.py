@@ -260,8 +260,8 @@ SAVE = ToolAnnotations(
 )
 
 # The watchlist edits (crf04/statsplus#558) write only the caller's own watchlist, and repeating one changes
-# nothing; a removal deletes a watchlist entry. get_changes records the caller's last check on every call,
-# which deletes nothing but makes the next call answer from it.
+# nothing; a removal deletes a watchlist entry. get_changes records the caller's last check on every call but a
+# `from_check` re-read, which deletes nothing but makes the next call answer from it.
 WATCH = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )
@@ -1743,16 +1743,26 @@ def build_server(
                 "(NYK)']. Omit it for every watched player.",
             ),
         ] = None,
+        from_check: Annotated[
+            str | None,
+            Field(
+                min_length=1,
+                description="An earlier answer's check, as its read_left_out call passes it: re-reads exactly "
+                "that answer, its window and its changes, and records nothing. Not with `since`.",
+            ),
+        ] = None,
     ) -> CallToolResult:
-        # Per-user and uncached: each call records the caller's last check.
+        # Per-user and uncached: each call but a from_check re-read records the caller's last check.
         async def work() -> ToolOutput:
-            return await watchlist.get_changes(await api(), date or eastern_today(clock), since, players)
+            return await watchlist.get_changes(
+                await api(), date or eastern_today(clock), since, players, from_check
+            )
 
         return await call(
             ctx,
             date,
             tool="get_changes",
-            arguments={"since": since, "date": date, "players": players},
+            arguments={"since": since, "date": date, "players": players, "from_check": from_check},
             work=work,
         )
 

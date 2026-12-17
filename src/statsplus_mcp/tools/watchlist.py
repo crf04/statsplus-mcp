@@ -4,7 +4,8 @@ The backend stores each user's watchlist and last check and answers "what change
 (crf04/statsplus `docs/contracts/watchlist-changes.md`). These tools relabel its answers, never re-derive
 them: every item is a stored fact, never read as a signal or a side. The MCP adds only each change's
 drill-in call, the `players` filter on get_changes, and 'Name (TEAM)', which it resolves before any write and
-sends as that player's id.
+sends as that player's id. A get_changes answer cut to fit the result cap names the rest with its `check`
+token: `from_check` re-reads exactly that answer and records nothing, so no change is consumed or missed.
 
 Every backend field name is read in the parsing section below and nowhere else.
 """
@@ -56,8 +57,10 @@ CHANGES_DESCRIPTION = (
     "seen) or pulled (its last value; when it was pulled is not stored), on one Slate date (default today). "
     "With an empty watchlist, every status change on that day's report. `players` narrows the answer to "
     "those watched players. Each call records this check, so the next call starts from it: `since` defaults "
-    "to the user's previous get_changes call, else 24 hours ago, and reaches back at most 48 hours; pass "
-    "`since` to re-read a window already checked. 'Nothing changed' is a complete answer. Each change names the call to drill in with "
+    "to the user's previous get_changes call, else 24 hours ago, and reaches back at most 48 hours; `since` "
+    "starts from a time the user names and records a check too. `from_check` (an earlier answer's check, as in "
+    "its read_left_out call) re-reads exactly that answer and records nothing. 'Nothing changed' is a "
+    "complete answer. Each change names the call to drill in with "
     "(get_injury_scenarios, get_spot, get_board). Facts only: never say a change favours a side. Cannot "
     "answer: picks, predictions or probabilities; DFS or prediction-market line moves; confirmed starting "
     "lineups."
@@ -129,6 +132,8 @@ class Changes:
     since: str
     since_from: str  # request, last_check or default
     checked_at: str
+    check: str  # the token that re-reads this answer's window
+    recorded: bool  # false for a from_check re-read
     watchlist_size: int
     players: list[WatchedChanges]
     injuries: list[StatusChange]
@@ -177,6 +182,8 @@ def _changes(body: dict[str, Any]) -> Changes:
         since=body["since"],
         since_from=body["since_from"],
         checked_at=body["checked_at"],
+        check=body["check"],
+        recorded=body["recorded"],
         watchlist_size=body["watchlist_size"],
         players=[
             WatchedChanges(
@@ -403,16 +410,24 @@ def _size(output: ToolOutput) -> int:
 
 
 async def get_changes(
-    api: StatsPlusAPI, day: str, since: str | None, players: list[str] | None = None
+    api: StatsPlusAPI,
+    day: str,
+    since: str | None,
+    players: list[str] | None = None,
+    from_check: str | None = None,
 ) -> ToolOutput:
-    found = _changes(await api.changes(day, since))
+    found = _changes(await api.changes(day, since, from_check))
     window = f"since {_at(found.since, found.date)} ({_SINCE_WORDS.get(found.since_from, found.since_from)})"
     if since and found.since_from == "request" and _instant(since) != _instant(found.since):
         window += ", moved to 48 hours before this check, the furthest back CourtAI compares"
     data: dict[str, Any] = {
         "date": found.date,
         "since": window,
-        "checked": f"checked {_at(found.checked_at, found.date)}",
+        "checked": (
+            f"checked {_at(found.checked_at, found.date)}"
+            if found.recorded
+            else f"a re-read of the check at {_at(found.checked_at, found.date)}, which records nothing"
+        ),
         "watchlist_size": found.watchlist_size,
     }
     watched = found.players
@@ -456,12 +471,15 @@ def _changes_output(
     lines = [opening, *(line for _, block in blocks[:shown] for line in block)]
     left_out = [entry["player"] for entry, _ in blocks[shown:]]
     if left_out:
-        again = f"get_changes(date='{found.date}', since='{found.since}', players={json.dumps(left_out)})"
+        again = (
+            f"get_changes(date='{found.date}', from_check='{found.check}', players={json.dumps(left_out)})"
+        )
         data["players_left_out"] = left_out
         data["read_left_out"] = again
         lines.append(
             f"{len(left_out)} player{'s' if len(left_out) > 1 else ''} left out to fit this answer: "
-            f"{', '.join(left_out)}. Their changes are counted as seen; {again} reads them."
+            f"{', '.join(left_out)}. The next check starts after this one; {again} reads them as of this "
+            "check and records nothing."
         )
     return ToolOutput(data, lines)
 
