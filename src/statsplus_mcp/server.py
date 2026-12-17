@@ -8,8 +8,8 @@ SDK traps from crf04/statsplus#79:
   for every tool, each UI-bound (get_slate, get_matchup, query_game_logs,
   crf04/statsplus-mcp#2; get_targets and backtest_draft_target,
   crf04/statsplus#154; get_on_off, crf04/statsplus#229), before the `MCPServer(...)`
-  call. `get_rotation` (crf04/statsplus#223) has a card for one game only (crf04/statsplus#233): its
-  player and team views stay text-only. `get_injury_scenarios`, `get_season_stats`
+  call. `get_rotation` (crf04/statsplus#223) has a card for one game (crf04/statsplus#233) and for a team's
+  `without`/`with` split (crf04/statsplus#550): its other views draw an empty card. `get_injury_scenarios`, `get_season_stats`
   (crf04/statsplus#277), `get_board` (crf04/statsplus#373) and `get_defense_ranks` (crf04/statsplus#473)
   have no card and are added to the built server instead.
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here

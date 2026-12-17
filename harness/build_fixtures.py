@@ -124,8 +124,18 @@ async def build() -> None:
         "rotation-ot.json",
         await rotation.run(api, None, None, None, None, game="DET @ OKC", date="2026-03-30"),
     )
+    # crf04/statsplus#550: a team's `without` split draws the rotation card's split view.
+    _write(
+        "rotation-split.json",
+        await rotation.run(api, None, "Pistons", None, None, without=["Cade Cunningham"]),
+    )
     _write(
         "matchup.json", await matchup.run(api, GAME, DATE, PLAYER, cache=SharedCache(), sheet_filters=False)
+    )
+    # crf04/statsplus#550: the game-wide Matchup (no player) draws the Matchup card's two-column view.
+    _write(
+        "matchup-game.json",
+        await matchup.run(api, GAME, DATE, None, cache=SharedCache(), sheet_filters=False),
     )
     # crf04/statsplus#457: a scheduled Matchup with posted lines, where AST and TOV have no line in CourtAI's data.
     lined = FixtureTransport()
@@ -224,7 +234,7 @@ async def build() -> None:
             await game_logs.run(with_block, today=lambda: TODAY, vs=FILTER, date=DATE, **common),
         )
 
-    # An empty Slate's get_matchup answer: no markets, but the Slate's own as-of footer.
+    # An empty Slate's get_matchup answer: no markets, so the card draws nothing, footer included.
     empty_slate = {"slate_date": "2026-10-28", "games": []}
     empty = FixtureTransport(
         {"/games/slate": lambda _request: httpx.Response(200, json=empty_slate)}, provenance="fresh"
