@@ -1,0 +1,164 @@
+"""Draft Backtest bursts against the backend's per-minute cap on `POST /user/targets/preview`: a
+backend `rate_limited` answer is recorded as a limit, one caller's Backtests reach the backend a few at
+a time, and a short Retry-After is waited out once."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+
+import httpx
+import pytest
+from mcp import Client
+
+from conftest import APPS
+from fixture_api import NOW, TODAY, FixtureTransport, load, make_api
+from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
+from statsplus_mcp.server import build_server
+
+pytestmark = pytest.mark.anyio
+
+PREVIEW = "/api/user/targets/preview"
+DRAFT = {
+    "opponent": "OKC",
+    "qualifiers": [
+        {"base": "shot_zones", "slice_key": "Corner 3", "comparator": "at_or_above", "threshold": 0.4}
+    ],
+}
+RATE_MESSAGE = "Too many requests. Try again in a few seconds."
+
+
+def backtest_limit_text(seconds: int) -> str:
+    return (
+        f"CourtAI rate limit reached: {RATE_MESSAGE} Retry in {seconds} seconds. "
+        "Draft Backtests are limited per minute: run them one at a time, not in parallel."
+    )
+
+
+class PreviewCap(FixtureTransport):
+    """The fixture /api with the backend's per-minute cap on Draft Backtests: `cap` previews per minute
+    window of a fake clock, then `429 rate_limited` with the window's remaining seconds as Retry-After.
+    `sleep` advances that clock; `most_in_flight` is the most previews the backend held at once."""
+
+    def __init__(self, *, cap: int, now: float) -> None:
+        super().__init__()
+        self.cap = cap
+        self.now = now
+        self.window = math.floor(now / 60)
+        self.served = 0
+        self.in_flight = 0
+        self.most_in_flight = 0
+        self.statuses: list[int] = []
+        self.slept: list[float] = []
+
+    async def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path != PREVIEW:
+            return await super()._handle(request)
+        self.in_flight += 1
+        self.most_in_flight = max(self.most_in_flight, self.in_flight)
+        try:
+            for _ in range(3):  # the backend takes a moment, so a burst overlaps here
+                await asyncio.sleep(0)
+            window = math.floor(self.now / 60)
+            if window != self.window:
+                self.window, self.served = window, 0
+            if self.served >= self.cap:
+                self.statuses.append(429)
+                return httpx.Response(
+                    429,
+                    headers={"Retry-After": str(math.ceil((window + 1) * 60 - self.now))},
+                    json={"error": {"code": "rate_limited", "message": RATE_MESSAGE}},
+                )
+            self.served += 1
+            self.statuses.append(200)
+            return httpx.Response(200, json=load("targets-preview-okc.json"))
+        finally:
+            self.in_flight -= 1
+
+
+async def burst(backend: PreviewCap, count: int):
+    """`count` Backtests from one caller at once; returns each result and every usage event's outcome."""
+
+    server = build_server(
+        lambda: make_api(backend),
+        today=lambda: TODAY,
+        clock=NOW.timestamp,
+        sheet_filters=False,
+        hide_data_age=False,
+        limiter=RateLimiter(LimiterSettings(per_minute=1000, per_day=1000)),
+        sleep=backend.sleep,
+    )
+    async with Client(server, extensions=[APPS]) as client:
+        results = await asyncio.gather(
+            *(client.call_tool("backtest_draft_target", DRAFT) for _ in range(count))
+        )
+    for _ in range(200):
+        if len(backend.usage_requests) >= count:
+            break
+        await asyncio.sleep(0.01)
+    outcomes = sorted(json.loads(r.content)["outcome"] for r in backend.usage_requests)
+    return results, outcomes
+
+
+async def test_a_burst_inside_a_short_limit_waits_it_out_and_every_backtest_answers():
+    # 55 s into the backend's minute: the 31st-35th previews are refused with Retry-After 5.
+    backend = PreviewCap(cap=30, now=55.0)
+    results, outcomes = await burst(backend, 35)
+    assert [r.is_error for r in results] == [False] * 35
+    assert outcomes == ["ok"] * 35
+    # How many of the five meet the cap depends on interleaving; each one refused waited 5 s, once.
+    refused = backend.statuses.count(429)
+    assert backend.statuses.count(200) == 35
+    assert refused >= 1
+    assert backend.slept == [5] * refused
+
+
+async def test_a_burst_past_a_long_limit_ends_ok_or_limit_never_error():
+    # The start of the backend's minute: Retry-After 60 is too long to wait, so those five say so.
+    backend = PreviewCap(cap=30, now=0.0)
+    results, outcomes = await burst(backend, 35)
+    assert outcomes == ["limit"] * 5 + ["ok"] * 30
+    limited = [r.content[0].text for r in results if r.is_error]
+    assert limited == [backtest_limit_text(60)] * 5
+    assert backend.slept == []
+
+
+async def test_one_callers_backtests_reach_the_backend_at_most_four_at_a_time():
+    backend = PreviewCap(cap=100, now=0.0)
+    await burst(backend, 12)
+    assert backend.most_in_flight == 4
+    assert backend.statuses == [200] * 12
+
+
+@pytest.mark.parametrize(("retry_after", "slept", "statuses"), [(10, [10], [429, 200]), (11, [], [429])])
+async def test_only_a_retry_after_of_ten_seconds_or_less_is_waited_out(retry_after, slept, statuses):
+    backend = PreviewCap(cap=0, now=60.0 - retry_after)
+
+    async def sleep(seconds: float) -> None:
+        backend.slept.append(seconds)
+        backend.cap = 1  # the backend's minute has turned
+
+    backend.sleep = sleep
+    _, outcomes = await burst(backend, 1)
+    assert backend.slept == slept
+    assert backend.statuses == statuses
+    assert outcomes == (["ok"] if retry_after == 10 else ["limit"])
+
+
+async def test_a_backtest_retries_once_then_answers_the_limit():
+    backend = PreviewCap(cap=0, now=55.0)  # every preview is refused, each time with Retry-After 5
+
+    async def sleep(seconds: float) -> None:
+        backend.slept.append(seconds)
+
+    backend.sleep = sleep
+    results, outcomes = await burst(backend, 1)
+    assert backend.statuses == [429, 429]
+    assert backend.slept == [5]
+    assert outcomes == ["limit"]
+    assert results[0].content[0].text == backtest_limit_text(5)

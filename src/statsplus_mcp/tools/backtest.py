@@ -66,7 +66,8 @@ DESCRIPTION = (
     "thing changed. Per-game "
     "rows are drawn on the card only, never in the text; use query_game_logs for them. Cannot answer: picks, predictions or "
     "probabilities; editing or deleting Targets; sweeping or ranking many Drafts (one Draft per "
-    "call). This only reads: to keep a Draft, call save_target, and only when the user asks."
+    "call). Draft Backtests are limited per minute: run several Drafts one at a time, never in parallel. "
+    "This only reads: to keep a Draft, call save_target, and only when the user asks."
 )
 
 Comparator = Literal["at_or_above", "at_or_below"]

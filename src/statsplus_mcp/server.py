@@ -52,7 +52,7 @@ from statsplus_mcp.ops.access import request_stamp, was_authorized, watch_accoun
 from statsplus_mcp.ops.cache import CacheKey, SharedCache, eastern_today, normalize_key_text, reset_sources
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
 from statsplus_mcp.ops.caller import web_caller
-from statsplus_mcp.ops.limits import LimitDecision, RateLimiter, caller_uid, limit_reached_output
+from statsplus_mcp.ops.limits import InFlight, LimitDecision, RateLimiter, caller_uid, limit_reached_output
 from statsplus_mcp.resolve import valid_date
 from statsplus_mcp.results import ToolOutput, error_result, to_result
 from statsplus_mcp.skills import Skills
@@ -410,12 +410,25 @@ def _owner_api_factory() -> Callable[[], StatsPlusAPI]:
     return factory
 
 
-def account_gate_text(error: APIError) -> str:
-    """The tool result for a `rate_limited` or `waitlisted` answer (crf04/statsplus#157). The
-    connector never retries by itself, so a rate limit says when to try again."""
+# Draft Backtests (`POST /user/targets/preview`) one caller may have at the backend at once, and the longest
+# backend Retry-After a Backtest waits out itself, once, before answering with the limit.
+PREVIEWS_IN_FLIGHT = 4
+PREVIEW_RETRY_SECONDS = 10
+
+
+def account_gate_text(error: APIError, tool: str | None = None) -> str:
+    """The tool result for a `rate_limited` or `waitlisted` answer (crf04/statsplus#157). A rate limit
+    says when to try again: a Draft Backtest has already waited out a short limit once, so it asks for
+    Drafts one at a time; every other tool never retries by itself."""
 
     if error.code == "waitlisted":
         return f"Your CourtAI account is on the beta waitlist: {error.message}"
+    if tool == "backtest_draft_target":
+        wait = f" Retry in {error.retry_after} seconds." if error.retry_after is not None else ""
+        return (
+            f"CourtAI rate limit reached: {error.message}{wait} Draft Backtests are limited per minute: "
+            "run them one at a time, not in parallel."
+        )
     wait = f"Retry in {error.retry_after} seconds; this" if error.retry_after is not None else "This"
     return f"CourtAI rate limit reached: {error.message} {wait} connector does not retry automatically."
 
@@ -435,6 +448,7 @@ def build_server(
     auth_errors: tuple[type[Exception], ...] = (AuthError,),
     auth_error_text: Callable[[Exception], str] = lambda error: f"CourtAI is not configured: {error}",
     web: web_cards.WebAccess | None = None,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> MCPServer:
     """`sheet_filters` defaults to STATSPLUS_SHEET_FILTERS; it shapes the descriptions, so it is fixed here.
     `hide_data_age` defaults to STATSPLUS_HIDE_DATA_AGE: no as-of footer, card footer or staleness rule.
@@ -458,6 +472,8 @@ def build_server(
 
     `web` (remote only) adds the web app's Report Builder routes (`web_cards.py`, crf04/statsplus#382),
     which run the card tools as a caller signed in to the web app, on these same limits.
+
+    `sleep` is how a Draft Backtest waits out a short backend rate limit; tests pass a fake.
     """
 
     if sheet_filters is None:
@@ -468,6 +484,7 @@ def build_server(
     cache = cache or SharedCache(clock=clock)
     api_factory = api_factory or _owner_api_factory()
     season_rows = season_stats.SeasonRowsCache(clock)
+    previews = InFlight(PREVIEWS_IN_FLIGHT)
 
     async def api() -> StatsPlusAPI:
         if (caller := web_caller()) is not None:
@@ -605,7 +622,9 @@ def build_server(
                 ):
                     error_text += f" {pointer}"
             elif error.refuses_the_account:
-                error_text = account_gate_text(error)
+                error_text = account_gate_text(error, tool)
+            if error.code == "rate_limited":
+                outcome = "limit"  # the backend's per-minute cap: an honest limit, not a failure
         except Exception:
             log(response_size=0, cache_hit=cache_hit, outcome="error")
             raise
@@ -1004,7 +1023,7 @@ def build_server(
         # Per-user and uncached, like the Lab's previews; nothing is saved (`save_target` saves).
         call_api = api_per_call()
 
-        async def work() -> ToolOutput:
+        async def backtest_once() -> ToolOutput:
             return await backtest.run(
                 await call_api(),
                 opponent=opponent,
@@ -1019,6 +1038,18 @@ def build_server(
                 # The Target Lab's default: the newest offered season not after today's.
                 defaults=defaults(cache.resolve_date(None), call_api),
             )
+
+        async def work() -> ToolOutput:
+            # A burst of Drafts is paced, not sent at once, and a short backend limit is waited out once.
+            async with previews.hold(caller_uid()):
+                try:
+                    return await backtest_once()
+                except APIError as error:
+                    wait = error.retry_after
+                    if error.code != "rate_limited" or wait is None or wait > PREVIEW_RETRY_SECONDS:
+                        raise
+                await sleep(wait)
+                return await backtest_once()
 
         return await call(
             ctx,

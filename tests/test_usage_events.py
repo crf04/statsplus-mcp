@@ -165,6 +165,36 @@ async def test_a_backend_error_posts_error(call):
     assert only(await settle(backend, 1)) == {"tool": "get_slate", "outcome": "error"}
 
 
+async def test_a_backend_rate_limit_is_logged_and_posted_as_limit(call, capsys):
+    backend = UsageBackend(
+        overrides={
+            "/games/slate": lambda r: httpx.Response(
+                429,
+                headers={"Retry-After": "7"},
+                json={"error": {"code": "rate_limited", "message": "Slow down."}},
+            )
+        }
+    )
+    result = await call("get_slate", {"date": DATE}, via=backend)
+    assert result.content[0].text == (
+        "CourtAI rate limit reached: Slow down. Retry in 7 seconds; this connector does not retry automatically."
+    )
+    assert only(await settle(backend, 1)) == {"tool": "get_slate", "outcome": "limit"}
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["outcome"] == "limit"
+
+
+async def test_a_waitlisted_account_still_posts_error(call):
+    backend = UsageBackend(
+        overrides={
+            "/games/slate": lambda r: httpx.Response(
+                403, json={"error": {"code": "waitlisted", "message": "Wait."}}
+            )
+        }
+    )
+    await call("get_slate", {"date": DATE}, via=backend)
+    assert only(await settle(backend, 1)) == {"tool": "get_slate", "outcome": "error"}
+
+
 async def test_an_invalid_date_posts_error(call):
     backend = UsageBackend()
     result = await call("get_slate", {"date": "10/04/2026"}, via=backend)
