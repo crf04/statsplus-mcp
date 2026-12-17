@@ -113,6 +113,24 @@ async def test_the_rows_state_each_players_own_numbers(call, backend):
     assert [dict(p)["game_filter"] for p in backend.game_log_params()] == ["5", "5", "5"]
 
 
+async def test_asked_columns_ride_every_row(call, backend):
+    arguments = {"players": PLAYERS, "last_n": 5, "columns": ["FGA", "FG3A"]}
+    result = await call("query_game_logs", arguments, via=backend)
+    data, text = result.structured_content, text_of(result)
+
+    assert data["players"][0]["rows"][-1] == {
+        "date": "2026-04-12",
+        "opp": "UTA",
+        "home": False,
+        "PTS": 33,
+        "FGA": 22,
+        "FG3A": 7,
+        "MIN": 34,
+    }
+    assert "  2026-04-12 @ UTA: PTS 33, FGA 22, FG3A 7, MIN 34" in text
+    assert missing_from_text(data, text) == []
+
+
 async def test_a_name_that_needs_a_choice_is_listed_and_the_others_answer(call, backend):
     result = await call("query_game_logs", {"players": ["Cade Cunningham", "Ball"]}, via=backend)
     data, text = result.structured_content, text_of(result)

@@ -123,8 +123,10 @@ def _entry(asked: str, output: ToolOutput | APIError) -> dict[str, Any]:
         entry["identity_warning"] = player["identity_warning"]
     entry |= summary(d)
     chart = d["chart_stat"]
+    # The charted stat, any `columns` asked for, then minutes.
+    stats = [chart, *d.get("columns", []), "MIN"]
     entry["rows"] = [
-        {"date": g["date"], "opp": g["opp"], "home": g["home"], chart: g[chart], "MIN": g["MIN"]}
+        {"date": g["date"], "opp": g["opp"], "home": g["home"], **{k: g[k] for k in stats}}
         for g in d["games"]
     ]
     return entry
@@ -170,8 +172,9 @@ def _entry_lines(chart: str | None, entry: dict[str, Any]) -> list[str]:
         lines.append(f"  His {entry['games']} games are left out to fit; ask for fewer players to see them.")
     for row in entry["rows"]:
         where = "vs" if row["home"] else "@"
+        stats = [k for k in row if k not in ("date", "opp", "home")]
         lines.append(
-            f"  {row['date']} {where} {row['opp']}: {chart} {_fmt(row[chart])}, MIN {_fmt(row['MIN'])}"
+            f"  {row['date']} {where} {row['opp']}: " + ", ".join(f"{k} {_fmt(row[k])}" for k in stats)
         )
     return lines
 
