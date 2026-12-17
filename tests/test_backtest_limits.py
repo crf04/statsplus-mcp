@@ -200,3 +200,66 @@ async def test_one_callers_burst_never_holds_up_another_caller():
     release.set()
     await asyncio.gather(*tasks)
     assert sorted(entered) == ["a"] * 6 + ["b"]
+
+
+async def test_a_callers_full_slots_never_hold_up_another_caller_on_the_same_server():
+    from mcp.server.auth.middleware.auth_context import auth_context_var
+    from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+    from mcp.server.auth.provider import AccessToken
+
+    class FakeAccessToken(AccessToken):
+        uid: str
+
+    release = asyncio.Event()
+
+    class Held(PreviewCap):
+        async def _handle(self, request):
+            if request.url.path == PREVIEW:
+                self.in_flight += 1
+                self.most_in_flight = max(self.most_in_flight, self.in_flight)
+                await release.wait()
+                self.in_flight -= 1
+                self.statuses.append(200)
+                return httpx.Response(200, json=load("targets-preview-okc.json"))
+            return await super()._handle(request)
+
+    backend = Held(cap=100, now=0.0)
+    server = build_server(
+        lambda: make_api(backend),
+        today=lambda: TODAY,
+        clock=NOW.timestamp,
+        sheet_filters=False,
+        hide_data_age=False,
+        limiter=RateLimiter(LimiterSettings(per_minute=1000, per_day=1000)),
+        sleep=backend.sleep,
+    )
+
+    async def backtest_as(uid: str):
+        reset = auth_context_var.set(
+            AuthenticatedUser(FakeAccessToken(token=uid, client_id="c", scopes=[], uid=uid))
+        )
+        try:
+            async with Client(server, extensions=[APPS]) as client:
+                return await client.call_tool("backtest_draft_target", DRAFT)
+        finally:
+            auth_context_var.reset(reset)
+
+    async def until_in_flight(count: int) -> None:
+        for _ in range(300):
+            if backend.in_flight == count:
+                return
+            await asyncio.sleep(0.01)
+
+    try:
+        calls = [asyncio.create_task(backtest_as("user-a")) for _ in range(6)]
+        await until_in_flight(4)
+        calls.append(asyncio.create_task(backtest_as("user-b")))
+        await until_in_flight(5)
+        # A holds its four slots, two more of A's wait, and B's Backtest still reached the backend.
+        assert backend.in_flight == 5
+        release.set()
+        results = await asyncio.gather(*calls)
+        assert [r.is_error for r in results] == [False] * 7
+        assert backend.statuses == [200] * 7
+    finally:
+        release.set()
