@@ -28,6 +28,7 @@ A backend without the fields reads as it did.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -88,6 +89,9 @@ READING = (
 BUDGET = 130_000
 SCENARIO_STATUSES = ("Out", "Doubtful", "Questionable")
 UNAVAILABLE_CODES = frozenset({"provider_unavailable", "query_timeout"})
+# A whole Slate is read one game at a time, this many at once: the slate-wide read of a full Slate took the
+# backend past the client's 20 s timeout, while one game's read takes a few seconds.
+GAMES_AT_ONCE = 5
 RULES = [
     "A flag means the full-game split and the on/off per-36 split both moved at least 10% the same way against "
     "the teammate's baseline with the injured player; it reports two past samples, not a forecast.",
@@ -642,7 +646,10 @@ async def run(
             return resolved
         player, asked = resolved
     try:
-        body = await _scenarios(api, date, game_id, asked, teammate)
+        if per_game := _slate_games(slate, date) if not (game_id or asked or teammate) else None:
+            body = await _per_game(api, date, per_game)
+        else:
+            body = await _scenarios(api, date, game_id, asked, teammate)
     except APIError as error:
         if error.code not in UNAVAILABLE_CODES:
             raise
@@ -753,6 +760,42 @@ async def run(
         room -= over
         output = answer(room)
     return output
+
+
+def _slate_games(slate: dict[str, Any] | None, date: str) -> list[str]:
+    """The game ids a whole-Slate answer reads one by one: the Slate's own games when it is `date`'s; none
+    (one slate-wide read) when the Slate could not be read, is another day's or has no games."""
+
+    if not slate or slate.get("slate_date") != date:
+        return []
+    return [str(g["game_id"]) for g in slate.get("games") or []]
+
+
+async def _per_game(api: StatsPlusAPI, date: str, game_ids: list[str]) -> dict[str, Any]:
+    """The slate-wide body, read per game. The backend lists a Slate's scenarios game by game in tip order
+    (then game id), the order `/games/slate` gives its games, and filters `game_id` before anything else, so
+    the games' scenarios in Slate order, with their G League skips summed, are the slate-wide answer."""
+
+    gate = asyncio.Semaphore(GAMES_AT_ONCE)
+
+    async def one(game_id: str) -> dict[str, Any]:
+        async with gate:
+            return await api.injury_scenarios(date, game_id)
+
+    bodies = await asyncio.gather(*(one(game_id) for game_id in game_ids), return_exceptions=True)
+    for body in bodies:
+        if isinstance(body, BaseException):
+            raise body
+    merged: dict[str, Any] = {"date": bodies[0].get("date", date)}
+    if any("g_league_skipped" in body for body in bodies):
+        merged["g_league_skipped"] = sum(body.get("g_league_skipped") or 0 for body in bodies)
+    merged["scenarios"] = [
+        entry
+        for game_id, body in zip(game_ids, bodies, strict=True)
+        for entry in body.get("scenarios") or []
+        if str(entry["injured"]["game_id"]) == game_id
+    ]
+    return merged
 
 
 async def _scenarios(
