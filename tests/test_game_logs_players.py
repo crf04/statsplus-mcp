@@ -144,6 +144,27 @@ async def test_a_name_that_needs_a_choice_is_listed_and_the_others_answer(call, 
     assert missing_from_text(data, text) == []
 
 
+async def test_an_answer_that_cannot_be_parsed_is_that_players_alone(call):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params["player_name"] == "Jalen Duren":
+            return httpx.Response(200, json=[])
+        return per_player(request)
+
+    result = await call(
+        "query_game_logs",
+        {"players": ["Cade Cunningham", "Jalen Duren"]},
+        via=FixtureTransport({"/games/game_logs": handler}),
+    )
+    data = result.structured_content
+
+    assert not result.is_error
+    assert data["players"][0]["player"] == "Cade Cunningham" and data["players"][0]["games"] == 11
+    assert data["players"][1] == {
+        "asked": "Jalen Duren",
+        "answer": "unavailable: CourtAI's answer could not be read.",
+    }
+
+
 async def test_rows_past_the_cap_are_trimmed_evenly_keeping_the_newest(call, backend, monkeypatch):
     monkeypatch.setattr(game_logs_players, "MAX_RESULT_CHARS", game_logs_players.FOOTER_ROOM + 4_500)
     result = await call("query_game_logs", {"players": PLAYERS}, via=backend)

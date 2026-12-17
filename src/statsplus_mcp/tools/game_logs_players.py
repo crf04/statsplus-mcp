@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -16,6 +17,8 @@ from statsplus_mcp.api import APIError
 from statsplus_mcp.provenance import merged
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, limit_lines
 from statsplus_mcp.tools.game_logs import _fmt, _line_text
+
+logger = logging.getLogger(__name__)
 
 MIN_PLAYERS, MAX_PLAYERS = 2, 15
 # Per-player reads at the backend at once: one call for 15 players must not arrive as a burst of 15.
@@ -70,11 +73,16 @@ async def run(players: list[str], read: Callable[[str], Awaitable[ToolOutput]]) 
         return ToolOutput({}, [message], error=True)
     gate = asyncio.Semaphore(IN_FLIGHT)
 
-    async def one(name: str) -> ToolOutput | APIError:
+    async def one(name: str) -> ToolOutput | Exception:
+        """One player's failure (a backend error, an answer this server cannot parse) is his alone; cancellation
+        propagates."""
         async with gate:
             try:
                 return await read(name)
             except APIError as error:
+                return error
+            except Exception as error:
+                logger.exception("query_game_logs players: one player's read failed")
                 return error
 
     outputs = await asyncio.gather(*(one(name) for name in names))
@@ -102,7 +110,9 @@ async def run(players: list[str], read: Callable[[str], Awaitable[ToolOutput]]) 
     return output
 
 
-def _entry(asked: str, output: ToolOutput | APIError) -> dict[str, Any]:
+def _entry(asked: str, output: ToolOutput | Exception) -> dict[str, Any]:
+    if isinstance(output, Exception) and not isinstance(output, APIError):
+        return {"asked": asked, "answer": "unavailable: CourtAI's answer could not be read."}
     if isinstance(output, APIError):
         return {
             "asked": asked,
