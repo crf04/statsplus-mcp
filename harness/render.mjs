@@ -35,12 +35,16 @@ const edges = [
   ...["slate", "matchup", "game-logs"].flatMap((card) =>
     ["fresh", "stale", "unavailable"].map((s) => ({ ...loadFixture(card, `${card}-as-of-${s}`), name: `${card}-as-of-${s}` }))
   ),
-  { ...loadFixture("matchup", "matchup-as-of-empty-slate"), name: "matchup-as-of-empty-slate" },
+  // An Apps host mounts the card for every call; an answer with no card view must draw nothing.
+  { ...loadFixture("matchup", "matchup-as-of-empty-slate"), name: "matchup-as-of-empty-slate", empty: true },
+  // crf04/statsplus#550: the game-wide Matchup and a team's `without` split.
+  { ...loadFixture("matchup", "matchup-game"), name: "matchup-game" },
+  { ...loadFixture("rotation", "rotation-split"), name: "rotation-split" },
   { ...loadFixture("slate", "slate-as-of-full"), name: "slate-as-of-full" },
   // crf04/statsplus#233: the rotation card's overtime game.
   { ...loadFixture("rotation", "rotation-ot"), name: "rotation-ot" },
   // A player-mode call: an Apps host still mounts the card, which must draw nothing.
-  { ...loadFixture("rotation", "rotation-player"), name: "rotation-player" },
+  { ...loadFixture("rotation", "rotation-player"), name: "rotation-player", empty: true },
   // crf04/statsplus#154: the Targets (T2) and Backtest (B1) cards' edge states.
   ...["targets-unavailable", "targets-as-of-stale"].map((name) => ({ ...loadFixture("targets", name), name })),
   ...["backtest-full", "backtest-empty", "backtest-needs-choice"].map((name) => ({ ...loadFixture("backtest", name), name })),
@@ -265,7 +269,7 @@ for (const j of jobs) {
   // crf04/statsplus#155: the card ends with one data-age line, a closed <details> whose summary is the
   // server's `data_age` (oldest date, fresh/stale) and whose body is the tool text's footer lines
   // (`data_as_of`, crf04/statsplus#107) less the sentence addressed to Claude. No provenance, no line.
-  const asOf = (j.structured && j.structured.data_as_of) || [];
+  const asOf = (!j.empty && j.structured && j.structured.data_as_of) || [];
   const ADVICE = "State this once, in a closing line of any answer that uses them.";
   const expectedLines = asOf.map((l) => l.replace(` ${ADVICE}`, "").trim()).filter(Boolean);
   const footers = await frame.locator(".as-of").count();
@@ -289,7 +293,7 @@ for (const j of jobs) {
     if (shown !== warning) errors.push(`${j.file}: identity warning "${shown}", expected "${warning}"`);
   }
   // crf04/statsplus#330: a season chosen by name is said under the title, line for line; none without one.
-  if (["slate", "matchup", "game-logs"].includes(j.card) && j.structured) {
+  if (["slate", "matchup", "game-logs"].includes(j.card) && j.structured && !j.empty) {
     const season = j.structured.season_choice ? j.structured.season_choice.words : [];
     const seasonShown = (await frame.locator(".season-choice").allInnerTexts()).map((t) => t.trim());
     if (JSON.stringify(seasonShown) !== JSON.stringify(season)) errors.push(`${j.file}: season lines ${JSON.stringify(seasonShown)}, expected ${JSON.stringify(season)}`);
@@ -307,6 +311,18 @@ for (const j of jobs) {
     if (await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) errors.push(`${j.file}: horizontal overflow with the footer open`);
     await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-footer-open.png`, import.meta.url).pathname });
     await frame.locator(".as-of summary").click();
+  }
+  // crf04/statsplus#550: the game-wide Matchup's `Every slice` and the rotation split's fold add rows in place.
+  const toggle = { "matchup-game": "[data-every]", "rotation-split": "[data-split-fold]" }[j.name];
+  if (toggle && (await frame.locator(toggle).count())) {
+    const before = await frame.locator(".sl, .srow").count();
+    await frame.locator(toggle).click();
+    await page.waitForTimeout(100);
+    const after = await frame.locator(".sl, .srow").count();
+    if (after <= before) errors.push(`${j.file}: ${toggle} shows ${after} rows, not more than ${before}`);
+    if (await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) errors.push(`${j.file}: horizontal overflow after ${toggle}`);
+    await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-toggled.png`, import.meta.url).pathname });
+    await frame.locator(toggle).click();
   }
   // The Matchup card is a court sheet (crf04/statsplus-mcp#28): PTS first, and each market tile switches
   // the market inside the card. Every market is selected in turn and its court and butterflies counted.
@@ -386,11 +402,11 @@ for (const j of jobs) {
   // crf04/statsplus#233: the phone layout folds players under 10 minutes into one line that expands in place
   // and collapses again; the wide layout has no fold.
   if (j.card === "rotation" && j.structured && j.structured.game) await rotationChecks(page, frame, j);
-  if (j.card === "rotation" && j.structured && !j.structured.game) {
+  if (j.empty) {
     const seen = await frame.evaluate(() => ({ text: document.body.innerText.trim(), height: Math.ceil(document.documentElement.getBoundingClientRect().height) }));
     const sizes = await page.evaluate(() => window.__log.sizes);
     if (sizes[sizes.length - 1] !== 0) errors.push(`${j.file}: reported sizes ${JSON.stringify(sizes)}, not 0`);
-    if (seen.text !== "" || seen.height !== 0) errors.push(`${j.file}: a non-game rotation result drew ${JSON.stringify(seen)}`);
+    if (seen.text !== "" || seen.height !== 0) errors.push(`${j.file}: an answer with no card view drew ${JSON.stringify(seen)}`);
   }
   await page.close();
 }

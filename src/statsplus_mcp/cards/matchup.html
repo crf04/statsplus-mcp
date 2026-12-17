@@ -92,10 +92,30 @@
   .key { margin-top: 10px; font-size: 10.5px; color: var(--faint); }
   .key i { display: inline-block; width: 12px; height: 9px; outline: 1.5px dashed var(--line-strong); outline-offset: -1px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
 
+  /* A game-wide Matchup (crf04/statsplus#550, prototype "Game matchup · A"): each offense against the other
+     team's defense, by Base, as diverging bars of % vs league; by default only slices at ±8% or more. */
+  .gw .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; margin-top: 12px; }
+  .gw .colh { font-size: 13px; font-weight: 600; }
+  .gw .colsub { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .gw .grp { font-size: 10px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--faint); margin: 10px 0 3px; }
+  .gw .sl { display: grid; grid-template-columns: minmax(0, 1fr) 74px 40px; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; }
+  .gw .sl > span:first-child { overflow-wrap: anywhere; }
+  .gw .dv { position: relative; height: 10px; }
+  .gw .dv::before { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--line-strong); }
+  .gw .dv > i { position: absolute; top: 1px; height: 8px; border-radius: 2px; }
+  .gw .pc { text-align: right; font-size: 12px; }
+  .gw .quiet { font-size: 12px; color: var(--muted); margin: 10px 0 0; }
+  .gw .who { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; }
+  .gw .who .lbl { color: var(--muted); margin-bottom: 4px; }
+  .gw .chip { display: inline-block; margin: 2px 6px 2px 0; padding: 1px 6px; border-radius: 6px; background: var(--tint); white-space: nowrap; }
+  .gw .every { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 0; padding: 10px 0 0; cursor: pointer; }
+  .gw .every:hover { color: var(--fg); }
+
   @media (max-width: 520px) {
     .layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
     .mh .nm { font-size: 17px; }
     .bf { grid-template-columns: 30px minmax(0, 1fr) minmax(70px, 96px) minmax(0, 1fr) 74px; gap: 4px 6px; }
+    .gw .cols { grid-template-columns: minmax(0, 1fr); }
   }
 </style>
 </head>
@@ -326,9 +346,8 @@
     }
   }
 
-  window.renderCard = function (d) {
+  function showPlayer(d) {
     const root = document.getElementById("root");
-    if (!d || !d.markets || !d.markets.length || !d.player) { root.className = "empty"; root.innerHTML = `No matchup data.${window.sp.seasonChoice(d)}${window.sp.asOf(d)}`; return; }
     data = d;
     // The market Claude was asked about first, else PTS; a player scored in neither starts on his first.
     picked = (d.markets.find((m) => m.market === d.asked_market) || d.markets.find((m) => m.market === "PTS") || d.markets[0]).market;
@@ -339,6 +358,82 @@
       draw(true);
     };
     draw(false);
+  }
+
+  // --- A game-wide Matchup (crf04/statsplus#550): each offense against the other team's Defense Sheet. ---
+  const GAME_BASES = [["Shot types", "Shot types"], ["Shot zones", "Shot zones"], ["Play types", "Play types"], ["Traditional", "Box score"]];
+  const BIG = 8; // % vs league: by default a column shows only the slices at least this far from league average
+  const BAR_SPAN = 35; // % vs league at which a bar reaches the end of its half
+  const surname = (n) => String(n).replace(/ (Jr\.|Sr\.|II|III|IV)$/, "").split(" ").slice(-1)[0];
+  let game = null;
+  let everySlice = false;
+
+  function gameColumn(t) {
+    const { esc, minus, ordinal, pct } = window.sp;
+    const groups = GAME_BASES.map(([base, label]) => {
+      const sheet = (t.opponent_sheet || []).find((b) => b.base === base);
+      const shown = ((sheet && sheet.slices) || []).filter((s) => everySlice || Math.abs(num(s.vs_league)) >= BIG);
+      if (!shown.length) return "";
+      const rows = shown.map((s) => {
+        const v = num(s.vs_league);
+        const w = v == null ? 0 : (Math.min(Math.abs(v), BAR_SPAN) / BAR_SPAN) * 50;
+        const bar = v == null ? "" : `<i style="left:${(v >= 0 ? 50 : 50 - w).toFixed(1)}%;width:${w.toFixed(1)}%;background:rgba(var(${v >= 0 ? "--up-rgb" : "--down-rgb"}), 0.75)"></i>`;
+        const tip = `${s.slice}: ${t.opponent} ${s.opponent_rank == null ? "has no rank" : `${ordinal(s.opponent_rank)} (30th = most)`}, ${s.vs_league == null ? "no comparison" : `${s.vs_league} vs league`}`;
+        return `<div class="sl" title="${esc(tip)}"><span>${esc(s.slice)}</span><div class="dv">${bar}</div><span class="pc num ${v > 0 ? "up" : v < 0 ? "down" : ""}">${s.vs_league == null ? "–" : esc(minus(s.vs_league))}</span></div>`;
+      }).join("");
+      return `<div class="grp">${esc(label)}</div>${rows}`;
+    }).join("");
+    const quiet = groups ? "" : `<p class="quiet">No slice at ±${BIG}% or more.</p>`;
+    const scores = (t.top_scores || []).map((s) => {
+      const v = s.season.value;
+      return `<span class="chip" title="${esc(s.player)}">${esc(surname(s.player))} ${esc(s.market)} <b class="num ${v > 0 ? "up" : v < 0 ? "down" : ""}">${pct(v)}</b></span>`;
+    }).join("");
+    const who = scores ? `<div class="who"><div class="lbl">Top Matchup Scores</div>${scores}</div>` : "";
+    return `<div><div class="colh">${esc(t.team)} attacking ${esc(t.opponent)}</div><div class="colsub">How ${esc(t.opponent)} defends, % vs league</div>${groups}${quiet}${who}</div>`;
+  }
+
+  function drawGame() {
+    const { esc, day } = window.sp;
+    const root = document.getElementById("root");
+    const d = game;
+    // Away first: the game's label reads "AWAY @ HOME".
+    const order = d.game ? String(d.game.label).split(" @ ") : [];
+    const at = (t) => { const i = order.indexOf(t.team); return i < 0 ? order.length : i; };
+    const teams = [...d.teams].sort((a, b) => at(a) - at(b));
+    const title = d.game ? d.game.label : teams.map((t) => `${t.team} vs ${t.opponent}`).join(" · ");
+    const sub = d.game ? `${day(d.game.date)} Slate` : "Unscheduled Matchup (no scheduled game)";
+    root.className = "card gw";
+    root.innerHTML = `<div class="head"><div><div class="title">${esc(title)}</div><div class="sub">${esc(sub)}</div></div><div class="brand">CourtAI · Matchup</div></div>${window.sp.seasonChoice(d)}
+      <div class="cols">${teams.map(gameColumn).join("")}</div>
+      <button type="button" class="every" data-every>${everySlice ? `Only ±${BIG}% or more` : "Every slice"}</button>
+      ${window.sp.asOf(d)}`;
+  }
+
+  function showGame(d) {
+    const root = document.getElementById("root");
+    game = d;
+    everySlice = false;
+    root.onclick = (event) => {
+      if (!(event.target && event.target.closest && event.target.closest("[data-every]"))) return;
+      everySlice = !everySlice;
+      drawGame();
+    };
+    drawGame();
+  }
+
+  // Which view a result draws, by what its structured data carries. An Apps host mounts this card for every
+  // get_matchup call, so any other answer (every player's scores or Diets, a needs_choice, a game that was
+  // not found) draws nothing: no text and, with the root empty, a zero-height document.
+  const VIEWS = [
+    [(d) => d.player && Array.isArray(d.markets) && d.markets.length, showPlayer],
+    [(d) => !d.all_players && Array.isArray(d.teams) && d.teams.length && d.teams.every((t) => Array.isArray(t.opponent_sheet)), showGame],
+  ];
+
+  window.renderCard = function (d) {
+    const view = d && VIEWS.find(([fits]) => fits(d));
+    if (view) { view[1](d); return; }
+    const root = document.getElementById("root");
+    data = null; game = null; root.onclick = null; root.className = ""; root.innerHTML = "";
   };
 </script>
 <script>
