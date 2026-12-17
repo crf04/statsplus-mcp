@@ -1,0 +1,58 @@
+{
+  "date": "2026-12-17",
+  "since": "2026-12-16T23:10:04Z",
+  "since_from": "last_check",
+  "checked_at": "2026-12-17T21:40:00Z",
+  "watchlist_size": 2,
+  "changed": true,
+  "players": [
+    {
+      "player_id": 1628369,
+      "name": "Jayson Tatum",
+      "team": "BOS",
+      "game_id": "0022600420",
+      "injury": {
+        "player_id": 1628369, "name": "Jayson Tatum", "team": "BOS", "game_id": "0022600420",
+        "old_status": "Questionable", "new_status": "Out",
+        "reason": "Injury/Illness - Right Achilles; Tendon Repair",
+        "report_time": "2026-12-17T13:30:00-05:00"
+      },
+      "teammates": [
+        {
+          "player_id": 1627759, "name": "Jaylen Brown", "team": "BOS", "game_id": "0022600420",
+          "old_status": null, "new_status": "Questionable",
+          "reason": "Injury/Illness - Left Knee; Soreness",
+          "report_time": "2026-12-17T16:30:00-05:00"
+        }
+      ],
+      "lines": [
+        {
+          "kind": "moved", "game_id": "0022600420", "market": "PTS", "book": "draftkings",
+          "old": { "line": 27.5, "over": -115, "under": -105, "seen_at": "2026-12-17T14:02:11Z" },
+          "new": { "line": 26.5, "over": -110, "under": -110, "seen_at": "2026-12-17T18:31:40Z" }
+        },
+        {
+          "kind": "pulled", "game_id": "0022600420", "market": "REB", "book": "fanduel",
+          "old": { "line": 8.5, "over": -120, "under": -110, "seen_at": "2026-12-17T14:02:11Z" },
+          "new": null
+        }
+      ]
+    },
+    {
+      "player_id": 1628973,
+      "name": "Jalen Brunson",
+      "team": "NYK",
+      "game_id": "0022600421",
+      "injury": null,
+      "teammates": [],
+      "lines": [
+        {
+          "kind": "posted", "game_id": "0022600421", "market": "3PM", "book": "betmgm",
+          "old": null,
+          "new": { "line": 2.5, "over": 105, "under": -135, "seen_at": "2026-12-17T20:15:00Z" }
+        }
+      ]
+    }
+  ],
+  "injuries": []
+}

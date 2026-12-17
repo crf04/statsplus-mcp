@@ -1,0 +1,23 @@
+{
+  "date": "2026-12-17",
+  "since": "2026-12-16T21:40:00Z",
+  "since_from": "default",
+  "checked_at": "2026-12-17T21:40:00Z",
+  "watchlist_size": 0,
+  "changed": true,
+  "players": [],
+  "injuries": [
+    {
+      "player_id": 1628369, "name": "Jayson Tatum", "team": "BOS", "game_id": "0022600420",
+      "old_status": "Questionable", "new_status": "Out",
+      "reason": "Injury/Illness - Right Achilles; Tendon Repair",
+      "report_time": "2026-12-17T13:30:00-05:00"
+    },
+    {
+      "player_id": null, "name": "Miles McBride", "team": "NYK", "game_id": "0022600421",
+      "old_status": "Probable", "new_status": null,
+      "reason": "Illness",
+      "report_time": "2026-12-17T17:30:00-05:00"
+    }
+  ]
+}

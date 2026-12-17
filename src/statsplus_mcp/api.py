@@ -6,7 +6,10 @@ admin or unrelated route even by mistake. Four POSTs are allowed: `/user/targets
 Draft Target and writes nothing (crf04/statsplus#103), the two creates `/user/targets` and
 `/user/saved-filter-sets` save one Target or one Saved Filter Set when the user asks
 (crf04/statsplus#255), and the third create `/user/reports` publishes one CourtAI report, after its card
-calls were rerun (`publish_report`, crf04/statsplus#342); nothing edits or deletes any of them. The two saved-Target Backtest reads
+calls were rerun (`publish_report`, crf04/statsplus#342); nothing edits or deletes any of them. The
+watchlist (crf04/statsplus#558) adds three more: `/user/watchlist` and `/user/watchlist/remove` add and remove
+players on the caller's own watchlist, and `/user/changes` reads what changed for them and records the
+caller's last check; `GET /user/watchlist` lists it. The two saved-Target Backtest reads
 (`/user/targets/backtests` and `/user/targets/<id>/backtest`) serve `get_targets` (crf04/statsplus#154).
 `/games/rotation` serves `get_rotation` (crf04/statsplus#223) and `/players/season_stats` serves
 `get_season_stats` (crf04/statsplus#277), and `/games/board` serves `get_board` (crf04/statsplus#373).
@@ -54,10 +57,14 @@ ALLOWED_ENDPOINTS = frozenset(
         ("GET", "/on_off"),
         ("GET", "/injury_scenarios"),
         ("GET", "/user/profile"),
+        ("GET", "/user/watchlist"),
         ("POST", "/user/targets/preview"),
         ("POST", "/user/targets"),
         ("POST", "/user/saved-filter-sets"),
         ("POST", "/user/reports"),
+        ("POST", "/user/watchlist"),
+        ("POST", "/user/watchlist/remove"),
+        ("POST", "/user/changes"),
         ("POST", "/usage/mcp-tool-calls"),
     }
 )
@@ -83,10 +90,14 @@ GATED_ENDPOINTS = frozenset(
         ("GET", "/on_off"),
         ("GET", "/injury_scenarios"),
         ("GET", "/user/profile"),
+        ("GET", "/user/watchlist"),
         ("POST", "/user/targets/preview"),
         ("POST", "/user/targets"),
         ("POST", "/user/saved-filter-sets"),
         ("POST", "/user/reports"),
+        ("POST", "/user/watchlist"),
+        ("POST", "/user/watchlist/remove"),
+        ("POST", "/user/changes"),
     }
 )
 # The cheapest read behind that gate, for `confirm_access`: the caller's own profile row.
@@ -424,6 +435,27 @@ class StatsPlusAPI:
         through `publish_report`, after every card call was rerun."""
 
         return await self.post("/user/reports", body)
+
+    async def watchlist(self) -> dict[str, Any]:
+        """The caller's watchlist (crf04/statsplus#558)."""
+
+        return await self.get("/user/watchlist")
+
+    async def watch(self, players: Sequence[str | int]) -> dict[str, Any]:
+        """Add players to the caller's own watchlist, reached only through `watch_players`."""
+
+        return await self.post("/user/watchlist", {"players": list(players)})
+
+    async def unwatch(self, players: Sequence[str | int]) -> dict[str, Any]:
+        """Remove players from the caller's own watchlist, reached only through `unwatch_players`."""
+
+        return await self.post("/user/watchlist/remove", {"players": list(players)})
+
+    async def changes(self, date: str, since: str | None) -> dict[str, Any]:
+        """What changed for the caller's watched players since `since` (default the caller's last check),
+        which the backend records as the new last check (crf04/statsplus#558)."""
+
+        return await self.post("/user/changes", {"date": date, **({"since": since} if since else {})})
 
 
 def _api_error(response: httpx.Response) -> APIError:

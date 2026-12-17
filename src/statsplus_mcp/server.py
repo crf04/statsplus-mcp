@@ -1,5 +1,6 @@
-"""Builds the StatsPlus `MCPServer`: thirteen read tools, the create-only `save_target` and
-`save_filter_set` (crf04/statsplus#255) and `publish_report` (crf04/statsplus#342), the vocabulary
+"""Builds the StatsPlus `MCPServer`: fifteen read tools, the create-only `save_target` and
+`save_filter_set` (crf04/statsplus#255) and `publish_report` (crf04/statsplus#342), the watchlist edits
+`watch_players` and `unwatch_players` (crf04/statsplus#558), the vocabulary
 resource, and the skills under `skills/` over the Skills extension (`skills.py`, crf04/statsplus#523).
 
 SDK traps from crf04/statsplus#79:
@@ -11,7 +12,8 @@ SDK traps from crf04/statsplus#79:
   call. `get_rotation` (crf04/statsplus#223) has a card for one game (crf04/statsplus#233) and for a team's
   `without`/`with` split (crf04/statsplus#550): its other views draw an empty card. `get_injury_scenarios`, `get_season_stats`
   (crf04/statsplus#277), `get_board` (crf04/statsplus#373), `get_defense_ranks` (crf04/statsplus#473) and
-  `get_spot` (crf04/statsplus#557) have no card and are added to the built server instead.
+  `get_spot` (crf04/statsplus#557) have no card and are added to the built server instead, as are the
+  watchlist tools (crf04/statsplus#558).
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
 """
@@ -73,6 +75,7 @@ from statsplus_mcp.tools import (
     slate,
     spot,
     targets,
+    watchlist,
 )
 from statsplus_mcp.vocabulary import RANK_SCALE, StatColumnArg, vocabulary_markdown
 
@@ -86,6 +89,10 @@ _INSTRUCTIONS = (
     "Matchup Score and games over the line), call get_spot once, never that chain of get_board, get_rotation, "
     "get_injuries, get_matchup and query_game_logs. To compare several players' game logs (their last 10, games "
     "over a line), call query_game_logs once with `players` (2 to 15 names), never once per player. "
+    'For what changed since the user last checked ("what changed since I last checked", "any news on my guys", '
+    '"anything new on the injury report"), call get_changes once: injury-report status changes and '
+    "sportsbook lines posted, moved or pulled for the players on their watchlist (get_watchlist lists it). Only "
+    "when the user asks to watch or stop watching players, call watch_players or unwatch_players. "
     "For who starts, how many minutes a player plays, when he plays or whose minutes changed lately, call "
     "get_rotation. For who starts or whose minutes go up when a player is out, call get_injury_scenarios when "
     "he is on today's injury report, otherwise get_rotation with `without`. For who does better, or whose stats go up, when a player is out, "
@@ -251,6 +258,28 @@ READ_ONLY = ToolAnnotations(
 SAVE = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True
 )
+
+# The watchlist edits (crf04/statsplus#558) write only the caller's own watchlist, and repeating one changes
+# nothing; a removal deletes a watchlist entry. get_changes only reads, though it records the caller's last
+# check, so a second call answers differently.
+WATCH = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
+)
+UNWATCH = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=True
+)
+CHECK = ToolAnnotations(
+    read_only_hint=True, destructive_hint=False, idempotent_hint=False, open_world_hint=True
+)
+
+WatchPlayers = Annotated[
+    list[Annotated[str, Field(min_length=1)]],
+    Field(
+        min_length=1,
+        max_length=watchlist.MAX_PLAYERS,
+        description="1 to 100 player names, e.g. ['Jayson Tatum']; 'Name (TEAM)' picks between namesakes.",
+    ),
+]
 
 # A Draft Target's inputs, shared by backtest_draft_target and save_target.
 DraftOpponent = Annotated[str, Field(description="The Draft's opponent, e.g. 'OKC' or 'Thunder'.")]
@@ -1674,6 +1703,43 @@ def build_server(
             brief=brief,
         )
 
+    async def get_watchlist(ctx: Context) -> CallToolResult:
+        async def work() -> ToolOutput:
+            return await watchlist.get_watchlist(await api())
+
+        return await call(ctx, None, tool="get_watchlist", arguments={}, work=work)
+
+    async def watch_players(ctx: Context, players: WatchPlayers) -> CallToolResult:
+        # A write to the caller's own watchlist, per-user and uncached.
+        async def work() -> ToolOutput:
+            return await watchlist.edit_watchlist((await api()).watch, players)
+
+        return await call(ctx, None, tool="watch_players", arguments={"players": players}, work=work)
+
+    async def unwatch_players(ctx: Context, players: WatchPlayers) -> CallToolResult:
+        async def work() -> ToolOutput:
+            return await watchlist.edit_watchlist((await api()).unwatch, players)
+
+        return await call(ctx, None, tool="unwatch_players", arguments={"players": players}, work=work)
+
+    async def get_changes(
+        ctx: Context,
+        since: Annotated[
+            str | None,
+            Field(
+                description="Report changes after this time, ISO 8601 with Z or an offset, e.g. "
+                "'2026-12-17T15:00:00Z'. Omit it for since the user's last check (24 hours on the first). At "
+                "most 48 hours back."
+            ),
+        ] = None,
+        date: DateArg = None,
+    ) -> CallToolResult:
+        # Per-user and uncached: each call records the caller's last check.
+        async def work() -> ToolOutput:
+            return await watchlist.get_changes(await api(), date or eastern_today(clock), since)
+
+        return await call(ctx, date, tool="get_changes", arguments={"since": since, "date": date}, work=work)
+
     async def get_spot(
         ctx: Context,
         player: Annotated[
@@ -1926,6 +1992,14 @@ def build_server(
         description=spot.DESCRIPTION,
         annotations=READ_ONLY,
     )(get_spot)
+
+    for fn, name, title, description, hints in (
+        (get_watchlist, "get_watchlist", "Watchlist", watchlist.WATCHLIST_DESCRIPTION, READ_ONLY),
+        (watch_players, "watch_players", "Watch players", watchlist.WATCH_DESCRIPTION, WATCH),
+        (unwatch_players, "unwatch_players", "Stop watching players", watchlist.UNWATCH_DESCRIPTION, UNWATCH),
+        (get_changes, "get_changes", "What changed", watchlist.CHANGES_DESCRIPTION, CHECK),
+    ):
+        server.tool(name=name, title=title, description=description, annotations=hints)(fn)
 
     server.tool(
         name="get_defense_ranks",

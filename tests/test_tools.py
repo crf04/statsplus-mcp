@@ -36,6 +36,10 @@ CALLS = {
     "get_defense_ranks": {"base": "Shot zones"},
     "get_injury_scenarios": {"date": DATE},
     "get_spot": {"player": "Cade Cunningham", "date": DATE},
+    "get_watchlist": {},
+    "watch_players": {"players": ["Jayson Tatum", "Jalen Brunson", "Jalen Williams", "Nobody Atall"]},
+    "unwatch_players": {"players": ["Jayson Tatum", "Luka Doncic", "Jalen Williams", "Nobody Atall"]},
+    "get_changes": {"date": "2026-12-17"},
     "backtest_draft_target": {
         "opponent": "OKC",
         "qualifiers": [
@@ -214,6 +218,10 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
         "get_board",
         "get_defense_ranks",
         "get_spot",
+        "get_watchlist",
+        "watch_players",
+        "unwatch_players",
+        "get_changes",
         "save_target",
         "save_filter_set",
         "publish_report",
@@ -224,9 +232,11 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
             assert "bottom 10" in tool.description
             assert "only when the user asks about unfavourable matchups" in tool.description
         assert "picks" in tool.description and "probabilities" in tool.description
-        # Only the three creates write (crf04/statsplus#255, #342); test_save.py pins their annotations.
+        # Only the three creates and the two watchlist edits write (crf04/statsplus#255, #342, #558);
+        # test_save.py pins their annotations.
         assert tool.annotations.read_only_hint is (
-            tool.name not in ("save_target", "save_filter_set", "publish_report")
+            tool.name
+            not in ("save_target", "save_filter_set", "publish_report", "watch_players", "unwatch_players")
         )
         # A Backtest covers a season and on/off splits a season, not a Slate date (crf04/statsplus#103: no
         # `date` argument). get_rotation takes one only to name a game (`game` + `date`, crf04/statsplus#233).
@@ -242,6 +252,9 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
                 "save_target",
                 "save_filter_set",
                 "publish_report",
+                "get_watchlist",
+                "watch_players",
+                "unwatch_players",
             )
         )
 
@@ -2039,6 +2052,9 @@ async def test_the_date_argument_says_not_to_guess_a_future_game(server_for, tra
             "save_target",
             "save_filter_set",
             "publish_report",
+            "get_watchlist",
+            "watch_players",
+            "unwatch_players",
         ):
             continue
         date = tool.input_schema["properties"]["date"]["description"]

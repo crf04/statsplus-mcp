@@ -1,0 +1,19 @@
+{
+  "results": [
+    { "input": "Jayson Tatum", "status": "added",
+      "player": { "player_id": 1628369, "name": "Jayson Tatum", "team": "BOS" } },
+    { "input": "Jalen Brunson", "status": "already_watched",
+      "player": { "player_id": 1628973, "name": "Jalen Brunson", "team": "NYK" } },
+    { "input": "Jalen Williams", "status": "ambiguous", "player": null,
+      "candidates": [
+        { "player_id": 1631114, "name": "Jalen Williams", "team": "OKC" },
+        { "player_id": 1641000, "name": "Jalen Williams", "team": "PHX" }
+      ] },
+    { "input": "Nobody Atall", "status": "not_found", "player": null }
+  ],
+  "players": [
+    { "player_id": 1628973, "name": "Jalen Brunson", "team": "NYK", "added_at": "2026-12-17T03:30:00Z" },
+    { "player_id": 1628369, "name": "Jayson Tatum", "team": "BOS", "added_at": "2026-12-17T21:40:00Z" }
+  ],
+  "limit": 100
+}
