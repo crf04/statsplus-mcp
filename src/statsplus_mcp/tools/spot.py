@@ -18,7 +18,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from statsplus_mcp.api import APIError
+from statsplus_mcp.auth_local import AuthError
 from statsplus_mcp.provenance import merged
+from statsplus_mcp.remote.token_provider import RemoteAuthError
 from statsplus_mcp.results import Aside, ToolOutput
 from statsplus_mcp.tools.game_logs import _line_text
 from statsplus_mcp.tools.game_logs_players import summary, summary_text
@@ -66,15 +68,18 @@ Read = ToolOutput | Exception  # a read's answer, or why it gave none
 
 
 async def _attempt(read: Callable[[], Awaitable[ToolOutput]]) -> Read:
-    """Any failure of one read (a backend error, an answer this server cannot parse) is that section's alone;
-    cancellation is not a failure and propagates."""
+    """Any failure of one read (a backend error, an answer this server cannot parse) is that section's alone.
+    Cancellation and a sign-in failure are not a section's: they propagate, so the dispatch words them. The log
+    names the exception's type only, never its message or chain, which can carry credentials."""
 
     try:
         return await read()
     except APIError as error:
         return error
+    except (AuthError, RemoteAuthError):
+        raise
     except Exception as error:
-        logger.exception("get_spot: a section's read failed")
+        logger.warning("get_spot: a section's read failed (%s)", type(error).__name__)
         return error
 
 
@@ -119,6 +124,14 @@ def _team(read: Read | None) -> str | None:
     return (read.data.get("player") or {}).get("team")
 
 
+def _refused(logs: Read) -> bool:
+    """A needs_choice, a name CourtAI does not know, or an argument the logs refuse: the spot stops there."""
+
+    return isinstance(logs, ToolOutput) and (
+        logs.error or ("games" not in logs.data and not logs.data.get("in_player_list"))
+    )
+
+
 async def run(
     player: str, market: str, date: str | None, day: str, line: float | None, reads: Reads
 ) -> ToolOutput:
@@ -140,18 +153,25 @@ async def run(
     try:
         logs_task = start(lambda: reads.game_logs(line=line))
         rotation_task, injuries_task = start(reads.rotation), start(reads.injuries)
-        logs = await logs_task
-        if isinstance(logs, ToolOutput) and (
-            logs.error or ("games" not in logs.data and not logs.data.get("in_player_list"))
-        ):
-            return logs  # a needs_choice, a name CourtAI does not know, or an argument the logs refuse
-        answered_logs = logs if isinstance(logs, ToolOutput) and "games" in logs.data else None
-        name = answered_logs.data["player"]["name"] if answered_logs else None
-        team = _team(answered_logs)
-        if team is None:  # no logs this season, or they failed: his rotation names his team
-            team = _team(await rotation_task)
+        # The board and Matchup need his team: take it from whichever of his logs and rotation names it first.
+        team: str | None = None
+        waiting = {logs_task, rotation_task}
+        while team is None and waiting:
+            done, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                answer = task.result()
+                if task is logs_task and _refused(answer):
+                    return answer  # type: ignore[return-value]  # nothing else is read for a refused name
+                if task is logs_task and isinstance(answer, ToolOutput) and "games" not in answer.data:
+                    continue  # logs without games name no team
+                team = team or _team(answer)
         board_task = start(board) if team else None
         matchup_task = start(lambda: reads.matchup(team)) if team else None  # type: ignore[arg-type]
+        logs = await logs_task
+        if _refused(logs):
+            return logs  # type: ignore[return-value]
+        answered_logs = logs if isinstance(logs, ToolOutput) and "games" in logs.data else None
+        name = answered_logs.data["player"]["name"] if answered_logs else None
         injuries = await injuries_task
         out = _out_teammates(injuries, team, name)
         # A split is counted over the line its own call would use: the named `line`, else his posted line.
@@ -167,6 +187,7 @@ async def run(
     finally:
         for task in started:
             task.cancel()
+        await asyncio.gather(*started, return_exceptions=True)  # no read outlives the call
     no_team = "neither his game logs nor his rotation named his team"
 
     sections: dict[str, Any] = {}

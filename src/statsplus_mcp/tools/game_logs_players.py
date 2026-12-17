@@ -14,7 +14,9 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from statsplus_mcp.api import APIError
+from statsplus_mcp.auth_local import AuthError
 from statsplus_mcp.provenance import merged
+from statsplus_mcp.remote.token_provider import RemoteAuthError
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, limit_lines
 from statsplus_mcp.tools.game_logs import _fmt, _line_text
 
@@ -81,8 +83,12 @@ async def run(players: list[str], read: Callable[[str], Awaitable[ToolOutput]]) 
                 return await read(name)
             except APIError as error:
                 return error
-            except Exception as error:
-                logger.exception("query_game_logs players: one player's read failed")
+            except (AuthError, RemoteAuthError):
+                raise  # a sign-in failure is every player's: the dispatch words it
+            except (
+                Exception
+            ) as error:  # the log names the type only: a message or chain can carry credentials
+                logger.warning("query_game_logs players: one player's read failed (%s)", type(error).__name__)
                 return error
 
     outputs = await asyncio.gather(*(one(name) for name in names))

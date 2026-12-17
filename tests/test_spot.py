@@ -396,3 +396,76 @@ async def test_each_read_starts_once_what_it_needs_has_answered(call):
 
     assert not result.is_error and "unavailable" not in str(result.structured_content["sections"])
     assert 1.0 <= took < 1.3, took
+
+
+def raises(error: Exception):
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise error
+
+    return handler
+
+
+async def test_a_sign_in_failure_fails_the_call_not_one_section(call):
+    from statsplus_mcp.auth_local import AuthError
+
+    result = await call(
+        "get_spot", SPOT, via=spot_api(**{"/games/rotation": raises(AuthError("token expired"))})
+    )
+
+    assert result.is_error
+    assert "CourtAI is not configured: token expired" in text_of(result)
+
+
+async def test_a_failed_reads_log_names_its_type_never_its_message(call, caplog):
+    secret = "refresh-token-sentinel-9f3a"
+    result = await call("get_spot", SPOT, via=spot_api(**{"/games/rotation": raises(ValueError(secret))}))
+
+    assert not result.is_error
+    assert "get_spot: a section's read failed (ValueError)" in caplog.text
+    assert secret not in caplog.text
+
+
+async def test_no_read_outlives_the_call():
+    from statsplus_mcp.results import ToolOutput
+    from statsplus_mcp.tools import spot
+
+    finished: list[str] = []
+
+    async def slow(name: str) -> ToolOutput:
+        try:
+            await asyncio.sleep(5)
+        finally:
+            finished.append(name)
+        return ToolOutput({})
+
+    async def needs_choice(**_: Any) -> ToolOutput:
+        return ToolOutput({"needs_choice": ["LaMelo Ball", "Lonzo Ball"]}, ["Which Ball?"])
+
+    reads = spot.Reads(
+        game_logs=needs_choice,
+        rotation=lambda: slow("rotation"),
+        injuries=lambda: slow("injuries"),
+        board=lambda team, moves: slow("board"),
+        matchup=lambda team: slow("matchup"),
+    )
+    began = time.perf_counter()
+    output = await spot.run("Ball", "PTS", None, DATE, None, reads)
+
+    assert output.lines == ["Which Ball?"]
+    assert time.perf_counter() - began < 1  # a refused name returns at once, not after the 5 s reads
+    assert sorted(finished) == ["injuries", "rotation"]  # both started reads were stopped before it returned
+
+
+async def test_the_board_starts_on_the_rotations_team_without_waiting_for_slow_logs(call, monkeypatch):
+    # Logs take 1.0 s; the rotation names his team at 0.2 s, so the board and Matchup end by 0.6 s and the split
+    # (after logs and the report) at 1.1 s. Waiting for the logs' team would end the board at 1.4 s.
+    monkeypatch.setitem(DELAYS, "logs", 1.0)
+    monkeypatch.setitem(DELAYS, "/games/rotation", 0.2)
+    monkeypatch.setitem(DELAYS, "split", 0.1)
+    via = SlowAPI({"/games/game_logs": game_logs, "/games/rotation": rotation, "/games/board": board})
+    began = time.perf_counter()
+    result = await call("get_spot", SPOT, via=via)
+    took = time.perf_counter() - began
+
+    assert not result.is_error and "unavailable" not in str(result.structured_content["sections"])
+    assert 1.0 <= took < 1.3, took

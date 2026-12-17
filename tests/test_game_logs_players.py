@@ -232,3 +232,21 @@ async def test_at_most_4_players_are_read_at_once(call):
     assert len(result.structured_content["players"]) == 6
     assert len(via.game_log_params()) == 6
     assert via.most_open == 4
+
+
+async def test_a_sign_in_failure_fails_the_call_not_one_player(call):
+    from statsplus_mcp.auth_local import AuthError
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params["player_name"] == "Jalen Duren":
+            raise AuthError("token expired")
+        return per_player(request)
+
+    result = await call(
+        "query_game_logs",
+        {"players": ["Cade Cunningham", "Jalen Duren"]},
+        via=FixtureTransport({"/games/game_logs": handler}),
+    )
+
+    assert result.is_error
+    assert "CourtAI is not configured: token expired" in text_of(result)
