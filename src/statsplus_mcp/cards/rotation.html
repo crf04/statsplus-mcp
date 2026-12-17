@@ -37,6 +37,28 @@
   .dense { --row-h: 13px; --track-h: 7px; --name-fs: 10.5px; --name-w: 74px; }
   .dense .row + .row { border-top: 0; }
   .dense .axis, .dense .row { grid-template-columns: var(--name-w) 1fr 26px; column-gap: 5px; }
+  /* A team's `without`/`with` split (crf04/statsplus#550, prototype "Rotation · A"): one row per player, his
+     minutes in the other games (grey) over his minutes in the asked games (amber) on one 0-40 minute axis. */
+  .split .legend { display: flex; gap: 14px; font-size: 11px; color: var(--muted); margin: 10px 0 6px; }
+  .split .legend i { display: inline-block; width: 14px; height: 8px; border-radius: 2px; margin-right: 5px; }
+  .split .srow, .split .saxis { display: grid; grid-template-columns: 170px minmax(0, 1fr) 56px; column-gap: 10px; align-items: center; }
+  .split .srow { padding: 5px 0; border-top: 1px solid var(--line); }
+  .split .sname { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .split .sname .short { display: none; }
+  .split .strack { position: relative; height: 18px; }
+  .split .strack i { position: absolute; left: 0; height: 6px; border-radius: 2px; }
+  .split .other { top: 2px; background: var(--line-strong); }
+  .split .asked { top: 10px; background: var(--amber); }
+  .split .legend .other, .split .legend .asked { position: static; }
+  .split .sdelta { text-align: right; font-weight: 600; }
+  .split .sline { grid-column: 2 / 4; font-size: 11px; color: var(--muted); margin-top: -2px; }
+  .split .started { color: var(--amber); }
+  .split .saxis { font-size: 10px; color: var(--faint); }
+  .split .sticks { position: relative; height: 12px; }
+  .split .sticks span { position: absolute; transform: translateX(-50%); }
+  .split .saxis > :last-child { text-align: right; }
+  .split .warnline { margin: 8px 0 2px; font-size: 12px; }
+  .split .warnline::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-right: 6px; vertical-align: 1px; }
   .only-phone { display: none; }
   @media (max-width: 520px) {
     .card { padding: 10px; }
@@ -44,6 +66,10 @@
     .name { font-size: 11px; } .mins { font-size: 11px; }
     .only-desk { display: none; }
     .only-phone { display: block; }
+    .split .srow, .split .saxis { grid-template-columns: 96px minmax(0, 1fr) 48px; }
+    .split .sname .full { display: none; }
+    .split .sname .short { display: inline; }
+    .split .sline { grid-column: 1 / 4; margin-top: 0; }
   }
 </style>
 </head>
@@ -113,14 +139,8 @@
       <div class="foot rule">Bars are time on court, from play-by-play substitutions. s = starter. Hover or tap a bar for its in/out clock.</div>`;
   }
 
-  window.renderCard = function (d) {
+  function showGame(d) {
     const root = document.getElementById("root");
-    // Only a game answer has a card. The player and team views, the game candidates and the no-rotation
-    // answer are text, but an Apps host mounts this card for every get_rotation call, so those draw nothing:
-    // no text and, with the root empty, a zero-height document that reports its size as 0.
-    if (!d || !d.game || !Array.isArray(d.teams) || !d.teams.length) {
-      data = null; root.onclick = null; root.className = ""; root.innerHTML = ""; return;
-    }
     data = d;
     root.onclick = (event) => {
       const b = event.target && event.target.closest && event.target.closest("[data-fold]");
@@ -129,6 +149,100 @@
       draw();
     };
     draw();
+  }
+
+  // --- A team's `without` or `with` split (crf04/statsplus#550). ---
+  const AXIS_MAX = 40; // minutes: the bars' shared axis, a longer bar stops at its end
+  const SWING = 3; // minutes: a change at least this large is coloured
+  // A `without` split's sides are `without` (asked) and `with` (other); a `with` split's `asked` and `other`.
+  const splitOf = (d) => d.without || d.split;
+  const games = (n) => `${n} game${n === 1 ? "" : "s"}`;
+  const names = (ns) => ns.map(surname).join(ns.length === 2 ? " & " : ", ");
+  let split = null;
+  let splitOpen = false;
+
+  function drawSplit() {
+    const { esc, fixed } = window.sp;
+    const root = document.getElementById("root");
+    const d = split, s = splitOf(d), isWithout = Boolean(d.without);
+    const [asked, other] = isWithout ? ["without", "with"] : ["asked", "other"];
+    let title, askedLabel, otherLabel, counts, few;
+    if (isWithout) {
+      title = `${d.team} without ${names(s.absent)}`;
+      askedLabel = `Without ${s.absent.length === 1 ? "him" : "them"}`;
+      otherLabel = `With ${s.absent.length === 1 ? "him" : "them"}`;
+      counts = `${games(s.games_without)} without vs ${s.games_with} with`;
+      const whom = s.absent.length === 1 ? surname(s.absent[0]) : s.absent.length === 2 ? "both" : "all of them";
+      few = `Only ${games(s.games_without)} without ${whom}.`;
+    } else {
+      const named = `with ${names(s.with)}${s.without.length ? ` and without ${names(s.without)}` : ""}`;
+      title = `${d.team} ${named}`;
+      askedLabel = named.charAt(0).toUpperCase() + named.slice(1);
+      otherLabel = s.without.length ? "Every other game" : `Without ${names(s.with)}`;
+      counts = `${games(s.games_asked)} asked vs ${s.games_other} other${s.games_mixed ? `, ${s.games_mixed} mixed left out` : ""}`;
+      few = `Only ${games(s.games_asked)} ${named}.`;
+    }
+    const minutes = (v) => (v == null ? "–" : fixed(v, 0));
+    const signed = (v) => (v == null ? "–" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${fixed(Math.abs(v), 1)}`);
+    const width = (v) => `${((Math.min(v || 0, AXIS_MAX) / AXIS_MAX) * 100).toFixed(1)}%`;
+    // A per-game-played average, or a dash when he played none on that side or the backend sent none.
+    const stat = (side, key) => { const st = side.stats; return st && st[key] != null ? String(st[key]) : "–"; };
+    const hasStats = s.players.some((p) => "stats" in p[asked] || "stats" in p[other]);
+    // Started in most of the asked games but in fewer than half of the other games.
+    const startedNow = (p) => p[asked].starts > 0 && 2 * p[asked].starts >= p[asked].games && 2 * p[other].starts < p[other].games;
+    // Largest minute gain first; a change the backend could not give (a side with no games) last.
+    const ranked = [...s.players].sort((a, b) => (b.minutes_change ?? -Infinity) - (a.minutes_change ?? -Infinity));
+    const small = (p) => (p[asked].minutes || 0) < FOLD_UNDER && (p[other].minutes || 0) < FOLD_UNDER;
+    const shown = splitOpen ? ranked : ranked.filter((p) => !small(p));
+    const folded = ranked.length - ranked.filter((p) => !small(p)).length;
+    const row = (p) => {
+      const c = p.minutes_change;
+      const line = [`${minutes(p[other].minutes)} → ${minutes(p[asked].minutes)} min`];
+      if (hasStats) line.push(`${stat(p[other], "PTS")} → ${stat(p[asked], "PTS")} pts`, `${stat(p[other], "FGA")} → ${stat(p[asked], "FGA")} FGA`);
+      if (startedNow(p)) line.push('<span class="started">started</span>');
+      return `<div class="srow"><div class="sname" title="${esc(p.name)}"><span class="full">${esc(p.name)}</span><span class="short">${esc(surname(p.name))}</span></div>
+        <div class="strack"><i class="other" style="width:${width(p[other].minutes)}"></i><i class="asked" style="width:${width(p[asked].minutes)}"></i></div>
+        <div class="sdelta num ${c >= SWING ? "up" : c <= -SWING ? "down" : ""}">${signed(c)}</div>
+        <div class="sline num">${line.join(" · ")}</div></div>`;
+    };
+    const fold = folded ? `<button class="fold" data-split-fold>${splitOpen ? `Hide under ${FOLD_UNDER} min` : `+ ${folded} under ${FOLD_UNDER} min`}</button>` : "";
+    root.className = "card split";
+    root.innerHTML = `<div class="head"><div><div class="title" title="${esc(isWithout ? s.absent.join(", ") : [...s.with, ...s.without].join(", "))}">${esc(title)}</div><div class="sub">${esc(counts)} · ${esc(d.season)}</div></div><div class="brand">CourtAI · Rotation</div></div>${window.sp.seasonChoice(d)}
+      ${s.insufficient ? `<p class="warnline">${esc(few)} Too few to read as a pattern.</p>` : ""}
+      <div class="legend"><span><i class="other"></i>${esc(otherLabel)}</span><span><i class="asked"></i>${esc(askedLabel)}</span></div>
+      ${shown.map(row).join("")}
+      <div class="saxis"><div></div><div class="sticks">${[0, 10, 20, 30, AXIS_MAX].map((m) => `<span style="left:${(100 * m) / AXIS_MAX}%">${m}${m === AXIS_MAX ? "+" : ""}</span>`).join("")}</div><div>min</div></div>
+      ${fold}
+      <div class="foot rule">Minutes per game, a DNP counted as 0${hasStats ? "; pts and FGA per game played" : ""}.</div>
+      ${window.sp.asOf(d)}`;
+  }
+
+  function showSplit(d) {
+    const root = document.getElementById("root");
+    split = d;
+    splitOpen = false;
+    root.onclick = (event) => {
+      if (!(event.target && event.target.closest && event.target.closest("[data-split-fold]"))) return;
+      splitOpen = !splitOpen;
+      drawSplit();
+    };
+    drawSplit();
+  }
+
+  // Which view a result draws, by what its structured data carries. An Apps host mounts this card for every
+  // get_rotation call, so any other answer (a player's or a team's recent games, a player's split, the game
+  // candidates, no rotation data) draws nothing: no text and, with the root empty, a zero-height document
+  // that reports its size as 0.
+  const VIEWS = [
+    [(d) => d.game && Array.isArray(d.teams) && d.teams.length, showGame],
+    [(d) => d.team && !d.player && splitOf(d) && Array.isArray(splitOf(d).players) && splitOf(d).players.length, showSplit],
+  ];
+
+  window.renderCard = function (d) {
+    const view = d && VIEWS.find(([fits]) => fits(d));
+    if (view) { view[1](d); return; }
+    const root = document.getElementById("root");
+    data = null; split = null; root.onclick = null; root.className = ""; root.innerHTML = "";
   };
 
   const tip = document.getElementById("tip");
