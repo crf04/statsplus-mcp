@@ -631,6 +631,8 @@ def build_server(
         else:
             if output.error:
                 outcome = "error"
+            elif output.limited:
+                outcome = "limit"
             if was_authorized():
                 cache.access.grant(request_stamp())
 

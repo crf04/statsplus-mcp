@@ -14,7 +14,7 @@ from mcp import Client
 
 from conftest import APPS
 from fixture_api import NOW, TODAY, FixtureTransport, load, make_api
-from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
+from statsplus_mcp.ops.limits import InFlight, LimiterSettings, RateLimiter
 from statsplus_mcp.server import build_server
 
 pytestmark = pytest.mark.anyio
@@ -27,6 +27,21 @@ DRAFT = {
     ],
 }
 RATE_MESSAGE = "Too many requests. Try again in a few seconds."
+
+
+# The fixture Backtest's player rows (tests/test_backtest.py works them out by hand).
+PLAYER_LINES = [
+    "  LeBron James (LAL): 2 games, 68.0 minutes (34.0 a game; season 34.0 a game) vs OKC in 2025-26; "
+    "Corner 3 42% (league 20%); change vs his own 2025-26 season: PTS raw +1.0, PTS/36 per-36 +1.1, 3PA raw "
+    "+0.5, 3PA/36 per-36 +0.5.",
+    "  Desmond Bane (MEM): 1 game, 30.0 minutes (30.0 a game; season 32.0 a game) vs OKC in 2025-26; "
+    "Corner 3 40% (league 20%); change vs his own 2025-26 season: PTS raw -2.0, PTS/36 per-36 -1.1, 3PA raw "
+    "+2.4, 3PA/36 per-36 +3.4.",
+]
+
+
+def player_lines(result) -> list[str]:
+    return [line for line in result.content[0].text.splitlines() if line.startswith("  ")][:2]
 
 
 def backtest_limit_text(seconds: int) -> str:
@@ -110,6 +125,7 @@ async def test_a_burst_inside_a_short_limit_waits_it_out_and_every_backtest_answ
     backend = PreviewCap(cap=30, now=55.0)
     results, outcomes = await burst(backend, 35)
     assert [r.is_error for r in results] == [False] * 35
+    assert [player_lines(r) for r in results] == [PLAYER_LINES] * 35
     assert outcomes == ["ok"] * 35
     # How many of the five meet the cap depends on interleaving; each one refused waited 5 s, once.
     refused = backend.statuses.count(429)
@@ -144,10 +160,13 @@ async def test_only_a_retry_after_of_ten_seconds_or_less_is_waited_out(retry_aft
         backend.cap = 1  # the backend's minute has turned
 
     backend.sleep = sleep
-    _, outcomes = await burst(backend, 1)
+    results, outcomes = await burst(backend, 1)
     assert backend.slept == slept
     assert backend.statuses == statuses
-    assert outcomes == (["ok"] if retry_after == 10 else ["limit"])
+    if retry_after == 10:
+        assert (outcomes, player_lines(results[0])) == (["ok"], PLAYER_LINES)
+    else:
+        assert (outcomes, results[0].content[0].text) == (["limit"], backtest_limit_text(11))
 
 
 async def test_a_backtest_retries_once_then_answers_the_limit():
@@ -162,3 +181,22 @@ async def test_a_backtest_retries_once_then_answers_the_limit():
     assert backend.slept == [5]
     assert outcomes == ["limit"]
     assert results[0].content[0].text == backtest_limit_text(5)
+
+
+async def test_one_callers_burst_never_holds_up_another_caller():
+    flights = InFlight(4)
+    entered: list[str] = []
+    release = asyncio.Event()
+
+    async def hold(uid: str) -> None:
+        async with flights.hold(uid):
+            entered.append(uid)
+            await release.wait()
+
+    tasks = [asyncio.create_task(hold("a")) for _ in range(6)] + [asyncio.create_task(hold("b"))]
+    for _ in range(10):
+        await asyncio.sleep(0)
+    assert sorted(entered) == ["a", "a", "a", "a", "b"]
+    release.set()
+    await asyncio.gather(*tasks)
+    assert sorted(entered) == ["a"] * 6 + ["b"]

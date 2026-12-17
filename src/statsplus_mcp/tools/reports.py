@@ -408,10 +408,11 @@ class CardCalls:
 Rerun = Callable[[], Awaitable[ToolOutput]]
 
 
-def _not_published(limits: list[str]) -> ToolOutput:
+def _not_published(limits: list[str], *, limited: bool = False) -> ToolOutput:
     return ToolOutput(
         {"published": False, "limits": limits},
         ["The report was not published; nothing was stored.", *limits],
+        limited=limited,
     )
 
 
@@ -638,13 +639,14 @@ async def run(
 
     posted, refused = await run_calls(calls, works, cards)
     if refused:
-        return _not_published([r.message for r in refused])
+        limited = any(r.backend is not None and r.backend.code == "rate_limited" for r in refused)
+        return _not_published([r.message for r in refused], limited=limited)
 
     body = report_body(report, posted, cards.card_html, show_author=show_author, listed=listed, notes=notes)
     try:
         created = await api.create_report(body)
     except APIError as error:
-        return _not_published([_backend_refusal(error)])
+        return _not_published([_backend_refusal(error)], limited=error.code == "rate_limited")
     stored = created.get("report") or {}
     data = {"published": True, "id": stored.get("id"), "url": stored.get("url"), "listed": listed}
     lines = [

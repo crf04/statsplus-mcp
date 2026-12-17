@@ -183,6 +183,25 @@ async def test_a_backend_rate_limit_is_logged_and_posted_as_limit(call, capsys):
     assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["outcome"] == "limit"
 
 
+@pytest.mark.parametrize(
+    ("route", "status", "code", "outcome"),
+    [
+        ("/user/reports", 429, "rate_limited", "limit"),  # the publish itself
+        ("/injuries", 429, "rate_limited", "limit"),  # a card's rerun
+        ("/user/reports", 429, "listed_limit", "ok"),  # a listing cap, not a rate limit
+        ("/user/reports", 409, "operation_conflict", "ok"),
+    ],
+)
+async def test_a_report_a_backend_rate_limit_refused_posts_limit(call, route, status, code, outcome):
+    from test_reports import publish_args
+
+    refusal = {"error": {"code": code, "message": "No."}}
+    backend = UsageBackend(overrides={route: lambda r: httpx.Response(status, json=refusal)})
+    result = await call("publish_report", publish_args("get_injuries"), via=backend)
+    assert result.structured_content["published"] is False
+    assert only(await settle(backend, 1)) == {"tool": "publish_report", "outcome": outcome}
+
+
 async def test_a_waitlisted_account_still_posts_error(call):
     backend = UsageBackend(
         overrides={
