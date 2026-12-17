@@ -232,11 +232,18 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
             assert "bottom 10" in tool.description
             assert "only when the user asks about unfavourable matchups" in tool.description
         assert "picks" in tool.description and "probabilities" in tool.description
-        # Only the three creates and the two watchlist edits write (crf04/statsplus#255, #342, #558);
-        # test_save.py pins their annotations.
+        # Only the three creates, the two watchlist edits and get_changes, which records the last check,
+        # write (crf04/statsplus#255, #342, #558); test_save.py pins their annotations.
         assert tool.annotations.read_only_hint is (
             tool.name
-            not in ("save_target", "save_filter_set", "publish_report", "watch_players", "unwatch_players")
+            not in (
+                "save_target",
+                "save_filter_set",
+                "publish_report",
+                "watch_players",
+                "unwatch_players",
+                "get_changes",
+            )
         )
         # A Backtest covers a season and on/off splits a season, not a Slate date (crf04/statsplus#103: no
         # `date` argument). get_rotation takes one only to name a game (`game` + `date`, crf04/statsplus#233).

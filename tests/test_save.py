@@ -116,11 +116,11 @@ def saved_set(name: str = "Cade vs bigs") -> dict:
 
 
 # The watchlist (crf04/statsplus#558): two idempotent edits of the caller's own list, a removal deleting an
-# entry, and get_changes, which reads but records the last check, so it is not idempotent.
+# entry, and get_changes, which records the last check on every call, so it writes and is not idempotent.
 WATCHLIST_HINTS = {
     "watch_players": (False, False, True),
     "unwatch_players": (False, True, True),
-    "get_changes": (True, False, False),
+    "get_changes": (False, False, False),
 }
 
 
@@ -130,6 +130,7 @@ async def test_only_the_creates_and_the_watchlist_edits_can_write(server_for, tr
     assert {name for name, t in tools.items() if t.annotations.read_only_hint is False} == SAVES | {
         "watch_players",
         "unwatch_players",
+        "get_changes",
     }
     for name, tool in tools.items():
         hints = tool.annotations

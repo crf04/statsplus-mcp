@@ -260,8 +260,8 @@ SAVE = ToolAnnotations(
 )
 
 # The watchlist edits (crf04/statsplus#558) write only the caller's own watchlist, and repeating one changes
-# nothing; a removal deletes a watchlist entry. get_changes only reads, though it records the caller's last
-# check, so a second call answers differently.
+# nothing; a removal deletes a watchlist entry. get_changes records the caller's last check on every call,
+# which deletes nothing but makes the next call answer from it.
 WATCH = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )
@@ -269,7 +269,7 @@ UNWATCH = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=True
 )
 CHECK = ToolAnnotations(
-    read_only_hint=True, destructive_hint=False, idempotent_hint=False, open_world_hint=True
+    read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True
 )
 
 WatchPlayers = Annotated[
@@ -1712,13 +1712,15 @@ def build_server(
     async def watch_players(ctx: Context, players: WatchPlayers) -> CallToolResult:
         # A write to the caller's own watchlist, per-user and uncached.
         async def work() -> ToolOutput:
-            return await watchlist.edit_watchlist((await api()).watch, players)
+            client = await api()
+            return await watchlist.edit_watchlist(client, client.watch, players, eastern_today(clock))
 
         return await call(ctx, None, tool="watch_players", arguments={"players": players}, work=work)
 
     async def unwatch_players(ctx: Context, players: WatchPlayers) -> CallToolResult:
         async def work() -> ToolOutput:
-            return await watchlist.edit_watchlist((await api()).unwatch, players)
+            client = await api()
+            return await watchlist.edit_watchlist(client, client.unwatch, players, eastern_today(clock))
 
         return await call(ctx, None, tool="unwatch_players", arguments={"players": players}, work=work)
 
@@ -1733,12 +1735,26 @@ def build_server(
             ),
         ] = None,
         date: DateArg = None,
+        players: Annotated[
+            list[Annotated[str, Field(min_length=1)]] | None,
+            Field(
+                max_length=watchlist.MAX_PLAYERS,
+                description="Only these watched players, by name as on the watchlist, e.g. ['Jalen Brunson "
+                "(NYK)']. Omit it for every watched player.",
+            ),
+        ] = None,
     ) -> CallToolResult:
         # Per-user and uncached: each call records the caller's last check.
         async def work() -> ToolOutput:
-            return await watchlist.get_changes(await api(), date or eastern_today(clock), since)
+            return await watchlist.get_changes(await api(), date or eastern_today(clock), since, players)
 
-        return await call(ctx, date, tool="get_changes", arguments={"since": since, "date": date}, work=work)
+        return await call(
+            ctx,
+            date,
+            tool="get_changes",
+            arguments={"since": since, "date": date, "players": players},
+            work=work,
+        )
 
     async def get_spot(
         ctx: Context,

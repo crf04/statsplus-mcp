@@ -109,32 +109,50 @@ async def test_unwatch_players_reports_each_name_and_the_watchlist_after(call, t
     assert transport.bodies("/user/watchlist") == []
 
 
-def _namesake_backend() -> FixtureTransport:
-    """The backend's add, which resolves names and ids as the contract does: two Jalen Williams."""
+WILLIAMS = {
+    1631114: {"player_id": 1631114, "name": "Jalen Williams", "team": "OKC"},
+    1641000: {"player_id": 1641000, "name": "Jalen Williams", "team": "PHX"},
+}
 
-    williams = {
-        1631114: {"player_id": 1631114, "name": "Jalen Williams", "team": "OKC"},
-        1641000: {"player_id": 1641000, "name": "Jalen Williams", "team": "PHX"},
-    }
 
-    def add(request: httpx.Request) -> httpx.Response:
-        results = []
-        for reference in json.loads(request.content)["players"]:
-            if reference in williams:
-                results.append({"input": reference, "status": "added", "player": williams[reference]})
-            else:
-                results.append(
-                    {
-                        "input": reference,
-                        "status": "ambiguous",
-                        "player": None,
-                        "candidates": list(williams.values()),
-                    }
-                )
-        watched = [{**williams[1631114], "added_at": "2026-12-17T21:40:00Z"}]
-        return httpx.Response(200, json={"results": results, "players": watched, "limit": 100})
+def _namesake_backend(catalog: dict[int, dict] = WILLIAMS) -> FixtureTransport:
+    """The backend's injuries lookup and watchlist add and remove, which resolve a name in `catalog` as the
+    contract does: the add or remove by name or id, and `GET /injuries?player=` its read-only twin."""
 
-    return FixtureTransport({"/user/watchlist": add})
+    def lookup(request: httpx.Request) -> httpx.Response:
+        found = [p for p in catalog.values() if p["name"] == request.url.params["player"]]
+        if len(found) == 1:
+            return httpx.Response(200, json={"player": found[0], "statuses": [], "report_coverage": []})
+        details = {"parameter": "player", "parameters": ["player"]}
+        message = "The injuries player is not in the season's Athlete Catalog."
+        if found:
+            details["candidates"] = found
+            message = "The injuries player matches more than one player; name him by player_id."
+        return httpx.Response(
+            400, json={"error": {"code": "invalid_input", "message": message, "details": details}}
+        )
+
+    def edit(status: str):
+        def answer(request: httpx.Request) -> httpx.Response:
+            if request.method == "GET":
+                return httpx.Response(200, json={"players": [], "limit": 100})
+            results = []
+            for reference in json.loads(request.content)["players"]:
+                found = [p for p in catalog.values() if reference in (p["player_id"], p["name"])]
+                if len(found) == 1:
+                    results.append({"input": reference, "status": status, "player": found[0]})
+                else:
+                    results.append(
+                        {"input": reference, "status": "ambiguous", "player": None, "candidates": found}
+                    )
+            watched = [{**WILLIAMS[1631114], "added_at": "2026-12-17T21:40:00Z"}] if status == "added" else []
+            return httpx.Response(200, json={"results": results, "players": watched, "limit": 100})
+
+        return answer
+
+    return FixtureTransport(
+        {"/injuries": lookup, "/user/watchlist": edit("added"), "/user/watchlist/remove": edit("removed")}
+    )
 
 
 async def test_name_and_team_picks_a_namesake_by_id_without_showing_it(call):
@@ -146,18 +164,50 @@ async def test_name_and_team_picks_a_namesake_by_id_without_showing_it(call):
         "Your watchlist holds 1 of 100 players:\n"
         "- Jalen Williams (OKC), added 2026-12-17"
     )
-    # The bare name first, then the one candidate on OKC by id; the id never reaches the answer.
-    assert via.bodies("/user/watchlist") == [{"players": ["Jalen Williams"]}, {"players": [1631114]}]
+    # Looked up first, then only the one player on OKC is sent, by id; the id never reaches the answer.
+    assert via.injuries_params() == [{"player": "Jalen Williams", "from_date": "2026-09-24"}]
+    assert via.bodies("/user/watchlist") == [{"players": [1631114]}]
     assert "1631114" not in text_of(result)
 
 
-async def test_a_team_no_candidate_plays_for_leaves_the_name_ambiguous(call):
+async def test_a_team_no_namesake_plays_for_is_asked_and_never_sent(call):
     via = _namesake_backend()
-    result = await call("watch_players", {"players": ["Jalen Williams (BOS)"]}, via=via)
+    result = await call(
+        "watch_players", {"players": ["Jalen Williams (BOS)", "Jalen Williams (PHX)"]}, via=via
+    )
 
     assert text_of(result).splitlines()[0] == (
         "- Jalen Williams (BOS): matches 2 players: Jalen Williams (OKC), Jalen Williams (PHX). Ask the user "
         "which one they mean and pass it as 'Name (TEAM)'."
+    )
+    assert via.bodies("/user/watchlist") == [{"players": [1641000]}]
+
+
+@pytest.mark.parametrize(
+    ("tool", "path"), [("watch_players", "/user/watchlist"), ("unwatch_players", "/user/watchlist/remove")]
+)
+async def test_a_name_whose_only_player_is_on_another_team_writes_nothing(call, tool, path):
+    only_phx = _namesake_backend({1641000: WILLIAMS[1641000]})
+    result = await call(tool, {"players": ["Jalen Williams (OKC)"]}, via=only_phx)
+
+    assert text_of(result).splitlines()[0] == (
+        "- Jalen Williams (OKC): not changed: the only player by that name is Jalen Williams (PHX), not on OKC. "
+        "Ask the user whether they mean him."
+    )
+    assert result.structured_content["needs_choice"] == ["Jalen Williams (OKC)"]
+    assert only_phx.bodies(path) == []
+
+
+async def test_a_lookup_the_backend_cannot_answer_writes_nothing_and_the_rest_still_apply(call):
+    via = _namesake_backend()
+    via.overrides["/injuries"] = lambda r: httpx.Response(
+        503, json={"error": {"code": "provider_unavailable", "message": "The injury report is not enabled."}}
+    )
+    result = await call("watch_players", {"players": ["Jalen Williams (OKC)", "Jalen Williams"]}, via=via)
+
+    assert text_of(result).splitlines()[0] == (
+        "- Jalen Williams (OKC): not changed: CourtAI could not look up who plays for OKC right now; try again "
+        "later."
     )
     assert via.bodies("/user/watchlist") == [{"players": ["Jalen Williams"]}]
 
@@ -259,19 +309,78 @@ async def test_a_since_the_backend_keeps_is_not_called_moved(call):
     )
 
 
-async def test_players_past_the_budget_are_named_with_how_to_read_them(call, monkeypatch):
+def _hundred_watched() -> dict:
+    """The fixture's first watched player's changes for 100 watched players: past the result cap whole."""
+
+    body = load("changes-2026-12-17.json")
+    first = body["players"][0]
+    body["players"] = [{**first, "name": f"Watched Player {i}"} for i in range(100)]
+    body["watchlist_size"] = 100
+    return body
+
+
+async def test_a_hundred_watched_players_fit_the_whole_result_cap(call):
+    via = answering("/user/changes", _hundred_watched())
+    result = await call("get_changes", {"date": DAY}, via=via)
+
+    assert not result.is_error
+    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    assert 100_000 < size <= 150_000
+    shown = result.structured_content["players"]
+    left_out = result.structured_content["players_left_out"]
+    assert len(shown) + len(left_out) == 100
+    assert left_out[0] == f"Watched Player {len(shown)} (BOS)"
+
+
+async def test_players_past_the_budget_are_named_with_the_call_that_reads_them(call, monkeypatch):
     from statsplus_mcp.tools import watchlist
 
-    monkeypatch.setattr(watchlist, "CHANGES_BUDGET", 1200)
+    monkeypatch.setattr(watchlist, "CHANGES_BUDGET", 2700)
     result = await call("get_changes", {"date": DAY})
     lines = text_of(result).splitlines()
 
     assert lines[1] == "## Jayson Tatum (BOS)"
     assert "## Jalen Brunson (NYK)" not in lines
+    again = "get_changes(date='2026-12-17', since='2026-12-16T23:10:04Z', players=[\"Jalen Brunson (NYK)\"])"
     assert lines[-1] == (
-        "1 player left out to fit this answer: Jalen Brunson (NYK). Their changes are counted as seen; call "
-        "get_changes again with since='2026-12-16T23:10:04Z' to read them."
+        f"1 player left out to fit this answer: Jalen Brunson (NYK). Their changes are counted as seen; {again} "
+        "reads them."
     )
+    assert result.structured_content["read_left_out"] == again
+
+
+async def test_the_left_out_call_reads_the_players_left_out(call, transport, monkeypatch):
+    from statsplus_mcp.tools import watchlist
+
+    monkeypatch.setattr(watchlist, "CHANGES_BUDGET", 2700)
+    first = await call("get_changes", {"date": DAY})
+    hint = first.structured_content["read_left_out"]
+    arguments = {
+        "date": hint.split("date='")[1].split("'")[0],
+        "since": hint.split("since='")[1].split("'")[0],
+        "players": json.loads(hint.split("players=")[1].removesuffix(")")),
+    }
+    again = await call("get_changes", arguments)
+    lines = text_of(again).splitlines()
+
+    assert lines[0].startswith(
+        "What changed for Jalen Brunson (NYK) on your watchlist on the 2026-12-17 Slate"
+    )
+    assert lines[1] == "## Jalen Brunson (NYK)"
+    assert "## Jayson Tatum (BOS)" not in lines
+    assert [p["player"] for p in again.structured_content["players"]] == ["Jalen Brunson (NYK)"]
+    assert "players_left_out" not in again.structured_content
+    assert transport.bodies("/user/changes")[-1] == {"date": DAY, "since": "2026-12-16T23:10:04Z"}
+
+
+async def test_players_names_without_a_team_and_unchanged_players_are_nothing_changed(call):
+    named = await call("get_changes", {"date": DAY, "players": ["jayson tatum"]})
+    unchanged = await call("get_changes", {"date": DAY, "players": ["Jaylen Brown (BOS)"]})
+    other_team = await call("get_changes", {"date": DAY, "players": ["Jayson Tatum (NYK)"]})
+
+    assert [p["player"] for p in named.structured_content["players"]] == ["Jayson Tatum (BOS)"]
+    assert text_of(unchanged).splitlines()[1] == "Nothing changed."
+    assert text_of(other_team).splitlines()[1] == "Nothing changed."
 
 
 # --- failures ---------------------------------------------------------------------------------------
@@ -321,3 +430,12 @@ async def test_a_future_since_is_the_backends_refusal(call):
     assert (
         text_of(result) == "CourtAI returned an error (400 invalid_input): since must not be in the future."
     )
+
+
+async def test_get_changes_says_each_call_records_the_check_and_since_rereads(server_for, transport):
+    tool = {t.name: t for t in await server_for(transport).list_tools()}["get_changes"]
+
+    assert "Each call records this check, so the next call starts from it" in tool.description
+    assert "pass `since` to re-read a window already checked" in tool.description
+    hints = tool.annotations
+    assert (hints.read_only_hint, hints.destructive_hint, hints.idempotent_hint) == (False, False, False)
