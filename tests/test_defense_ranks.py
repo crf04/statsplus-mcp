@@ -128,7 +128,20 @@ async def test_a_bare_stat_is_read_as_the_row_key_it_names(call, transport, base
     assert ranks_params(transport) == [{"base": key, "metric": metric}, {"base": key}]
     data = result.structured_content
     assert data["metric"] == {"asked": metric, "read_as": row_key}
-    assert {r["reference"].rsplit(":", 1)[-1] for r in data["rows"]} == {row_key}
+    expected = {
+        "OPP_FTA": ["sheet:traditional:OPP_FTA"],
+        "OPP_FG3M": ["sheet:traditional:OPP_FG3M"],
+        "OPP_PTS": ["sheet:traditional:OPP_PTS"],
+        # Every slice's row of the stat, in the Base's order.
+        "FGM": [
+            "sheet:shot_zones:Restricted Area:FGM",
+            "sheet:shot_zones:In The Paint (Non-RA):FGM",
+            "sheet:shot_zones:Mid-Range:FGM",
+            "sheet:shot_zones:Corner 3:FGM",
+            "sheet:shot_zones:Above the Break 3:FGM",
+        ],
+    }[row_key]
+    assert [r["reference"] for r in data["rows"]] == expected
     assert f"Metric '{metric}' is read as the {base} row key {row_key}." in text_of(result).splitlines()
     assert missing_from_text(data, text_of(result)) == []
 
@@ -169,6 +182,48 @@ async def test_a_metric_the_base_has_no_row_for_lists_its_metrics(call, base, me
     assert result.structured_content["metrics"] == metrics
     assert result.structured_content["metric_not_found"] == metric
     assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+def _inventory(*metrics: str) -> FixtureTransport:
+    """A backend whose Traditional Base publishes rows for exactly `metrics`, refusing any other metric."""
+
+    template = load("defense-ranks-traditional.json")["rows"][0]
+    rows = [{**template, "metric": m, "label": m, "row": f"sheet:traditional:{m}"} for m in metrics]
+
+    def ranks(request):
+        metric = request.url.params.get("metric")
+        if metric is None:
+            return httpx.Response(200, json={**load("defense-ranks-traditional.json"), "rows": rows})
+        kept = [r for r in rows if metric in (r["row"], r["metric"])]
+        if kept:
+            return httpx.Response(200, json={**load("defense-ranks-traditional.json"), "rows": kept})
+        error = {"code": "invalid_input", "message": "Unsupported.", "details": {"parameters": ["metric"]}}
+        return httpx.Response(400, json={"error": error})
+
+    return FixtureTransport({"/teams/defense-ranks": ranks})
+
+
+@pytest.mark.parametrize(
+    ("metrics", "asked", "listed"),
+    [
+        # Whatever the Base publishes is what is offered.
+        (("OPP_PACE", "OPP_EFG"), "PTS", "OPP_PACE, OPP_EFG"),
+        # Two keys a bare stat could name: neither is guessed.
+        (("FTA", "OPP_FTA"), "fta", "FTA, OPP_FTA"),
+    ],
+)
+async def test_the_metrics_offered_are_the_bases_published_rows(call, metrics, asked, listed):
+    result = await call(
+        "get_defense_ranks", {"base": "Traditional", "metric": asked}, via=_inventory(*metrics)
+    )
+
+    assert not result.is_error
+    assert result.structured_content["metrics"] == list(metrics)
+    assert strip_opening(text_of(result)).splitlines()[0] == (
+        f"Traditional has no Defense Sheet row for metric '{asked}' (2025-26 season). Its metrics: {listed}. "
+        "Call again with one of them (each slice's row of it), a row reference such as "
+        f"sheet:traditional:{metrics[0]}, or no `metric` for every row."
+    )
 
 
 async def test_another_backend_refusal_is_still_a_tool_error(call):
