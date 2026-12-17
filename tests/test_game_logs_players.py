@@ -7,6 +7,7 @@ per-player offset, and honours `last_n` and `location` as the backend does.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 
 import httpx
@@ -172,3 +173,41 @@ async def test_fewer_than_2_or_more_than_15_players_is_refused(call, backend, pl
 async def test_the_game_log_card_draws_nothing_for_several_players(call, backend):
     result = await call("query_game_logs", {"players": PLAYERS}, via=backend)
     assert render_root("game-logs", result.structured_content) == ("", "")
+
+
+class CountingAPI(FixtureTransport):
+    """Cade's logs for any name, each game-log read held open briefly, counting how many are open at once."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            {"/games/game_logs": lambda r: httpx.Response(200, json=load("game-logs-cade-cunningham.json"))}
+        )
+        self.open = self.most_open = 0
+
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path != "/api/games/game_logs":
+            return await super()._handle(request)
+        self.open += 1
+        self.most_open = max(self.most_open, self.open)
+        try:
+            await asyncio.sleep(0.05)
+            return await super()._handle(request)
+        finally:
+            self.open -= 1
+
+
+async def test_at_most_4_players_are_read_at_once(call):
+    via = CountingAPI()
+    names = [
+        "Cade Cunningham",
+        "Jalen Duren",
+        "Ron Holland II",
+        "Ausar Thompson",
+        "Tobias Harris",
+        "Duncan Robinson",
+    ]
+    result = await call("query_game_logs", {"players": names}, via=via)
+
+    assert len(result.structured_content["players"]) == 6
+    assert len(via.game_log_params()) == 6
+    assert via.most_open == 4

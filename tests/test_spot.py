@@ -8,7 +8,9 @@ logs are also read without him; the fixture backend answers that read with his f
 
 from __future__ import annotations
 
+import asyncio
 import copy
+import time
 from typing import Any
 
 import httpx
@@ -253,3 +255,133 @@ async def test_the_routing_sends_a_spot_question_to_get_spot_and_several_players
     assert tools["get_spot"].annotations.read_only_hint
     assert tools["get_spot"].input_schema["required"] == ["player"]
     assert "players" in tools["query_game_logs"].input_schema["properties"]
+
+
+DRILL_ROTATION = "get_rotation(player='Cade Cunningham', last_n=10)"
+NO_SPLIT_UNKNOWN = "Who is Out today is unknown, so there is no without split."
+
+
+async def test_a_without_split_under_3_games_is_counted_but_not_shown(call):
+    def two_without(request: httpx.Request) -> httpx.Response:
+        response = game_logs(request)
+        if request.url.params.get_list("players_off[]"):
+            body = response.json()
+            body["game_logs"] = body["game_logs"][:2]
+            return httpx.Response(200, json=body)
+        return response
+
+    result = await call("get_spot", SPOT, via=spot_api(**{"/games/game_logs": two_without}))
+
+    assert result.structured_content["sections"]["game_logs"]["without"] == [
+        {
+            "teammate": "Jalen Duren",
+            "drill_in": "query_game_logs(player='Cade Cunningham', market='PTS', date='2026-04-10', "
+            "without=['Jalen Duren'])",
+            "games": 2,
+        }
+    ]
+    assert (
+        "Without Jalen Duren (Out today; query_game_logs(player='Cade Cunningham', market='PTS', "
+        "date='2026-04-10', without=['Jalen Duren'])): 2 games, fewer than 3, so no split is shown."
+    ) in section_text(text_of(result), "Game logs at the line")
+
+
+async def test_an_answer_that_cannot_be_parsed_marks_only_its_section_unavailable(call):
+    result = await call(
+        "get_spot", SPOT, via=spot_api(**{"/games/rotation": lambda r: httpx.Response(200, json=[])})
+    )
+    text, sections = text_of(result), result.structured_content["sections"]
+
+    assert not result.is_error, text
+    assert sections["minutes"]["unavailable"] == [f"{DRILL_ROTATION}: CourtAI's answer could not be read"]
+    assert [key for key, s in sections.items() if "unavailable" in s] == ["minutes"]
+    assert "Jalen Duren (DET): Out (Left ankle sprain)" in section_text(text, "Minutes and role")
+    assert sections["game_logs"]["season"]["over_line"] == "8/11"
+    assert "PTS: Season +8% vs league (favourable)." in section_text(text, "Matchup")
+
+
+async def test_an_unread_injury_report_is_unknown_not_an_empty_out_list(call):
+    down = {
+        "/injuries": lambda r: httpx.Response(
+            503, json={"error": {"code": "provider_unavailable", "message": "x"}}
+        )
+    }
+    result = await call("get_spot", SPOT, via=spot_api(**down))
+    text, sections = text_of(result), result.structured_content["sections"]
+
+    logs = section_text(text, "Game logs at the line")
+    assert NO_SPLIT_UNKNOWN in logs
+    assert "No teammate is listed Out" not in logs
+    assert "without" not in sections["game_logs"]
+    assert sections["minutes"]["unavailable"] == [
+        "get_injuries(date='2026-04-10', team='DET'): 2026-04-10 injury report: unavailable. Limit: The injury "
+        "report is unavailable (provider_unavailable); say so, and do not infer that no one is injured."
+    ]
+
+
+async def test_an_empty_injury_report_keeps_get_injuries_own_warning(call):
+    empty = {"/injuries": lambda r: httpx.Response(200, json={"date": DATE, "injuries": []})}
+    result = await call("get_spot", SPOT, via=spot_api(**empty))
+    text = text_of(result)
+
+    assert (
+        "Limit: No injury-report entries returned for 2026-04-10 (no games, no report stored yet, or no listed "
+        "player); that does not mean no one is hurt."
+    ) in section_text(text, "Minutes and role")
+    logs = section_text(text, "Game logs at the line")
+    assert "The day's injury report has no entries, so there is no without split." in logs
+    assert "No teammate is listed Out" not in logs
+
+
+async def test_a_player_with_no_games_yet_takes_his_team_from_his_rotation(call):
+    def no_games(request: httpx.Request) -> httpx.Response:
+        body = load("game-logs-cade-cunningham.json") | {"posted_line": POSTED, "game_logs": []}
+        return httpx.Response(200, json=body)
+
+    via = spot_api(**{"/games/game_logs": no_games})
+    result = await call("get_spot", SPOT, via=via)
+    text, data = text_of(result), result.structured_content
+
+    assert not result.is_error, text
+    assert data["team"] == "DET"
+    assert data["sections"]["lines"]["drill_in"] == [
+        "get_board(date='2026-04-10', market='PTS', team='DET', moves=true)"
+    ]
+    assert "unavailable" not in data["sections"]["lines"]
+    assert "unavailable" not in data["sections"]["matchup"]
+    assert "PTS: Season +8% vs league (favourable)." in section_text(text, "Matchup")
+    assert "Jalen Duren (DET): Out (Left ankle sprain)" in section_text(text, "Minutes and role")
+    assert [dict(r.url.params)["team"] for r in via.requests if r.url.path == "/api/games/board"] == ["DET"]
+
+
+DELAYS = {
+    "logs": 0.2,
+    "split": 0.4,
+    "/games/rotation": 1.0,
+    "/injuries": 0.5,
+    "/games/board": 0.4,
+    "/games/matchup": 0.4,
+}
+
+
+class SlowAPI(FixtureTransport):
+    """The spot fixtures, each read answering after its own delay: the without split by its `players_off[]`."""
+
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api")
+        if path == "/games/game_logs":
+            path = "split" if request.url.params.get_list("players_off[]") else "logs"
+        await asyncio.sleep(DELAYS.get(path, 0))
+        return await super()._handle(request)
+
+
+async def test_each_read_starts_once_what_it_needs_has_answered(call):
+    # The longest chain is the rotation (1.0 s). Waiting for every first read before the board, Matchup and
+    # split would take 1.0 + 0.4 = 1.4 s; logs then board is 0.6 s and the report then the split 0.9 s.
+    via = SlowAPI({"/games/game_logs": game_logs, "/games/rotation": rotation, "/games/board": board})
+    began = time.perf_counter()
+    result = await call("get_spot", SPOT, via=via)
+    took = time.perf_counter() - began
+
+    assert not result.is_error and "unavailable" not in str(result.structured_content["sections"])
+    assert 1.0 <= took < 1.3, took

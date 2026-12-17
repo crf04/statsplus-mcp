@@ -1,16 +1,19 @@
 """get_spot (crf04/statsplus#557): one player and market on one Slate date in one call, composed from the reads
 behind get_board, get_rotation, get_injuries, get_matchup and query_game_logs.
 
-The reads run concurrently in two waves: his game logs (which name his team and the line), his rotation and
-the day's injury report first; then, with his team, the board, his Matchup and his game logs without each
-teammate the report lists as Out. Each section names the tool and arguments to drill in with. A section whose
-read fails is said to be unavailable and the others still answer. Facts only: nothing here judges the spot.
+His game logs, his rotation and the day's injury report start at once. The board and his Matchup start as soon as
+his team is known (from his game logs, else his rotation), and his game logs without each teammate the report lists
+as Out start as soon as both the logs and the report have answered, so the call takes its longest chain of
+dependent reads, not the sum of rounds. Each section names the tool and arguments to drill in with. A section
+whose read fails, whatever the failure, is said to be unavailable and the others still answer. Facts only:
+nothing here judges the spot.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+import logging
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any
 
@@ -20,6 +23,8 @@ from statsplus_mcp.results import Aside, ToolOutput
 from statsplus_mcp.tools.game_logs import _line_text
 from statsplus_mcp.tools.game_logs_players import summary, summary_text
 from statsplus_mcp.tools.injuries import _line as injury_line
+
+logger = logging.getLogger(__name__)
 
 DESCRIPTION = (
     "Use for how one player looks against his line in one market on a Slate date ('how does X look against "
@@ -57,13 +62,19 @@ class Reads:
     matchup: Callable[[str], Awaitable[ToolOutput]]  # (team)
 
 
-Read = ToolOutput | APIError
+Read = ToolOutput | Exception  # a read's answer, or why it gave none
 
 
 async def _attempt(read: Callable[[], Awaitable[ToolOutput]]) -> Read:
+    """Any failure of one read (a backend error, an answer this server cannot parse) is that section's alone;
+    cancellation is not a failure and propagates."""
+
     try:
         return await read()
     except APIError as error:
+        return error
+    except Exception as error:
+        logger.exception("get_spot: a section's read failed")
         return error
 
 
@@ -85,6 +96,8 @@ def _unavailable(read: Read | None, why: str | None = None) -> str | None:
 
     if isinstance(read, APIError):
         return f"CourtAI returned an error ({read.status} {read.code})"
+    if isinstance(read, Exception):
+        return "CourtAI's answer could not be read"
     if read is None:
         return why
     if read.error or read.unavailable == "all":
@@ -98,22 +111,23 @@ def _text(output: ToolOutput) -> list[str]:
     return [line for line in output.lines if not isinstance(line, Aside)]
 
 
+def _team(read: Read) -> str | None:
+    """The team an answered game-log or rotation read names for him."""
+
+    if not isinstance(read, ToolOutput) or read.error:
+        return None
+    return (read.data.get("player") or {}).get("team")
+
+
 async def run(
     player: str, market: str, date: str | None, day: str, line: float | None, reads: Reads
 ) -> ToolOutput:
-    logs, rotation, injuries = await asyncio.gather(
-        _attempt(lambda: reads.game_logs(line=line)), _attempt(reads.rotation), _attempt(reads.injuries)
-    )
-    if isinstance(logs, ToolOutput) and not logs.error and "games" not in logs.data:
-        return logs  # a needs_choice or a name CourtAI has no logs for: ask before reading the rest
-    if isinstance(logs, ToolOutput) and logs.error:
-        return logs  # an argument the logs refuse is the call's
-    if all(isinstance(r, APIError) for r in (logs, rotation, injuries)):
-        raise logs  # type: ignore[misc]  # one cause for every read: the dispatch words it
-    answered_logs = logs if isinstance(logs, ToolOutput) else None
-    name = answered_logs.data["player"]["name"] if answered_logs else None
-    team = answered_logs.data["player"]["team"] if answered_logs else None
-    out = _out_teammates(injuries, team, name)
+    started: list[asyncio.Task[Read]] = []
+
+    def start(read: Callable[[], Coroutine[Any, Any, ToolOutput]]) -> asyncio.Task[Read]:
+        task = asyncio.ensure_future(_attempt(read))
+        started.append(task)
+        return task
 
     async def board() -> ToolOutput:
         moved = await reads.board(team, True)  # type: ignore[arg-type]
@@ -123,30 +137,52 @@ async def run(
         plain.lines.append(f"Line movement unavailable: {' '.join(moved.lines)}")
         return plain
 
-    second: list[Read | None] = [None, None, *([None] * len(out))]
-    if team:
+    try:
+        logs_task = start(lambda: reads.game_logs(line=line))
+        rotation_task, injuries_task = start(reads.rotation), start(reads.injuries)
+        logs = await logs_task
+        if isinstance(logs, ToolOutput) and (
+            logs.error or ("games" not in logs.data and not logs.data.get("in_player_list"))
+        ):
+            return logs  # a needs_choice, a name CourtAI does not know, or an argument the logs refuse
+        answered_logs = logs if isinstance(logs, ToolOutput) and "games" in logs.data else None
+        name = answered_logs.data["player"]["name"] if answered_logs else None
+        team = _team(answered_logs) if answered_logs else None
+        if team is None:  # no logs this season, or they failed: his rotation names his team
+            team = _team(await rotation_task)
+        board_task = start(board) if team else None
+        matchup_task = start(lambda: reads.matchup(team)) if team else None  # type: ignore[arg-type]
+        injuries = await injuries_task
+        out = _out_teammates(injuries, team, name)
         # A split is counted over the line its own call would use: the named `line`, else his posted line.
-        second = list(
-            await asyncio.gather(
-                _attempt(board),
-                _attempt(lambda: reads.matchup(team)),
-                *(_attempt(lambda t=t: reads.game_logs(line=line, without=[t])) for t in out),
-            )
-        )
-    board_read, matchup_read, splits = second[0], second[1], second[2:]
-    no_team = "his team is unknown because his game logs did not answer"
+        split_tasks = [
+            start(lambda t=t: reads.game_logs(line=line, without=[t])) for t in (out or []) if answered_logs
+        ]
+        rotation = await rotation_task
+        if all(isinstance(r, APIError) for r in (logs, rotation, injuries)):
+            raise logs  # type: ignore[misc]  # one cause for every read: the dispatch words it
+        board_read = await board_task if board_task else None
+        matchup_read = await matchup_task if matchup_task else None
+        splits: list[Read | None] = [await t for t in split_tasks]
+    finally:
+        for task in started:
+            task.cancel()
+    no_team = "neither his game logs nor his rotation named his team"
 
     sections: dict[str, Any] = {}
     lines: list[str] = []
     used: list[ToolOutput] = []
 
-    def section(key: str, title: str, parts: list[tuple[str, Read | None, list[str]]]) -> None:
-        """One section of (drill-in call, read, its lines) parts; a part whose read failed says so instead."""
+    def section(
+        key: str, title: str, parts: list[tuple[str, Read | None, list[str]]], why: str = no_team
+    ) -> None:
+        """One section of (drill-in call, read, its lines) parts; a part whose read failed, or that had no read
+        (for `why`), says so instead."""
 
         reasons = []
         lines.extend(["", f"# {title} (drill in: {'; '.join(drill for drill, _, _ in parts)})"])
         for drill, read, body in parts:
-            reason = _unavailable(read, no_team)
+            reason = _unavailable(read, why)
             if reason:
                 reasons.append(f"{drill}: {reason}")
                 lines.append(f"Unavailable, {drill}: {reason}.")
@@ -194,6 +230,7 @@ async def run(
             answered_logs,
             market,
             out,
+            injuries,
             splits,
             lambda t: _call(
                 "query_game_logs", player=player, market=market, date=date, line=line, without=[t]
@@ -205,7 +242,14 @@ async def run(
     section(
         "game_logs",
         "Game logs at the line",
-        [(_call("query_game_logs", player=player, market=market, date=date, line=line), logs, logs_body)],
+        [
+            (
+                _call("query_game_logs", player=player, market=market, date=date, line=line),
+                None if isinstance(logs, ToolOutput) and not answered_logs else logs,
+                logs_body,
+            )
+        ],
+        why=" ".join(logs.lines) if isinstance(logs, ToolOutput) else no_team,
     )
     if answered_logs:
         sections["game_logs"] |= logs_data
@@ -222,11 +266,11 @@ async def run(
     return output
 
 
-def _out_teammates(injuries: Read, team: str | None, name: str | None) -> list[str]:
-    """His teammates the day's report lists as Out, in the report's order."""
+def _out_teammates(injuries: Read, team: str | None, name: str | None) -> list[str] | None:
+    """His teammates the day's report lists as Out, in the report's order; None when the report was not read."""
 
-    if not team or not isinstance(injuries, ToolOutput) or injuries.unavailable:
-        return []
+    if not team or not isinstance(injuries, ToolOutput) or injuries.error or injuries.unavailable:
+        return None
     return [
         i["player"]
         for i in injuries.data.get("injuries", [])
@@ -235,7 +279,11 @@ def _out_teammates(injuries: Read, team: str | None, name: str | None) -> list[s
 
 
 def _injury_lines(injuries: ToolOutput, team: str | None, day: str) -> list[str]:
-    entries = [i for i in injuries.data.get("injuries", []) if i["team"] == team]
+    if not injuries.data.get("injuries"):
+        return _text(
+            injuries
+        )  # nothing stored for the day: get_injuries' own words say what that does not mean
+    entries = [i for i in injuries.data["injuries"] if i["team"] == team]
     if not entries:
         return [f"No {team} player is on the {day} official NBA injury report."]
     return [
@@ -245,16 +293,21 @@ def _injury_lines(injuries: ToolOutput, team: str | None, day: str) -> list[str]
 
 
 def _logs_section(
-    logs: ToolOutput, market: str, out: list[str], splits: list[Read | None], drill: Callable[[str], str]
+    logs: ToolOutput,
+    market: str,
+    out: list[str] | None,
+    injuries: Read,
+    splits: list[Read | None],
+    drill: Callable[[str], str],
 ) -> tuple[list[str], dict[str, Any]]:
-    """His season and last 10 over the line, then the same without each teammate listed Out (`out`), each split
-    with the call that reads it."""
+    """His season and last 10 over the line, then the same without each teammate listed Out (`out`, None when the
+    day's report was not read), each split with the call that reads it."""
 
     d = logs.data
     season = summary(d)
     body = [f"Line: {d['line']['note']}", f"This season: {summary_text(market, season)}"]
     without: list[dict[str, Any]] = []
-    for teammate, split in zip(out, splits, strict=True):
+    for teammate, split in zip(out or [], splits, strict=True):
         head = f"Without {teammate} (Out today; {drill(teammate)}):"
         if not isinstance(split, ToolOutput) or "games" not in split.data:
             reason = _unavailable(split) or " ".join(split.lines if isinstance(split, ToolOutput) else [])
@@ -268,6 +321,10 @@ def _logs_section(
             continue
         without.append({"teammate": teammate, "drill_in": drill(teammate), **row})
         body.append(f"{head} {summary_text(market, row)}")
-    if not out:
+    if out is None:
+        body.append("Who is Out today is unknown, so there is no without split.")
+    elif not out and not injuries.data.get("injuries"):  # type: ignore[union-attr]
+        body.append("The day's injury report has no entries, so there is no without split.")
+    elif not out:
         body.append("No teammate is listed Out on the day's report, so there is no without split.")
     return body, {"season": season} | ({"without": without} if without else {})
