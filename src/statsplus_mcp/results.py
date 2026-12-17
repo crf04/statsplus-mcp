@@ -59,6 +59,9 @@ class ToolOutput:
     reading: str | None = None
     # The tool renders a card: an MCP Apps client is told so per call (`to_result`), never in the cache.
     card: bool = False
+    # A backend `429 rate_limited` refused it, though the tool answered with data (publish_report): the
+    # dispatch logs and posts the call as `limit`, as it does a rate limit raised to it.
+    limited: bool = False
     # Card-only data (crf04/statsplus#154): sent as the result's `_meta` to an MCP Apps client only, and
     # never in the text or `structuredContent`, so it is exempt from text parity and from the result cap
     # (e.g. `_meta["courtai/record"]`, a Backtest's per-game rows). Kept on the output, so a cached
