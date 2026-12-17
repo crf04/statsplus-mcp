@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from card_js import card_scripts, needs_node, render_card, run_js
+from card_js import card_scripts, needs_node, render_card, render_root, run_js
 from test_rotation_with import serving, side, stats, team_split
 
 pytestmark = [pytest.mark.anyio, needs_node]
@@ -230,4 +230,4 @@ async def test_a_rotation_answer_with_no_card_view_draws_nothing_at_all(call, ar
     result = await call("get_rotation", arguments)
     assert not result.is_error
 
-    assert render_card("rotation", result.structured_content) == ""
+    assert render_root("rotation", result.structured_content) == ("", "")

@@ -56,3 +56,11 @@ def render_card(name: str, structured: dict[str, Any]) -> str:
 
     expression = '(window.renderCard(input), document.getElementById("root").innerHTML)'
     return run_js(card_scripts(name), expression, structured)
+
+
+def render_root(name: str, structured: dict[str, Any]) -> tuple[str, str]:
+    """The root's HTML and class after rendering: an empty card leaves both blank, so no class pads it."""
+
+    expression = '(window.renderCard(input), [document.getElementById("root").innerHTML, document.getElementById("root").className])'
+    html, cls = run_js(card_scripts(name), expression, structured)
+    return html, cls

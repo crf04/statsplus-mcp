@@ -9,7 +9,7 @@ import re
 import httpx
 import pytest
 
-from card_js import card_scripts, needs_node, render_card, run_js
+from card_js import card_scripts, needs_node, render_card, render_root, run_js
 from fixture_api import FixtureTransport
 
 pytestmark = [pytest.mark.anyio, needs_node]
@@ -200,11 +200,11 @@ async def test_a_matchup_answer_with_no_card_view_draws_nothing_at_all(call, arg
     )
 
     # An Apps host mounts the card for every get_matchup call: these leave it empty (zero height), no text.
-    assert render_card("matchup", result.structured_content) == ""
+    assert render_root("matchup", result.structured_content) == ("", "")
 
 
 async def test_a_player_answer_without_markets_draws_nothing_at_all(call):
     result = await call("get_matchup", {**GAME, "player": "Cade Cunningham"})
 
-    assert render_card("matchup", {**result.structured_content, "markets": []}) == ""
-    assert render_card("matchup", None) == ""
+    assert render_root("matchup", {**result.structured_content, "markets": []}) == ("", "")
+    assert render_root("matchup", None) == ("", "")
