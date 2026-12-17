@@ -165,6 +165,55 @@ async def test_a_backend_error_posts_error(call):
     assert only(await settle(backend, 1)) == {"tool": "get_slate", "outcome": "error"}
 
 
+async def test_a_backend_rate_limit_is_logged_and_posted_as_limit(call, capsys):
+    backend = UsageBackend(
+        overrides={
+            "/games/slate": lambda r: httpx.Response(
+                429,
+                headers={"Retry-After": "7"},
+                json={"error": {"code": "rate_limited", "message": "Slow down."}},
+            )
+        }
+    )
+    result = await call("get_slate", {"date": DATE}, via=backend)
+    assert result.content[0].text == (
+        "CourtAI rate limit reached: Slow down. Retry in 7 seconds; this connector does not retry automatically."
+    )
+    assert only(await settle(backend, 1)) == {"tool": "get_slate", "outcome": "limit"}
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["outcome"] == "limit"
+
+
+@pytest.mark.parametrize(
+    ("route", "status", "code", "outcome"),
+    [
+        ("/user/reports", 429, "rate_limited", "limit"),  # the publish itself
+        ("/injuries", 429, "rate_limited", "limit"),  # a card's rerun
+        ("/user/reports", 429, "listed_limit", "ok"),  # a listing cap, not a rate limit
+        ("/user/reports", 409, "operation_conflict", "ok"),
+    ],
+)
+async def test_a_report_a_backend_rate_limit_refused_posts_limit(call, route, status, code, outcome):
+    from test_reports import publish_args
+
+    refusal = {"error": {"code": code, "message": "No."}}
+    backend = UsageBackend(overrides={route: lambda r: httpx.Response(status, json=refusal)})
+    result = await call("publish_report", publish_args("get_injuries"), via=backend)
+    assert result.structured_content["published"] is False
+    assert only(await settle(backend, 1)) == {"tool": "publish_report", "outcome": outcome}
+
+
+async def test_a_waitlisted_account_still_posts_error(call):
+    backend = UsageBackend(
+        overrides={
+            "/games/slate": lambda r: httpx.Response(
+                403, json={"error": {"code": "waitlisted", "message": "Wait."}}
+            )
+        }
+    )
+    await call("get_slate", {"date": DATE}, via=backend)
+    assert only(await settle(backend, 1)) == {"tool": "get_slate", "outcome": "error"}
+
+
 async def test_an_invalid_date_posts_error(call):
     backend = UsageBackend()
     result = await call("get_slate", {"date": "10/04/2026"}, via=backend)
