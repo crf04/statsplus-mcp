@@ -111,7 +111,7 @@ def _text(output: ToolOutput) -> list[str]:
     return [line for line in output.lines if not isinstance(line, Aside)]
 
 
-def _team(read: Read) -> str | None:
+def _team(read: Read | None) -> str | None:
     """The team an answered game-log or rotation read names for him."""
 
     if not isinstance(read, ToolOutput) or read.error:
@@ -147,7 +147,7 @@ async def run(
             return logs  # a needs_choice, a name CourtAI does not know, or an argument the logs refuse
         answered_logs = logs if isinstance(logs, ToolOutput) and "games" in logs.data else None
         name = answered_logs.data["player"]["name"] if answered_logs else None
-        team = _team(answered_logs) if answered_logs else None
+        team = _team(answered_logs)
         if team is None:  # no logs this season, or they failed: his rotation names his team
             team = _team(await rotation_task)
         board_task = start(board) if team else None

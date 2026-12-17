@@ -333,12 +333,18 @@ async def test_an_empty_injury_report_keeps_get_injuries_own_warning(call):
     assert "No teammate is listed Out" not in logs
 
 
-async def test_a_player_with_no_games_yet_takes_his_team_from_his_rotation(call):
-    def no_games(request: httpx.Request) -> httpx.Response:
-        body = load("game-logs-cade-cunningham.json") | {"posted_line": POSTED, "game_logs": []}
-        return httpx.Response(200, json=body)
+def no_games(request: httpx.Request) -> httpx.Response:
+    body = load("game-logs-cade-cunningham.json") | {"posted_line": POSTED, "game_logs": []}
+    return httpx.Response(200, json=body)
 
-    via = spot_api(**{"/games/game_logs": no_games})
+
+def no_logs(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": "Not found."}})
+
+
+@pytest.mark.parametrize("logs", [no_games, no_logs])
+async def test_a_player_with_no_games_yet_takes_his_team_from_his_rotation(call, logs):
+    via = spot_api(**{"/games/game_logs": logs})
     result = await call("get_spot", SPOT, via=via)
     text, data = text_of(result), result.structured_content
 
@@ -352,6 +358,11 @@ async def test_a_player_with_no_games_yet_takes_his_team_from_his_rotation(call)
     assert "PTS: Season +8% vs league (favourable)." in section_text(text, "Matchup")
     assert "Jalen Duren (DET): Out (Left ankle sprain)" in section_text(text, "Minutes and role")
     assert [dict(r.url.params)["team"] for r in via.requests if r.url.path == "/api/games/board"] == ["DET"]
+    if logs is no_logs:
+        assert data["sections"]["game_logs"]["unavailable"] == [
+            "query_game_logs(player='Cade Cunningham', market='PTS', date='2026-04-10'): Cade Cunningham is in "
+            "the CourtAI player list, but CourtAI has no game logs for them in the current season."
+        ]
 
 
 DELAYS = {
