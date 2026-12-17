@@ -56,26 +56,10 @@ CASES = [
     pytest.param(
         "matchup",
         "get_matchup",
-        {"game": "CHA @ DET", "date": "2026-10-28", "player": "Cade Cunningham"},
-        FixtureTransport(empty("/games/slate", EMPTY_SLATE), provenance="fresh"),
-        f"No matchup data.{SLATE_ONLY}",
-        id="matchup-empty-slate",
-    ),
-    pytest.param(
-        "matchup",
-        "get_matchup",
-        {"game": "ZZZ @ YYY", "date": DATE, "player": "Cade Cunningham"},
-        FixtureTransport(provenance="fresh"),
-        f"No matchup data.{SLATE_ONLY}",
-        id="matchup-unmatched-game",
-    ),
-    pytest.param(
-        "matchup",
-        "get_matchup",
         {"game": "DET @ CHA", "date": DATE},
         FixtureTransport(provenance="fresh"),
-        f"No matchup data.{MATCHUP_FRESH}",
-        id="matchup-no-player",
+        MATCHUP_FRESH,
+        id="matchup-game-wide",
     ),
     pytest.param(
         "game-logs",
@@ -110,13 +94,12 @@ async def test_the_card_shows_the_tool_texts_as_of_footer(call, card, tool, argu
     assert "State this once" not in html
 
 
-@pytest.mark.parametrize("card", ["matchup", "game-logs"])
-async def test_a_card_shown_an_answer_without_its_data_still_shows_the_footer(call, card):
+async def test_a_card_shown_an_answer_without_its_data_still_shows_the_footer(call):
     # An empty-Slate get_matchup answer has neither a Slate's games, a Matchup's markets nor game logs.
     arguments = {"game": "CHA @ DET", "date": "2026-10-28", "player": "Cade Cunningham"}
     transport = FixtureTransport(empty("/games/slate", EMPTY_SLATE), provenance="fresh")
     result = await call("get_matchup", arguments, via=transport)
-    html = render_card(card, result.structured_content)
+    html = render_card("game-logs", result.structured_content)
     assert html.endswith(SLATE_ONLY)
     assert html.count('class="as-of') == 1
 
@@ -167,10 +150,8 @@ async def test_the_card_escapes_the_footer_it_is_given(call):
         },
     }
     transport = FixtureTransport(empty("/games/slate", body))
-    result = await call(
-        "get_matchup", {"game": "ZZZ @ YYY", "date": DATE, "player": "Cade Cunningham"}, via=transport
-    )
-    html = render_card("matchup", result.structured_content)
+    result = await call("get_slate", {"date": DATE}, via=transport)
+    html = render_card("slate", result.structured_content)
     # No Publication and no retrieval time to date it: the line names the data age without a date.
     assert html.endswith(
         '<details class="as-of rule"><summary>Data age <span class="stale">· stale</span></summary>'

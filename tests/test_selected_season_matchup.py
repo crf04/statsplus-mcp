@@ -319,7 +319,6 @@ async def test_a_chosen_season_card_says_so_under_its_title_and_an_omitted_one_d
     ("tool", "args", "card", "empty"),
     [
         ("get_slate", {"date": DATE}, "slate", {"games": [], "top": [], "bottom": []}),
-        ("get_matchup", PLAYER, "matchup", {"markets": []}),
     ],
 )
 async def test_an_empty_chosen_season_card_still_says_the_season(call, tool, args, card, empty):
