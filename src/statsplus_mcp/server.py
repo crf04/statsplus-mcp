@@ -1449,8 +1449,10 @@ def build_server(
         metric: Annotated[
             str | None,
             Field(
-                description="Only one row: its stat key, e.g. 'FGM' (that stat in every slice of the Base), or its "
-                "row reference, e.g. 'sheet:shot_zones:Restricted Area:FGM'. Omit for every row of the Base."
+                description="Only one row: its stat key as the Base names it, e.g. 'FGM' in Shot zones (that stat "
+                "in every slice), 'OPP_FTA' in Traditional, 'PTS' in Play types, or its row reference, e.g. "
+                "'sheet:shot_zones:Restricted Area:FGM'. A bare stat such as 'FTA' is read as Traditional's "
+                "'OPP_FTA'; a metric the Base has no row for is answered with its metrics. Omit for every row."
             ),
         ] = None,
         season: Annotated[
