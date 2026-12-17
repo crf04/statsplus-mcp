@@ -2,7 +2,7 @@
 behind get_board, get_rotation, get_injuries, get_matchup and query_game_logs.
 
 His game logs, his rotation and the day's injury report start at once. The board and his Matchup start as soon as
-his team is known (from his game logs, else his rotation), and his game logs without each teammate the report lists
+his team is known (from whichever of his game logs and rotation names it first), and his game logs without each teammate the report lists
 as Out start as soon as both the logs and the report have answered, so the call takes its longest chain of
 dependent reads, not the sum of rounds. Each section names the tool and arguments to drill in with. A section
 whose read fails, whatever the failure, is said to be unavailable and the others still answer. Facts only:
