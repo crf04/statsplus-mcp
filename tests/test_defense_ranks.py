@@ -110,15 +110,132 @@ async def test_metric_is_sent_to_the_backend_and_narrows_the_answer(call, transp
     ]
 
 
-@pytest.mark.parametrize("metric", ["XYZ", "FG_PCT"])
-async def test_a_metric_that_is_no_sheet_row_is_the_backends_refusal(call, metric):
-    """FG% is on the team-stats panel, not the Defense Sheet, so the backend refuses it like any unknown stat."""
+# The assistants' bare stats that production refused (crf04/statsplus-mcp#313): each is the one row key it names.
+@pytest.mark.parametrize(
+    ("base", "metric", "row_key"),
+    [
+        ("Traditional", "FTA", "OPP_FTA"),
+        ("Traditional", "fg3m", "OPP_FG3M"),
+        ("Traditional", "PTS", "OPP_PTS"),
+        ("Shot zones", "fgm", "FGM"),
+    ],
+)
+async def test_a_bare_stat_is_read_as_the_row_key_it_names(call, transport, base, metric, row_key):
+    key = {"Traditional": "traditional", "Shot zones": "shot_zones"}[base]
+    result = await call("get_defense_ranks", {"base": base, "metric": metric})
 
-    result = await call("get_defense_ranks", {**SHOT_ZONES, "metric": metric})
-    assert result.is_error
-    assert text_of(result) == (
-        f"CourtAI returned an error (400 invalid_input): Unsupported defense ranks metric for shot_zones: {metric}."
+    assert not result.is_error
+    assert ranks_params(transport) == [{"base": key, "metric": metric}, {"base": key}]
+    data = result.structured_content
+    assert data["metric"] == {"asked": metric, "read_as": row_key}
+    expected = {
+        "OPP_FTA": ["sheet:traditional:OPP_FTA"],
+        "OPP_FG3M": ["sheet:traditional:OPP_FG3M"],
+        "OPP_PTS": ["sheet:traditional:OPP_PTS"],
+        # Every slice's row of the stat, in the Base's order.
+        "FGM": [
+            "sheet:shot_zones:Restricted Area:FGM",
+            "sheet:shot_zones:In The Paint (Non-RA):FGM",
+            "sheet:shot_zones:Mid-Range:FGM",
+            "sheet:shot_zones:Corner 3:FGM",
+            "sheet:shot_zones:Above the Break 3:FGM",
+        ],
+    }[row_key]
+    assert [r["reference"] for r in data["rows"]] == expected
+    assert f"Metric '{metric}' is read as the {base} row key {row_key}." in text_of(result).splitlines()
+    assert missing_from_text(data, text_of(result)) == []
+
+
+async def test_traditional_fta_answers_the_opp_fta_row_exactly_as_asking_for_it(call):
+    bare = await call("get_defense_ranks", {"base": "Traditional", "metric": "FTA"})
+    exact = await call("get_defense_ranks", {"base": "Traditional", "metric": "OPP_FTA"})
+
+    assert [r["reference"] for r in bare.structured_content["rows"]] == ["sheet:traditional:OPP_FTA"]
+    assert bare.structured_content["rows"] == exact.structured_content["rows"]
+
+
+@pytest.mark.parametrize(
+    ("base", "metric", "text"),
+    [
+        (
+            "Play types",
+            "PPP",
+            "Play types has no Defense Sheet row for metric 'PPP' (2025-26 season). Its metrics: FTT, POSS, PTS, "
+            "TOV. Call again with one of them (each slice's row of it), a row reference such as "
+            "sheet:play_types:Cut:FTT, or no `metric` for every row.",
+        ),
+        (
+            "Shot zones",
+            "FG_PCT",  # on the team-stats panel, not the Defense Sheet
+            "Shot zones has no Defense Sheet row for metric 'FG_PCT' (2025-26 season). Its metrics: FGM, FGA. "
+            "Call again with one of them (each slice's row of it), a row reference such as "
+            "sheet:shot_zones:Restricted Area:FGM, or no `metric` for every row.",
+        ),
+    ],
+)
+async def test_a_metric_the_base_has_no_row_for_lists_its_metrics(call, base, metric, text):
+    result = await call("get_defense_ranks", {"base": base, "metric": metric})
+
+    assert not result.is_error
+    assert strip_opening(text_of(result)).splitlines()[0] == text
+    metrics = text.split("Its metrics: ")[1].split(". Call")[0].split(", ")
+    assert result.structured_content["metrics"] == metrics
+    assert result.structured_content["metric_not_found"] == metric
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+def _inventory(*metrics: str) -> FixtureTransport:
+    """A backend whose Traditional Base publishes rows for exactly `metrics`, refusing any other metric."""
+
+    template = load("defense-ranks-traditional.json")["rows"][0]
+    rows = [{**template, "metric": m, "label": m, "row": f"sheet:traditional:{m}"} for m in metrics]
+
+    def ranks(request):
+        metric = request.url.params.get("metric")
+        if metric is None:
+            return httpx.Response(200, json={**load("defense-ranks-traditional.json"), "rows": rows})
+        kept = [r for r in rows if metric in (r["row"], r["metric"])]
+        if kept:
+            return httpx.Response(200, json={**load("defense-ranks-traditional.json"), "rows": kept})
+        error = {"code": "invalid_input", "message": "Unsupported.", "details": {"parameters": ["metric"]}}
+        return httpx.Response(400, json={"error": error})
+
+    return FixtureTransport({"/teams/defense-ranks": ranks})
+
+
+@pytest.mark.parametrize(
+    ("metrics", "asked", "listed"),
+    [
+        # Whatever the Base publishes is what is offered.
+        (("OPP_PACE", "OPP_EFG"), "PTS", "OPP_PACE, OPP_EFG"),
+        # Two keys a bare stat could name: neither is guessed.
+        (("FTA", "OPP_FTA"), "fta", "FTA, OPP_FTA"),
+    ],
+)
+async def test_the_metrics_offered_are_the_bases_published_rows(call, metrics, asked, listed):
+    result = await call(
+        "get_defense_ranks", {"base": "Traditional", "metric": asked}, via=_inventory(*metrics)
     )
+
+    assert not result.is_error
+    assert result.structured_content["metrics"] == list(metrics)
+    assert strip_opening(text_of(result)).splitlines()[0] == (
+        f"Traditional has no Defense Sheet row for metric '{asked}' (2025-26 season). Its metrics: {listed}. "
+        "Call again with one of them (each slice's row of it), a row reference such as "
+        f"sheet:traditional:{metrics[0]}, or no `metric` for every row."
+    )
+
+
+async def test_another_backend_refusal_is_still_a_tool_error(call):
+    refusal = {
+        "error": {"code": "invalid_input", "message": "Bad season.", "details": {"parameters": ["season"]}}
+    }
+    transport = FixtureTransport({"/teams/defense-ranks": lambda r: httpx.Response(400, json=refusal)})
+    result = await call("get_defense_ranks", {**SHOT_ZONES, "metric": "FGM"}, via=transport)
+
+    assert result.is_error
+    assert text_of(result) == "CourtAI returned an error (400 invalid_input): Bad season."
+    assert ranks_params(transport) == [{"base": "shot_zones", "metric": "FGM"}]
 
 
 async def test_an_unpublished_league_says_so_and_ranks_no_team(call):

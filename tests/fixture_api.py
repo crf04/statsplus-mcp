@@ -507,7 +507,8 @@ def _defense_ranks(request: httpx.Request) -> httpx.Response:
         body["rows"] = [r for r in body["rows"] if metric in (r["row"], r["metric"])]
         if not body["rows"]:
             message = f"Unsupported defense ranks metric for {base}: {metric}."
-            return httpx.Response(400, json={"error": {"code": "invalid_input", "message": message}})
+            error = {"code": "invalid_input", "message": message, "details": {"parameters": ["metric"]}}
+            return httpx.Response(400, json={"error": error})
     return httpx.Response(200, json=body)
 
 
