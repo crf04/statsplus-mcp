@@ -105,7 +105,11 @@ async def test_flagged_spots_lead_grouped_by_game_then_each_player_is_summarised
         f"{DUREN}: branch sits only; 1 rotation teammate; 5 scored rows: 1 flagged, 0 insufficient, 0 without "
         "complete on/off evidence, 4 not flagged.",
     ]
-    assert transport.injury_scenarios_params() == [{"date": DATE}]
+    # The Slate's two games are read one by one (tests/test_injury_scenarios_per_game.py).
+    assert sorted(transport.injury_scenarios_params(), key=lambda p: p["game_id"]) == [
+        {"date": DATE, "game_id": "0022501151"},
+        {"date": DATE, "game_id": "0022501152"},
+    ]
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 

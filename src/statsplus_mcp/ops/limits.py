@@ -9,10 +9,12 @@ rule): Claude can relay it, and it is never a transport-level tool error.
 
 from __future__ import annotations
 
+import asyncio
 import math
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 from statsplus_mcp.envutil import env_int
@@ -135,6 +137,28 @@ class RateLimiter:
                 return LimitDecision(False, "day", self.settings.per_day, math.ceil(day.resets_in(now)))
             day.count += count
             return LimitDecision(True)
+
+
+class InFlight:
+    """At most `limit` of one caller's calls run at once; the rest wait their turn rather than reach the
+    backend together. Assistants fan out one Draft Backtest per opponent in the same second, and the
+    backend's per-minute cap on `/user/targets/preview` refused most of such a burst."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self._gates: dict[str, tuple[asyncio.Semaphore, list[int]]] = {}
+
+    @asynccontextmanager
+    async def hold(self, uid: str) -> AsyncIterator[None]:
+        gate, users = self._gates.setdefault(uid, (asyncio.Semaphore(self.limit), [0]))
+        users[0] += 1
+        try:
+            async with gate:
+                yield
+        finally:
+            users[0] -= 1
+            if users[0] == 0:  # nobody holds or waits: forget the caller
+                del self._gates[uid]
 
 
 def caller_uid() -> str:
