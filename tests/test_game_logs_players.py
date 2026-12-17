@@ -1,0 +1,156 @@
+"""query_game_logs with `players` (crf04/statsplus#557): 2-15 players in one call, every filter applied to each, one
+summary row per player that is the one his own single-player call states, and his game rows trimmed evenly.
+
+The fixture backend answers each player with his own logs: Cade Cunningham's, with every points figure lowered by a
+per-player offset, and honours `last_n` and `location` as the backend does.
+"""
+
+from __future__ import annotations
+
+import copy
+
+import httpx
+import pytest
+
+from card_js import needs_node, render_root
+from fixture_api import FixtureTransport, load
+from parity import missing_from_text
+from statsplus_mcp.tools import game_logs_players
+
+pytestmark = pytest.mark.anyio
+
+OFFSETS = {"Cade Cunningham": 0, "Jalen Duren": 12, "Ron Holland II": 15}
+PLAYERS = list(OFFSETS)
+FILTER_SETS = [
+    {"last_n": 5, "line": 25.5},
+    {"location": "home", "market": "PTS"},
+]
+
+
+def per_player(request: httpx.Request) -> httpx.Response:
+    params = request.url.params
+    name = params["player_name"]
+    if name not in OFFSETS:
+        return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": "Not found."}})
+    body = copy.deepcopy(load("game-logs-cade-cunningham.json"))
+    rows = sorted(body["game_logs"], key=lambda r: r["GAME_DATE"])
+    if params.get("location_filter") == "Home":
+        rows = [r for r in rows if "vs." in r["MATCHUP"]]
+    if "game_filter" in params:
+        rows = rows[-int(params["game_filter"]) :]
+    for row in rows:
+        row["PTS"] -= OFFSETS[name]
+    for averages in (*body["averages"], *body["season_averages"]):
+        averages["PTS"] = round(averages["PTS"] - OFFSETS[name], 2)
+    body["game_logs"] = rows
+    return httpx.Response(200, json=body)
+
+
+@pytest.fixture
+def backend() -> FixtureTransport:
+    return FixtureTransport({"/games/game_logs": per_player})
+
+
+def text_of(result) -> str:
+    return result.content[0].text
+
+
+def single_summary(data: dict) -> dict:
+    """What a single-player call states as his summary, read from its own structured content."""
+
+    chart, display = data["chart_stat"], data["display"]
+    return {
+        "player": data["player"]["name"],
+        "team": data["player"]["team"],
+        "games": len(data["games"]),
+        "average": data["averages"][chart],
+        "season_average": data["season_averages"][chart],
+        "line": display["line"],
+        "line_source": data["line"]["source"],
+        "over_line": display["over_line"],
+        "over_line_last5": display["over_line_last5"],
+        "over_line_last10": display["over_line_last10"],
+    }
+
+
+@pytest.mark.parametrize("filters", FILTER_SETS)
+async def test_each_players_row_is_the_summary_his_own_call_states(call, backend, filters):
+    several = (await call("query_game_logs", {"players": PLAYERS, **filters}, via=backend)).structured_content
+    rows = [{k: v for k, v in e.items() if k != "rows"} for e in several["players"]]
+
+    singles = [
+        single_summary(
+            (await call("query_game_logs", {"player": p, **filters}, via=backend)).structured_content
+        )
+        for p in PLAYERS
+    ]
+    assert rows == singles
+    assert len({r["average"] for r in rows}) == 3  # three players' own logs, not one player's three times
+
+
+async def test_the_rows_state_each_players_own_numbers(call, backend):
+    result = await call("query_game_logs", {"players": PLAYERS, "last_n": 5, "line": 25.5}, via=backend)
+    data, text = result.structured_content, text_of(result)
+
+    assert [(e["player"], e["games"], e["average"], e["over_line"]) for e in data["players"]] == [
+        ("Cade Cunningham", 5, 29.36, "4/5"),
+        ("Jalen Duren", 5, 17.36, "0/5"),
+        ("Ron Holland II", 5, 14.36, "0/5"),
+    ]
+    assert data["players"][1]["rows"][-1] == {
+        "date": "2026-04-12",
+        "opp": "UTA",
+        "home": False,
+        "PTS": 21,
+        "MIN": 34,
+    }
+    assert (
+        "Jalen Duren (DET): 5 games; PTS average 17.36 (season 13.8); over the line 25.5 (user) in 0/5, "
+        "last 5 0/5, last 10 0/5."
+    ) in text
+    assert missing_from_text(data, text) == []
+    # Every player read with the same filters.
+    assert [dict(p)["game_filter"] for p in backend.game_log_params()] == ["5", "5", "5"]
+
+
+async def test_a_name_that_needs_a_choice_is_listed_and_the_others_answer(call, backend):
+    result = await call("query_game_logs", {"players": ["Cade Cunningham", "Ball"]}, via=backend)
+    data, text = result.structured_content, text_of(result)
+
+    assert not result.is_error
+    assert data["players"][0]["player"] == "Cade Cunningham" and data["players"][0]["games"] == 11
+    assert data["players"][1]["asked"] == "Ball" and data["players"][1]["needs_choice"] is True
+    assert "LaMelo Ball" in data["players"][1]["answer"] and "Lonzo Ball" in data["players"][1]["answer"]
+    assert '"Ball": ' in text
+    assert missing_from_text(data, text) == []
+
+
+async def test_rows_past_the_cap_are_trimmed_evenly_keeping_the_newest(call, backend, monkeypatch):
+    monkeypatch.setattr(game_logs_players, "MAX_RESULT_CHARS", game_logs_players.FOOTER_ROOM + 4_500)
+    result = await call("query_game_logs", {"players": PLAYERS}, via=backend)
+    data, text = result.structured_content, text_of(result)
+
+    kept = [len(e["rows"]) for e in data["players"]]
+    assert len(set(kept)) == 1 and 0 < kept[0] < 11
+    assert [e["games"] for e in data["players"]] == [11, 11, 11]  # the summary still covers every game
+    assert data["players"][0]["rows"][-1]["date"] == "2026-04-12"  # the newest game kept
+    assert f"His last {kept[0]} of 11 games, oldest first" in text
+    assert missing_from_text(data, text) == []
+
+
+async def test_player_and_players_together_is_refused(call, backend):
+    result = await call("query_game_logs", {"player": "Cade Cunningham", "players": PLAYERS}, via=backend)
+    assert result.is_error and "not both" in text_of(result)
+    assert backend.game_log_params() == []
+
+
+@pytest.mark.parametrize("players", [["Cade Cunningham"], [f"Player {n}" for n in range(16)]])
+async def test_fewer_than_2_or_more_than_15_players_is_refused(call, backend, players):
+    result = await call("query_game_logs", {"players": players}, via=backend)
+    assert result.is_error and backend.game_log_params() == []
+
+
+@needs_node
+async def test_the_game_log_card_draws_nothing_for_several_players(call, backend):
+    result = await call("query_game_logs", {"players": PLAYERS}, via=backend)
+    assert render_root("game-logs", result.structured_content) == ("", "")

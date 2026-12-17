@@ -399,6 +399,8 @@
   window.renderCard = function (d) {
     const { esc } = window.sp;
     const root = document.getElementById("root");
+    // Several players' answer (`players`, crf04/statsplus#557) has no one player's chart: draw nothing.
+    if (d && Array.isArray(d.players)) { root.onclick = null; root.className = ""; root.innerHTML = ""; return; }
     if (!d || !d.applied) { root.className = "empty"; root.innerHTML = `No game-log data.${window.sp.asOf(d)}`; return; }
     if (d !== last) { chosen = null; openLine = null; }
     last = d;

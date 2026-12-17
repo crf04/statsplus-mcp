@@ -1,0 +1,180 @@
+"""query_game_logs with `players` (crf04/statsplus#557): the same filters for 2-15 players in one call.
+
+Each player is read exactly as a single-player call reads him (`read`), so his summary row is the one his own
+call states: games, the charted stat's filtered and season averages, and the games over the line it counted.
+His game rows follow, newest kept when the answer would pass the result cap, the same number for every player.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from statsplus_mcp.api import APIError
+from statsplus_mcp.provenance import merged
+from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, limit_lines
+from statsplus_mcp.tools.game_logs import _fmt, _line_text
+
+MIN_PLAYERS, MAX_PLAYERS = 2, 15
+# Per-player reads at the backend at once: one call for 15 players must not arrive as a burst of 15.
+IN_FLIGHT = 4
+# Room left under the result cap for the as-of footer and the Reading line.
+FOOTER_ROOM = 5_000
+READING = (
+    "Reading: one row per player, every player read with the same filters: compare the games over each "
+    "player's line (overall, last 5 and last 10), naming each line and its source, then the filtered vs season "
+    "averages; fewer than 8 games is thin. A player listed with a question or as unavailable gets no row: say "
+    "so. The game rows are reference. Facts only. Under 150 words."
+)
+
+
+def summary(data: dict[str, Any]) -> dict[str, Any]:
+    """One answered game-log call's summary: its games, the charted stat's filtered and season averages, the line
+    it counted and the games over it (overall, last 5, last 10)."""
+
+    chart, line, display = data["chart_stat"], data["line"], data["display"] or {}
+    return {
+        "games": len(data["games"]),
+        "average": (data["averages"] or {}).get(chart),
+        "season_average": (data["season_averages"] or {}).get(chart),
+        "line": display.get("line"),
+        "line_source": line["source"],
+        "over_line": display.get("over_line"),
+        "over_line_last5": display.get("over_line_last5"),
+        "over_line_last10": display.get("over_line_last10"),
+    }
+
+
+def summary_text(chart: str, row: dict[str, Any]) -> str:
+    """`row` (a `summary`) in words, every value on one line."""
+
+    averages = f"{chart} average {_fmt(row['average'])} (season {_fmt(row['season_average'])})"
+    if row["over_line"] is None:
+        return f"{row['games']} games; {averages}; no line counted ({row['line_source']})."
+    if row["line"] is None:  # each game against its own closing line, the rest against his season average
+        over = f"over each game's closing line ({row['line_source']})"
+    else:
+        over = f"over the line {_line_text(row['line'])} ({row['line_source']})"
+    return (
+        f"{row['games']} games; {averages}; {over} in {row['over_line']}, "
+        f"last 5 {row['over_line_last5']}, last 10 {row['over_line_last10']}."
+    )
+
+
+async def run(players: list[str], read: Callable[[str], Awaitable[ToolOutput]]) -> ToolOutput:
+    names = list(dict.fromkeys(name.strip() for name in players if name.strip()))
+    if not MIN_PLAYERS <= len(names) <= MAX_PLAYERS:
+        message = f"`players` takes {MIN_PLAYERS} to {MAX_PLAYERS} different names, got {len(names)}."
+        return ToolOutput({}, [message], error=True)
+    gate = asyncio.Semaphore(IN_FLIGHT)
+
+    async def one(name: str) -> ToolOutput | APIError:
+        async with gate:
+            try:
+                return await read(name)
+            except APIError as error:
+                return error
+
+    outputs = await asyncio.gather(*(one(name) for name in names))
+    if all(isinstance(o, APIError) for o in outputs):
+        raise outputs[0]  # type: ignore[misc]  # one cause for every player: the dispatch words it
+    # An argument the filters refuse is refused for every player alike.
+    if refused := next((o for o in outputs if isinstance(o, ToolOutput) and o.error), None):
+        return refused
+    answered = [o for o in outputs if isinstance(o, ToolOutput) and "games" in o.data]
+    first = answered[0].data if answered else None
+    entries = [_entry(name, output) for name, output in zip(names, outputs, strict=True)]
+    limits = list(dict.fromkeys(limit for o in answered for limit in o.data["limits"]))
+    data: dict[str, Any] = {
+        "market": first["chart_stat"] if first else None,
+        "season": first["applied"]["season"] if first else None,
+        "filters": first["applied"]["summary"] if first else None,
+        "players": entries,
+        "limits": limits,
+    }
+    rows = max((len(e.get("rows", [])) for e in entries), default=0)
+    output = _output(data, answered, rows)
+    while rows and _size(output) > MAX_RESULT_CHARS - FOOTER_ROOM:
+        rows = rows * 3 // 4
+        output = _output(data, answered, rows)
+    return output
+
+
+def _entry(asked: str, output: ToolOutput | APIError) -> dict[str, Any]:
+    if isinstance(output, APIError):
+        return {
+            "asked": asked,
+            "answer": f"unavailable: CourtAI returned an error ({output.status} {output.code}).",
+        }
+    if (
+        "games" not in output.data
+    ):  # a needs_choice or a player CourtAI has no logs for, in his own call's words
+        entry: dict[str, Any] = {"asked": asked, "answer": " ".join(output.lines)}
+        if "needs_choice" in output.data:
+            entry["needs_choice"] = True
+        return entry
+    d = output.data
+    player = d["player"]
+    entry = {"player": player["name"]} if player["name"] else {"closest_match_to": player["closest_match_to"]}
+    entry["team"] = player["team"]
+    if "identity_warning" in player:
+        entry["identity_warning"] = player["identity_warning"]
+    entry |= summary(d)
+    chart = d["chart_stat"]
+    entry["rows"] = [
+        {"date": g["date"], "opp": g["opp"], "home": g["home"], chart: g[chart], "MIN": g["MIN"]}
+        for g in d["games"]
+    ]
+    return entry
+
+
+def _output(data: dict[str, Any], answered: list[ToolOutput], rows: int) -> ToolOutput:
+    shown = {**data, "players": [_trimmed(e, rows) for e in data["players"]]}
+    chart = data["market"]
+    lines = (
+        [f"{chart} game logs for {len(data['players'])} players, {data['season']}: {data['filters']}."]
+        if chart
+        else [f"Game logs for {len(data['players'])} players: none answered."]
+    )
+    for entry in shown["players"]:
+        lines += _entry_lines(chart, entry)
+    output = ToolOutput(shown, lines + limit_lines(data["limits"]), reading=READING if answered else None)
+    output.as_of = merged(o.as_of for o in answered)
+    output.season_context = answered[0].season_context if answered else None
+    return output
+
+
+def _trimmed(entry: dict[str, Any], rows: int) -> dict[str, Any]:
+    if "rows" not in entry or len(entry["rows"]) <= rows:
+        return entry
+    return {**entry, "rows": entry["rows"][len(entry["rows"]) - rows :] if rows else []}
+
+
+def _entry_lines(chart: str | None, entry: dict[str, Any]) -> list[str]:
+    if "answer" in entry:
+        return [f'"{entry["asked"]}": {entry["answer"]}']
+    assert chart is not None
+    who = entry.get("player") or f'the closest match to "{entry["closest_match_to"]}"'
+    warning = f" {entry['identity_warning']}." if "identity_warning" in entry else ""
+    lines = [f"{who} ({entry['team'] or 'team n/a'}): {summary_text(chart, entry)}{warning}"]
+    if entry["rows"]:
+        kept = len(entry["rows"])
+        lines.append(
+            "  Games, oldest first:"
+            if kept == entry["games"]
+            else f"  His last {kept} of {entry['games']} games, oldest first (the rest left out to fit):"
+        )
+    elif entry["games"]:
+        lines.append(f"  His {entry['games']} games are left out to fit; ask for fewer players to see them.")
+    for row in entry["rows"]:
+        where = "vs" if row["home"] else "@"
+        lines.append(
+            f"  {row['date']} {where} {row['opp']}: {chart} {_fmt(row[chart])}, MIN {_fmt(row['MIN'])}"
+        )
+    return lines
+
+
+def _size(output: ToolOutput) -> int:
+    return len(output.text) + len(json.dumps(output.data))

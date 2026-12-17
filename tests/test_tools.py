@@ -35,6 +35,7 @@ CALLS = {
     "get_season_stats": {"player": "Nikola Jokic", "season": "2023-24"},
     "get_defense_ranks": {"base": "Shot zones"},
     "get_injury_scenarios": {"date": DATE},
+    "get_spot": {"player": "Cade Cunningham", "date": DATE},
     "backtest_draft_target": {
         "opponent": "OKC",
         "qualifiers": [
@@ -212,6 +213,7 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
         "get_season_stats",
         "get_board",
         "get_defense_ranks",
+        "get_spot",
         "save_target",
         "save_filter_set",
         "publish_report",
