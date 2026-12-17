@@ -58,10 +58,21 @@ PER_GAME = {
 
 
 class SlateBackend(FixtureTransport):
-    def __init__(self, games: list[dict] = GAMES, slate_date: str = DATE, per_game=PER_GAME) -> None:
+    def __init__(
+        self,
+        games: list[dict] = GAMES,
+        slate_date: str = DATE,
+        per_game=PER_GAME,
+        *,
+        slate_wide: bool = False,
+        slow: dict[str, int] | None = None,
+    ) -> None:
         slate = {**load("slate-2026-04-10.json"), "slate_date": slate_date, "games": games}
         super().__init__({"/games/slate": lambda r: httpx.Response(200, json=slate)})
+        self.games = games
         self.per_game = per_game
+        self.slate_wide = slate_wide  # answer the slate-wide read (every game's, in Slate order) instead
+        self.slow = slow or {}  # extra yields before a game's reply, to make replies finish out of order
         self.in_flight = 0
         self.most_in_flight = 0
 
@@ -70,12 +81,20 @@ class SlateBackend(FixtureTransport):
             return await super()._handle(request)
         self.requests.append(request)
         game_id = request.url.params.get("game_id")
+        if game_id is None and self.slate_wide:
+            games = [self.per_game.get(g["game_id"], ([], 0)) for g in self.games]
+            body = {
+                "date": DATE,
+                "g_league_skipped": sum(skipped for _, skipped in games),
+                "scenarios": [deepcopy(entry) for scenarios, _ in games for entry in scenarios],
+            }
+            return httpx.Response(200, json=body)
         if game_id is None:
             raise httpx.ReadTimeout("the slate-wide read took 21.5 s", request=request)
         self.in_flight += 1
         self.most_in_flight = max(self.most_in_flight, self.in_flight)
         try:
-            for _ in range(3):
+            for _ in range(3 + self.slow.get(game_id, 0)):
                 await asyncio.sleep(0)
             scenarios, skipped = self.per_game.get(game_id, ([], 0))
             body = {"date": DATE, "g_league_skipped": skipped, "scenarios": deepcopy(scenarios)}
@@ -125,6 +144,22 @@ async def test_a_whole_slate_is_read_game_by_game_and_merged_in_tip_order(call):
     ) in lines
 
 
+async def test_the_merged_answer_is_the_slate_wide_answer(call, monkeypatch):
+    """The same report read slate-wide (the backend's one body for the whole Slate) and game by game, with the
+    first game's reply finishing last: the whole text and structured answer are identical."""
+
+    from statsplus_mcp.tools import injury_scenarios
+
+    per_game = await call("get_injury_scenarios", {"date": DATE}, via=SlateBackend(slow={"0022501160": 20}))
+    monkeypatch.setattr(injury_scenarios, "_slate_games", lambda slate, date: [])
+    slate_wide = SlateBackend(slate_wide=True)
+    whole = await call("get_injury_scenarios", {"date": DATE}, via=slate_wide)
+
+    assert slate_wide.injury_scenarios_params() == [{"date": DATE}]
+    assert per_game.content[0].text == whole.content[0].text
+    assert per_game.structured_content == whole.structured_content
+
+
 async def test_games_with_the_same_tip_keep_the_slate_order_not_the_reply_order(call):
     """Two unflagged games tip together; the one /games/slate lists first leads, whichever answers first."""
 
@@ -135,7 +170,8 @@ async def test_games_with_the_same_tip_keep_the_slate_order_not_the_reply_order(
             0,
         ),
     }
-    backend = SlateBackend(games=GAMES[1:][::-1], per_game=per_game)
+    # The game /games/slate lists first replies last.
+    backend = SlateBackend(games=GAMES[1:][::-1], per_game=per_game, slow={"0022501155": 20})
 
     result = await call("get_injury_scenarios", {"date": DATE}, via=backend)
 
@@ -182,11 +218,19 @@ async def test_other_reads_stay_one_slate_wide_request(call, arguments, slate_da
         async def _handle(self, request):
             if request.url.path == "/api/injury_scenarios" and "game_id" not in request.url.params:
                 self.requests.append(request)
-                return httpx.Response(200, json={"date": DATE, "scenarios": []})
+                body = {"date": DATE, "scenarios": [on(CADE, "0022501151")]}
+                return httpx.Response(200, json=body)
             return await super()._handle(request)
 
     backend = SlateWide(games=games, slate_date=slate_date)
 
-    await call("get_injury_scenarios", {"date": DATE, **arguments}, via=backend)
+    result = await call("get_injury_scenarios", {"date": DATE, **arguments}, via=backend)
 
     assert backend.injury_scenarios_params() == [sent]
+    assert not result.is_error
+    data = result.structured_content
+    assert (data["players"], data["flagged_spots"], [len(g["scenarios"]) for g in data["games"]]) == (
+        1,
+        3,
+        [1],
+    )
