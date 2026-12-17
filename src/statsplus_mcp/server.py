@@ -1,4 +1,4 @@
-"""Builds the StatsPlus `MCPServer`: twelve read tools, the create-only `save_target` and
+"""Builds the StatsPlus `MCPServer`: thirteen read tools, the create-only `save_target` and
 `save_filter_set` (crf04/statsplus#255) and `publish_report` (crf04/statsplus#342), the vocabulary
 resource, and the skills under `skills/` over the Skills extension (`skills.py`, crf04/statsplus#523).
 
@@ -10,8 +10,8 @@ SDK traps from crf04/statsplus#79:
   crf04/statsplus#154; get_on_off, crf04/statsplus#229), before the `MCPServer(...)`
   call. `get_rotation` (crf04/statsplus#223) has a card for one game (crf04/statsplus#233) and for a team's
   `without`/`with` split (crf04/statsplus#550): its other views draw an empty card. `get_injury_scenarios`, `get_season_stats`
-  (crf04/statsplus#277), `get_board` (crf04/statsplus#373) and `get_defense_ranks` (crf04/statsplus#473)
-  have no card and are added to the built server instead.
+  (crf04/statsplus#277), `get_board` (crf04/statsplus#373), `get_defense_ranks` (crf04/statsplus#473) and
+  `get_spot` (crf04/statsplus#557) have no card and are added to the built server instead.
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
 """
@@ -61,6 +61,7 @@ from statsplus_mcp.tools import (
     board,
     defense_ranks,
     game_logs,
+    game_logs_players,
     injuries,
     injury_scenarios,
     matchup,
@@ -70,6 +71,7 @@ from statsplus_mcp.tools import (
     save,
     season_stats,
     slate,
+    spot,
     targets,
 )
 from statsplus_mcp.vocabulary import RANK_SCALE, StatColumnArg, vocabulary_markdown
@@ -80,6 +82,10 @@ _INSTRUCTIONS = (
     "CourtAI reports NBA matchup facts from the user's own CourtAI account; it never predicts. "
     "For how a player has played recently or whether he went over a number or his line, call "
     "query_game_logs before searching the web. "
+    "For how one player looks against his line in one market tonight (his posted lines, minutes, teammates out, "
+    "Matchup Score and games over the line), call get_spot once, never that chain of get_board, get_rotation, "
+    "get_injuries, get_matchup and query_game_logs. To compare several players' game logs (their last 10, games "
+    "over a line), call query_game_logs once with `players` (2 to 15 names), never once per player. "
     "For who starts, how many minutes a player plays, when he plays or whose minutes changed lately, call "
     "get_rotation. For who starts or whose minutes go up when a player is out, call get_injury_scenarios when "
     "he is on today's injury report, otherwise get_rotation with `without`. For who does better, or whose stats go up, when a player is out, "
@@ -880,7 +886,18 @@ def build_server(
             brief=brief,
         )
 
-    async def query_game_logs_output(**arguments: Any) -> ToolOutput:
+    async def query_game_logs_output(*, player=None, players=None, **arguments: Any) -> ToolOutput:
+        if (player is None) == (players is None):
+            message = "Pass `player` for one player's game logs, or `players` (2 to 15 names) for several; not both."
+            return ToolOutput({}, [message], error=True)
+        if players is not None:
+            # Each player is read as his own call reads him (crf04/statsplus#557).
+            return await game_logs_players.run(
+                players, lambda name: one_player_logs(player=name, **arguments)
+            )
+        return await one_player_logs(player=player, **arguments)
+
+    async def one_player_logs(**arguments: Any) -> ToolOutput:
         call_api = api_per_call()
         resolved_api = await call_api()
         return await game_logs.run(
@@ -895,8 +912,23 @@ def build_server(
         )
 
     async def query_game_logs(
-        player: LogPlayer,
         ctx: Context,
+        player: Annotated[
+            str | None,
+            Field(description="Player name, e.g. 'Cade Cunningham'. Omit it when passing `players`."),
+        ] = None,
+        players: Annotated[
+            list[str] | None,
+            Field(
+                min_length=game_logs_players.MIN_PLAYERS,
+                max_length=game_logs_players.MAX_PLAYERS,
+                description="2 to 15 player names instead of `player`, e.g. to compare several players' last 10: "
+                "every filter applies to each, and the answer gives one summary row per player (games, the "
+                "`market` average, games over his line) and his game rows, the newest kept when they would not "
+                "fit. A name that needs a choice is listed as such; the others still answer. Never one call per "
+                "player for that.",
+            ),
+        ] = None,
         vs: LogVs = None,
         last_n: LogLastN = None,
         season: LogSeason = None,
@@ -944,6 +976,7 @@ def build_server(
         async def work() -> ToolOutput:
             return await query_game_logs_output(
                 player=player,
+                players=players,
                 vs=vs,
                 last_n=last_n,
                 season=season,
@@ -968,6 +1001,7 @@ def build_server(
             tool="query_game_logs",
             arguments={
                 "player": player,
+                "players": players,
                 "vs": vs,
                 "last_n": last_n,
                 "season": season,
@@ -1640,6 +1674,90 @@ def build_server(
             brief=brief,
         )
 
+    async def get_spot(
+        ctx: Context,
+        player: Annotated[
+            str,
+            Field(
+                description="Player name, e.g. 'Cade Cunningham'. Use 'Name (TEAM)' to pick between namesakes."
+            ),
+        ],
+        market: Annotated[
+            matchup.MarketArg,
+            Field(description="The market his line is in, e.g. 'PTS' or 'REB'. Default PTS."),
+        ] = "PTS",
+        date: DateArg = None,
+        line: Annotated[
+            float | None,
+            Field(
+                ge=0,
+                le=game_logs.MAX_LINE,
+                allow_inf_nan=False,
+                description="The line to count his games over; omit it for his posted line in `market` that day.",
+            ),
+        ] = None,
+        brief: Brief = False,
+    ) -> CallToolResult:
+        # Per-user and uncached, like its reads: each runs as its own tool's call would (crf04/statsplus#557).
+        call_api = api_per_call()
+        day = date or eastern_today(clock)
+
+        async def board_read(team: str, moves: bool) -> ToolOutput:
+            resolved_api = await call_api()
+            return await board.run(
+                lambda params: cache.board(resolved_api, tuple(params), date=dict(params)["date"]),
+                date,
+                eastern_today(clock),
+                market=market,
+                game=None,
+                team=team,
+                sources=None,
+                only=None,
+                cursor=None,
+                now=datetime.fromtimestamp(clock(), tz=UTC),
+                moves=moves,
+            )
+
+        reads = spot.Reads(
+            game_logs=lambda **extra: one_player_logs(
+                player=player, market=market, date=date, vs=None, last_n=None, season=None, **extra
+            ),
+            rotation=lambda: get_rotation_output(
+                player=player,
+                team=None,
+                last_n=spot.LAST_N,
+                season=None,
+                game=None,
+                date=None,
+                without=None,
+                game_logs=False,
+            ),
+            injuries=lambda: get_injuries_output(date=day, team=None),
+            board=board_read,
+            matchup=lambda team: get_matchup_output(
+                game=team,
+                date=date,
+                player=player,
+                opponent=None,
+                team=None,
+                market=market,
+                season=None,
+                call_api=call_api,
+            ),
+        )
+
+        async def work() -> ToolOutput:
+            return await spot.run(player, market, date, day, line, reads)
+
+        return await call(
+            ctx,
+            date,
+            tool="get_spot",
+            arguments={"player": player, "market": market, "date": date, "line": line},
+            work=work,
+            brief=brief,
+        )
+
     # publish_report's rerun of a report card call (crf04/statsplus#342): each tool's arguments are validated
     # by the model the SDK builds from the tool's own signature (its defaults, Field bounds and the `with`
     # alias), then passed to the same `*_output` function the tool's call runs.
@@ -1801,6 +1919,13 @@ def build_server(
         description=board.DESCRIPTION,
         annotations=READ_ONLY,
     )(get_board)
+
+    server.tool(
+        name="get_spot",
+        title="Player spot",
+        description=spot.DESCRIPTION,
+        annotations=READ_ONLY,
+    )(get_spot)
 
     server.tool(
         name="get_defense_ranks",

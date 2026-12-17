@@ -34,6 +34,7 @@ READ_TOOLS = [
     "get_rotation",
     "get_season_stats",
     "get_slate",
+    "get_spot",
     "get_targets",
     "query_game_logs",
 ]
