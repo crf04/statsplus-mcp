@@ -94,6 +94,9 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "team_games": (r"\bof {v} [A-Z]{{3}} games\b",),
     "games_included": (r"\bcovers {v} of\b",),
     "split_games": (r"\bin {v} games?\b",),
+    "watching": (r"\bholds {v} of \d+ players\b",),
+    "watchlist_limit": (r"\bholds \d+ of {v} players\b",),
+    "watchlist_size": (r"(?<![\d.]){v} watched players\b",),
     "book_only_unnamed": (r"(?<![\d.]){v} players? with (?:a )?sportsbook lines? (?:isn't|aren't) shown\b",),
 }
 

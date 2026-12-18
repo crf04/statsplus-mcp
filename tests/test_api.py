@@ -139,7 +139,7 @@ async def test_allowlist_checks_the_method_with_the_path(method, path):
     assert transport.requests == []
 
 
-def test_the_allowlisted_posts_are_the_preview_the_three_creates_and_the_usage_event():
+def test_the_allowlisted_posts_are_the_preview_the_three_creates_the_watchlist_and_the_usage_event():
     posts = {path for method, path in ALLOWED_ENDPOINTS if method == "POST"}
     gated_posts = {path for method, path in GATED_ENDPOINTS if method == "POST"}
 
@@ -148,6 +148,9 @@ def test_the_allowlisted_posts_are_the_preview_the_three_creates_and_the_usage_e
         "/user/targets",
         "/user/saved-filter-sets",
         "/user/reports",
+        "/user/watchlist",
+        "/user/watchlist/remove",
+        "/user/changes",
         "/usage/mcp-tool-calls",
     }
     assert gated_posts == posts - {"/usage/mcp-tool-calls"}

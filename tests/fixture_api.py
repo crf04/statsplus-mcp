@@ -96,6 +96,13 @@ CREATED_REPORT = {
     },
 }
 
+# The watchlist and changes routes (crf04/statsplus#558): one fixture per method and path, whatever the body.
+WATCHLIST_FIXTURES = {
+    "/user/watchlist": {"GET": "watchlist.json", "POST": "watchlist-add.json"},
+    "/user/watchlist/remove": {"POST": "watchlist-remove.json"},
+    "/user/changes": {"POST": "changes-2026-12-17.json"},
+}
+
 Handler = Callable[[httpx.Request], httpx.Response | None]
 
 
@@ -239,6 +246,8 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             return httpx.Response(200, json=load("teams-season-minutes-cha.json"))
         if path == "/user/reports" and request.method == "POST":
             return httpx.Response(201, json=CREATED_REPORT)
+        if path in WATCHLIST_FIXTURES:
+            return httpx.Response(200, json=load(WATCHLIST_FIXTURES[path][request.method]))
         return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": "unknown"}})
 
     def rotation_params(self) -> list[dict[str, str]]:
@@ -275,6 +284,13 @@ class FixtureTransport(httpx.AsyncBaseTransport):
         """The query of every /injury_scenarios request, in order."""
 
         return [dict(r.url.params) for r in self.requests if r.url.path == "/api/injury_scenarios"]
+
+    def bodies(self, path: str) -> list[dict[str, Any]]:
+        """The JSON body of every POST to `path` (an /api path such as /user/changes), in order."""
+
+        return [
+            json.loads(r.content) for r in self.requests if r.url.path == f"/api{path}" and r.method == "POST"
+        ]
 
     def report_bodies(self) -> list[dict[str, Any]]:
         """The JSON body of every POST /user/reports request, in order."""

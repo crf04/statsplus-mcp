@@ -111,10 +111,15 @@ async def both(call, tool, arguments, transport, clock=None, **options):
 async def test_every_read_tool_takes_brief_and_no_write_tool_does(server_for, transport):
     tools = await server_for(transport).list_tools()
     assert sorted(t.name for t in tools if "brief" in t.input_schema["properties"]) == READ_TOOLS
+    # The watchlist tools have no Reading line, context or link to leave out (crf04/statsplus#558).
     assert sorted(t.name for t in tools if t.name not in READ_TOOLS) == [
+        "get_changes",
+        "get_watchlist",
         "publish_report",
         "save_filter_set",
         "save_target",
+        "unwatch_players",
+        "watch_players",
     ]
 
 

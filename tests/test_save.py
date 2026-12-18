@@ -115,13 +115,30 @@ def saved_set(name: str = "Cade vs bigs") -> dict:
 # --- annotations ---------------------------------------------------------------
 
 
-async def test_only_the_creates_can_write_and_none_edits_or_deletes(server_for, transport):
+# The watchlist (crf04/statsplus#558): two idempotent edits of the caller's own list, a removal deleting an
+# entry, and get_changes, which records the last check on every call, so it writes and is not idempotent.
+WATCHLIST_HINTS = {
+    "watch_players": (False, False, True),
+    "unwatch_players": (False, True, True),
+    "get_changes": (False, False, False),
+}
+
+
+async def test_only_the_creates_and_the_watchlist_edits_can_write(server_for, transport):
     tools = {t.name: t for t in await server_for(transport).list_tools()}
 
-    assert {name for name, t in tools.items() if t.annotations.read_only_hint is False} == SAVES
+    assert {name for name, t in tools.items() if t.annotations.read_only_hint is False} == SAVES | {
+        "watch_players",
+        "unwatch_players",
+        "get_changes",
+    }
     for name, tool in tools.items():
         hints = tool.annotations
-        if name in SAVES:
+        if name in WATCHLIST_HINTS:
+            assert (hints.read_only_hint, hints.destructive_hint, hints.idempotent_hint) == WATCHLIST_HINTS[
+                name
+            ]
+        elif name in SAVES:
             assert (hints.read_only_hint, hints.destructive_hint, hints.idempotent_hint) == (
                 False,
                 False,
