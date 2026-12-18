@@ -332,6 +332,34 @@ def either_spelling(codes: Any, spellings: dict[str, str]) -> Any:
 
 StatColumnArg = either_spelling(StatColumn, CATALOGUE_SPELLINGS)
 
+# The catalogue's play-by-play season averages (crf04/statsplus#563), in its order, with their labels: Average
+# Qualifier stats only, never a stat column, and raw only (no /36).
+PBP_QUALIFIER_LABELS = {
+    "xEFG%": "Shot quality",
+    "UAST_FG%": "Unassisted FG%",
+    "AND1%": "And-one frequency",
+    "2PT_DIST": "2PT distance",
+    "3PT_DIST": "3PT distance",
+    "SFD": "Shooting fouls drawn",
+    "2PT_SFD": "2PT fouls drawn",
+    "3PT_SFD": "3PT fouls drawn",
+    "AST_PTS": "Assist points",
+    "PUTBACK_PTS": "Putback points",
+    "2ND_CH_PTS": "Second chance points",
+    "PEN_PTS": "Penalty points",
+    "SELF_OREB": "Own misses rebounded",
+    "LIVE_TOV": "Live ball turnovers",
+    "DEAD_TOV": "Dead ball turnovers",
+    "BP_TOV": "Bad pass turnovers",
+    "LB_TOV": "Lost ball turnovers",
+    "BP_STL": "Bad pass steals",
+    "LB_STL": "Lost ball steals",
+    "REC_BLK": "Blocks recovered",
+}
+QualifierStatArg = either_spelling(
+    Literal[(*get_args(StatColumn), *PBP_QUALIFIER_LABELS)], CATALOGUE_SPELLINGS
+)
+
 
 # Shot zones have no named-token game-log filter, only Defense Sheet row filters (crf04/statsplus#311).
 # Without Defense Sheet row filters these are the nearest filters.
@@ -783,7 +811,12 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         "- **Qualifier**: one rule a player must meet to fit a Target: a Diet share against a threshold, a"
         " **Position** (Guard, Wing or Big, mapped from his NBA.com listed position: G is Guard; G-F, F-G and F are"
         " Wing; F-C, C-F and C are Big; any other or empty value is no Position, and such a player never fits a"
-        " Position Qualifier) or a season average in one stat (`season_average`, raw or /36).",
+        " Position Qualifier) or a season average in one stat (`season_average`, raw or /36, or one of the"
+        " play-by-play stats below, raw only).",
+        "- **Play-by-play Average Qualifier stats** (never a stat column): "
+        + "; ".join(f"`{code}` {label}" for code, label in PBP_QUALIFIER_LABELS.items())
+        + ". xEFG% is percent, up to 150; UAST_FG% and AND1% percent 0-100; 2PT_DIST and 3PT_DIST feet; the"
+        " rest per game.",
         "- **Market**: a stat category such as PTS, REB, AST, 3PM, or a combo such as PRA. 3PM and FG3M, and FG3A "
         "and 3PA, name the same stats: every tool takes either spelling and answers in its own.",
         "- **Draft Target**: an unsaved Target (opponent, Qualifiers, optional Conditions) whose Backtest"
