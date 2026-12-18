@@ -292,7 +292,8 @@ DraftQualifiers = Annotated[
         "`base`: a Diet share (`shot_zones`, `play_types`, `shot_types`, `assist_locations`: `slice_key`, "
         "`comparator`, `threshold` 0-1), a Position (`position`: `groups`, a non-empty subset of Guard, Wing "
         "and Big; at most one per Target) or a season average (`season_average`: `stat`, `comparator`, "
-        "`threshold` 0 or more).",
+        "`threshold` 0 to 1000; `stat` a stat column, raw or /36, or a play-by-play stat, raw only, which "
+        "is never a column: percent 0-100, xEFG% up to 150, feet, or per game).",
     ),
 ]
 DraftDefender = Annotated[

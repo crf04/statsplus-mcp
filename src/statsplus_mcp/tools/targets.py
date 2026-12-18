@@ -25,6 +25,7 @@ from statsplus_mcp.tools import backtest_record as record
 from statsplus_mcp.tools.matchup_reading import NO_LINE, ROTATION_NO_LINE
 from statsplus_mcp.vocabulary import (
     BASE_LABELS,
+    PBP_QUALIFIER_LABELS,
     RANK_SCALE,
     matchup_rank,
     row_metric,
@@ -284,7 +285,9 @@ def qualifier_display(q: dict[str, Any]) -> dict[str, Any]:
         sign = _COMPARATOR.get(q["comparator"], q["comparator"])
         return {
             "base": "Season average",
-            "slice": q["stat"],
+            "slice": f"{PBP_QUALIFIER_LABELS[q['stat']]} ({q['stat']})"
+            if q["stat"] in PBP_QUALIFIER_LABELS
+            else q["stat"],
             "rule": f"{sign} {number_text(q['threshold'])}",
         }
     return {

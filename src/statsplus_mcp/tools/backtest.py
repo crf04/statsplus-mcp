@@ -32,10 +32,10 @@ from statsplus_mcp.tools.targets import position_suffix, qualifier_display, qual
 from statsplus_mcp.vocabulary import (
     AssistLocationSlice,
     PlayTypeSlice,
+    QualifierStatArg,
     ShotTypeSlice,
     ShotZoneSlice,
     StatColumn,
-    StatColumnArg,
     threshold_text,
     tip_text,
 )
@@ -47,7 +47,8 @@ DESCRIPTION = (
     "or `assist_locations`, a threshold 0-1 on a slice; slice keys and labels are in statsplus://vocabulary), "
     "a Position (`position` with `groups`, a non-empty subset of Guard, Wing and Big, mapped from the "
     "player's NBA.com listed position; at most one per Target), or a season average (`season_average` with a "
-    "`stat` column, raw or /36, a comparator and a threshold of 0 or more, read from the Backtest season). "
+    "`stat` column, raw or /36, or a play-by-play stat, raw only (percent 0-100, xEFG% up to 150, feet, "
+    "or per game), a comparator and a threshold of 0 to 1000, read from the Backtest season). "
     "Each player fits on his own Diet shares for the Backtest season; where that Diet is thin for a "
     "Qualifier's Base, a 2026-27 Backtest judges it on his 2025-26 shares, and the answer labels each such "
     "share with its season. Returns the season the Backtest covers, "
@@ -70,6 +71,12 @@ DESCRIPTION = (
     "This only reads: to keep a Draft, call save_target, and only when the user asks."
 )
 
+PBP_SCALES = (
+    "A stat column (raw or /36) or a play-by-play season average (raw only, never a column): xEFG% "
+    "(shot quality, an expected eFG%) in percent, up to 150; UAST_FG% and AND1% in percent 0-100; 2PT_DIST and "
+    "3PT_DIST in feet; SFD, 2PT_SFD, 3PT_SFD, AST_PTS, PUTBACK_PTS, 2ND_CH_PTS, PEN_PTS, SELF_OREB, LIVE_TOV, "
+    "DEAD_TOV, BP_TOV, LB_TOV, BP_STL, LB_STL and REC_BLK per game. Labels are in statsplus://vocabulary."
+)
 Comparator = Literal["at_or_above", "at_or_below"]
 Threshold = Annotated[float, Field(ge=0, le=1, description="A Diet share, 0-1 (0.4 = 40%).")]
 PositionGroup = Literal["Guard", "Wing", "Big"]
@@ -124,11 +131,13 @@ class SeasonAverageQualifier(BaseModel):
     """A rule on the player's season average in one stat column, per game or per 36."""
 
     base: Literal["season_average"]
-    stat: StatColumnArg
+    stat: Annotated[QualifierStatArg, Field(description=PBP_SCALES)]
     comparator: Comparator
     threshold: Annotated[
         float,
-        Field(ge=0, allow_inf_nan=False, description="The average, 0 or more (0.3 = 0.3 3PA a game)."),
+        Field(
+            ge=0, le=1000, allow_inf_nan=False, description="The average, 0 to 1000 (0.3 = 0.3 3PA a game)."
+        ),
     ]
 
 
