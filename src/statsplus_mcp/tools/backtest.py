@@ -73,7 +73,7 @@ DESCRIPTION = (
 
 PBP_SCALES = (
     "A stat column (raw or /36) or a play-by-play season average (raw only, never a column): xEFG% "
-    "(shot quality) in percent, 100 = average, up to 150; UAST_FG% and AND1% in percent 0-100; 2PT_DIST and "
+    "(shot quality, an expected eFG%) in percent, up to 150; UAST_FG% and AND1% in percent 0-100; 2PT_DIST and "
     "3PT_DIST in feet; SFD, 2PT_SFD, 3PT_SFD, AST_PTS, PUTBACK_PTS, 2ND_CH_PTS, PEN_PTS, SELF_OREB, LIVE_TOV, "
     "DEAD_TOV, BP_TOV, LB_TOV, BP_STL, LB_STL and REC_BLK per game. Labels are in statsplus://vocabulary."
 )
