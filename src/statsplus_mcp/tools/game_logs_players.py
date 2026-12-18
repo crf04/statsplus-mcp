@@ -18,7 +18,7 @@ from statsplus_mcp.auth_local import AuthError
 from statsplus_mcp.provenance import merged
 from statsplus_mcp.remote.token_provider import RemoteAuthError
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, limit_lines
-from statsplus_mcp.tools.game_logs import _fmt, _line_text
+from statsplus_mcp.tools.game_logs import _fmt, _line_text, cell, coverage_lines
 
 logger = logging.getLogger(__name__)
 
@@ -138,6 +138,8 @@ def _entry(asked: str, output: ToolOutput | Exception) -> dict[str, Any]:
     if "identity_warning" in player:
         entry["identity_warning"] = player["identity_warning"]
     entry |= summary(d)
+    if coverage := (d["averages"] or {}).get("pbp_coverage"):
+        entry["pbp_coverage"] = coverage
     chart = d["chart_stat"]
     # The charted stat, any `columns` asked for, then minutes.
     stats = [chart, *d.get("columns", []), "MIN"]
@@ -177,6 +179,7 @@ def _entry_lines(chart: str | None, entry: dict[str, Any]) -> list[str]:
     who = entry.get("player") or f'the closest match to "{entry["closest_match_to"]}"'
     warning = f" {entry['identity_warning']}." if "identity_warning" in entry else ""
     lines = [f"{who} ({entry['team'] or 'team n/a'}): {summary_text(chart, entry)}{warning}"]
+    lines += coverage_lines(entry.get("pbp_coverage"), "  Play-by-play coverage: ")
     if entry["rows"]:
         kept = len(entry["rows"])
         lines.append(
@@ -190,7 +193,7 @@ def _entry_lines(chart: str | None, entry: dict[str, Any]) -> list[str]:
         where = "vs" if row["home"] else "@"
         stats = [k for k in row if k not in ("date", "opp", "home")]
         lines.append(
-            f"  {row['date']} {where} {row['opp']}: " + ", ".join(f"{k} {_fmt(row[k])}" for k in stats)
+            f"  {row['date']} {where} {row['opp']}: " + ", ".join(f"{k} {cell(k, row[k])}" for k in stats)
         )
     return lines
 

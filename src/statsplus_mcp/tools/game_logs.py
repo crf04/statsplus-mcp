@@ -59,6 +59,62 @@ from statsplus_mcp.vocabulary import (
 )
 from statsplus_mcp.web_app import SELF_FILTER_PREFIX, line_type, link_line, log_workspace_url
 
+# Play-by-play metrics (crf04/statsplus#562), the backend's own keys (statsplus-backend app/domain/pbp_metrics.py),
+# each with its words and unit. They are not markets: no line, no per 36. Null means the game has no play-by-play
+# for that metric, never 0, and fails any range on it (the TRACKING_STATS rule).
+PbpMetric = Literal[
+    "PBP_SHOT_QUALITY", "PBP_SELF_FG_PCT", "PBP_AND_ONE_PCT", "PBP_AVG_2PT_DISTANCE", "PBP_AVG_3PT_DISTANCE",
+    "PBP_AST_POINTS", "PBP_SHOOTING_FOULS_DRAWN", "PBP_2PT_FOULS_DRAWN", "PBP_3PT_FOULS_DRAWN", "PBP_PUTBACK_PTS",
+    "PBP_SECOND_CHANCE_PTS", "PBP_PENALTY_PTS", "PBP_SELF_OREB", "PBP_LIVE_TOV", "PBP_DEAD_TOV", "PBP_BAD_PASS_TOV",
+    "PBP_LOST_BALL_TOV", "PBP_BAD_PASS_STL", "PBP_LOST_BALL_STL", "PBP_RECOVERED_BLK",
+]  # fmt: skip
+# 0-1 fractions (0-1.5 for shot quality) in the backend and in `stats` ranges, shown as percents in text.
+PBP_FRACTIONS = {
+    "PBP_SHOT_QUALITY": "Shot quality: PBPStats expected eFG%, a 0-1.5 fraction",
+    "PBP_SELF_FG_PCT": "Unassisted FG%: unassisted makes over all field goals made, a 0-1 fraction",
+    "PBP_AND_ONE_PCT": "And-one frequency: and-one trips over made field goals, a 0-1 fraction",
+}
+PBP_FEET = {
+    "PBP_AVG_2PT_DISTANCE": "2PT distance: average 2PT attempt distance in feet",
+    "PBP_AVG_3PT_DISTANCE": "3PT distance: average 3PT attempt distance in feet",
+}
+# Per-game counts or points; putback, second chance and penalty points can overlap.
+PBP_COUNTS = {
+    "PBP_AST_POINTS": "Assist points: points scored on his assists",
+    "PBP_SHOOTING_FOULS_DRAWN": "Shooting fouls drawn on twos and threes",
+    "PBP_2PT_FOULS_DRAWN": "2PT shooting fouls drawn",
+    "PBP_3PT_FOULS_DRAWN": "3PT shooting fouls drawn",
+    "PBP_PUTBACK_PTS": "Putback points",
+    "PBP_SECOND_CHANCE_PTS": "Second chance points",
+    "PBP_PENALTY_PTS": "Penalty points: points in the bonus",
+    "PBP_SELF_OREB": "Own misses rebounded",
+    "PBP_LIVE_TOV": "Live ball turnovers",
+    "PBP_DEAD_TOV": "Dead ball turnovers",
+    "PBP_BAD_PASS_TOV": "Bad pass turnovers",
+    "PBP_LOST_BALL_TOV": "Lost ball turnovers",
+    "PBP_BAD_PASS_STL": "Bad pass steals",
+    "PBP_LOST_BALL_STL": "Lost ball steals",
+    "PBP_RECOVERED_BLK": "Blocks recovered",
+}
+PBP_METRICS = {
+    **{key: f"{words} shown as a percent" for key, words in PBP_FRACTIONS.items()},
+    **PBP_FEET,
+    **{key: f"{words}, per game" for key, words in PBP_COUNTS.items()},
+}
+NO_PBP = "no play-by-play"
+PBP_WORDS = (
+    "Play-by-play metrics (PBPStats; not markets, so no line or per 36) are `stats` ranges and `columns` by key: "
+    + ", ".join(PBP_FRACTIONS)
+    + " are fractions (shot quality, PBPStats expected eFG, a 0-1.5 fraction; unassisted FG% and and-one "
+    "frequency 0-1; ranges take those units) shown as percents; "
+    + " and ".join(PBP_FEET)
+    + " are average attempt distances in feet; "
+    + ", ".join(PBP_COUNTS)
+    + " are per-game counts or points (putback, second chance and penalty points can overlap). A game "
+    f"without play-by-play for a metric reads {NO_PBP}, never 0, and fails any range on it; the answer states how "
+    "many games have play-by-play."
+)
+
 _DESCRIPTION = (
     "Use for any question about how a player has played recently or whether he went over a number, "
     "including 'has he gone over his line lately?': call this before searching the web. A line the user "
@@ -85,7 +141,9 @@ _DESCRIPTION = (
     "is not collected yet shows null, meaning not tracked yet, never 0, and no range or line counts it; with "
     "market REB or AST each game and both averages also carry that stat's chances (REB_CHANCES, POTENTIAL_AST) "
     "and its conversion (REB_CONV_PCT = REB / REB_CHANCES, AST_CONV_PCT = AST / POTENTIAL_AST; null when "
-    "untracked; averages use a ratio of sums), which are also `stats` filters on a 0-1 scale like FG_PCT. `columns` (any `market` value or MIN) adds "
+    "untracked; averages use a ratio of sums), which are also `stats` filters on a 0-1 scale like FG_PCT. "
+    + PBP_WORDS.replace("{", "{{").replace("}", "}}")
+    + " `columns` (any `market` value, MIN or a play-by-play metric) adds "
     "more of his stats to every game row and both averages in one call, e.g. ['FGA', 'FG3A', 'FTA', 'POTENTIAL_AST']: "
     "never call once per stat for that. `last_n` keeps his last N games; "
     "`season` is 'YYYY-YY' (default: CourtAI's default season, as the web app's Log Workspace reads it, the newest season "
@@ -165,7 +223,7 @@ Market = Literal[
 ]  # fmt: skip
 MarketArg = either_spelling(Market, MARKET_SPELLINGS)
 # A `columns` entry (crf04/statsplus#504): any market, or minutes.
-ColumnArg = either_spelling(Literal[(*get_args(Market), "MIN")], MARKET_SPELLINGS)
+ColumnArg = either_spelling(Literal[(*get_args(Market), "MIN", *get_args(PbpMetric))], MARKET_SPELLINGS)
 # NBA.com player-tracking stats (crf04/statsplus#349): the backend serves null, never 0, for a game whose
 # tracking is not collected yet, so a null is "not tracked yet" and never counts as a game under a line.
 TRACKING_STATS = frozenset({"REB_CHANCES", "POTENTIAL_AST"})
@@ -273,11 +331,11 @@ MinutesRange = Annotated[
 
 
 # The backend's `self_filters[STAT]` keys, plus `3PM`, the `market` spelling of FG3M, and `USG%`, the label of USG_PCT.
-Stat = Literal[
+Stat = Literal[(
     "MIN", "PTS", "REB", "AST", "FGM", "FGA", "FG_PCT", "FG2M", "FG2A", "FG3M", "3PM", "FG3A", "FTM", "FTA", "OREB",
     "DREB", "TOV", "STL", "BLK", "PF", "PRA", "PA", "PR", "RA", "STKS", "FD_PTS", "USG%", "REB_CHANCES",
-    "POTENTIAL_AST", "REB_CONV_PCT", "AST_CONV_PCT",
-]  # fmt: skip
+    "POTENTIAL_AST", "REB_CONV_PCT", "AST_CONV_PCT", *get_args(PbpMetric),
+)]  # fmt: skip
 STAT_COLUMNS = {stat: stat for stat in get_args(Stat)} | {"3PM": "FG3M", "USG%": "USG_PCT"}
 StatArg = either_spelling(Stat, MARKET_SPELLINGS)
 # The web app sends an open-ended range with these ends (statsplus-frontend src/filterUtils.js).
@@ -1155,7 +1213,7 @@ def _game(
     for stat in companions or ():
         game[stat] = row.get(stat)
     for stat in columns or ():
-        game[stat] = row.get(MARKET_COLUMNS[stat])
+        game[stat] = row.get(MARKET_COLUMNS.get(stat, stat))
     if vs_keys and isinstance(ranks := row.get("teams_against_ranks"), dict):
         game["vs_ranks"] = [{"metric": metric, "rank": ranks.get(key)} for metric, key in vs_keys]
     return game
@@ -1177,8 +1235,25 @@ def _averages(
     for stat in companions or ():
         out[stat] = row.get(stat)
     for stat in columns or ():
-        out[stat] = row.get(MARKET_COLUMNS[stat])
+        out[stat] = row.get(MARKET_COLUMNS.get(stat, stat))
+    if coverage := _pbp_coverage(row, columns or ()):
+        out["pbp_coverage"] = coverage
     return out
+
+
+def _pbp_coverage(row: dict[str, Any], columns: Any) -> list[dict[str, Any]] | None:
+    """How many of the summary's games have play-by-play for each asked metric, from the backend's
+    `PBP_COVERAGE`, one entry per distinct count in the asked order; None when none is asked or reported."""
+
+    coverage, asked = row.get("PBP_COVERAGE"), [c for c in columns if c in PBP_METRICS]
+    total = coverage.get("TOTAL") if isinstance(coverage, dict) else None
+    if not asked or not isinstance(total, int):
+        return None
+    groups: dict[int, list[str]] = {}
+    for metric in asked:
+        if isinstance(covered := coverage.get(metric), int):  # type: ignore[union-attr]
+            groups.setdefault(covered, []).append(metric)
+    return [{"metrics": m, "games_covered": k, "games_total": total} for k, m in groups.items()] or None
 
 
 def _change_pct(current: float | None, previous: float | None) -> float | None:
@@ -1530,6 +1605,37 @@ def _fmt(value: Any) -> str:
     return f"{value:g}" if isinstance(value, float) else str(value)
 
 
+def pbp_percent(fraction: float) -> str:
+    """A play-by-play fraction as a percent to 1 decimal: 0.5535 -> "55.4%", 0.5 -> "50%"."""
+
+    return f"{round(fraction * 100, 1):g}%"
+
+
+def cell(stat: str, value: Any) -> str:
+    """One stat's value in words: a play-by-play metric in its unit, and a null as no play-by-play."""
+
+    if stat not in PBP_METRICS:
+        return _fmt(value)
+    if value is None:
+        return NO_PBP
+    if stat in PBP_FRACTIONS:
+        return pbp_percent(value)
+    return f"{_fmt(value)} ft" if stat in PBP_FEET else _fmt(value)
+
+
+def _words(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def coverage_lines(entries: list[dict[str, Any]] | None, lead: str) -> list[str]:
+    """Each `pbp_coverage` entry as "K of N games have play-by-play for ...", after `lead`."""
+
+    return [
+        f"{lead}{e['games_covered']} of {e['games_total']} games have play-by-play for {_words(e['metrics'])}."
+        for e in entries or ()
+    ]
+
+
 class _WorkspaceLink(Aside):
     """The game-log link and its limits, kept together when moved above the rows."""
 
@@ -1600,7 +1706,8 @@ def _lines(d: dict[str, Any]) -> list[str]:
         if key in a:
             lines.append(f"{label} filter: {a[key]['words']}.")
     for s in a.get("stats", []):
-        lines.append(f"Stat filter (his own line): {s['words']}.")
+        fails = "; a game without play-by-play for it fails the range" if s["stat"] in PBP_METRICS else ""
+        lines.append(f"Stat filter (his own line): {s['words']}{fails}.")
     if "from_date" in a:
         lines.append(f"Date filter: {a['from_date']['words']}.")
     for key in ("with", "without"):
@@ -1612,20 +1719,28 @@ def _lines(d: dict[str, Any]) -> list[str]:
     avg, season, games = d["averages"], d["season_averages"], d["games"]
     stats = ["MIN", *d["markets"], *d.get("companions", []), *d.get("columns", [])]
     thin = " [thin sample]" if 0 < len(games) < 5 else ""
+    if pbp := [k for k in stats if k in PBP_METRICS]:
+        lines.append(
+            f"Play-by-play columns (PBPStats; a game without play-by-play for a metric reads {NO_PBP}, never 0): "
+            + "; ".join(f"{k} = {PBP_METRICS[k]}" for k in pbp)
+            + "."
+        )
     if games and avg:
         lines.append(
             f"{avg['games']} games{thin}. Filtered averages (CourtAI): "
-            + "; ".join(f"{k} {_fmt(avg[k])}" for k in stats)
+            + "; ".join(f"{k} {cell(k, avg[k])}" for k in stats)
             + "."
         )
+        lines += coverage_lines(avg.get("pbp_coverage"), "Play-by-play coverage, filtered games: ")
     else:
         lines.append("No games match.")
     if season:
         lines.append(
             f"Season averages (CourtAI, {season['games']} games): "
-            + "; ".join(f"{k} {_fmt(season[k])}" for k in stats)
+            + "; ".join(f"{k} {cell(k, season[k])}" for k in stats)
             + "."
         )
+        lines += coverage_lines(season.get("pbp_coverage"), "Play-by-play coverage, season games: ")
     disp = d["display"]
     if disp and games:
         lines.append(
@@ -1669,7 +1784,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         ranks = [f"opp rank {g['opp_rank']}"] if g["opp_rank"] is not None else []
         ranks += [f"{r['metric']} rank {_fmt(r['rank'])}" for r in g.get("vs_ranks", [])]
         rank = f" ({'; '.join(ranks)})" if ranks else ""
-        game = f"{g['date']} {where} {g['opp']}{rank}: " + ", ".join(f"{k} {_fmt(g[k])}" for k in stats)
+        game = f"{g['date']} {where} {g['opp']}{rank}: " + ", ".join(f"{k} {cell(k, g[k])}" for k in stats)
         if g.get("closing_line"):
             game += f", closing line {_line_text(g['closing_line']['value'])} ({g['closing_line']['book']})"
         lines.append(game)

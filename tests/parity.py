@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from statsplus_mcp.tools.game_logs import PBP_FRACTIONS, pbp_percent
 from statsplus_mcp.vocabulary import percent_text
 
 # Where an integer stands in the text, by the key that holds it. `{v}` is the value.
@@ -97,12 +98,16 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "watching": (r"\bholds {v} of \d+ players\b",),
     "watchlist_limit": (r"\bholds \d+ of {v} players\b",),
     "watchlist_size": (r"(?<![\d.]){v} watched players\b",),
+    "games_covered": (r"(?<![\d.]){v} of \d+ games have play-by-play\b",),
+    "games_total": (r"\b\d+ of {v} games have play-by-play\b",),
     "book_only_unnamed": (r"(?<![\d.]){v} players? with (?:a )?sportsbook lines? (?:isn't|aren't) shown\b",),
 }
 
 
-def _float_forms(value: float) -> set[str]:
+def _float_forms(value: float, key: str | None = None) -> set[str]:
     forms = {str(value), f"{value:g}", percent_text(value)}
+    if key in PBP_FRACTIONS:  # a play-by-play fraction is stated as a percent (crf04/statsplus#562)
+        forms.add(pbp_percent(value))
     if value == int(value):
         forms.add(str(int(value)))
     return forms
@@ -137,7 +142,7 @@ def _scalar_found(path: str, value: Any, text: str) -> bool:
     if isinstance(value, int):
         return _int_found(key, value, text)
     if isinstance(value, float):
-        return any(form in text for form in _float_forms(value))
+        return any(form in text for form in _float_forms(value, key))
     return value in text
 
 
@@ -289,7 +294,7 @@ def _missing_anywhere(data: Any, text: str, path: str, key: str | None) -> list[
         if not _int_found(key, data, text):
             missing.append(f"{path}={data}")
     elif isinstance(data, float):
-        if not any(form in text for form in _float_forms(data)):
+        if not any(form in text for form in _float_forms(data, key)):
             missing.append(f"{path}={data}")
     elif isinstance(data, str) and data not in text:
         missing.append(f"{path}={data!r}")

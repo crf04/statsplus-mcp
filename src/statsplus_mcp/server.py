@@ -392,7 +392,8 @@ LogStats = Annotated[
     list[game_logs.StatFilter] | None,
     Field(
         description="Ranges on his own stat line; keep only games where every one holds, e.g. "
-        "[{stat: 'PTS', min: 30}] = 30+ points. Inclusive; FG_PCT is a 0-1 fraction; USG% is PBPStats usage on a 0-100 scale; REB_CHANCES and POTENTIAL_AST are NBA.com player-tracking stats (null = not tracked yet, never 0); REB_CONV_PCT and AST_CONV_PCT are 0-1 ratios like FG_PCT."
+        "[{stat: 'PTS', min: 30}] = 30+ points. Inclusive; FG_PCT is a 0-1 fraction; USG% is PBPStats usage on a 0-100 scale; REB_CHANCES and POTENTIAL_AST are NBA.com player-tracking stats (null = not tracked yet, never 0); REB_CONV_PCT and AST_CONV_PCT are 0-1 ratios like FG_PCT. "
+        + game_logs.PBP_WORDS
     ),
 ]
 LogFromDate = Annotated[str | None, Field(description="Keep only his games on or after YYYY-MM-DD.")]
@@ -995,8 +996,9 @@ def build_server(
             list[game_logs.ColumnArg] | None,
             Field(
                 description="More of his stats on every game row and in both averages, beside `market`, PTS, REB, "
-                "AST and MIN, e.g. ['FGA', 'FG3A', 'FTA', 'POTENTIAL_AST']: any `market` value or MIN. A tracking "
-                "stat not collected for a game reads n/a, never 0."
+                "AST and MIN, e.g. ['FGA', 'FG3A', 'FTA', 'POTENTIAL_AST']: any `market` value, MIN or a play-by-play "
+                "metric (PBP_*, units as in `stats`). A tracking stat not collected for a game reads n/a, and a "
+                "play-by-play metric without play-by-play reads no play-by-play, never 0."
             ),
         ] = None,
         brief: Brief = False,
