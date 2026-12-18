@@ -199,15 +199,31 @@ async def test_save_filter_set_saves_a_play_by_play_range_the_link_reopens(call)
     }
 
 
-async def test_the_players_path_carries_play_by_play_columns_and_coverage(call):
+def pbp_players() -> FixtureTransport:
+    """Cade gets the fixture; Duren's filtered games have no shot-quality play-by-play, so its average is null."""
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = load("game-logs-pbp.json")
+        if request.url.params["player_name"] == "Jalen Duren":
+            body["averages"][0]["PBP_SHOT_QUALITY"] = None
+            body["averages"][0]["PBP_COVERAGE"]["PBP_SHOT_QUALITY"] = 0
+        return httpx.Response(200, json=body)
+
+    return FixtureTransport({"/games/game_logs": respond})
+
+
+async def test_the_players_path_carries_play_by_play_columns_averages_and_coverage(call):
     columns = ["PBP_SHOT_QUALITY", "PBP_AND_ONE_PCT"]
     result = await call(
-        "query_game_logs", {"players": ["Cade Cunningham", "Jalen Duren"], "columns": columns}, via=pbp()
+        "query_game_logs",
+        {"players": ["Cade Cunningham", "Jalen Duren"], "columns": columns},
+        via=pbp_players(),
     )
 
     data, text = result.structured_content, text_of(result)
     assert not result.is_error, text
-    assert data["players"][0]["rows"][-1] == {
+    cade, duren = data["players"]
+    assert cade["rows"][-1] == {
         "date": "2026-04-12",
         "opp": "UTA",
         "home": False,
@@ -216,12 +232,53 @@ async def test_the_players_path_carries_play_by_play_columns_and_coverage(call):
         "PBP_AND_ONE_PCT": 0.0,
         "MIN": 34,
     }
+    assert cade["averages"] == {
+        "PBP_SHOT_QUALITY": 0.55535,
+        "PBP_AND_ONE_PCT": 0.046512,
+        "pbp_coverage": [
+            {"metrics": ["PBP_SHOT_QUALITY"], "games_covered": 10, "games_total": 11},
+            {"metrics": ["PBP_AND_ONE_PCT"], "games_covered": 9, "games_total": 11},
+        ],
+    }
+    assert cade["season_averages"] == {
+        "PBP_SHOT_QUALITY": 0.538689,
+        "PBP_AND_ONE_PCT": 0.045117,
+        "pbp_coverage": [
+            {"metrics": ["PBP_SHOT_QUALITY"], "games_covered": 60, "games_total": 64},
+            {"metrics": ["PBP_AND_ONE_PCT"], "games_covered": 59, "games_total": 64},
+        ],
+    }
+    assert duren["averages"]["PBP_SHOT_QUALITY"] is None
+    assert duren["averages"]["pbp_coverage"][0] == {
+        "metrics": ["PBP_SHOT_QUALITY"],
+        "games_covered": 0,
+        "games_total": 11,
+    }
+    lines = text.splitlines()
+    cade_at = lines.index(next(line for line in lines if line.startswith("Cade Cunningham")))
+    assert lines[cade_at].endswith(
+        " Asked columns, filtered averages: PBP_SHOT_QUALITY 55.5% (season 53.9%); PBP_AND_ONE_PCT 4.7% "
+        "(season 4.5%)."
+    )
+    assert lines[cade_at + 1 : cade_at + 5] == [
+        "  Play-by-play coverage, filtered games: 10 of 11 games have play-by-play for PBP_SHOT_QUALITY.",
+        "  Play-by-play coverage, filtered games: 9 of 11 games have play-by-play for PBP_AND_ONE_PCT.",
+        "  Play-by-play coverage, season games: 60 of 64 games have play-by-play for PBP_SHOT_QUALITY.",
+        "  Play-by-play coverage, season games: 59 of 64 games have play-by-play for PBP_AND_ONE_PCT.",
+    ]
+    assert (
+        " Asked columns, filtered averages: PBP_SHOT_QUALITY no play-by-play (season 53.9%); PBP_AND_ONE_PCT 4.7% "
+        "(season 4.5%)." in text
+    )
+    assert (
+        "  Play-by-play coverage, filtered games: 0 of 11 games have play-by-play for PBP_SHOT_QUALITY."
+        in text
+    )
     assert (
         "  2025-11-21 @ WAS: PTS 31, PBP_SHOT_QUALITY no play-by-play, PBP_AND_ONE_PCT no play-by-play, MIN 38"
         in text
     )
     assert "  2026-04-12 @ UTA: PTS 33, PBP_SHOT_QUALITY 50%, PBP_AND_ONE_PCT 0%, MIN 34" in text
-    assert "  Play-by-play coverage: 9 of 11 games have play-by-play for PBP_AND_ONE_PCT." in text
     assert missing_from_text(data, text) == []
 
 

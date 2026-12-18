@@ -1,7 +1,8 @@
 """query_game_logs with `players` (crf04/statsplus#557): the same filters for 2-15 players in one call.
 
 Each player is read exactly as a single-player call reads him (`read`), so his summary row is the one his own
-call states: games, the charted stat's filtered and season averages, and the games over the line it counted.
+call states: games, the charted stat's filtered and season averages, and the games over the line it counted,
+then each asked column's filtered and season averages with their play-by-play coverage.
 His game rows follow, newest kept when the answer would pass the result cap, the same number for every player.
 """
 
@@ -138,11 +139,15 @@ def _entry(asked: str, output: ToolOutput | Exception) -> dict[str, Any]:
     if "identity_warning" in player:
         entry["identity_warning"] = player["identity_warning"]
     entry |= summary(d)
-    if coverage := (d["averages"] or {}).get("pbp_coverage"):
-        entry["pbp_coverage"] = coverage
-    chart = d["chart_stat"]
+    columns = d.get("columns", [])
+    if columns:  # each asked column's filtered and season averages, with each sample's play-by-play coverage
+        for key in ("averages", "season_averages"):
+            sample = d[key] or {}
+            entry[key] = {k: sample.get(k) for k in columns}
+            if coverage := sample.get("pbp_coverage"):
+                entry[key]["pbp_coverage"] = coverage
     # The charted stat, any `columns` asked for, then minutes.
-    stats = [chart, *d.get("columns", []), "MIN"]
+    stats = [d["chart_stat"], *columns, "MIN"]
     entry["rows"] = [
         {"date": g["date"], "opp": g["opp"], "home": g["home"], **{k: g[k] for k in stats}}
         for g in d["games"]
@@ -178,8 +183,14 @@ def _entry_lines(chart: str | None, entry: dict[str, Any]) -> list[str]:
     assert chart is not None
     who = entry.get("player") or f'the closest match to "{entry["closest_match_to"]}"'
     warning = f" {entry['identity_warning']}." if "identity_warning" in entry else ""
-    lines = [f"{who} ({entry['team'] or 'team n/a'}): {summary_text(chart, entry)}{warning}"]
-    lines += coverage_lines(entry.get("pbp_coverage"), "  Play-by-play coverage: ")
+    avg, season = entry.get("averages", {}), entry.get("season_averages", {})
+    columns = "; ".join(
+        f"{k} {cell(k, avg[k])} (season {cell(k, season[k])})" for k in avg if k != "pbp_coverage"
+    )
+    asked = f" Asked columns, filtered averages: {columns}." if columns else ""
+    lines = [f"{who} ({entry['team'] or 'team n/a'}): {summary_text(chart, entry)}{asked}{warning}"]
+    lines += coverage_lines(avg.get("pbp_coverage"), "  Play-by-play coverage, filtered games: ")
+    lines += coverage_lines(season.get("pbp_coverage"), "  Play-by-play coverage, season games: ")
     if entry["rows"]:
         kept = len(entry["rows"])
         lines.append(
