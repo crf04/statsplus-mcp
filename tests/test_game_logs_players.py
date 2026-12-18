@@ -129,6 +129,9 @@ async def test_asked_columns_ride_every_row(call, backend):
         "MIN": 34,
     }
     assert "  2026-04-12 @ UTA: PTS 33, FGA 22, FG3A 7, MIN 34" in text
+    assert data["players"][0]["averages"] == {"FGA": 20.55, "FG3A": 6.55}
+    assert data["players"][0]["season_averages"] == {"FGA": 20.55, "FG3A": 6.55}
+    assert "Asked columns, filtered averages: FGA 20.55 (season 20.55); FG3A 6.55 (season 6.55)." in text
     assert missing_from_text(data, text) == []
 
 
