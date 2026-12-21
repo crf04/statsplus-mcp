@@ -3,7 +3,8 @@
 This repository is the StatsPlus MCP server. It answers Claude's questions about a
 Slate, a player's Matchup, his game logs, his past seasons' stats, rotations and minutes, the injury report and its Injury
 Scenarios, on/off splits, every posted line for one market across a Slate or every market in one game, every
-team's defense ranks in one Defense Sheet Base, the user's Targets and their Backtests, and Draft Target Backtests. It reads the
+team's defense ranks in one Defense Sheet Base, one player's spot against his line, several players' game logs
+at once, what changed for the user's watched players, the user's Targets and their Backtests, and Draft Target Backtests. It reads the
 StatsPlus backend `/api` and turns those payloads into short, relabelled tool
 results. The server trims, sorts and relabels; it never computes a statistic. Its
 only writes are three creates, `save_target` and `save_filter_set`, each one item
@@ -81,7 +82,7 @@ simpler; ask for one only when a number would otherwise be wrong.
   (crf04/statsplus#255): one item per call, only when the user asks, never
   an edit or a delete, and all in `GATED_ENDPOINTS`. The watchlist (crf04/statsplus#558) adds GET and POST
   `/user/watchlist`, POST `/user/watchlist/remove` and POST `/user/changes`, all gated, which write only the
-  caller's own watchlist and last check. A fifth POST, `/usage/mcp-tool-calls`, reports one usage event per tool
+  caller's own watchlist and last check. One more POST, `/usage/mcp-tool-calls`, reports one usage event per tool
   call (`{tool, outcome, latency_ms}`, crf04/statsplus#261); it writes nothing the user sees and is not gated. Every
   request carries `X-CourtAI-Client: mcp`. `StatsPlusAPI` refuses any other method or path before
   it sends a request; a test pins the POST set and refuses PUT, PATCH and DELETE on each create route.
@@ -181,8 +182,8 @@ draws nothing at zero height, never a "No … data." line, because an Apps host 
 (crf04/statsplus#550). `get_matchup` without a player draws the game-wide view (each offense against the other
 team's Defense Sheet, slices at ±8% or more until `Every slice`), and `get_rotation` a team's `without`/`with`
 split; its `all_players`/`all_players_diets` answers and `get_rotation`'s player and team-recent views draw
-nothing. Only `get_matchup` with a player and `get_rotation`'s `game` + `date` answer set `ToolOutput.card`, so
-only they carry the card line.
+nothing. Of these two tools' views, only `get_matchup` with a player and `get_rotation`'s `game` + `date` answer
+set `ToolOutput.card`, so only they carry the card line.
 
 - The cards are self-contained: no CDN and no dependency beyond
   `cards/shared.css` and `cards/bridge.js` (and `record.css`/`record.js` for
