@@ -227,6 +227,10 @@ class StatsPlusAuthProvider(
                         error="invalid_redirect_uri",
                         error_description="Use a supported CourtAI connector callback or an HTTP loopback redirect.",
                     )
+        # Every sign-in issues a refresh token, but the SDK refuses to refresh for a client that
+        # registered only `authorization_code`, as Antigravity does. The response echoes this.
+        if "refresh_token" not in client_info.grant_types:
+            client_info.grant_types = [*client_info.grant_types, "refresh_token"]
         await self.client_store.put(client_info)
 
     @staticmethod
