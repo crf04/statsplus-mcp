@@ -43,7 +43,6 @@ READING = (
 )
 # Past this size (text and structured content, as `to_result` counts them) later teams are named, not shown.
 BUDGET = MAX_RESULT_CHARS
-ROLE_GAP = 2.0  # the web app's role tag: a read's role change plus this many minutes off his last five
 NO_READ_POINTER = "For minutes already played, call get_rotation."
 
 # --- parsing: the contract's field names -------------------------------------------------------------
@@ -100,6 +99,7 @@ class Flag:
     l5: float
     gap: float
     why: str
+    changed: bool
     actual: float | None
 
 
@@ -199,7 +199,16 @@ def parse_slate(body: dict[str, Any]) -> Slate:
         games,
         tuple(_team(code, body["teams"][code]) for code in codes),
         tuple(
-            Flag(f["team"], f["name"], f["min"], f["l5"], f["gap"], f.get("why") or "", f.get("actual"))
+            Flag(
+                f["team"],
+                f["name"],
+                f["min"],
+                f["l5"],
+                f["gap"],
+                f.get("why") or "",
+                f["changed"],
+                f.get("actual"),
+            )
             for f in body["flags"]
         ),
         tuple(
@@ -286,10 +295,8 @@ def read_at(slate: Slate) -> str:
     return when if when == "time not reported" else f"{when} ET"
 
 
-def _role_change(read: PlayerRead) -> bool:
-    """The web app's role tag (statsplus-frontend `src/minutes/MinutesPage.js` roleShift)."""
-
-    return read.changed and (read.l5 is None or abs(read.min - read.l5) >= ROLE_GAP)
+# The read's own `changed`: tonight's number about 4+ minutes from his season average, or his job changed.
+CHANGED = "role or minutes changed"
 
 
 def _read_entry(read: PlayerRead, actual: bool) -> dict[str, Any]:
@@ -302,8 +309,7 @@ def _read_entry(read: PlayerRead, actual: bool) -> dict[str, Any]:
     }
     if read.l5 is not None:
         entry["l5"] = read.l5
-    if _role_change(read):
-        entry["role_change"] = "role change"
+    entry["changed"] = read.changed
     if read.why:
         entry["why"] = read.why
     if actual:
@@ -314,8 +320,8 @@ def _read_entry(read: PlayerRead, actual: bool) -> dict[str, Any]:
 def _read_line(e: dict[str, Any]) -> str:
     l5 = f"last five {_m(e['l5'])}" if "l5" in e else "no last five"
     line = f"- {e['player']}, {e['role']}: {_m(e['min'])} min ({_m(e['lo'])}–{_m(e['hi'])}), {l5}"
-    if "role_change" in e:
-        line += f", {e['role_change']}"
+    if e["changed"]:
+        line += f", {CHANGED}"
     if "actual" in e:
         actual = e["actual"]
         line += f"; actual {actual if isinstance(actual, str) else f'{_m(actual)} min'}"
@@ -371,7 +377,7 @@ def _game_label(slate: Slate, code: str) -> str | None:
 
 # A team's structured content keeps each read's numbers; the text also gives role, last five and why. Mirroring
 # every word would double a full Slate's size, past the result cap.
-COMPACT = ("player", "from", "min", "lo", "hi", "actual", "reason")
+COMPACT = ("player", "from", "min", "lo", "hi", "changed", "actual", "reason")
 
 
 def _compact(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -449,6 +455,7 @@ def _flag_entry(flag: Flag, finished: bool) -> dict[str, Any]:
         "min": flag.min,
         "l5": flag.l5,
         "gap": flag.gap,
+        "changed": flag.changed,
     }
     if flag.why:
         entry["why"] = flag.why
@@ -459,6 +466,8 @@ def _flag_entry(flag: Flag, finished: bool) -> dict[str, Any]:
 
 def _flag_line(e: dict[str, Any]) -> str:
     line = f"- {e['player']} ({e['team']}): {_m(e['min'])} min vs last five {_m(e['l5'])} (gap {e['gap']:+g})"
+    if e["changed"]:
+        line += f", {CHANGED}"
     if "actual" in e:
         actual = e["actual"]
         line += f"; actual {actual if isinstance(actual, str) else f'{_m(actual)} min'}"
@@ -581,7 +590,7 @@ def projection_lines(found: PlayerProjection, slate: Slate) -> tuple[dict[str, A
         entry |= {k: v for k, v in read.items() if k != "player"}
         playing = " with every questionable player playing" if found.team.questionable else ""
         l5 = f", last five {_m(read['l5'])}" if "l5" in read else ", no last five"
-        role = f", {read['role_change']}" if "role_change" in read else ""
+        role = f", {CHANGED}" if read["changed"] else ""
         why = f". Why: {read['why']}" if "why" in read else ""
         seat = "as a starter" if read["role"] == "starter" else "off the bench"
         lines = [

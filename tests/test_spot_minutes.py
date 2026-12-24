@@ -101,6 +101,7 @@ async def test_a_stored_read_adds_his_projected_minutes_to_the_minutes_section(c
         "lo": 32.0,
         "hi": 38.0,
         "l5": 34.2,
+        "changed": False,
         "why": "primary creator; 34.2 last five",
         "cases": [{"case": "If Ausar Thompson sits", "min": 36.5, "lo": 33.0, "hi": 39.0}],
     }

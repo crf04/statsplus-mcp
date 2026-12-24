@@ -32,7 +32,7 @@ CHI_BLOCK = [
     "- Josh Giddey, starter: 33.0 min (29.0–37.0), last five 34.1. Why: primary ball handler",
     "- Norman Powell, starter: 28.0 min (22.0–32.0), last five 27.5. Why: back from a hamstring strain, minutes "
     "held near 28",
-    "- Matas Buzelis, starter: 30.0 min (26.0–34.0), last five 24.2, role change. Why: moves into the starting five",
+    "- Matas Buzelis, starter: 30.0 min (26.0–34.0), last five 24.2, role or minutes changed. Why: moves into the starting five",
     "- Nikola Vucevic, starter: 29.0 min (25.0–33.0), last five 29.8. Why: starting center",
     "- Jordan Hawkins, bench: 9.0 min (4.0–14.0), last five 10.2. Why: fringe wing",
     "- Buddy Hield, bench: 20.0 min (14.0–26.0), last five 21.3. Why: bench wing; 21.3 last five",
@@ -59,8 +59,8 @@ CHI_BLOCK = [
     "- Ayo Dosunmu: Right Ankle Sprain, new tonight, last five 29.2 before the absence",
     "- Zach Collins: Left Wrist Fracture, out 12 games",
 ]
-CHI_FLAG = "- Matas Buzelis (CHI): 30.0 min vs last five 24.2 (gap +5.8). Why: moves into the starting five"
-TOR_FLAG = "- Allen Graves (TOR): 16.0 min vs last five 28.4 (gap -12.4). Why: returns to second unit"
+CHI_FLAG = "- Matas Buzelis (CHI): 30.0 min vs last five 24.2 (gap +5.8), role or minutes changed. Why: moves into the starting five"
+TOR_FLAG = "- Allen Graves (TOR): 16.0 min vs last five 28.4 (gap -12.4), role or minutes changed. Why: returns to second unit"
 FLAGS_HEAD = "Flags (read at 10+ minutes, 4+ minutes off the last five):"
 # No betting language and no line: the documents carry none, and the answer adds none (crf04/statsplus#574).
 NO_BETTING = re.compile(r"\b(bets?|betting|edges?|locks?|lines?)\b", re.IGNORECASE)
@@ -87,7 +87,7 @@ async def test_no_arguments_read_the_newest_date_whole(call, transport):
         "Read:",
         "- Scottie Barnes, starter: 35.0 min (31.0–38.0), last five 34.8. Why: starting forward",
         "- Jordan Walsh, starter: 22.0 min (17.0–27.0), last five 21.5. Why: starting wing",
-        "- Allen Graves, bench: 16.0 min (12.0–20.0), last five 28.4, role change. Why: returns to second unit",
+        "- Allen Graves, bench: 16.0 min (12.0–20.0), last five 28.4, role or minutes changed. Why: returns to second unit",
     ]
     data = result.structured_content
     assert (data["date"], data["read_at"], data["finished"]) == ("2026-12-14", "11:42 AM ET", False)
@@ -208,7 +208,7 @@ async def test_a_finished_date_shows_actual_minutes_on_the_case_that_happened_an
         "- Jalen Brunson, starter: 36.0 min (32.0–40.0), last five 35.5; actual 36.1 min. Why: lead guard",
         "- Mikal Bridges, starter: 37.0 min (33.0–41.0), last five 34.6; actual 38.2 min. Why: takes the forward "
         "minutes",
-        "- Miles McBride, bench: 26.0 min (21.0–31.0), last five 19.0, role change; actual 27.5 min. Why: moves up "
+        "- Miles McBride, bench: 26.0 min (21.0–31.0), last five 19.0, role or minutes changed; actual 27.5 min. Why: moves up "
         "with Anunoby out",
         "## CHA (NYK @ CHA, tip 7:00 PM ET)",
         "Read:",
@@ -511,3 +511,46 @@ async def test_a_player_read_only_when_a_teammate_sits_shows_those_cases(call):
         "team": "CHI",
         "cases": [{"case": "If Norman Powell sits (Coby White plays)", "min": 14.0, "lo": 10.0, "hi": 18.0}],
     }
+
+
+async def test_each_read_and_flag_carries_the_documents_changed_even_near_his_last_five(call):
+    document = load("minutes-slate-2026-12-14.json")
+    vucevic = next(
+        p for p in document["teams"]["CHI"]["scenarios"][0]["players"] if p["name"] == "Nikola Vucevic"
+    )
+    vucevic["changed"] = True  # 29.0 against a last five of 29.8: changed for his job, not his minutes
+    document["flags"][1]["changed"] = False  # Allen Graves
+    result = await call("get_minutes", {"team": "CHI"}, via=serving(document))
+    data, lines = result.structured_content, lines_of(result)
+
+    assert (
+        "- Nikola Vucevic, starter: 29.0 min (25.0–33.0), last five 29.8, role or minutes changed. Why: starting center"
+        in lines
+    )
+    assert [(p["player"], p["changed"]) for p in data["teams"][0]["players"]] == [
+        ("Coby White", False),
+        ("Josh Giddey", False),
+        ("Norman Powell", False),
+        ("Matas Buzelis", True),
+        ("Nikola Vucevic", True),
+        ("Jordan Hawkins", False),
+        ("Buddy Hield", False),
+        ("Kevin Huerter", False),
+    ]
+    assert data["flags"] == [
+        {
+            "player": "Matas Buzelis",
+            "team": "CHI",
+            "min": 30.0,
+            "l5": 24.2,
+            "gap": 5.8,
+            "changed": True,
+            "why": "moves into the starting five",
+        }
+    ]
+    allen = await call("get_minutes", {"team": "TOR"}, via=serving(document))
+    assert allen.structured_content["flags"][0]["changed"] is False
+    assert (
+        "- Allen Graves (TOR): 16.0 min vs last five 28.4 (gap -12.4). Why: returns to second unit"
+        in lines_of(allen)
+    )
