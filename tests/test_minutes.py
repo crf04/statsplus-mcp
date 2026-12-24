@@ -1,0 +1,372 @@
+"""get_minutes (crf04/statsplus#574): CourtAI's own minutes read from the stored Minutes Slates.
+
+The fixtures (tests/fixtures/README.md) store 2026-12-14 (unfinished, CHI @ TOR, CHI with two questionable players)
+and 2026-12-13 (finished, NYK @ CHA, OG Anunoby sat), and the index lists 2026-12-10 too, with no document.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+
+import httpx
+import pytest
+from mcp import Client
+
+from fixture_api import FixtureTransport, load
+from parity import missing_from_text
+from statsplus_mcp.resolve import TEAM_NAMES
+from statsplus_mcp.results import MAX_RESULT_CHARS
+
+pytestmark = pytest.mark.anyio
+
+OPENING = [
+    "CourtAI's minutes read for 2026-12-14, made 11:42 AM ET (games not finished).",
+    "CourtAI's track record over finished dates: 12 players read at 10+ minutes who played; CourtAI's read "
+    "missed by 2.48 min on average (their last-five average missed by 3.65); 0 of 1 flags hit.",
+]
+CHI_BLOCK = [
+    "## CHI (CHI @ TOR, tip 7:30 PM ET): questionable Norman Powell, Coby White",
+    "With every questionable player playing:",
+    "- Coby White, starter: 32.0 min (28.0–36.0), last five 31.4. Why: starting guard; 31.4 last five",
+    "- Josh Giddey, starter: 33.0 min (29.0–37.0), last five 34.1. Why: primary ball handler",
+    "- Norman Powell, starter: 28.0 min (22.0–32.0), last five 27.5. Why: back from a hamstring strain, minutes "
+    "held near 28",
+    "- Matas Buzelis, starter: 30.0 min (26.0–34.0), last five 24.2, role change. Why: moves into the starting five",
+    "- Nikola Vucevic, starter: 29.0 min (25.0–33.0), last five 29.8. Why: starting center",
+    "- Jordan Hawkins, bench: 9.0 min (4.0–14.0), last five 10.2. Why: fringe wing",
+    "- Buddy Hield, bench: 20.0 min (14.0–26.0), last five 21.3. Why: bench wing; 21.3 last five",
+    "- Kevin Huerter, bench: 0.0 min (0.0–6.0), no last five. Why: out of the rotation",
+    "If Norman Powell sits (Coby White plays); 4+ minute gains: Jordan Hawkins, Kevin Huerter, Buddy Hield:",
+    "- Coby White: 32.0 → 33.0 min (29.0–37.0)",
+    "- Matas Buzelis: 30.0 → 31.0 min (27.0–35.0)",
+    "- Jordan Hawkins: 9.0 → 17.0 min (13.0–21.0)",
+    "- Buddy Hield: 20.0 → 24.0 min (18.0–30.0)",
+    "- Kevin Huerter: 0.0 → 6.0 min (2.0–10.0)",
+    "If Coby White sits (Norman Powell plays); 4+ minute gains: Josh Giddey:",
+    "- Josh Giddey: 33.0 → 37.0 min (33.0–40.0)",
+    "- Norman Powell: 28.0 → 31.0 min (25.0–35.0)",
+    "- Jordan Hawkins: 9.0 → 12.0 min (7.0–17.0)",
+    "- Buddy Hield: 20.0 → 22.0 min (16.0–28.0)",
+    "If Norman Powell and Coby White sit:",
+    "- Josh Giddey: 33.0 → 38.0 min (34.0–41.0)",
+    "- Matas Buzelis: 30.0 → 32.0 min (28.0–36.0)",
+    "- Nikola Vucevic: 29.0 → 30.0 min (26.0–34.0)",
+    "- Jordan Hawkins: 9.0 → 20.0 min (15.0–25.0)",
+    "- Buddy Hield: 20.0 → 27.0 min (21.0–32.0)",
+    "- Kevin Huerter: 0.0 → 12.0 min (6.0–18.0)",
+    "Out:",
+    "- Ayo Dosunmu: Right Ankle Sprain, new tonight, last five 29.2 before the absence",
+    "- Zach Collins: Left Wrist Fracture, out 12 games",
+]
+CHI_FLAG = "- Matas Buzelis (CHI): 30.0 min vs last five 24.2 (gap +5.8). Why: moves into the starting five"
+TOR_FLAG = "- Allen Graves (TOR): 16.0 min vs last five 28.4 (gap -12.4). Why: returns to second unit"
+FLAGS_HEAD = "Flags (read at 10+ minutes, 4+ minutes off the last five):"
+# No betting language and no line: the documents carry none, and the answer adds none (crf04/statsplus#574).
+NO_BETTING = re.compile(r"\b(bets?|betting|edges?|locks?|lines?)\b", re.IGNORECASE)
+
+
+def lines_of(result) -> list[str]:
+    return result.content[0].text.splitlines()
+
+
+def minutes_paths(transport: FixtureTransport) -> list[str]:
+    return [r.url.path for r in transport.requests if r.url.path.startswith("/api/minutes")]
+
+
+async def test_no_arguments_read_the_newest_date_whole(call, transport):
+    result = await call("get_minutes", {})
+    lines = lines_of(result)
+
+    assert not result.is_error
+    assert lines[1:3] == OPENING  # after the Reading line
+    assert lines[3:6] == [FLAGS_HEAD, CHI_FLAG, TOR_FLAG]
+    assert lines[6 : 6 + len(CHI_BLOCK)] == CHI_BLOCK
+    assert lines[6 + len(CHI_BLOCK) :][:5] == [
+        "## TOR (CHI @ TOR, tip 7:30 PM ET)",
+        "Read:",
+        "- Scottie Barnes, starter: 35.0 min (31.0–38.0), last five 34.8. Why: starting forward",
+        "- Jordan Walsh, starter: 22.0 min (17.0–27.0), last five 21.5. Why: starting wing",
+        "- Allen Graves, bench: 16.0 min (12.0–20.0), last five 28.4, role change. Why: returns to second unit",
+    ]
+    data = result.structured_content
+    assert (data["date"], data["read_at"], data["finished"]) == ("2026-12-14", "11:42 AM ET", False)
+    assert [t["team"] for t in data["teams"]] == ["CHI", "TOR"]
+    assert data["record"] == {"players": 12, "read": 2.48, "l5": 3.65, "flags": 1, "flag_hits": 0}
+    assert missing_from_text(data, result.content[0].text) == []
+    assert minutes_paths(transport) == ["/api/minutes/slates", "/api/minutes/slates/2026-12-14"]
+
+
+async def test_a_team_shows_case_0_and_each_sit_case_as_the_minutes_that_move(call):
+    result = await call("get_minutes", {"team": "Bulls", "date": "2026-12-14"})
+    lines = lines_of(result)
+
+    assert lines[1:] == [*OPENING, FLAGS_HEAD, CHI_FLAG, *CHI_BLOCK]
+    cases = result.structured_content["teams"][0]["cases"]
+    assert [c["case"] for c in cases] == [
+        "If Norman Powell sits (Coby White plays)",
+        "If Coby White sits (Norman Powell plays)",
+        "If Norman Powell and Coby White sit",
+    ]
+    assert [(p["player"], p["from"], p["min"]) for p in cases[0]["players"]] == [
+        ("Coby White", 32.0, 33.0),
+        ("Matas Buzelis", 30.0, 31.0),
+        ("Jordan Hawkins", 9.0, 17.0),
+        ("Buddy Hield", 20.0, 24.0),
+        ("Kevin Huerter", 0.0, 6.0),
+    ]
+    assert missing_from_text(result.structured_content, result.content[0].text) == []
+
+
+async def test_a_player_leads_with_his_read_in_each_case_and_his_team_with_his_row_first(call):
+    result = await call("get_minutes", {"player": "Hawkins"})
+    lines = lines_of(result)
+
+    assert lines[3:7] == [
+        "Jordan Hawkins (CHI): CourtAI's minutes read, made 11:42 AM ET, is 9.0 min (4.0–14.0) off the bench "
+        "with every questionable player playing, last five 10.2. Why: fringe wing",
+        "- If Norman Powell sits (Coby White plays): 17.0 min (13.0–21.0)",
+        "- If Coby White sits (Norman Powell plays): 12.0 min (7.0–17.0)",
+        "- If Norman Powell and Coby White sit: 20.0 min (15.0–25.0)",
+    ]
+    assert lines[7:9] == [FLAGS_HEAD, CHI_FLAG]  # his team's flags only
+    team = lines[9:]
+    assert team[:3] == [
+        CHI_BLOCK[0],
+        CHI_BLOCK[1],
+        "- Jordan Hawkins, bench: 9.0 min (4.0–14.0), last five 10.2. Why: fringe wing",
+    ]
+    assert "## TOR" not in result.content[0].text
+    assert result.structured_content["projection"]["cases"][2] == {
+        "case": "If Norman Powell and Coby White sit",
+        "min": 20.0,
+        "lo": 15.0,
+        "hi": 25.0,
+    }
+    assert missing_from_text(result.structured_content, result.content[0].text) == []
+
+
+async def test_a_questionable_player_is_read_playing_with_the_cases_where_he_plays(call):
+    result = await call("get_minutes", {"player": "Coby White (CHI)"})
+
+    assert lines_of(result)[3:6] == [
+        "Coby White (CHI): CourtAI's minutes read, made 11:42 AM ET, is 32.0 min (28.0–36.0) as a starter with "
+        "every questionable player playing, last five 31.4. Why: starting guard; 31.4 last five",
+        "Coby White is questionable: this read is for him playing.",
+        "- If Norman Powell sits (Coby White plays): 33.0 min (29.0–37.0)",
+    ]
+
+
+async def test_a_name_matching_two_players_asks_which(call):
+    result = await call("get_minutes", {"player": "Jordan"})
+
+    assert result.structured_content == {
+        "needs_choice": [{"name": "Jordan Hawkins", "team": "CHI"}, {"name": "Jordan Walsh", "team": "TOR"}],
+        "reason": "ambiguous",
+    }
+    assert lines_of(result)[1:] == ["- Jordan Hawkins (CHI)", "- Jordan Walsh (TOR)"]
+
+
+async def test_a_date_with_no_read_names_the_nearest_dates_and_is_not_an_error(call, transport):
+    result = await call("get_minutes", {"date": "2026-12-12", "team": "CHI"})
+
+    assert not result.is_error
+    assert result.content[0].text == (
+        "CourtAI has no minutes read for 2026-12-12. The nearest dates with one: 2026-12-10, 2026-12-13. For "
+        "minutes already played, call get_rotation."
+    )
+    assert result.structured_content == {
+        "date": "2026-12-12",
+        "slate": False,
+        "nearest_dates": ["2026-12-10", "2026-12-13"],
+    }
+    # A named date reads the index and the date at once.
+    assert sorted(minutes_paths(transport)) == ["/api/minutes/slates", "/api/minutes/slates/2026-12-12"]
+
+
+async def test_a_finished_date_shows_actual_minutes_on_the_case_that_happened_and_the_score(call):
+    result = await call("get_minutes", {"date": "2026-12-13"})
+    lines = lines_of(result)
+
+    assert lines[1:4] == [
+        "CourtAI's minutes read for 2026-12-13, made 10:05 AM ET (finished: actual minutes are in).",
+        OPENING[1],
+        "This date's score: 7 players read at 10+ minutes who played; CourtAI's read missed by 2.1 min on "
+        "average (their last-five average missed by 3.4); 0 of 1 flags hit.",
+    ]
+    assert lines[4:] == [
+        FLAGS_HEAD,
+        "- Brandon Miller (CHA): 34.0 min vs last five 29.5 (gap +4.5); actual 30.5 min. Why: back to full minutes",
+        "## NYK (NYK @ CHA, tip 7:00 PM ET): questionable OG Anunoby",
+        "With every questionable player playing:",
+        # OG Anunoby sat: actual minutes belong to the case that happened, not this one.
+        "- Jalen Brunson, starter: 35.0 min (31.0–39.0), last five 35.5. Why: lead guard",
+        "- OG Anunoby, starter: 32.0 min (27.0–36.0), last five 33.0. Why: starting forward if he plays",
+        "- Mikal Bridges, starter: 34.0 min (30.0–38.0), last five 34.6. Why: starting wing",
+        "- Miles McBride, bench: 18.0 min (13.0–23.0), last five 19.0. Why: backup guard",
+        "If OG Anunoby sits (what happened); 4+ minute gains: Miles McBride:",
+        "- Jalen Brunson, starter: 36.0 min (32.0–40.0), last five 35.5; actual 36.1 min. Why: lead guard",
+        "- Mikal Bridges, starter: 37.0 min (33.0–41.0), last five 34.6; actual 38.2 min. Why: takes the forward "
+        "minutes",
+        "- Miles McBride, bench: 26.0 min (21.0–31.0), last five 19.0, role change; actual 27.5 min. Why: moves up "
+        "with Anunoby out",
+        "## CHA (NYK @ CHA, tip 7:00 PM ET)",
+        "Read:",
+        "- LaMelo Ball, starter: 33.0 min (29.0–37.0), last five 32.4; actual 34.0 min. Why: lead guard",
+        "- Brandon Miller, starter: 34.0 min (30.0–38.0), last five 29.5; actual 30.5 min. Why: back to full "
+        "minutes",
+        "- Kon Knueppel, starter: 30.0 min (26.0–34.0), last five 30.8; actual 31.0 min. Why: starting wing",
+    ]
+    data = result.structured_content
+    assert data["score"] == {"players": 7, "read": 2.1, "l5": 3.4, "flags": 1, "flag_hits": 0}
+    assert missing_from_text(data, result.content[0].text) == []
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [{}, {"team": "CHI"}, {"player": "Coby White"}, {"date": "2026-12-13"}, {"date": "2026-12-12"}],
+)
+async def test_no_answer_uses_betting_words_or_a_line(call, arguments):
+    result = await call("get_minutes", arguments)
+
+    assert NO_BETTING.findall(result.content[0].text) == []
+
+
+def full_slate(questionable: list[int], players: int, why: str, movers: int) -> dict:
+    """Fifteen games; team t has questionable[t % len] questionable players and `players` reads per case, and in
+    each case where someone sits `movers` teammates gain 3 minutes per case index."""
+
+    codes = sorted(TEAM_NAMES)
+    teams = {}
+    for t, code in enumerate(codes):
+        names = [f"{code} Player {n:02d}" for n in range(players)]
+        asked = names[: questionable[t % len(questionable)]]
+        scenarios = []
+        for index in range(2 ** len(asked)):
+            plays = {name: not (index >> bit) & 1 for bit, name in enumerate(asked)}
+            reads = []
+            for n, name in enumerate(names):
+                if not plays.get(name, True):
+                    continue
+                bump = 3.0 * index if index and len(asked) <= n < len(asked) + movers else 0.0
+                reads.append(
+                    {
+                        "name": name,
+                        "start": n < 5,
+                        "min": 30.0 - n + bump,
+                        "lo": 20.0 - n,
+                        "hi": 40.0 - n + bump,
+                        "changed": False,
+                        "l5": 25.5,
+                        "why": why,
+                    }
+                )
+            scenarios.append({"if": plays, "players": reads})
+        out = [{"name": f"{code} Hurt", "reason": "Left Knee Soreness", "missed": 3, "l5": 22.1}]
+        teams[code] = {"questionable": asked, "happened": None, "scenarios": scenarios, "out": out}
+    games = [
+        {"away": codes[i], "home": codes[i + 1], "tip_at": "2026-12-14T19:30:00-05:00"}
+        for i in range(0, 30, 2)
+    ]
+    flags = [
+        {
+            "team": c,
+            "name": f"{c} Player 06",
+            "min": 24.0,
+            "l5": 18.0,
+            "gap": 6.0,
+            "why": why,
+            "changed": True,
+        }
+        | {"actual": None}
+        for c in codes[:20]
+    ]
+    return {
+        "date": "2026-12-14",
+        "updated_at": "2026-12-14T11:42:00-05:00",
+        "finished": False,
+        "games": games,
+        "teams": teams,
+        "flags": flags,
+        "swings": [],
+        "score": None,
+    }
+
+
+def serving(document: dict) -> FixtureTransport:
+    return FixtureTransport({"/minutes/slates/2026-12-14": lambda r: httpx.Response(200, json=document)})
+
+
+async def test_a_full_slate_of_reads_answers_every_team_under_the_result_cap(call):
+    # 13 reads a team, an 80-character why each, two teams in five with one questionable player and one with two.
+    result = await call("get_minutes", {}, via=serving(full_slate([0, 0, 1, 1, 2], 13, "w" * 80, 4)))
+    data = result.structured_content
+
+    assert len(data["teams"]) == 30 and "teams_left_out" not in data
+    assert len(result.content[0].text) + len(json.dumps(data)) <= MAX_RESULT_CHARS
+
+
+async def test_a_slate_too_big_for_one_answer_names_the_teams_left_out(call):
+    result = await call("get_minutes", {}, via=serving(full_slate([5], 20, "w" * 300, 20)))
+    data = result.structured_content
+    shown = [t["team"] for t in data["teams"]]
+
+    assert 1 <= len(shown) < 30
+    assert shown == sorted(TEAM_NAMES)[: len(shown)]  # in game order, each game's away team first
+    assert data["teams_left_out"] == [
+        f"get_minutes(date='2026-12-14', team='{code}')" for code in sorted(TEAM_NAMES)[len(shown) :]
+    ]
+    assert f"{30 - len(shown)} teams left out to fit this answer; read each with " in result.content[0].text
+    assert len(result.content[0].text) + len(json.dumps(data)) <= MAX_RESULT_CHARS
+
+
+async def test_the_routing_sends_future_minutes_to_get_minutes_and_past_minutes_to_get_rotation(
+    server_for, transport
+):
+    async with Client(server_for(transport)) as client:
+        told = client.instructions
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+
+    assert told.startswith(
+        "CourtAI reports NBA matchup facts and its own minutes reads from the user's own CourtAI account; it "
+        "never says what to bet. "
+    )
+    assert "never predicts" not in told
+    # "How many minutes will X play tonight" and "who gets minutes if Y sits"
+    assert (
+        "For how many minutes a player will play tonight or on a coming Slate date, or who gains minutes if a "
+        "player sits, call get_minutes when that date has CourtAI's minutes read"
+    ) in told
+    assert "its track record answers how accurate CourtAI's minutes reads are." in told
+    # "How many minutes has X played lately" stays with get_rotation.
+    assert (
+        "For who starts, when a player plays, how many minutes he has played or whose minutes changed lately, call "
+        "get_rotation."
+    ) in told
+    assert tools["get_minutes"].annotations.read_only_hint
+    assert set(tools["get_minutes"].input_schema["properties"]) == {"date", "team", "player", "brief"}
+    assert "the minutes a player will play tonight (CourtAI's minutes read: get_minutes)" in (
+        tools["get_rotation"].description
+    )
+
+
+async def test_a_player_lists_only_the_cases_that_move_him(call):
+    result = await call("get_minutes", {"player": "Vucevic"})
+
+    assert lines_of(result)[3:5] == [
+        "Nikola Vucevic (CHI): CourtAI's minutes read, made 11:42 AM ET, is 29.0 min (25.0–33.0) as a starter with "
+        "every questionable player playing, last five 29.8. Why: starting center",
+        "- If Norman Powell and Coby White sit: 30.0 min (26.0–34.0)",
+    ]
+    assert lines_of(result)[5] == FLAGS_HEAD
+
+
+async def test_a_sitting_player_listed_at_0_in_his_own_case_is_not_a_teammate_who_moves(call):
+    document = load("minutes-slate-2026-12-14.json")
+    sitting = {**document["teams"]["CHI"]["scenarios"][0]["players"][2], "min": 0.0, "lo": 0.0, "hi": 0.0}
+    document["teams"]["CHI"]["scenarios"][1]["players"].insert(
+        0, sitting
+    )  # Norman Powell, who sits in case 1
+    result = await call("get_minutes", {"team": "CHI"}, via=serving(document))
+
+    assert lines_of(result)[1:] == [*OPENING, FLAGS_HEAD, CHI_FLAG, *CHI_BLOCK]

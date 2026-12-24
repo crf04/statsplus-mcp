@@ -228,8 +228,9 @@ async def test_the_routing_and_the_vocabulary_name_without(server_for, transport
         told = client.instructions
         vocabulary = (await client.read_resource("statsplus://vocabulary")).contents[0].text
     assert (
-        "For who starts or whose minutes go up when a player is out, call get_injury_scenarios when he is on "
-        "today's injury report, otherwise get_rotation with `without`."
+        "For who starts or whose minutes went up in games a player missed, call get_rotation with `without`; for "
+        "a player on today's injury report, get_injury_scenarios gives who starts and his teammates' stats, and "
+        "get_minutes their minutes."
     ) in told
     assert (
         "For who does better, or whose stats go up, when a player is out, call get_rotation with `team` and "

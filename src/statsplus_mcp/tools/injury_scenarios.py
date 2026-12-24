@@ -70,7 +70,8 @@ DESCRIPTION = (
     "A whole-Slate or game answer uses on/off splits already fetched; one `player` fetches his. "
     "Cannot answer: picks, predictions or probabilities; whether the player will play or a teammate will go "
     "over a line; combinations of several absent players (use get_rotation `without` for the rotation, and "
-    "compose get_on_off and query_game_logs `without` for the stats); opponent-side effects."
+    "compose get_on_off and query_game_logs `without` for the stats); opponent-side effects; the minutes "
+    "teammates will play tonight (CourtAI's minutes read: get_minutes)."
 )
 READING = (
     "Reading: lead with the flagged spots, grouped by game ('DET @ CHA', date). For each give the teammate, the "

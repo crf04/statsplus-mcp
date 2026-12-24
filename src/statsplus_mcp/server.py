@@ -1,4 +1,4 @@
-"""Builds the StatsPlus `MCPServer`: fifteen read tools, the create-only `save_target` and
+"""Builds the StatsPlus `MCPServer`: sixteen read tools, the create-only `save_target` and
 `save_filter_set` (crf04/statsplus#255) and `publish_report` (crf04/statsplus#342), the watchlist edits
 `watch_players` and `unwatch_players` (crf04/statsplus#558), the vocabulary
 resource, and the skills under `skills/` over the Skills extension (`skills.py`, crf04/statsplus#523).
@@ -12,8 +12,8 @@ SDK traps from crf04/statsplus#79:
   call. `get_rotation` (crf04/statsplus#223) has a card for one game (crf04/statsplus#233) and for a team's
   `without`/`with` split (crf04/statsplus#550): its other views draw an empty card. `get_injury_scenarios`, `get_season_stats`
   (crf04/statsplus#277), `get_board` (crf04/statsplus#373), `get_defense_ranks` (crf04/statsplus#473) and
-  `get_spot` (crf04/statsplus#557) have no card and are added to the built server instead, as are the
-  watchlist tools (crf04/statsplus#558).
+  `get_spot` (crf04/statsplus#557) have no card and are added to the built server instead, as are
+  `get_minutes` (crf04/statsplus#574) and the watchlist tools (crf04/statsplus#558).
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
 """
@@ -67,6 +67,7 @@ from statsplus_mcp.tools import (
     injuries,
     injury_scenarios,
     matchup,
+    minutes,
     on_off,
     reports,
     rotation,
@@ -82,7 +83,8 @@ from statsplus_mcp.vocabulary import RANK_SCALE, StatColumnArg, vocabulary_markd
 logger = logging.getLogger(__name__)
 
 _INSTRUCTIONS = (
-    "CourtAI reports NBA matchup facts from the user's own CourtAI account; it never predicts. "
+    "CourtAI reports NBA matchup facts and its own minutes reads from the user's own CourtAI account; it never "
+    "says what to bet. "
     "For how a player has played recently or whether he went over a number or his line, call "
     "query_game_logs before searching the web. "
     "For how one player looks against his line in one market tonight (his posted lines, minutes, teammates out, "
@@ -93,9 +95,14 @@ _INSTRUCTIONS = (
     '"anything new on the injury report"), call get_changes once: injury-report status changes and '
     "sportsbook lines posted, moved or pulled for the players on their watchlist (get_watchlist lists it). Only "
     "when the user asks to watch or stop watching players, call watch_players or unwatch_players. "
-    "For who starts, how many minutes a player plays, when he plays or whose minutes changed lately, call "
-    "get_rotation. For who starts or whose minutes go up when a player is out, call get_injury_scenarios when "
-    "he is on today's injury report, otherwise get_rotation with `without`. For who does better, or whose stats go up, when a player is out, "
+    "For who starts, when a player plays, how many minutes he has played or whose minutes changed lately, call "
+    "get_rotation. For how many minutes a player will play tonight or on a coming Slate date, or who gains "
+    "minutes if a player sits, call get_minutes when that date has CourtAI's minutes read (else get_rotation for "
+    "his recent minutes); its track record answers how accurate CourtAI's minutes reads are. Give every "
+    "get_minutes number as CourtAI's minutes read with when it was made, never as a fact or a certainty. For "
+    "who starts or whose minutes went up in games a player missed, call get_rotation with `without`; for a "
+    "player on today's injury report, get_injury_scenarios gives who starts and his teammates' stats, and "
+    "get_minutes their minutes. For who does better, or whose stats go up, when a player is out, "
     "call get_rotation with `team` and `without` (get_injury_scenarios for players on today's injury report). For one game's rotation (who played when, did they rest the starters, the rotation in last "
     "night's game), call get_rotation with `game` and `date`. "
     "For how teammates produce while a player is on or off the floor (sits, on the bench), call get_on_off; "
@@ -1769,6 +1776,39 @@ def build_server(
             work=work,
         )
 
+    async def get_minutes(
+        ctx: Context,
+        date: Annotated[
+            str | None,
+            Field(
+                description="Slate date, YYYY-MM-DD (US Eastern). Omit for the newest date with CourtAI's "
+                "minutes read, which the answer names; if that is not the day the user means, ask the user which "
+                "date they mean; never guess a future game's date."
+            ),
+        ] = None,
+        team: Annotated[str | None, Field(description="One team, e.g. 'CHI' or 'Bulls'.")] = None,
+        player: Annotated[
+            str | None,
+            Field(
+                description="One player, e.g. 'Coby White': his team, his row first. Use 'Name (TEAM)' to "
+                "pick between namesakes."
+            ),
+        ] = None,
+        brief: Brief = False,
+    ) -> CallToolResult:
+        # Per-user and uncached, as the backend serves it only to a signed-in account (require_auth).
+        async def work() -> ToolOutput:
+            return await minutes.run(await api(), date, team, player)
+
+        return await call(
+            ctx,
+            date,
+            tool="get_minutes",
+            arguments={"date": date, "team": team, "player": player},
+            work=work,
+            brief=brief,
+        )
+
     async def get_spot(
         ctx: Context,
         player: Annotated[
@@ -2014,6 +2054,13 @@ def build_server(
         description=board.DESCRIPTION,
         annotations=READ_ONLY,
     )(get_board)
+
+    server.tool(
+        name="get_minutes",
+        title="Minutes read",
+        description=minutes.DESCRIPTION,
+        annotations=READ_ONLY,
+    )(get_minutes)
 
     server.tool(
         name="get_spot",

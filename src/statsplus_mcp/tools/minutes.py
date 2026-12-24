@@ -1,0 +1,629 @@
+"""get_minutes (crf04/statsplus#574): CourtAI's own minutes read for a Slate date, from the Minutes Slates the web
+app shows on /minutes (crf04/statsplus `docs/contracts/minutes-slates.md`, B and C).
+
+The owner's prop-research passes build each date's document; the backend stores it as pushed. This module
+relabels it, never re-derives it: each read is CourtAI's minutes read, made at the document's `updated_at`, and
+never a fact or a certainty. Scenario 0 (every questionable player plays) is shown in full; every other case
+lists only the teammates whose minutes move, so a full Slate stays under the result cap. `projection` is the
+one lookup of a player's read, shared with get_spot.
+
+Every backend field name is read in the parsing section below and nowhere else.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from dataclasses import dataclass
+from typing import Any
+
+from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.resolve import Candidate, PlayerMatch, needs_choice_lines, resolve_player, resolve_team
+from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput
+from statsplus_mcp.tools.board_moves import _when
+
+DESCRIPTION = (
+    "CourtAI's own minutes read for a Slate date, the projection signed-in users see on CourtAI's Minutes page: "
+    "how many minutes each player is read to play tonight, with its range, starter or bench, his last-five "
+    "average and why. For a team with questionable players, the read with every one of them playing comes "
+    "first, then each case where some sit, listing the teammates whose minutes move ('who gains minutes if "
+    "X sits'), then the players ruled Out. Also the date's flags (players read 4+ minutes off their last "
+    "five), when the read was made, CourtAI's track record over finished dates, and on a finished date the "
+    "actual minutes beside the case that happened and that date's score. `date` defaults to the newest "
+    "stored date; `team` (e.g. 'CHI' or 'Bulls') or `player` (his team, his row first; 'Name (TEAM)' picks "
+    "between namesakes; an ambiguous name returns needs_choice) narrows it. A date with no read says so and "
+    "names the nearest dates that have one. Every number is CourtAI's read, never a certainty. Cannot "
+    "answer: picks or probabilities; minutes already played (get_rotation); stat changes when a "
+    "player sits (get_injury_scenarios)."
+)
+READING = (
+    "Reading: give each player's minutes as CourtAI's minutes read with its range and when it was made, never "
+    "as a fact; for who gains if a player sits, name the case and the teammates whose minutes move, with "
+    "both numbers. On a finished date, put the actual minutes beside the read."
+)
+# Past this size (text and structured content, as `to_result` counts them) later teams are named, not shown.
+BUDGET = MAX_RESULT_CHARS
+ROLE_GAP = 2.0  # the web app's role tag: a read's role change plus this many minutes off his last five
+NO_READ_POINTER = "For minutes already played, call get_rotation."
+
+# --- parsing: the contract's field names -------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PlayerRead:
+    name: str
+    start: bool
+    min: float
+    lo: float
+    hi: float
+    changed: bool
+    l5: float | None
+    why: str
+    actual: float | None  # absent before the game finishes
+
+
+@dataclass(frozen=True)
+class Scenario:
+    plays: tuple[tuple[str, bool], ...]  # each questionable player and whether he plays in this case
+    players: tuple[PlayerRead, ...]
+
+    @property
+    def sitting(self) -> tuple[str, ...]:
+        return tuple(name for name, plays in self.plays if not plays)
+
+    def read(self, name: str) -> PlayerRead | None:
+        return next((p for p in self.players if p.name == name), None)
+
+
+@dataclass(frozen=True)
+class OutPlayer:
+    name: str
+    reason: str
+    missed: int | None  # team games missed in a row before this date; None when he has not played this season
+    l5: float | None
+
+
+@dataclass(frozen=True)
+class Team:
+    code: str
+    questionable: tuple[str, ...]
+    scenarios: tuple[Scenario, ...]  # scenario 0 has every questionable player playing
+    happened: int | None
+    out: tuple[OutPlayer, ...]
+
+
+@dataclass(frozen=True)
+class Flag:
+    team: str
+    name: str
+    min: float
+    l5: float
+    gap: float
+    why: str
+    actual: float | None
+
+
+@dataclass(frozen=True)
+class Gainer:
+    name: str
+    from_: float
+    to: float
+
+
+@dataclass(frozen=True)
+class Swing:
+    team: str
+    out: str
+    gainers: tuple[Gainer, ...]
+
+
+@dataclass(frozen=True)
+class Score:
+    players: int
+    read: float | None
+    l5: float | None
+    flags: int
+    flag_hits: int
+
+
+@dataclass(frozen=True)
+class Game:
+    away: str
+    home: str
+    tip_at: str | None
+
+
+@dataclass(frozen=True)
+class Slate:
+    date: str
+    updated_at: str
+    finished: bool
+    games: tuple[Game, ...]
+    teams: tuple[Team, ...]
+    flags: tuple[Flag, ...]
+    swings: tuple[Swing, ...]
+    score: Score | None
+
+
+@dataclass(frozen=True)
+class Index:
+    dates: tuple[str, ...]  # newest first
+    record: Score
+
+
+def _score(raw: dict[str, Any] | None) -> Score | None:
+    if raw is None:
+        return None
+    return Score(raw["players"], raw.get("read"), raw.get("l5"), raw["flags"], raw["flag_hits"])
+
+
+def _player(raw: dict[str, Any]) -> PlayerRead:
+    return PlayerRead(
+        raw["name"],
+        raw["start"],
+        raw["min"],
+        raw["lo"],
+        raw["hi"],
+        raw["changed"],
+        raw.get("l5"),
+        raw.get("why") or "",
+        raw.get("actual"),
+    )
+
+
+def _team(code: str, raw: dict[str, Any]) -> Team:
+    questionable = tuple(raw["questionable"])
+    return Team(
+        code,
+        questionable,
+        tuple(
+            Scenario(
+                tuple((name, bool(s["if"][name])) for name in questionable),
+                tuple(_player(p) for p in s["players"]),
+            )
+            for s in raw["scenarios"]
+        ),
+        raw.get("happened"),
+        tuple(OutPlayer(o["name"], o["reason"], o.get("missed"), o.get("l5")) for o in raw.get("out") or []),
+    )
+
+
+def parse_slate(body: dict[str, Any]) -> Slate:
+    games = tuple(Game(g["away"], g["home"], g.get("tip_at")) for g in body["games"])
+    order = [code for g in games for code in (g.away, g.home)]
+    codes = sorted(body["teams"], key=lambda c: (order.index(c) if c in order else len(order), c))
+    return Slate(
+        body["date"],
+        body["updated_at"],
+        body["finished"],
+        games,
+        tuple(_team(code, body["teams"][code]) for code in codes),
+        tuple(
+            Flag(f["team"], f["name"], f["min"], f["l5"], f["gap"], f.get("why") or "", f.get("actual"))
+            for f in body["flags"]
+        ),
+        tuple(
+            Swing(s["team"], s["out"], tuple(Gainer(g["name"], g["from"], g["to"]) for g in s["gainers"]))
+            for s in body["swings"]
+        ),
+        _score(body.get("score")),
+    )
+
+
+def parse_index(body: dict[str, Any]) -> Index:
+    return Index(tuple(d["date"] for d in body["dates"]), _score(body["record"]))  # type: ignore[arg-type]
+
+
+async def read_slate(api: StatsPlusAPI, date: str) -> Slate | None:
+    """The date's Minutes Slate, or None when no document is stored for it."""
+
+    try:
+        return parse_slate(await api.minutes_slate(date))
+    except APIError as error:
+        if error.status == 404:
+            return None
+        raise
+
+
+# --- one player's read -------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PlayerProjection:
+    team: Team
+    name: str
+    read: PlayerRead | None  # scenario 0's read, None when that case does not read him
+    sits: tuple[tuple[Scenario, PlayerRead], ...]  # every other case where he plays and his minutes move
+    out: OutPlayer | None  # listed Out on the report the read used
+
+
+def projection(slate: Slate, query: str) -> PlayerProjection | PlayerMatch:
+    """`query`'s read on the Slate, matched by `resolve.resolve_player` ('Name (TEAM)' included); an
+    unresolved name returns its `PlayerMatch` (needs_choice or not found)."""
+
+    candidates = {
+        (team.code, name): Candidate(name, team.code, (team.code, name))
+        for team in slate.teams
+        for name in [p.name for s in team.scenarios for p in s.players] + [o.name for o in team.out]
+    }
+    found = resolve_player(query, list(candidates.values()))
+    if found.player is None:
+        return found
+    code, name = found.player.key
+    team = next(t for t in slate.teams if t.code == code)
+    base = team.scenarios[0].read(name)
+    sits = tuple(
+        (s, read)
+        for s in team.scenarios[1:]
+        if name not in s.sitting
+        and (read := s.read(name)) is not None
+        and (base is None or read.min != base.min)
+    )
+    return PlayerProjection(team, name, base, sits, next((o for o in team.out if o.name == name), None))
+
+
+# --- words -------------------------------------------------------------------------------------------
+
+
+def _m(value: float) -> str:
+    return f"{value:.1f}" if round(value, 1) == value else f"{value:g}"
+
+
+def _plural(names: tuple[str, ...], verb: str) -> str:
+    return f"{' and '.join(names)} {verb if len(names) > 1 else verb + 's'}"
+
+
+def case_label(scenario: Scenario) -> str:
+    """'If Norman Powell sits (Coby White plays)'."""
+
+    playing = tuple(name for name, plays in scenario.plays if plays)
+    label = f"If {_plural(scenario.sitting, 'sit')}"
+    return f"{label} ({_plural(playing, 'play')})" if playing else label
+
+
+def read_at(slate: Slate) -> str:
+    when = _when(slate.updated_at, slate.date)
+    return when if when == "time not reported" else f"{when} ET"
+
+
+def _role_change(read: PlayerRead) -> bool:
+    """The web app's role tag (statsplus-frontend `src/minutes/MinutesPage.js` roleShift)."""
+
+    return read.changed and (read.l5 is None or abs(read.min - read.l5) >= ROLE_GAP)
+
+
+def _read_entry(read: PlayerRead, actual: bool) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "player": read.name,
+        "role": "starter" if read.start else "bench",
+        "min": read.min,
+        "lo": read.lo,
+        "hi": read.hi,
+    }
+    if read.l5 is not None:
+        entry["l5"] = read.l5
+    if _role_change(read):
+        entry["role_change"] = "role change"
+    if read.why:
+        entry["why"] = read.why
+    if actual:
+        entry["actual"] = "did not play" if read.actual is None else read.actual
+    return entry
+
+
+def _read_line(e: dict[str, Any]) -> str:
+    l5 = f"last five {_m(e['l5'])}" if "l5" in e else "no last five"
+    line = f"- {e['player']}, {e['role']}: {_m(e['min'])} min ({_m(e['lo'])}–{_m(e['hi'])}), {l5}"
+    if "role_change" in e:
+        line += f", {e['role_change']}"
+    if "actual" in e:
+        actual = e["actual"]
+        line += f"; actual {actual if isinstance(actual, str) else f'{_m(actual)} min'}"
+    return line + (f". Why: {e['why']}" if "why" in e else "")
+
+
+def _delta_entry(read: PlayerRead, base: PlayerRead | None) -> dict[str, Any]:
+    entry: dict[str, Any] = {"player": read.name}
+    if base is not None:
+        entry["from"] = base.min
+    return entry | {"min": read.min, "lo": read.lo, "hi": read.hi}
+
+
+def _delta_line(e: dict[str, Any]) -> str:
+    start = f"{_m(e['from'])} → " if "from" in e else "not in the everyone-plays read, now "
+    return f"- {e['player']}: {start}{_m(e['min'])} min ({_m(e['lo'])}–{_m(e['hi'])})"
+
+
+def _out_entry(out: OutPlayer) -> dict[str, Any]:
+    """The web app's out note (MinutesPage.js outNotes)."""
+
+    if out.missed == 0:
+        absence = "new tonight"
+    elif out.missed is None:
+        absence = "out all season"
+    else:
+        absence = f"out {out.missed} game{'s' if out.missed != 1 else ''}"
+    entry = {"player": out.name, "reason": out.reason or "no reason given", "absence": absence}
+    return entry | ({"l5": out.l5} if out.l5 is not None else {})
+
+
+def _out_line(e: dict[str, Any]) -> str:
+    l5 = f", last five {_m(e['l5'])} before the absence" if "l5" in e else ""
+    return f"- {e['player']}: {e['reason']}, {e['absence']}{l5}"
+
+
+def _swing_names(slate: Slate, team: Team, scenario: Scenario) -> str | None:
+    """The date's swing for a case where exactly one questionable player sits: teammates who gain 4+ minutes."""
+
+    if len(scenario.sitting) != 1:
+        return None
+    swing = next((s for s in slate.swings if s.team == team.code and s.out == scenario.sitting[0]), None)
+    return ", ".join(g.name for g in swing.gainers) if swing and swing.gainers else None
+
+
+def _game_label(slate: Slate, code: str) -> str | None:
+    game = next((g for g in slate.games if code in (g.away, g.home)), None)
+    if game is None:
+        return None
+    tip = _when(game.tip_at, slate.date) if game.tip_at else "time not reported"
+    return f"{game.away} @ {game.home}" + ("" if tip == "time not reported" else f", tip {tip} ET")
+
+
+# A team's structured content keeps each read's numbers; the text also gives role, last five and why. Mirroring
+# every word would double a full Slate's size, past the result cap.
+COMPACT = ("player", "from", "min", "lo", "hi", "actual", "reason")
+
+
+def _compact(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{k: e[k] for k in COMPACT if k in e} for e in entries]
+
+
+def _team_block(slate: Slate, team: Team, first: str | None = None) -> tuple[dict[str, Any], list[str]]:
+    """A team's case 0 in full (`first`'s row first), every other case as the players whose minutes move, and
+    its Out list. On a finished date the case that happened carries actual minutes (in full when it is not
+    case 0)."""
+
+    happened = None if not slate.finished else team.happened if team.questionable else 0
+    base = team.scenarios[0]
+    rows = sorted(base.players, key=lambda p: p.name != first)
+    game = _game_label(slate, team.code)
+    entry: dict[str, Any] = {"team": team.code, **({"game": game} if game else {})}
+    head = f"## {team.code}" + (f" ({game})" if game else "")
+    if team.questionable:
+        entry["questionable"] = list(team.questionable)
+        head += f": questionable {', '.join(team.questionable)}"
+    lines = [head]
+    everyone = "With every questionable player playing" if team.questionable else "Read"
+    lines.append(f"{everyone}{' (what happened)' if happened == 0 and team.questionable else ''}:")
+    reads = [_read_entry(p, happened == 0) for p in rows]
+    entry["players"] = _compact(reads)
+    lines += [_read_line(e) for e in reads]
+    cases = []
+    for index, scenario in enumerate(team.scenarios[1:], start=1):
+        label = case_label(scenario) + (" (what happened)" if happened == index else "")
+        case: dict[str, Any] = {"case": label}
+        swing = _swing_names(slate, team, scenario)
+        if swing:
+            case["gains_4_plus"] = swing
+        playing = [p for p in scenario.players if p.name not in scenario.sitting]
+        if happened == index:
+            reads = [_read_entry(p, True) for p in playing]
+            body = [_read_line(e) for e in reads]
+        else:
+            moved = [p for p in playing if (b := base.read(p.name)) is None or b.min != p.min]
+            reads = [_delta_entry(p, base.read(p.name)) for p in moved]
+            body = [_delta_line(e) for e in reads] or ["- No teammate's minutes move."]
+        case["players"] = _compact(reads)
+        gains = f"; 4+ minute gains: {swing}" if swing else ""
+        lines += [f"{label}{gains}:", *body]
+        cases.append(case)
+    if cases:
+        entry["cases"] = cases
+    if team.out:
+        outs = [_out_entry(o) for o in team.out]
+        entry["out"] = _compact(outs)
+        lines += ["Out:", *(_out_line(e) for e in outs)]
+    return entry, lines
+
+
+def _flag_entry(flag: Flag, finished: bool) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "player": flag.name,
+        "team": flag.team,
+        "min": flag.min,
+        "l5": flag.l5,
+        "gap": flag.gap,
+    }
+    if flag.why:
+        entry["why"] = flag.why
+    if finished:
+        entry["actual"] = "did not play" if flag.actual is None else flag.actual
+    return entry
+
+
+def _flag_line(e: dict[str, Any]) -> str:
+    line = f"- {e['player']} ({e['team']}): {_m(e['min'])} min vs last five {_m(e['l5'])} (gap {e['gap']:+g})"
+    if "actual" in e:
+        actual = e["actual"]
+        line += f"; actual {actual if isinstance(actual, str) else f'{_m(actual)} min'}"
+    return line + (f". Why: {e['why']}" if "why" in e else "")
+
+
+def _score_entry(score: Score) -> dict[str, Any]:
+    entry: dict[str, Any] = {"players": score.players}
+    if score.read is not None:
+        entry["read"] = score.read
+    if score.l5 is not None:
+        entry["l5"] = score.l5
+    return entry | {"flags": score.flags, "flag_hits": score.flag_hits}
+
+
+def _score_words(e: dict[str, Any]) -> str:
+    miss = (
+        f"CourtAI's read missed by {_m(e['read'])} min on average"
+        if "read" in e
+        else "the read's average miss is not reported"
+    )
+    l5 = f" (their last-five average missed by {_m(e['l5'])})" if "l5" in e else ""
+    return (
+        f"{e['players']} players read at 10+ minutes who played; {miss}{l5}; "
+        f"{e['flag_hits']} of {e['flags']} flags hit"
+    )
+
+
+def _opening(slate: Slate, index: Index) -> tuple[dict[str, Any], list[str]]:
+    data: dict[str, Any] = {"date": slate.date, "read_at": read_at(slate), "finished": slate.finished}
+    state = "finished: actual minutes are in" if slate.finished else "games not finished"
+    lines = [f"CourtAI's minutes read for {slate.date}, made {data['read_at']} ({state})."]
+    if index.record.players:
+        data["record"] = _score_entry(index.record)
+        lines.append(f"CourtAI's track record over finished dates: {_score_words(data['record'])}.")
+    else:
+        lines.append("CourtAI's track record: no finished date is scored yet.")
+    if slate.score is not None:
+        data["score"] = _score_entry(slate.score)
+        lines.append(f"This date's score: {_score_words(data['score'])}.")
+    return data, lines
+
+
+def _size(output: ToolOutput) -> int:
+    return len(output.text) + len(json.dumps(output.data))
+
+
+def _slate_output(
+    slate: Slate,
+    index: Index,
+    teams: list[Team],
+    flags: list[Flag],
+    lead: tuple[dict[str, Any], list[str]] | None = None,
+    first: str | None = None,
+) -> ToolOutput:
+    """The opening, then each team in turn while the answer fits the budget; the rest are named with the
+    call that reads each."""
+
+    data, lines = _opening(slate, index)
+    if lead:
+        data["projection"] = lead[0]
+        lines += lead[1]
+    if flags:
+        data["flags"] = [_flag_entry(f, slate.finished) for f in flags]
+        lines += [
+            "Flags (read at 10+ minutes, 4+ minutes off the last five):",
+            *(_flag_line(e) for e in data["flags"]),
+        ]
+    blocks = [_team_block(slate, team, first) for team in teams]
+    shown = len(blocks)
+    while True:
+        output = ToolOutput(
+            {**data, "teams": [entry for entry, _ in blocks[:shown]]},
+            [*lines, *(line for _, block in blocks[:shown] for line in block)],
+            reading=READING,
+        )
+        left_out = [entry["team"] for entry, _ in blocks[shown:]]
+        if left_out:
+            calls = [f"get_minutes(date='{slate.date}', team='{code}')" for code in left_out]
+            output.data["teams_left_out"] = calls
+            output.lines.append(
+                f"{len(left_out)} teams left out to fit this answer; read each with {', '.join(calls)}."
+            )
+        if shown <= 1 or _size(output) <= BUDGET:
+            return output
+        shown -= 1
+
+
+def projection_lines(found: PlayerProjection, slate: Slate) -> tuple[dict[str, Any], list[str]]:
+    """One player's read: case 0 and each case that moves him, worded as CourtAI's read made at `read_at`."""
+
+    who = f"{found.name} ({found.team.code})"
+    made = f"CourtAI's minutes read, made {read_at(slate)}"
+    entry: dict[str, Any] = {"player": found.name, "team": found.team.code}
+    if found.out is not None and found.read is None:
+        entry["out"] = _out_entry(found.out)
+        return entry, [f"{who} is listed Out in {made}: {_out_line(entry['out']).removeprefix('- ')}."]
+    if found.read is None:
+        return entry, [f"{who} has no read with every questionable player playing in {made}."]
+    read = _read_entry(found.read, False)
+    entry |= {k: v for k, v in read.items() if k != "player"}
+    playing = " with every questionable player playing" if found.team.questionable else ""
+    l5 = f", last five {_m(read['l5'])}" if "l5" in read else ", no last five"
+    role = f", {read['role_change']}" if "role_change" in read else ""
+    why = f". Why: {read['why']}" if "why" in read else ""
+    seat = "as a starter" if read["role"] == "starter" else "off the bench"
+    lines = [
+        f"{who}: {made}, is {_m(read['min'])} min ({_m(read['lo'])}–{_m(read['hi'])}) {seat}"
+        f"{playing}{l5}{role}{why}"
+    ]
+    if found.name in found.team.questionable:
+        lines.append(f"{found.name} is questionable: this read is for him playing.")
+    if found.sits:
+        entry["cases"] = [
+            {"case": case_label(s), "min": r.min, "lo": r.lo, "hi": r.hi} for s, r in found.sits
+        ]
+        lines += [f"- {c['case']}: {_m(c['min'])} min ({_m(c['lo'])}–{_m(c['hi'])})" for c in entry["cases"]]
+    return entry, lines
+
+
+def _nearest(dates: tuple[str, ...], day: str) -> list[str]:
+    """The newest stored date before `day` and the oldest after it."""
+
+    before = [d for d in dates if d < day]
+    after = [d for d in dates if d > day]
+    return [*before[:1], *after[-1:]]
+
+
+def _no_slate(day: str | None, index: Index) -> ToolOutput:
+    if day is None:
+        return ToolOutput({"slate": False}, [f"CourtAI has no minutes read stored yet. {NO_READ_POINTER}"])
+    near = _nearest(index.dates, day)
+    data: dict[str, Any] = {"date": day, "slate": False}
+    if near:
+        data["nearest_dates"] = near
+        tail = f"The nearest dates with one: {', '.join(near)}."
+    else:
+        tail = "No date has one yet."
+    return ToolOutput(data, [f"CourtAI has no minutes read for {day}. {tail} {NO_READ_POINTER}"])
+
+
+async def run(api: StatsPlusAPI, date: str | None, team: str | None, player: str | None) -> ToolOutput:
+    if date:
+        index_body, slate = await asyncio.gather(api.minutes_slates(), read_slate(api, date))
+        index = parse_index(index_body)
+    else:
+        index = parse_index(await api.minutes_slates())
+        if not index.dates:
+            return _no_slate(None, index)
+        date = index.dates[0]
+        slate = await read_slate(api, date)
+    if slate is None:
+        return _no_slate(date, index)
+
+    if player:
+        found = projection(slate, player)
+        if isinstance(found, PlayerMatch):
+            if found.needs_choice:
+                return ToolOutput(
+                    {"needs_choice": found.needs_choice, "reason": found.reason},
+                    needs_choice_lines(player, found),
+                )
+            teams = ", ".join(t.code for t in slate.teams)
+            return ToolOutput(
+                {"date": slate.date, "player": player, "found": False},
+                [
+                    f'No player matching "{player}" is in CourtAI\'s minutes read for {slate.date} (teams: '
+                    f"{teams}). {NO_READ_POINTER}"
+                ],
+            )
+        lead = projection_lines(found, slate)
+        flags = [f for f in slate.flags if f.team == found.team.code]
+        return _slate_output(slate, index, [found.team], flags, lead, first=found.name)
+    if team:
+        code = resolve_team(team)
+        chosen = [t for t in slate.teams if t.code == code]
+        if not chosen:
+            teams = ", ".join(t.code for t in slate.teams)
+            return ToolOutput(
+                {"date": slate.date, "team": team, "found": False},
+                [f"CourtAI's minutes read for {slate.date} has no team matching {team!r}; it reads {teams}."],
+            )
+        return _slate_output(slate, index, chosen, [f for f in slate.flags if f.team == code])
+    return _slate_output(slate, index, list(slate.teams), list(slate.flags))
