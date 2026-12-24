@@ -54,7 +54,7 @@ def summary(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def summary_text(chart: str, row: dict[str, Any]) -> str:
-    """`row` (a `summary`) in words, every value on one line."""
+    """`row` (a `summary`, or one without its recent counts) in words, every value on one line."""
 
     averages = f"{chart} average {_fmt(row['average'])} (season {_fmt(row['season_average'])})"
     if row["over_line"] is None:
@@ -63,10 +63,10 @@ def summary_text(chart: str, row: dict[str, Any]) -> str:
         over = f"over each game's closing line ({row['line_source']})"
     else:
         over = f"over the line {_line_text(row['line'])} ({row['line_source']})"
-    return (
-        f"{row['games']} games; {averages}; {over} in {row['over_line']}, "
-        f"last 5 {row['over_line_last5']}, last 10 {row['over_line_last10']}."
-    )
+    recent = [
+        f"last {n} {row[key]}" for n, key in ((5, "over_line_last5"), (10, "over_line_last10")) if key in row
+    ]
+    return f"{row['games']} games; {averages}; {over} in {', '.join([row['over_line'], *recent])}."
 
 
 async def run(players: list[str], read: Callable[[str], Awaitable[ToolOutput]]) -> ToolOutput:

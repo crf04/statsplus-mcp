@@ -195,6 +195,27 @@ def check_empty_slate(calls, texts, answer):
     return []
 
 
+def after_spot(calls):
+    names = [n for n, _ in calls if n.startswith("get_") or n == "query_game_logs"]
+    return names[names.index("get_spot") + 1 :] if "get_spot" in names else None
+
+
+def check_spot_quick(calls, texts, answer):
+    more = after_spot(calls)
+    if more is None:
+        return [f"get_spot not called (calls: {calls})"]
+    return [f"warn: a quick look went past the preview ({more})"] if more else []
+
+
+def check_spot_judgment(calls, texts, answer):
+    more = after_spot(calls)
+    if more is None:
+        return [f"get_spot not called (calls: {calls})"]
+    return (
+        [] if len(set(more) - {"get_spot"}) else ["a judgment was answered from the get_spot preview alone"]
+    )
+
+
 # Each question runs in its own fresh session. Follow-ups continue that session.
 SCENARIOS = [
     ("cade", ["How's Cade Cunningham's matchup against Charlotte?"], check_cade),
@@ -207,6 +228,16 @@ SCENARIOS = [
             "Show his game logs against defenses like that.",
         ],
         check_chain,
+    ),
+    (
+        "spot_quick",
+        ["How does Jayson Tatum look against his points line on 2026-12-25?"],
+        check_spot_quick,
+    ),
+    (
+        "spot_judgment",
+        ["Should I take Rudy Gobert's rebounds over on 2026-12-25?"],
+        check_spot_judgment,
     ),
     ("empty_slate", ["Who's playing tonight in the NBA?"], check_empty_slate),
 ]

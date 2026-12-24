@@ -32,15 +32,17 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 DESCRIPTION = (
-    "Use for how one player looks against his line in one market on a Slate date ('how does X look against "
-    "his points line tonight'), instead of chaining get_board, get_rotation, get_injuries, get_matchup and "
-    "query_game_logs. One call returns four sections, read concurrently: Lines (every source's posted line "
+    "A quick preview of one player against his line in one market on a Slate date ('how does X look against "
+    "his points line tonight'): the place to start, and not enough on its own for a judgment, a deep dive or "
+    "prop research, which go on to the tools for whatever stands out in it. One call returns four sections, "
+    "read concurrently: Lines (every source's posted line "
     "for him in `market` with today's sportsbook movement, from get_board with `moves`); Minutes and role (his "
     "minutes and starts over his team's last 10 games, from get_rotation, his teammates on the day's "
     "official injury report with their status, from get_injuries, and CourtAI's minutes read for the date when "
     "it has one, with each case of questionable teammates sitting that moves him, from get_minutes); Matchup (the market's Matchup Score and its "
-    "drivers, from get_matchup); Game logs at the line (the games over his posted line, or `line` when given, "
-    "over the season and his last 10, and the same split without each teammate listed Out that day when it "
+    "drivers, both teams' pace, ratings, rest and last 5 results, and the game's spread and total with each "
+    "team's implied total, from get_matchup, and the opponent's players on the injury report); Game logs at the line (the games over his posted line, or `line` when given, "
+    "over the season, and the same split without each teammate listed Out that day when it "
     "has at least 3 games, from query_game_logs with `without`). Each section names the tool and arguments to "
     "drill in with; a section whose read fails is marked unavailable and the others still answer. Facts "
     "only: it never says to take a side and never grades the spot. Prices are quoted as posted, never as a "
@@ -48,10 +50,15 @@ DESCRIPTION = (
     "Slate in one call (get_board scans a market's lines; query_game_logs with `players` compares game logs)."
 )
 READING = (
-    "Reading: lead with his line and the games over it (season and last 10), naming the line's source; then "
-    "his minutes and starts, the teammates listed Out and his games without them, then the Matchup Score with "
-    "its drivers. Say which section is unavailable, if any. Facts only: never say to take a side, never "
-    "grade it. Offer one drill-in from a section's named call. Under 200 words."
+    "Reading: this is a preview. If the user asked what you think of the line (do you like the over, should I "
+    "take it), a deep dive or prop research, do not answer yet: first make at least two more calls on what "
+    "stands out here (a teammate Out, a change in minutes or role, a strong Matchup driver, a line that moved or "
+    "differs between sources), such as query_game_logs with that `without`, `vs` or `minutes`, or get_rotation, "
+    "get_injury_scenarios or get_on_off. Otherwise it is a quick look: answer in under 200 words, with his line "
+    "and its source, the season's games over it, his minutes, the teammates listed Out, and the Matchup Score "
+    "with its one main driver; name the total, spread, pace or rest only when one is unusual, and end with the "
+    "one drill-in that matters most. Say which section is unavailable, if any. Facts only: never say to take a "
+    "side, never grade it."
 )
 LAST_N = 10  # his team's last N games for the minutes section
 MIN_SPLIT_GAMES = 3  # a `without` split shown with fewer games says nothing
@@ -116,7 +123,7 @@ def _unavailable(read: Read | None, why: str | None = None) -> str | None:
 
 
 def _text(output: ToolOutput) -> list[str]:
-    """A section's lines: the tool's own answer without its framing asides (team context, links)."""
+    """A section's lines: the tool's own answer without its framing asides (links)."""
 
     return [line for line in output.lines if not isinstance(line, Aside)]
 
@@ -246,6 +253,8 @@ async def run(
     section("minutes", "Minutes and role", minutes_parts)
     if projected:
         sections["minutes"]["projection"] = projected[0]
+    matched = matchup_read.data.get("player") if isinstance(matchup_read, ToolOutput) else None
+    opponent = matched.get("opponent") if isinstance(matched, dict) else None
     section(
         "matchup",
         "Matchup",
@@ -253,9 +262,19 @@ async def run(
             (
                 _call("get_matchup", game=team, date=date, player=player, market=market),
                 matchup_read,
-                text(matchup_read),
-            )
+                # With its team context and game line, Asides that `brief` leaves out.
+                matchup_read.lines if isinstance(matchup_read, ToolOutput) else [],
+            ),
+            (
+                _call("get_injuries", date=day, team=opponent),
+                injuries if opponent else None,
+                # An empty report is said once, in the minutes section.
+                _injury_lines(injuries, opponent, day)
+                if isinstance(injuries, ToolOutput) and injuries.data.get("injuries")
+                else [],
+            ),
         ],
+        why="the Matchup read did not name his opponent" if team else no_team,
     )
     logs_body, logs_data = (
         _logs_section(
@@ -335,6 +354,13 @@ def _injury_lines(injuries: ToolOutput, team: str | None, day: str) -> list[str]
     ]
 
 
+def _season_summary(logs: ToolOutput) -> dict[str, Any]:
+    """The games over the line without the last 5 and last 10 counts: in a preview, a short window picks the
+    story. query_game_logs has them."""
+
+    return {k: v for k, v in summary(logs.data).items() if k not in ("over_line_last5", "over_line_last10")}
+
+
 def _logs_section(
     logs: ToolOutput,
     market: str,
@@ -343,11 +369,11 @@ def _logs_section(
     splits: list[Read | None],
     drill: Callable[[str], str],
 ) -> tuple[list[str], dict[str, Any]]:
-    """His season and last 10 over the line, then the same without each teammate listed Out (`out`, None when the
+    """His season over the line, then the same without each teammate listed Out (`out`, None when the
     day's report was not read), each split with the call that reads it."""
 
     d = logs.data
-    season = summary(d)
+    season = _season_summary(logs)
     body = [f"Line: {d['line']['note']}", f"This season: {summary_text(market, season)}"]
     without: list[dict[str, Any]] = []
     for teammate, split in zip(out or [], splits, strict=True):
@@ -357,7 +383,7 @@ def _logs_section(
             without.append({"teammate": teammate, "drill_in": drill(teammate), "unavailable": reason})
             body.append(f"{head} unavailable: {reason}")
             continue
-        row = summary(split.data)
+        row = _season_summary(split)
         if row["games"] < MIN_SPLIT_GAMES:
             without.append({"teammate": teammate, "drill_in": drill(teammate), "games": row["games"]})
             body.append(f"{head} {row['games']} games, fewer than {MIN_SPLIT_GAMES}, so no split is shown.")
