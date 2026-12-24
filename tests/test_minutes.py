@@ -375,7 +375,7 @@ async def test_a_sitting_player_listed_at_0_in_his_own_case_is_not_a_teammate_wh
     assert lines_of(result)[1:] == [*OPENING, FLAGS_HEAD, CHI_FLAG, *CHI_BLOCK]
 
 
-def worst_slate() -> dict:
+def worst_slate(flag_why: int = 600) -> dict:
     """Every limit the contract allows at once (minutes-slates.md): 15 games, 30 teams with 5 questionable players
     and 32 scenarios of 25 reads each, every read moving in every sit case, 80-character names, 600-character
     whys, 25 Out players with 120-character reasons, 120 flags (25 on the last team), 60 swings with 24 gainers,
@@ -423,7 +423,7 @@ def worst_slate() -> dict:
             "min": 30.0,
             "l5": 18.0,
             "gap": 12.0,
-            "why": why,
+            "why": "w" * flag_why,
             "changed": True,
         }
         | {"actual": 20.0}
@@ -598,3 +598,14 @@ async def test_a_player_is_not_read_in_the_case_where_he_sits(call):
     assert [c["case"] for c in result.structured_content["projection"]["cases"]] == [
         "If Coby White sits (Norman Powell plays)"
     ]
+
+
+async def test_an_answer_whose_text_and_data_fit_only_without_the_reading_line_still_fits(call):
+    # 120-character flag whys put the answer with 10 sit cases within the Reading line's length of the cap.
+    result = await call("get_minutes", {"team": WASHINGTON}, via=serving(worst_slate(flag_why=120)))
+    data, text = result.structured_content, result.content[0].text
+
+    assert not result.is_error, text
+    assert text.startswith("Reading: ")
+    assert len(text) + len(json.dumps(data)) <= MAX_RESULT_CHARS
+    assert data["cases_left_out"] == 22  # 21 would fit only if the Reading line were not counted
