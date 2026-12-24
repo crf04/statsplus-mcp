@@ -69,7 +69,8 @@ CARD_LINE = (
 )
 LAST_N = 10  # his team's last N games for the minutes section
 VIEW = "courtai/spot"  # the card's data, in the result's `_meta` (see `_view`)
-CARD_DRIVERS = CARD_MISSING = CARD_CASES = 3
+CARD_DRIVERS = CARD_MISSING = 3
+SUFFIXES = {"jr", "sr", "ii", "iii", "iv"}  # not "v": V.J. Edgecombe
 ROTATION_MINUTES = 10  # an Out teammate under this many minutes a game is listed, not drawn
 MIN_SPLIT_GAMES = 3  # a `without` split shown with fewer games says nothing
 
@@ -248,6 +249,7 @@ async def run(
         [(_call("get_board", date=date, market=market, team=team, moves=True), board_read, text(board_read))],
     )
     projected = _projected(slate, name or player, team)
+    tonight = _tonight(projected, injuries) if projected else None
     minutes_parts = [
         (_call("get_rotation", player=player, last_n=LAST_N), rotation, text(rotation)),
         (
@@ -258,7 +260,10 @@ async def run(
     ]
     # No minutes read stored for the date, or none for him: the section stays as it was.
     if isinstance(slate, Exception) or projected:
-        read = slate if isinstance(slate, Exception) else ToolOutput(*projection_lines(projected, slate))  # type: ignore[arg-type]
+        read: Read = slate  # type: ignore[assignment]
+        if projected and tonight:
+            entry, told = projection_lines(projected, slate)  # type: ignore[arg-type]
+            read = ToolOutput(entry, [*told, *tonight.lines])
         minutes_parts.append((_call("get_minutes", date=day, player=player), read, text(read)))
     section("minutes", "Minutes and role", minutes_parts)
     if projected:
@@ -328,7 +333,7 @@ async def run(
             )
             | {
                 "missing": _missing(answered_logs, out or [], splits, injuries, team),
-                "projected": _tonight(projected, injuries) if projected else [],
+                "projected": list(tonight.cases) if tonight else [],
                 "projection_made": read_at(slate) if projected else None,  # type: ignore[arg-type]
             }
         }
@@ -512,28 +517,60 @@ def _missing(
     return drawn[:CARD_MISSING]
 
 
-def _tonight(found: PlayerProjection, injuries: Read) -> list[dict[str, Any]]:
-    """His projected minutes in each case of the minutes read that the day's injury report still allows: a
-    teammate it lists Out sits, one it lists Available plays. `without` names who sits of those still in doubt;
-    a case that leaves his minutes as they are with all of them playing is left out."""
+def _same_name(name: str) -> str:
+    """A name without its punctuation, spacing or suffix: the minutes read's 'PJ Washington' is the injury
+    report's 'P.J. Washington'."""
+
+    return "".join(word for word in normalize(name).split() if word not in SUFFIXES)
+
+
+@dataclass(frozen=True)
+class Tonight:
+    """His projected minutes in the cases of the minutes read that the day's injury report still allows."""
+
+    cases: tuple[dict[str, Any], ...]  # {min, lo, hi, without: who sits, of those still in doubt}
+    settled: tuple[str, ...]  # the read's questionable teammates the report has since ruled Out
+
+    @property
+    def lines(self) -> list[str]:
+        """The cases in words once the report has settled one, since the read's own lines still have it open."""
+
+        if not self.settled:
+            return []
+        said = f"With {' and '.join(self.settled)} Out on the day's injury report, CourtAI's minutes read is"
+        return [
+            f"{said} {_minutes(c)}{''.join(f' if {name} also sits' for name in c['without'])}."
+            for c in self.cases
+        ]
+
+
+def _minutes(case: dict[str, Any]) -> str:
+    return f"{case['min']:.1f} min ({case['lo']:.1f}–{case['hi']:.1f})"
+
+
+def _tonight(found: PlayerProjection, injuries: Read) -> Tonight:
+    """A teammate the report lists Out sits and one it lists Available plays. The first case has everyone still
+    in doubt playing; then one for each of them sitting alone, when that moves his minutes. The read's own lines
+    have the cases where several sit."""
 
     listed = injuries.data.get("injuries", []) if isinstance(injuries, ToolOutput) else []
     known = {
-        normalize(i["player"]): i["status"] == "Available"
+        _same_name(i["player"]): i["status"] == "Available"
         for i in listed
         if i["team"] == found.team.code and i["player"] and i["status"] in ("Out", "Available")
     }
     cases: list[dict[str, Any]] = []
     for case in found.team.scenarios:
         read = case.read(found.name)
-        ruled_out = any(known.get(normalize(name), plays) != plays for name, plays in case.plays)
-        if read is None or found.name in case.sitting or ruled_out:
+        without = [name for name in case.sitting if _same_name(name) not in known]
+        ruled_out = any(known.get(_same_name(name), plays) != plays for name, plays in case.plays)
+        if read is None or found.name in case.sitting or ruled_out or len(without) > 1:
             continue
-        without = [name for name in case.sitting if normalize(name) not in known]
         if without and cases and not cases[0]["without"] and cases[0]["min"] == read.min:
             continue
         cases.append({"min": read.min, "lo": read.lo, "hi": read.hi, "without": without})
-    return cases[:CARD_CASES]
+    settled = [name for name in found.team.questionable if known.get(_same_name(name)) is False]
+    return Tonight(tuple(cases), tuple(settled))
 
 
 def _quotes(board: Read | None, name: str, team: str | None) -> list[dict[str, Any]]:

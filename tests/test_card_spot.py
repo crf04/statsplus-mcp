@@ -191,8 +191,12 @@ async def test_a_teammate_out_marks_the_games_they_missed_under_his_games(call):
 
     assert [(m["player"], len(m["missed"]), m["over_line"]) for m in lane] == [("Jalen Duren", 4, "4/4")]
     assert lane[0]["missed"] == ["2025-11-21", "2025-12-12", "2025-12-30", "2026-01-15"]
-    # One column per game: 4 marked, 7 not.
-    assert html.count('class="missed"') == 4 and html.count('class="track"') == 7
+    # One column per game: the first 4 of his 11 marked, the others not, each under its own bar.
+    lane_svg = html[html.index("data-lane") :]
+    columns = re.findall(r'class="(missed|track)" x="([\d.]+)"', lane_svg)
+    bars = re.findall(r'class="bar \w+" data-bar="\d+" x="([\d.]+)"', html)
+    assert [kind for kind, _ in columns] == ["missed"] * 4 + ["track"] * 7
+    assert [x for _, x in columns] == bars
     assert "Duren 4/4 29.4" in words(html)
     assert "Jalen Duren" not in words(html.split("<svg")[0])  # drawn, so not listed again
 
@@ -228,14 +232,14 @@ async def test_a_tapped_teammate_recounts_and_dims_the_other_games(call):
         """(() => {
           const v = input.meta["courtai/spot"], el = { clientWidth: 600 };
           chart(v, null, "Jalen Duren", el);
-          return [stats(v, null, "Jalen Duren"), laneCount(v, v.missing[0], 30.5), el.innerHTML];
+          return [stats(v, null, "Jalen Duren"), laneCount(v, v.missing[0], 30), el.innerHTML];
         })()""",
         {"meta": result.meta},
     )
 
     assert words(picked[0]).strip() == "4/4 over 29.4 points in 4 games without Jalen Duren"
-    early = [g["value"] for g in result.meta["courtai/spot"]["games"]][:4]
-    assert picked[1] == f"{sum(v > 30.5 for v in early)}/4"
+    assert [g["value"] for g in result.meta["courtai/spot"]["games"]][:4] == [31, 29, 32, 30]
+    assert picked[1] == "2/4"  # exactly on the line is not over
     assert len(re.findall(r'class="bar \w+ dim"', picked[2])) == 7
     assert 'aria-pressed="true"' in picked[2]
 
@@ -293,6 +297,66 @@ async def test_the_injury_report_settles_which_projection_shows(call, status, mi
 
     assert [(c["min"], c["without"]) for c in result.meta["courtai/spot"]["projected"]] == [(minutes, [])]
     assert "if out:" not in words(render(result))
+
+
+def scenarios(*cases: tuple[dict[str, bool], tuple[float, float, float]]) -> dict[str, Any]:
+    """Cade's minutes read as (who plays, (min, lo, hi)) cases, the first with everyone playing."""
+
+    document = copy.deepcopy(DETROIT)
+    cade = document["teams"]["DET"]["scenarios"][0]["players"][0]
+    document["teams"]["DET"]["questionable"] = list(cases[0][0])
+    document["teams"]["DET"]["scenarios"] = [
+        {"if": plays, "players": [cade | dict(zip(("min", "lo", "hi"), numbers, strict=True))]}
+        for plays, numbers in cases
+    ]
+    return minutes_read(document)
+
+
+@pytest.mark.parametrize(
+    ("read", "report"), [("PJ Washington", "P.J. Washington Jr."), ("VJ Edgecombe", "V.J. Edgecombe")]
+)
+async def test_a_teammate_spelled_differently_on_the_report_is_still_out(call, read, report):
+    via = rich_api(
+        **scenarios(({read: True}, (35, 32, 38)), ({read: False}, (36.5, 33, 39))),
+        **reports((report, "DET", "Out", 26.0)),
+        **without({report: 4}),
+    )
+    result = await call("get_spot", SPOT, via=via)
+
+    assert [(c["min"], c["without"]) for c in result.meta["courtai/spot"]["projected"]] == [(36.5, [])]
+
+
+async def test_every_teammate_in_doubt_who_moves_his_minutes_has_a_row(call):
+    names = ("Ausar Thompson", "Tobias Harris", "Duncan Robinson", "Caris LeVert")
+    alone = [({n: n != out for n in names}, (36.0 + k, 30, 42)) for k, out in enumerate(names)]
+    both = ({n: n not in names[:2] for n in names}, (41, 36, 44))
+    via = rich_api(**scenarios(({n: True for n in names}, (35, 32, 38)), *alone, both))
+    result = await call("get_spot", SPOT, via=via)
+
+    projected = result.meta["courtai/spot"]["projected"]
+    assert [(c["min"], c["without"]) for c in projected] == [
+        (35, []),
+        (36, ["Ausar Thompson"]),
+        (37, ["Tobias Harris"]),
+        (38, ["Duncan Robinson"]),
+        (39, ["Caris LeVert"]),
+    ]
+
+
+async def test_the_text_states_the_projection_the_report_settles(call):
+    """Thompson out leaves the middle of the range as it was, so the read's own lines skip that case."""
+
+    via = rich_api(
+        **scenarios(({"Ausar Thompson": True}, (35, 32, 38)), ({"Ausar Thompson": False}, (35, 30, 40))),
+        **reports(("Ausar Thompson", "DET", "Out", 26.0)),
+        **without({"Ausar Thompson": 4}),
+    )
+    result = await call("get_spot", SPOT, via=via)
+
+    assert result.meta["courtai/spot"]["projected"] == [{"min": 35.0, "lo": 30.0, "hi": 40.0, "without": []}]
+    assert (
+        "With Ausar Thompson Out on the day's injury report, CourtAI's minutes read is 35.0 min (30.0–40.0)."
+    ) in text_of(result)
 
 
 @needs_node
