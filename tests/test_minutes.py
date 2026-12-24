@@ -609,3 +609,27 @@ async def test_an_answer_whose_text_and_data_fit_only_without_the_reading_line_s
     assert text.startswith("Reading: ")
     assert len(text) + len(json.dumps(data)) <= MAX_RESULT_CHARS
     assert data["cases_left_out"] == 22  # 21 would fit only if the Reading line were not counted
+
+
+async def test_a_date_with_no_games_reads_the_opening_and_no_teams(call):
+    document = {
+        "date": "2026-12-14",
+        "updated_at": "2026-12-14T11:42:00-05:00",
+        "finished": False,
+        "games": [],
+        "teams": {},
+        "flags": [],
+        "swings": [],
+        "score": None,
+    }
+    result = await call("get_minutes", {}, via=serving(document))
+
+    assert not result.is_error
+    assert lines_of(result)[1:] == OPENING
+    assert result.structured_content == {
+        "date": "2026-12-14",
+        "read_at": "11:42 AM ET",
+        "finished": False,
+        "record": {"players": 12, "read": 2.48, "l5": 3.65, "flags": 1, "flag_hits": 0},
+        "teams": [],
+    }

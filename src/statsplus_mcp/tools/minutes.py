@@ -13,13 +13,13 @@ Every backend field name is read in the parsing section below and nowhere else.
 from __future__ import annotations
 
 import asyncio
-import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import Candidate, PlayerMatch, needs_choice_lines, resolve_player, resolve_team
-from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput
+from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, result_chars
 from statsplus_mcp.tools.board_moves import _when
 
 DESCRIPTION = (
@@ -41,8 +41,12 @@ READING = (
     "as a fact; for who gains if a player sits, name the case and the teammates whose minutes move, with "
     "both numbers. On a finished date, put the actual minutes beside the read."
 )
-# Past this size (text and structured content, as `to_result` counts them) later teams are named, not shown.
+# Past this size (text and structured content, as `to_result` counts them) the answer is cut down (`_fitted`).
 BUDGET = MAX_RESULT_CHARS
+# A cut-down read clips every name to the contract's longest player name and all other free text (a why, a
+# flag's why, an Out reason) to CLIP characters.
+NAME = 80
+CLIP = 120
 NO_READ_POINTER = "For minutes already played, call get_rotation."
 
 # --- parsing: the contract's field names -------------------------------------------------------------
@@ -259,7 +263,10 @@ def projection(slate: Slate, query: str) -> PlayerProjection | PlayerMatch:
     if found.player is None:
         return found
     code, name = found.player.key
-    team = next(t for t in slate.teams if t.code == code)
+    return _projection_of(next(t for t in slate.teams if t.code == code), name)
+
+
+def _projection_of(team: Team, name: str) -> PlayerProjection:
     base = team.scenarios[0].read(name)
     sits = tuple(
         (s, read)
@@ -269,6 +276,43 @@ def projection(slate: Slate, query: str) -> PlayerProjection | PlayerMatch:
         and (base is None or read.min != base.min)
     )
     return PlayerProjection(team, name, base, sits, next((o for o in team.out if o.name == name), None))
+
+
+def _clip(text: str, most: int) -> str:
+    return text if len(text) <= most else text[: most - 1] + "…"
+
+
+def _clipped(slate: Slate) -> Slate:
+    """The read with every name cut to NAME characters and every other free text to CLIP, the same name the
+    same everywhere it appears."""
+
+    def name(text: str) -> str:
+        return _clip(text, NAME)
+
+    def read(p: PlayerRead) -> PlayerRead:
+        return replace(p, name=name(p.name), why=_clip(p.why, CLIP))
+
+    teams = tuple(
+        replace(
+            t,
+            questionable=tuple(map(name, t.questionable)),
+            scenarios=tuple(
+                Scenario(tuple((name(n), plays) for n, plays in s.plays), tuple(map(read, s.players)))
+                for s in t.scenarios
+            ),
+            out=tuple(replace(o, name=name(o.name), reason=_clip(o.reason, CLIP)) for o in t.out),
+        )
+        for t in slate.teams
+    )
+    return replace(
+        slate,
+        teams=teams,
+        flags=tuple(replace(f, name=name(f.name), why=_clip(f.why, CLIP)) for f in slate.flags),
+        swings=tuple(
+            replace(s, out=name(s.out), gainers=tuple(replace(g, name=name(g.name)) for g in s.gainers))
+            for s in slate.swings
+        ),
+    )
 
 
 # --- words -------------------------------------------------------------------------------------------
@@ -512,29 +556,35 @@ def _opening(slate: Slate, index: Index) -> tuple[dict[str, Any], list[str]]:
 
 
 def _size(output: ToolOutput) -> int:
-    """As `to_result` counts it: the Reading line above the text, and the structured content."""
+    """As `to_result` counts it in its largest form, with structured content; get_minutes has no as-of footer."""
 
-    return len(output.reading or "") + 1 + len(output.text) + len(json.dumps(output.data))
+    return result_chars(output, structured=True, now=datetime.now(UTC))
 
 
-def _slate_output(
-    slate: Slate,
-    index: Index,
-    teams: list[Team],
-    flags: list[Flag],
-    lead: tuple[dict[str, Any], list[str]] | None = None,
-    first: str | None = None,
-) -> ToolOutput:
-    """The opening, then each team in turn while the answer fits the budget; the rest are named with the
-    call that reads each, and their flags go with them. One team left that still does not fit shows fewer of
-    its sit cases, down to case 0 alone."""
+# What a cut-down answer's structured content keeps of the player's own read.
+LEAD_NUMBERS = ("player", "team", "min", "lo", "hi")
 
-    most = max(len(t.scenarios) for t in teams) - 1
-    ladder = [(n, None) for n in range(len(teams), 0, -1)] + [(1, k) for k in range(most - 1, -1, -1)]
-    for shown, cases in ladder:
-        output = _answer(slate, index, teams[:shown], teams[shown:], flags, lead, first, cases)
-        if _size(output) <= BUDGET:
-            break
+
+def _fitted(slate: Slate, index: Index, codes: list[str], player: str | None = None) -> ToolOutput:
+    """The fullest answer for `codes` (and `player`, leading) that `to_result` lets through. Each version of
+    the read (as stored; names and free text clipped; clipped, with structured content cut to the opening,
+    his numbers and the calls) tries every team, then fewer down to one, the rest named with their calls,
+    then that one with fewer sit cases down to none. The last try is one team's case 0, Out list and flags
+    and the player's own cases, every line clipped: only the contract's list lengths bound it, under half
+    the cap for any document, so it always fits (tests/test_minutes_cap.py)."""
+
+    short, name = _clipped(slate), player and _clip(player, NAME)
+    for version, detail, first in ((slate, True, player), (short, True, name), (short, False, name)):
+        teams = [t for t in version.teams if t.code in codes]
+        flags = [f for f in version.flags if f.team in codes]
+        lead = projection_lines(_projection_of(teams[0], first), version) if first else None
+        sit_cases = len(teams[0].scenarios) - 1 if teams else 0
+        ladder = [(n, None) for n in range(len(teams), 0, -1)] or [(0, None)]
+        ladder += [(1, k) for k in range(sit_cases - 1, -1, -1)]
+        for shown, cases in ladder:
+            output = _answer(version, index, teams[:shown], teams[shown:], flags, lead, first, cases, detail)
+            if _size(output) <= BUDGET:
+                return output
     return output
 
 
@@ -547,20 +597,23 @@ def _answer(
     lead: tuple[dict[str, Any], list[str]] | None,
     first: str | None,
     cases: int | None,
+    detail: bool,
 ) -> ToolOutput:
     data, lines = _opening(slate, index)
     if lead:
-        data["projection"] = lead[0]
+        data["projection"] = lead[0] if detail else {k: v for k, v in lead[0].items() if k in LEAD_NUMBERS}
         lines += lead[1]
     gone = {t.code for t in left_out}
     if shown_flags := [f for f in flags if f.team not in gone]:
-        data["flags"] = [_flag_entry(f, slate.finished) for f in shown_flags]
+        entries = [_flag_entry(f, slate.finished) for f in shown_flags]
+        if detail:
+            data["flags"] = entries
         lines += [
             "Flags (read at 10+ minutes, 4+ minutes off the last five):",
-            *(_flag_line(e) for e in data["flags"]),
+            *(_flag_line(e) for e in entries),
         ]
     blocks = [_team_block(slate, team, first, cases) for team in teams]
-    data["teams"] = [entry for entry, _ in blocks]
+    data["teams"] = [entry if detail else {"team": entry["team"]} for entry, _ in blocks]
     if cases is not None:  # one team, shown with `cases` of its sit cases
         data["cases_left_out"] = len(teams[0].scenarios) - 1 - cases
         data["cases_call"] = _cases_call(slate, teams[0])
@@ -657,9 +710,7 @@ async def run(api: StatsPlusAPI, date: str | None, team: str | None, player: str
                     f"{teams}). {NO_READ_POINTER}"
                 ],
             )
-        lead = projection_lines(found, slate)
-        flags = [f for f in slate.flags if f.team == found.team.code]
-        return _slate_output(slate, index, [found.team], flags, lead, first=found.name)
+        return _fitted(slate, index, [found.team.code], found.name)
     if team:
         code = resolve_team(team)
         chosen = [t for t in slate.teams if t.code == code]
@@ -669,5 +720,5 @@ async def run(api: StatsPlusAPI, date: str | None, team: str | None, player: str
                 {"date": slate.date, "team": team, "found": False},
                 [f"CourtAI's minutes read for {slate.date} has no team matching {team!r}; it reads {teams}."],
             )
-        return _slate_output(slate, index, chosen, [f for f in slate.flags if f.team == code])
-    return _slate_output(slate, index, list(slate.teams), list(slate.flags))
+        return _fitted(slate, index, [code])
+    return _fitted(slate, index, [t.code for t in slate.teams])
