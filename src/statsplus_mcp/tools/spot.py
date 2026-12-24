@@ -50,14 +50,15 @@ DESCRIPTION = (
     "Slate in one call (get_board scans a market's lines; query_game_logs with `players` compares game logs)."
 )
 READING = (
-    "Reading: this is a preview. If the user asked for a judgment, a deep dive or prop research, do not answer "
-    "from it alone: first make the calls for whatever stands out (a teammate Out, a change in minutes or role, a "
-    "strong Matchup driver, a line that moved or differs between sources), such as query_game_logs with that "
-    "`without`, `vs` or `minutes`, or get_rotation, get_injury_scenarios or get_on_off. For a quick look, answer "
-    "in under 200 words: his line and its source with the season's games over it, his minutes and starts, the "
-    "teammates listed Out and his games without them, the Matchup Score with its drivers, and the game's total, "
-    "spread or rest when notable; then offer the one drill-in that matters most. Say which section is "
-    "unavailable, if any. Facts only: never say to take a side, never grade it."
+    "Reading: this is a preview. If the user asked what you think of the line (do you like the over, should I "
+    "take it), a deep dive or prop research, do not answer yet: first make at least two more calls on what "
+    "stands out here (a teammate Out, a change in minutes or role, a strong Matchup driver, a line that moved or "
+    "differs between sources), such as query_game_logs with that `without`, `vs` or `minutes`, or get_rotation, "
+    "get_injury_scenarios or get_on_off. Otherwise it is a quick look: answer in under 200 words, with his line "
+    "and its source, the season's games over it, his minutes, the teammates listed Out, and the Matchup Score "
+    "with its one main driver; name the total, spread, pace or rest only when one is unusual, and end with the "
+    "one drill-in that matters most. Say which section is unavailable, if any. Facts only: never say to take a "
+    "side, never grade it."
 )
 LAST_N = 10  # his team's last N games for the minutes section
 MIN_SPLIT_GAMES = 3  # a `without` split shown with fewer games says nothing
