@@ -69,9 +69,8 @@ CARD_LINE = (
 )
 LAST_N = 10  # his team's last N games for the minutes section
 VIEW = "courtai/spot"  # the card's data, in the result's `_meta` (see `_view`)
-CARD_DRIVERS = CARD_SPLITS = (
-    3  # the report lists a team by minutes, so the first splits are the largest roles
-)
+CARD_DRIVERS = CARD_MISSING = CARD_CASES = 3
+ROTATION_MINUTES = 10  # an Out teammate under this many minutes a game is listed, not drawn
 MIN_SPLIT_GAMES = 3  # a `without` split shown with fewer games says nothing
 
 
@@ -259,12 +258,11 @@ async def run(
     ]
     # No minutes read stored for the date, or none for him: the section stays as it was.
     if isinstance(slate, Exception) or projected:
-        read = slate if isinstance(slate, Exception) else ToolOutput(*projected)  # type: ignore[misc]
+        read = slate if isinstance(slate, Exception) else ToolOutput(*projection_lines(projected, slate))  # type: ignore[arg-type]
         minutes_parts.append((_call("get_minutes", date=day, player=player), read, text(read)))
     section("minutes", "Minutes and role", minutes_parts)
     if projected:
-        sections["minutes"]["projection"] = projected[0]
-    made = read_at(slate) if isinstance(slate, Slate) and projected else None
+        sections["minutes"]["projection"] = read.data  # type: ignore[union-attr]
     matched = matchup_read.data.get("player") if isinstance(matchup_read, ToolOutput) else None
     opponent = matched.get("opponent") if isinstance(matched, dict) else None
     section(
@@ -328,7 +326,11 @@ async def run(
             VIEW: _view(
                 answered_logs.data, sections, board_read, matchup_read, rotation, injuries, team, opponent
             )
-            | {"projection_made": made}
+            | {
+                "missing": _missing(answered_logs, out or [], splits, injuries, team),
+                "projected": _tonight(projected, injuries) if projected else [],
+                "projection_made": read_at(slate) if projected else None,  # type: ignore[arg-type]
+            }
         }
     output.as_of = merged(o.as_of for o in used)
     output.season_context = answered_logs.season_context if answered_logs else None
@@ -337,15 +339,13 @@ async def run(
     return output
 
 
-def _projected(
-    slate: Slate | Exception | None, query: str, team: str | None
-) -> tuple[dict[str, Any], list[str]] | None:
-    """His read on the date's minutes read (get_minutes' entry and lines), or None when there is none to show."""
+def _projected(slate: Slate | Exception | None, query: str, team: str | None) -> PlayerProjection | None:
+    """His read on the date's minutes read (get_minutes'), or None when there is none to show."""
 
     if not isinstance(slate, Slate):
         return None
     found = projection(slate, f"{query} ({team})" if team else query)
-    return projection_lines(found, slate) if isinstance(found, PlayerProjection) else None
+    return found if isinstance(found, PlayerProjection) else None
 
 
 def _out_teammates(injuries: Read, team: str | None, name: str | None) -> list[str] | None:
@@ -481,13 +481,59 @@ def _view(
         "game_line": g if (g := read.get("game_line")) and g["stored"] else None,
         "report": isinstance(injuries, ToolOutput) and bool(injuries.data.get("injuries")),
         "injuries": listed,
-        "without": [
-            {k: w[k] for k in ("teammate", "games", "average", "over_line")}
-            for w in sections["game_logs"].get("without", [])
-            if "over_line" in w
-            and w["games"] < season["games"]  # a teammate who has not played splits nothing
-        ][:CARD_SPLITS],
     }
+
+
+def _missing(
+    logs: ToolOutput, out: list[str], splits: list[Read | None], injuries: Read, team: str | None
+) -> list[dict[str, Any]]:
+    """The Out teammates the card draws under his games, in the report's order (most minutes first): the games
+    each missed and what he did in them, with no count over the line under MIN_SPLIT_GAMES. Left to the list of
+    who is out: a small role, a read that failed, and a teammate out all season, whose split is his season."""
+
+    listed = injuries.data.get("injuries", []) if isinstance(injuries, ToolOutput) else []
+    minutes = {
+        i["player"]: i.get("prior_average_minutes") if i["average_minutes"] is None else i["average_minutes"]
+        for i in listed
+        if i["team"] == team
+    }
+    drawn: list[dict[str, Any]] = []
+    for teammate, split in zip(out, splits, strict=False):  # no splits were read without his own logs
+        if not isinstance(split, ToolOutput) or "games" not in split.data:
+            continue
+        average, missed = minutes.get(teammate), [g["date"] for g in split.data["games"]]
+        if (average is not None and average < ROTATION_MINUTES) or len(missed) >= len(logs.data["games"]):
+            continue
+        row = _season_summary(split) if len(missed) >= MIN_SPLIT_GAMES else {}
+        drawn.append(
+            {"player": teammate, "missed": missed}
+            | {"average": row.get("average"), "over_line": row.get("over_line")}
+        )
+    return drawn[:CARD_MISSING]
+
+
+def _tonight(found: PlayerProjection, injuries: Read) -> list[dict[str, Any]]:
+    """His projected minutes in each case of the minutes read that the day's injury report still allows: a
+    teammate it lists Out sits, one it lists Available plays. `without` names who sits of those still in doubt;
+    a case that leaves his minutes as they are with all of them playing is left out."""
+
+    listed = injuries.data.get("injuries", []) if isinstance(injuries, ToolOutput) else []
+    known = {
+        normalize(i["player"]): i["status"] == "Available"
+        for i in listed
+        if i["team"] == found.team.code and i["player"] and i["status"] in ("Out", "Available")
+    }
+    cases: list[dict[str, Any]] = []
+    for case in found.team.scenarios:
+        read = case.read(found.name)
+        ruled_out = any(known.get(normalize(name), plays) != plays for name, plays in case.plays)
+        if read is None or found.name in case.sitting or ruled_out:
+            continue
+        without = [name for name in case.sitting if normalize(name) not in known]
+        if without and cases and not cases[0]["without"] and cases[0]["min"] == read.min:
+            continue
+        cases.append({"min": read.min, "lo": read.lo, "hi": read.hi, "without": without})
+    return cases[:CARD_CASES]
 
 
 def _quotes(board: Read | None, name: str, team: str | None) -> list[dict[str, Any]]:

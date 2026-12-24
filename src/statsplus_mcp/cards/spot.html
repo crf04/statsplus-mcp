@@ -27,7 +27,7 @@
   .sources { margin-top: 6px; font: 11px/1.6 var(--mono); color: var(--muted); }
   .sources span { white-space: nowrap; }
 
-  .stats { display: flex; flex-wrap: wrap; gap: 4px 26px; margin: 14px 0 6px; }
+  .stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 26px; margin: 14px 0 6px; }
   .stats b { font: 700 21px/1.2 var(--mono); }
   .stats span { color: var(--muted); font-size: 12px; margin-left: 5px; }
 
@@ -44,6 +44,22 @@
   .plot .tick { stroke: var(--amber); stroke-width: 2; }
   .plot .at { fill: var(--amber); font-weight: 700; }
   .plot .hit { fill: transparent; }
+  /* Under his games, on the same columns: his minutes with the projected range, then the games each teammate
+     who is out missed. A teammate's row dims the other games and recounts over his own. */
+  .plot .name { font: 12px var(--font-sans, system-ui, sans-serif); fill: var(--fg); }
+  .plot .strong { fill: var(--fg); font-weight: 600; }
+  .plot .min { fill: var(--faint); opacity: 0.55; }
+  .plot .dim { opacity: 0.16; }
+  .plot .band { fill: var(--amber); opacity: 0.3; }
+  .plot .mid { stroke: var(--amber); stroke-width: 2.5; }
+  .plot .track { fill: var(--line); }
+  .plot .missed { fill: var(--fg); opacity: 0.75; }
+  .plot .lane { cursor: pointer; }
+  .plot .lane.off { opacity: 0.4; }
+  .plot .lane .back { fill: transparent; }
+  .plot .lane[aria-pressed="true"] .back { fill: var(--line); }
+  .plot .lane:focus { outline: none; }
+  .plot .lane:focus-visible .back { stroke: var(--amber); stroke-width: 1.5; }
   .tip { position: absolute; z-index: 2; pointer-events: none; white-space: nowrap; font: 11px/1.45 var(--mono); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 6px; padding: 5px 8px; }
 
   .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: 14px 30px; margin-top: 16px; align-items: start; }
@@ -103,24 +119,21 @@
       + (open ? `<div class="sources">${open[1].map((x) => `<span>${esc(x.source)}${price(x)}</span>`).join(" · ")}</div>` : "");
   }
 
-  // CourtAI's minutes read for the date (get_minutes): none stored, or him listed Out, shows nothing.
-  const projected = (d) => { const p = d.sections.minutes.projection; return p && p.min != null ? p : null; };
-  const range = (p) => `${p.lo}–${p.hi}`;
-  function projection(v, d) {
-    const { esc } = window.sp, p = d.sections.minutes.projection, down = (d.sections.minutes.unavailable || []).some((why) => why.startsWith("get_minutes("));
-    if (down) return "<p>Minutes projection unavailable</p>";
-    if (!p || p.out) return "";
-    const cases = (p.cases || []).slice(0, 3).map((c) => `<p>${esc(c.case)}: <b class="num">${one(c.min)}</b> minutes projected, ${range(c)}</p>`).join("");
-    return `<p>Minutes projection made ${esc(v.projection_made)}</p>${cases}`;
+  // The teammate whose row is tapped, and his count over the line in the games they missed: the server's own, or
+  // the same rule over a tapped line. None under three games, as the text has it.
+  const laneOf = (v, picked) => v.missing.find((m) => m.player === picked);
+  function laneCount(v, lane, chosen) {
+    if (lane.over_line == null || chosen == null || chosen === v.line.value) return lane.over_line;
+    return `${v.games.filter((g) => lane.missed.includes(g.date) && (g.value ?? 0) > chosen).length}/${lane.missed.length}`;
   }
+  const games = (n) => `${n} game${n === 1 ? "" : "s"}`;
 
-  function stats(v, d, chosen) {
-    const count = overCount(v, chosen);
+  function stats(v, chosen, picked) {
+    const lane = laneOf(v, picked), count = lane ? laneCount(v, lane, chosen) : overCount(v, chosen), average = lane ? lane.average : v.season.season_average;
     const of = v.line.source === "closing" && chosen == null ? "over that day's line" : v.line.source === "season_average" && chosen == null ? "over his average" : "over";
     return `<div class="stats">${count ? `<div><b>${count}</b><span>${of}</span></div>` : ""}`
-      + `<div><b>${one(v.season.season_average)}</b><span>${window.sp.esc((MARKETS[v.stat] || v.stat).toLowerCase())}</span></div>`
-      + `${v.minutes == null ? "" : `<div><b>${one(v.minutes)}</b><span>minutes</span></div>`}`
-      + `${projected(d) ? `<div><b>${one(projected(d).min)}</b><span>projected, ${range(projected(d))}</span></div>` : ""}</div>`;
+      + (average == null ? "" : `<div><b>${one(average)}</b><span>${window.sp.esc((MARKETS[v.stat] || v.stat).toLowerCase())}</span></div>`)
+      + (lane ? `<div class="sub">in ${games(lane.missed.length)} without ${window.sp.esc(lane.player)}</div>` : "") + "</div>";
   }
 
   function teams(v) {
@@ -139,18 +152,24 @@
   }
 
   const LISTED = ["Out", "Doubtful", "Questionable", "Probable"]; // an Available player is playing
-  function injuries(v, d, chosen) {
+  // Who else is on the report, a line per team: the teammates drawn under his games are not said twice.
+  function injuries(v, d) {
     const { esc } = window.sp, p = (s) => `<p>${s}</p>`;
     if (!v.injuries) return p("Injury report unavailable");
     if (!v.report) return p("No injury report stored for this date");
-    const listed = [d.team, v.opponent].filter(Boolean).flatMap((t) => LISTED.map((status) => {
-      const names = v.injuries.filter((i) => i.team === t && i.status === status && i.player !== d.player).map((i) => esc(i.player));
-      return names.length ? `${esc(t)} ${status.toLowerCase()}: <b>${names.join(", ")}</b>` : "";
-    })).filter(Boolean);
-    // Counted over the line the server counted, so they go when another line is tapped.
-    const splits = chosen == null || chosen === v.line.value
-      ? v.without.map((w) => `Without ${esc(w.teammate)}: <b class="num">${esc(w.over_line ?? `${w.games} games`)}</b>${w.over_line ? " over" : ""}, <b class="num">${one(w.average)}</b> a game`) : [];
-    return [...(listed.length ? listed : ["Nobody else out, doubtful, questionable or probable"]), ...splits].map(p).join("");
+    const drawn = new Set([d.player, ...v.missing.map((m) => m.player)]);
+    const lines = [d.team, v.opponent].filter(Boolean).map((t) => {
+      const said = LISTED.map((status) => {
+        const names = v.injuries.filter((i) => i.team === t && i.status === status && !(t === d.team && drawn.has(i.player))).map((i) => esc(i.player));
+        return names.length ? `${t === d.team && status === "Out" && v.missing.length ? "also out" : status.toLowerCase()} <b>${names.join(", ")}</b>` : "";
+      }).filter(Boolean);
+      return said.length ? `${esc(t)} ${said.join(" · ")}` : "";
+    }).filter(Boolean);
+    return (lines.length ? lines : v.missing.length ? [] : ["Nobody else out, doubtful, questionable or probable"]).map(p).join("");
+  }
+  function projection(v, d) {
+    if ((d.sections.minutes.unavailable || []).some((why) => why.startsWith("get_minutes("))) return "<p>Minutes projection unavailable</p>";
+    return v.projected.length ? `<p>Minutes projection made ${window.sp.esc(v.projection_made)}</p>` : "";
   }
 
   // What each button asks, in the user's words: the teammate who is out first.
@@ -165,38 +184,71 @@
     ].filter(Boolean);
   }
 
-  function chart(v, chosen, el) {
-    const w = Math.max(240, el.clientWidth || 600), H = 190, base = 168, left = 28, right = 38, step = (w - left - right) / v.games.length;
+  function chart(v, chosen, picked, el) {
+    const { esc } = window.sp, w = Math.max(240, el.clientWidth || 600), base = 168, n = v.games.length;
+    const main = v.projected.find((c) => !c.without.length), cases = v.projected.filter((c) => c.without.length);
+    // Row names: surnames, whole names when two share one, cut to the room the widest leaves.
+    const shared = (name) => v.missing.filter((m) => surname(m.player) === surname(name)).length > 1;
+    const short = (name) => { const s = shared(name) ? name : surname(name); return s.length > 13 ? `${s.slice(0, 12)}…` : s; };
+    const names = [...v.missing.map((m) => short(m.player)), ...cases.map((c) => c.without.map(surname).join(" + ")).map((s) => (s.length > 13 ? `${s.slice(0, 12)}…` : s))];
+    const left = Math.max(56, Math.min(96, Math.max(...names.map((s) => s.length), 0) * 7 + 8));
+    const right = main || v.missing.length ? 92 : 40, step = (w - left - right) / n, gap = Math.min(2, step / 4), col = (i) => left + i * step;
+    const lane = laneOf(v, picked), dim = (g) => (lane && !lane.missed.includes(g.date) ? " dim" : "");
     const lines = v.games.map((g) => lineOf(g, chosen)).filter((x) => x != null);
     const top = Math.max(1, ...v.games.map((g) => g.value ?? 0), ...lines);
     const unit = [0.5, 1, 2, 5, 10, 15, 20, 25, 50].find((u) => top / u <= 4) || 50;
-    const y = (n) => base - (n / (top * 1.04)) * (base - 8);
-    let s = "", month = "";
-    for (let n = unit; n <= top; n += unit) s += `<line class="grid" x1="${left}" x2="${w - right}" y1="${y(n)}" y2="${y(n)}"/><text x="${left - 6}" y="${y(n) + 4}" text-anchor="end">${n}</text>`;
-    const single = lines.length === v.games.length && lines.every((x) => x === lines[0]) ? lines[0] : null;
-    let labelled = -99;
+    const y = (value) => base - (value / (top * 1.04)) * (base - 8);
+    let s = "", month = "", labelled = -99;
+    for (let at = unit; at <= top; at += unit) s += `<line class="grid" x1="${left}" x2="${w - right}" y1="${y(at)}" y2="${y(at)}"/><text x="${left - 6}" y="${y(at) + 4}" text-anchor="end">${at}</text>`;
+    const single = lines.length === n && lines.every((x) => x === lines[0]) ? lines[0] : null;
     v.games.forEach((g, i) => {
-      const x = left + i * step, at = lineOf(g, chosen), n = g.value ?? 0, gap = Math.min(2, step / 4);
-      const side = at == null ? "plain" : n > at ? "over" : "under";
-      s += `<rect class="bar ${side}" data-bar="${i}" x="${x + gap / 2}" y="${y(n)}" width="${step - gap}" height="${Math.max(0, base - y(n))}" rx="${Math.min(2, step / 4)}"/>`;
-      if (single == null && at != null) s += `<line class="tick" x1="${x}" x2="${x + step}" y1="${y(at)}" y2="${y(at)}"/>`;
+      const x = col(i), at = lineOf(g, chosen), value = g.value ?? 0, side = at == null ? "plain" : value > at ? "over" : "under";
+      s += `<rect class="bar ${side}${dim(g)}" data-bar="${i}" x="${x + gap / 2}" y="${y(value)}" width="${step - gap}" height="${Math.max(0, base - y(value))}" rx="${Math.min(2, step / 4)}"/>`;
+      if (single == null && at != null) s += `<line class="tick${dim(g)}" x1="${x}" x2="${x + step}" y1="${y(at)}" y2="${y(at)}"/>`;
       const m = g.date.slice(0, 7);
       if (m !== month) {
-        if (x - labelled >= 30) { s += `<text x="${x + 1}" y="${H - 6}">${new Date(`${g.date}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })}</text>`; labelled = x; }
+        if (x - labelled >= 30 && (!main || x + 24 <= w - right)) { s += `<text x="${x + 1}" y="${base + 16}">${new Date(`${g.date}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })}</text>`; labelled = x; }
         month = m;
       }
     });
     if (single != null) s += `<line class="mark" x1="${left}" x2="${w - right}" y1="${y(single)}" y2="${y(single)}"/><text class="at" x="${w - right + 5}" y="${y(single) + 4}">${single}</text>`;
-    v.games.forEach((g, i) => { s += `<rect class="hit" data-hit="${i}" x="${left + i * step}" y="0" width="${step}" height="${base}"/>`; });
-    const label = `${v.games.length} games this season${overCount(v, chosen) ? `, ${overCount(v, chosen)} over` : ""}`;
-    el.innerHTML = `<svg width="${w}" height="${H}" viewBox="0 0 ${w} ${H}" role="img" aria-label="${label}">${s}</svg><div class="tip" hidden></div>`;
+
+    const floor = 244, most = Math.max(40, ...v.games.map((g) => g.MIN ?? 0), ...v.projected.map((c) => c.hi)), my = (m) => floor - (m / most) * 48;
+    s += `<text class="name" x="0" y="${floor - 26}">Minutes</text>${v.minutes == null ? "" : `<text x="0" y="${floor - 11}">${one(v.minutes)} avg</text>`}`;
+    v.games.forEach((g, i) => { s += `<rect class="min${dim(g)}" x="${col(i) + gap / 2}" y="${my(g.MIN ?? 0)}" width="${step - gap}" height="${floor - my(g.MIN ?? 0)}" rx="${Math.min(2, step / 4)}"/>`; });
+    if (main) {
+      const x = w - right + 8;
+      s += `<text x="${x}" y="${base + 16}">projected</text><rect class="band" x="${x}" y="${my(main.hi)}" width="16" height="${my(main.lo) - my(main.hi)}" rx="3"/><line class="mid" x1="${x - 2}" x2="${x + 18}" y1="${my(main.min)}" y2="${my(main.min)}"/>`
+        + `<text class="strong" x="${x + 24}" y="${floor - 32}">${main.min}</text><text x="${x + 24}" y="${floor - 18}">${main.lo}–${main.hi}</text>`;
+    }
+    v.games.forEach((g, i) => { s += `<rect class="hit" data-hit="${i}" x="${col(i)}" y="0" width="${step}" height="${floor}"/>`; });
+
+    let row = floor + 26;
+    cases.forEach((c, k) => {
+      s += `<text class="name" x="2" y="${row + 4}">${esc(names[v.missing.length + k])}<title>${esc(c.without.join(", "))}</title></text><text x="${left}" y="${row + 4}">if out: <tspan class="strong">${c.min}</tspan> min, ${c.lo}–${c.hi}</text>`;
+      row += 24;
+    });
+    if (v.missing.length) {
+      s += `<text x="2" y="${row + 2}">Out</text><text x="${w - 2}" y="${row + 2}" text-anchor="end">over · avg</text>`;
+      row += 20;
+    }
+    v.missing.forEach((m, k) => {
+      const missed = new Set(m.missed), count = laneCount(v, m, chosen), on = lane === m;
+      s += `<g class="lane${lane && !on ? " off" : ""}" data-lane="${k}" role="button" tabindex="0" aria-pressed="${on}" aria-label="${esc(m.player)}, out: missed ${games(m.missed.length)}${count ? `, ${count} over in them` : ""}"><rect class="back" x="0" y="${row - 11}" width="${w}" height="22" rx="4"/><text class="name" x="2" y="${row + 4}">${esc(names[k])}</text>`
+        + v.games.map((g, i) => (missed.has(g.date) ? `<rect class="missed" x="${col(i) + gap / 2}" y="${row - 6}" width="${step - gap}" height="12" rx="${Math.min(2, step / 4)}"/>` : `<rect class="track" x="${col(i) + gap / 2}" y="${row - 1}" width="${step - gap}" height="2"/>`)).join("")
+        + (count ? `<text class="strong" x="${w - 38}" y="${row + 4}" text-anchor="end">${count}</text><text x="${w - 2}" y="${row + 4}" text-anchor="end">${one(m.average)}</text>` : `<text x="${w - 2}" y="${row + 4}" text-anchor="end">${games(m.missed.length)}</text>`) + "</g>";
+      row += 24;
+    });
+    const H = v.missing.length || cases.length ? row - 10 : floor + 4;
+    const label = `${games(n)} this season${overCount(v, chosen) ? `, ${overCount(v, chosen)} over` : ""}${main ? `; ${main.min} minutes projected, ${main.lo} to ${main.hi}` : ""}`;
+    el.innerHTML = `<svg width="${w}" height="${H}" viewBox="0 0 ${w} ${H}" role="group" aria-label="${label}">${s}</svg><div class="tip" hidden></div>`;
   }
 
-  let last = null, chosen = null;
+  let last = null, chosen = null, picked = null;
   window.renderCard = function (d, meta) {
     const v = meta && meta["courtai/spot"], root = document.getElementById("root");
     if (!v) { root.innerHTML = ""; root.className = ""; return; } // a needs_choice, or logs that gave no games
-    if (!last || last[0] !== d) chosen = null;
+    if (!last || last[0] !== d) chosen = picked = null;
     last = [d, meta];
     const { esc, pct } = window.sp, g = v.game_line, his = (v.injuries || []).find((i) => i.player === d.player);
     const spread = g ? ` · ${[g.spread == null ? "" : g.favorite ? `${esc(g.favorite)} ${odds(g.spread)}` : "Pick'em", g.total == null ? "" : `total ${g.total}`].filter(Boolean).join(" · ")}` : "";
@@ -206,15 +258,27 @@
     root.innerHTML = `<div class="top"><div><div class="title">${esc(d.player)} · ${esc(MARKETS[v.stat] || v.stat)}</div>`
       + `<div class="sub">${v.game ? `${esc(v.game)} · ` : ""}${day(d.date)}${spread}${his ? ` · <b class="his">${esc(his.status)}</b>` : ""}</div></div>`
       + (v.score && v.score.value != null ? `<div class="score"><b class="${Math.round(v.score.value * 100) > 0 ? "up" : Math.round(v.score.value * 100) < 0 ? "down" : ""}">${pct(v.score.value)}</b><span class="sub">matchup${v.score.thin ? ", low confidence" : ""}</span></div>` : "") + "</div>"
-      + linesRow(v, chosen) + stats(v, d, chosen) + '<div class="plot" id="plot"></div>'
+      + linesRow(v, chosen) + stats(v, chosen, picked) + '<div class="plot" id="plot"></div>'
       + (tables ? `<div class="cols">${tables}</div>` : "")
-      + `<div class="out">${v.score || v.opponent ? "" : "<p>Matchup unavailable</p>"}${injuries(v, d, chosen)}${projection(v, d)}</div>`
+      + `<div class="out">${v.score || v.opponent ? "" : "<p>Matchup unavailable</p>"}${injuries(v, d)}${projection(v, d)}</div>`
       + (asked.length ? `<div class="asks">${asked.map(([name], i) => `<button type="button" data-ask="${i}">${esc(name)}</button>`).join("")}</div>` : "")
       + window.sp.asOf(d);
-    chart(v, chosen, document.getElementById("plot"));
+    chart(v, chosen, picked, document.getElementById("plot"));
   };
 
+  function pick(node) {
+    const { player } = last[1]["courtai/spot"].missing[node.dataset.lane];
+    picked = picked === player ? null : player;
+    window.renderCard(...last);
+    document.querySelector(`[data-lane="${node.dataset.lane}"]`).focus();
+  }
+  document.addEventListener("keydown", (event) => {
+    const lane = event.target.closest && event.target.closest("[data-lane]");
+    if (lane && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); pick(lane); }
+  });
   document.addEventListener("click", (event) => {
+    const lane = event.target.closest && event.target.closest("[data-lane]");
+    if (lane) return pick(lane);
     const b = event.target.closest && event.target.closest("button");
     if (!b || !last) return;
     if (b.dataset.line) {
@@ -246,7 +310,7 @@
   let width = 0;
   window.addEventListener("resize", () => {
     const el = document.getElementById("plot");
-    if (el && last && el.clientWidth !== width) { width = el.clientWidth; chart(last[1]["courtai/spot"], chosen, el); }
+    if (el && last && el.clientWidth !== width) { width = el.clientWidth; chart(last[1]["courtai/spot"], chosen, picked, el); }
   });
 </script>
 <script>
