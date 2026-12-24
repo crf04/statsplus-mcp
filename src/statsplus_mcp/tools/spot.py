@@ -434,7 +434,9 @@ def _view(
     season = sections["game_logs"]["season"]
     read = matchup.data if isinstance(matchup, ToolOutput) else {}
     scored = next((m for m in read.get("markets") or [] if m["market"] == read.get("asked_market")), None)
-    posted = next((p for p in read.get("posted_lines") or [] if p["market"] == stat), None)
+    # The Matchup's quotes, else (its read failed) the same ones his game logs carry.
+    quoted = next((p for p in read.get("posted_lines") or [] if p["market"] == stat), None)
+    posted = quoted or line.get("prices")
     minutes = rotation.data.get("season_summary") if isinstance(rotation, ToolOutput) else None
     listed = (
         None
@@ -491,8 +493,8 @@ def _view(
     }
 
 
-def _contribution(driver: dict[str, Any]) -> int:
-    return abs(int((driver.get("contribution") or "0%").rstrip("%")))
+def _contribution(driver: dict[str, Any]) -> float:
+    return abs(float((driver.get("contribution") or "0%").rstrip("%")))
 
 
 def _team_view(t: dict[str, Any]) -> dict[str, Any]:

@@ -126,22 +126,22 @@
       `<tr><td>${esc(d.slice)}</td><td>${esc(d.diet_share ?? "–")}</td><td class="${/^[+]/.test(d.vs_league || "") ? "up" : /^-/.test(d.vs_league || "") ? "down" : ""}">${esc(minus(d.vs_league ?? "–"))}</td></tr>`).join("")}</table>`;
   }
 
-  const SITTING = ["Out", "Doubtful", "Questionable"];
+  const LISTED = ["Out", "Doubtful", "Questionable", "Probable"]; // an Available player is playing
   function injuries(v, d, chosen) {
     const { esc } = window.sp, p = (s) => `<p>${s}</p>`;
     if (!v.injuries) return p("Injury report unavailable");
     if (!v.report) return p("No injury report stored for this date");
-    const listed = [d.team, v.opponent].filter(Boolean).flatMap((t) => SITTING.map((status) => {
+    const listed = [d.team, v.opponent].filter(Boolean).flatMap((t) => LISTED.map((status) => {
       const names = v.injuries.filter((i) => i.team === t && i.status === status && i.player !== d.player).map((i) => esc(i.player));
       return names.length ? `${esc(t)} ${status.toLowerCase()}: <b>${names.join(", ")}</b>` : "";
     })).filter(Boolean);
     // Counted over the line the server counted, so they go when another line is tapped.
     const splits = chosen == null || chosen === v.line.value
       ? v.without.map((w) => `Without ${esc(w.teammate)}: <b class="num">${esc(w.over_line ?? `${w.games} games`)}</b>${w.over_line ? " over" : ""}, <b class="num">${one(w.average)}</b> a game`) : [];
-    return [...(listed.length ? listed : ["Nobody else out, doubtful or questionable"]), ...splits].map(p).join("");
+    return [...(listed.length ? listed : ["Nobody else on the injury report"]), ...splits].map(p).join("");
   }
 
-  // What each button asks, in the user's words: at most three, the teammate who is out first.
+  // What each button asks, in the user's words: the teammate who is out first.
   function asks(v, d) {
     const what = (MARKETS[v.stat] || v.stat).toLowerCase(), out = (v.injuries || []).find((i) => i.team === d.team && i.status === "Out" && i.player !== d.player);
     const soft = v.drivers.find((x) => x.diet_share);
@@ -150,7 +150,7 @@
       soft && v.opponent && [`Defenses like ${v.opponent}`, `How has ${d.player} done in ${what} against defenses that rank like ${v.opponent} in ${soft.slice.toLowerCase()} allowed?`],
       ["Minutes trend", `Show ${d.player}'s minutes and role over the last 10 games.`],
       ["All lines", `Show every posted line for ${d.player} on ${d.date}, in every market.`],
-    ].filter(Boolean).slice(0, 3);
+    ].filter(Boolean);
   }
 
   function chart(v, chosen, el) {

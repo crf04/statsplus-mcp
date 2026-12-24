@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from card_js import card_scripts, needs_node, run_js
-from fixture_api import GAME_CONTEXT, GAME_LINE, FixtureTransport, load, with_game_context
+from fixture_api import GAME_CONTEXT, GAME_LINE, POSTED_LINE_PRICED, FixtureTransport, load, with_game_context
 from parity import missing_from_text
 from test_spot import POSTED, SPOT, spot_api, text_of
 
@@ -66,8 +66,12 @@ async def test_the_text_states_every_card_fact_but_the_game_rows(call):
     }
     assert view["posted"] and view["drivers"] and view["injuries"] and view["without"] and view["game_line"]
     text = text_of(result)
-    for entry in facts["posted"]:
-        assert f"{entry['source']} {entry['line']:g}" in text
+    assert ("Underdog", 27.5, -118, -104) in [
+        (p["source"], p["line"], p["over"], p["under"]) for p in view["posted"]
+    ]
+    for p in view["posted"]:
+        prices = f"Over {p['over']:+d}, Under {p['under']:+d}" if p["over"] else "no per-pick price"
+        assert f"{p['source']} {p['line']:g}: {prices}" in text
     assert missing_from_text({k: facts[k] for k in ("season", "drivers", "minutes", "without")}, text) == []
     for team in view["teams"]:
         assert f"pace {team['pace']:.1f}, offensive rating {team['off_rating']:.1f}" in text
@@ -164,9 +168,18 @@ async def test_a_teammate_who_has_not_played_gives_the_card_no_split(call):
 @needs_node
 async def test_a_failed_matchup_leaves_its_part_out(call):
     down = {"/games/matchup": lambda r: httpx.Response(503, json={"error": {"code": "unavailable"}})}
-    seen = words(render(await call("get_spot", SPOT, via=rich_api(**down))))
+
+    def priced(request: httpx.Request) -> httpx.Response:
+        quotes = {
+            k: {"underdog": POSTED_LINE_PRICED[k]["underdog"]} for k in ("provider_lines", "line_prices")
+        }
+        body = load("game-logs-cade-cunningham.json") | {"posted_line": POSTED | quotes}
+        return httpx.Response(200, json=body)
+
+    seen = words(render(await call("get_spot", SPOT, via=rich_api(**down, **{"/games/game_logs": priced}))))
 
     assert "8/11 over" in seen
+    assert "27.5 Underdog −118/−104" in seen  # his game logs carry the quotes the Matchup did not
     assert "Matchup unavailable" in seen
     assert "Pace" not in seen and "allows" not in seen
 
@@ -186,7 +199,43 @@ async def test_the_buttons_show_only_where_the_host_takes_messages(call):
 
     assert "data-ask" not in render(result)
     names = re.findall(r'data-ask="\d">([^<]+)<', render(result, asks=True))
-    assert names == ["Without Duren", "Defenses like CHA", "Minutes trend"]
+    assert names == ["Without Duren", "Defenses like CHA", "Minutes trend", "All lines"]
+
+
+@needs_node
+@pytest.mark.parametrize(("capabilities", "takes"), [({"message": {"text": {}}}, True), ({}, False)])
+def test_a_card_can_message_the_chat_only_when_the_host_says_so(capabilities, takes):
+    listen = "window.parent.postMessage = (m) => (window.sent ??= []).push(m); window.addEventListener = (type, f) => { if (type === 'message') window.host = f; };"
+    answer = """(() => {
+      window.host({ source: window.parent, data: { jsonrpc: "2.0", id: 1, result: { hostCapabilities: input } } });
+      return new Promise((r) => setTimeout(r)).then(() => {
+        if (window.askHost) window.askHost("Show his minutes");
+        return window.sent.filter((m) => m.method === "ui/message").map((m) => m.params);
+      });
+    })()"""
+
+    sent = run_js([listen, *card_scripts("spot")], answer, capabilities)
+    asked = {"role": "user", "content": [{"type": "text", "text": "Show his minutes"}]}
+    assert sent == ([asked] if takes else [])
+
+
+async def test_a_contribution_under_one_percent_still_ranks(call):
+    result = await call("get_spot", SPOT | {"market": "3PM"}, via=rich_api())
+
+    assert not result.is_error
+    assert len(result.meta["courtai/spot"]["drivers"]) >= 1
+
+
+@needs_node
+async def test_a_probable_player_is_on_the_card(call):
+    def report(request: httpx.Request) -> httpx.Response:
+        body = load("injuries-2026-04-10.json")
+        for row in body["injuries"]:
+            row["status"] = "Probable" if row["status"] == "Out" else row["status"]
+        return httpx.Response(200, json=body)
+
+    seen = words(render(await call("get_spot", SPOT, via=rich_api(**{"/injuries": report}))))
+    assert "DET probable: Jalen Duren" in seen and "CHA probable: Brandon Miller" in seen
 
 
 @needs_node

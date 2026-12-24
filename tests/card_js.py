@@ -32,13 +32,13 @@ globalThis.document = {
 };
 globalThis.ResizeObserver = class { observe() {} };
 for (const source of sources) (0, eval)(source);
-console.log(JSON.stringify((0, eval)(`(input) => (${expression})`)(input)));
+Promise.resolve((0, eval)(`(input) => (${expression})`)(input)).then((value) => console.log(JSON.stringify(value)));
 """
 
 
 def run_js(sources: list[str], expression: str, payload: Any) -> Any:
     """Evaluate `sources` in order, then the JS `expression` with `input` bound to `payload`; its
-    JSON-able value is returned."""
+    JSON-able value, or the one its promise resolves to, is returned."""
 
     stdin = json.dumps({"sources": sources, "expression": expression, "input": payload})
     out = subprocess.run(["node", "-e", RUNNER], input=stdin, capture_output=True, text=True, check=True)
