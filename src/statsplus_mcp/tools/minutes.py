@@ -47,6 +47,8 @@ BUDGET = MAX_RESULT_CHARS
 # flag's why, an Out reason) to CLIP characters.
 NAME = 80
 CLIP = 120
+# needs_choice lists at most one player per team for a name every team has.
+CHOICES = 30
 NO_READ_POINTER = "For minutes already played, call get_rotation."
 
 # --- parsing: the contract's field names -------------------------------------------------------------
@@ -681,6 +683,22 @@ def _no_slate(day: str | None, index: Index) -> ToolOutput:
     return ToolOutput(data, [f"CourtAI has no minutes read for {day}. {tail} {NO_READ_POINTER}"])
 
 
+def _choose(query: str, found: PlayerMatch) -> ToolOutput:
+    """needs_choice, listing the first CHOICES players: a name on every team fits whole, a broader one is
+    asked to narrow."""
+
+    data: dict[str, Any] = {"needs_choice": found.needs_choice[:CHOICES], "reason": found.reason}
+    lines = needs_choice_lines(query, found)
+    left = len(found.needs_choice) - CHOICES
+    if left > 0:  # an ambiguous name: its lines are the count, then one line per player
+        data["players_left_out"] = left
+        lines = [
+            *lines[: 1 + CHOICES],
+            f"{left} players left out of this list; add more of the name to narrow it.",
+        ]
+    return ToolOutput(data, lines)
+
+
 async def run(api: StatsPlusAPI, date: str | None, team: str | None, player: str | None) -> ToolOutput:
     if date:
         index_body, slate = await asyncio.gather(api.minutes_slates(), read_slate(api, date))
@@ -698,10 +716,7 @@ async def run(api: StatsPlusAPI, date: str | None, team: str | None, player: str
         found = projection(slate, player)
         if isinstance(found, PlayerMatch):
             if found.needs_choice:
-                return ToolOutput(
-                    {"needs_choice": found.needs_choice, "reason": found.reason},
-                    needs_choice_lines(player, found),
-                )
+                return _choose(player, found)
             teams = ", ".join(t.code for t in slate.teams)
             return ToolOutput(
                 {"date": slate.date, "player": player, "found": False},

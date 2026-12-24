@@ -157,3 +157,19 @@ async def test_every_call_on_the_largest_document_answers_under_the_cap(call, ch
     if "player" in arguments:
         assert data["projection"]["player"] == name(char, team, 5)
         assert f"{name(char, team, 5)} ({team}): CourtAI's minutes read" in words
+
+
+@pytest.mark.parametrize("char", CHARACTERS.values(), ids=CHARACTERS.keys())
+async def test_a_name_matching_every_player_lists_thirty_and_counts_the_rest(call, char):
+    # '0' starts the number of every player numbered 00-09: ten on each full team, one on each of the others.
+    result = await call("get_minutes", {"player": "0"}, via=serving(char))
+    data, words = result.structured_content, result.content[0].text
+
+    assert len(words) + len(json.dumps(data)) <= MAX_RESULT_CHARS
+    assert data["needs_choice"][:2] == [
+        {"name": name(char, FIRST, 0), "team": FIRST},
+        {"name": name(char, FIRST, 1), "team": FIRST},
+    ]
+    assert (len(data["needs_choice"]), data["players_left_out"]) == (30, 18)
+    assert words.splitlines()[0] == '"0" matches 48 players. Ask the user which one they mean:'
+    assert words.splitlines()[-1] == "18 players left out of this list; add more of the name to narrow it."
