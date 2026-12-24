@@ -62,6 +62,17 @@ def pytest_xdist_auto_num_workers(config):
 APPS = advertise("io.modelcontextprotocol/ui", {"mimeTypes": ["text/html;profile=mcp-app"]})
 
 
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Keep only slice i of n when CI sets TEST_SHARD=i/n: every n-th collected test, so the slices
+    are even and together hold each test exactly once."""
+
+    if shard := os.environ.get("TEST_SHARD"):
+        index, count = map(int, shard.split("/"))
+        if not 1 <= index <= count:
+            raise pytest.UsageError(f"TEST_SHARD must look like 2/3, got {shard!r}")
+        items[:] = items[index - 1 :: count]
+
+
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
