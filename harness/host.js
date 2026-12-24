@@ -1,5 +1,5 @@
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
-window.mountCard = async ({ html, structured, text, meta, theme, width, jsonCard }) => {
+window.mountCard = async ({ html, structured, text, meta, theme, width, jsonCard, messages }) => {
   const log = (window.__log = { initialized: false, sizes: [], messages: [] });
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts");
@@ -11,7 +11,7 @@ window.mountCard = async ({ html, structured, text, meta, theme, width, jsonCard
   const DARK = { "--color-text-primary": "#faf9f5", "--color-text-secondary": "#c2c0b6", "--color-text-tertiary": "#9c9a92",
     "--color-border-tertiary": "rgba(222,220,209,0.15)", "--color-border-secondary": "rgba(222,220,209,0.3)", "--color-background-secondary": "#30302e",
     "--font-sans": "ui-sans-serif, system-ui, sans-serif", "--color-text-warning": "#e8a54b" };
-  const bridge = new AppBridge(null, { name: "harness-host", version: "0.0.0" }, {},
+  const bridge = new AppBridge(null, { name: "harness-host", version: "0.0.0" }, messages ? { message: { text: {} } } : {},
     { hostContext: { theme, displayMode: "inline", styles: { variables: theme === "dark" ? DARK : LIGHT } } });
   bridge.onsizechange = ({ height }) => { log.sizes.push(height); if (height) frame.style.height = `${height}px`; };
   bridge.onmessage = async (params) => { log.messages.push(params); return {}; };

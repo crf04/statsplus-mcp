@@ -21,16 +21,20 @@ import asyncio
 import json
 import sys
 from copy import deepcopy
+from datetime import date as Date
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
+from mcp import Client
 
 HERE = Path(__file__).parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
+from conftest import APPS  # noqa: E402
 from fixture_api import (  # noqa: E402
     MIXED_CLOSING_LINES,
     NOW,
@@ -46,8 +50,11 @@ from fixture_api import (  # noqa: E402
 )
 from statsplus_mcp.ops.cache import SharedCache  # noqa: E402
 from statsplus_mcp.results import ToolOutput, to_result  # noqa: E402
+from statsplus_mcp.server import build_server  # noqa: E402
 from statsplus_mcp.tools import backtest, game_logs, matchup, rotation, slate, targets  # noqa: E402
 from statsplus_mcp.tools.game_logs import VsFilter  # noqa: E402
+from test_card_spot import closing_logs, rich_api  # noqa: E402
+from test_spot import game_logs as spot_logs  # noqa: E402
 
 OUT = HERE / "fixtures"
 DATE = "2026-04-10"
@@ -246,6 +253,7 @@ async def build() -> None:
         ),
     )
     await _targets_and_backtests()
+    await _spots()
 
     # A full 15-game Slate (crf04/statsplus#107 round 2): it must fit the result cap.
     _write_as_served(
@@ -288,6 +296,37 @@ CORNER_3 = backtest.ShotZoneQualifier(
 
 def _serving(path: str, body: Any, status: int = 200) -> FixtureTransport:
     return FixtureTransport({path: lambda _request: httpx.Response(status, json=deepcopy(body))})
+
+
+async def _spots() -> None:
+    """The get_spot card (crf04/statsplus#582), as served: every part, an 82-game season with many sources, closing
+    lines, and a name to choose."""
+
+    async def served(name: str, via: FixtureTransport, player: str = PLAYER) -> None:
+        server = build_server(lambda: make_api(via), today=lambda: TODAY, clock=NOW.timestamp)
+        async with Client(server, extensions=[APPS]) as client:
+            result = await client.call_tool("get_spot", {"player": player, "date": DATE})
+        payload = {
+            "structured": result.structured_content,
+            "text": result.content[0].text,
+            "meta": result.meta,
+        }
+        (OUT / name).write_text(json.dumps(payload, indent=2) + "\n")
+
+    await served("spot-full.json", rich_api())
+    await served("spot-closing.json", rich_api(**{"/games/game_logs": closing_logs}))
+    await served("spot-needs-choice.json", FixtureTransport(), "Jalen Williams")
+
+    def season(request: httpx.Request) -> httpx.Response:
+        body = json.loads(spot_logs(request).content)
+        rows = body["game_logs"]
+        days = [Date(2025, 10, 21) + timedelta(days=2 * i) for i in range(82)]
+        body["game_logs"] = [
+            {**rows[i % len(rows)], "GAME_DATE": day.isoformat()} for i, day in enumerate(days)
+        ]
+        return httpx.Response(200, json=body)
+
+    await served("spot-season.json", rich_api(**{"/games/game_logs": season}))
 
 
 async def _targets_and_backtests() -> None:

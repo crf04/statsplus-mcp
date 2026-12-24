@@ -1,0 +1,244 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>CourtAI Player spot card</title>
+<style>
+/*SHARED_CSS*/
+  /* Layout A of crf04/statsplus#582: his season against the line, then the two teams and what drives the
+     Matchup Score. Drawn from `_meta["courtai/spot"]` (tools/spot.py `_view`). */
+  :root { --surface: var(--color-background-primary, #fff); }
+  :root[data-theme="dark"] { --surface: var(--color-background-primary, #262624); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --surface: var(--color-background-primary, #262624); } }
+
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .top .title { font-size: 19px; line-height: 1.2; overflow-wrap: anywhere; }
+  .score { flex: none; text-align: right; }
+  .score b { display: block; font: 700 19px/1.2 var(--mono); }
+  button { font: inherit; color: var(--fg); background: none; border: 1px solid var(--line-strong); cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+
+  .lines { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .ln { border-radius: 7px; padding: 4px 10px; font: 11.5px var(--mono); color: var(--muted); text-align: left; }
+  .ln b { font-size: 14px; color: var(--fg); margin-right: 5px; }
+  .ln[aria-pressed="true"] { border-color: var(--amber); }
+  .ln[aria-pressed="true"] b { color: var(--amber); }
+  .sources { margin-top: 6px; font: 11px/1.6 var(--mono); color: var(--muted); }
+  .sources span { white-space: nowrap; }
+
+  .stats { display: flex; flex-wrap: wrap; gap: 4px 26px; margin: 14px 0 6px; }
+  .stats b { font: 700 21px/1.2 var(--mono); }
+  .stats span { color: var(--muted); font-size: 12px; margin-left: 5px; }
+
+  .plot { position: relative; }
+  .plot svg { display: block; width: 100%; overflow: visible; }
+  .plot text { font: 10.5px var(--mono); fill: var(--muted); }
+  .plot .grid { stroke: var(--line); }
+  .plot .over { fill: var(--up); }
+  .plot .under { fill: var(--down); }
+  .plot .plain { fill: var(--faint); }
+  .plot .bar { opacity: 0.82; }
+  .plot .bar.hot { opacity: 1; }
+  .plot .mark { stroke: var(--amber); stroke-width: 1.5; stroke-dasharray: 5 4; }
+  .plot .tick { stroke: var(--amber); stroke-width: 2; }
+  .plot .at { fill: var(--amber); font-weight: 700; }
+  .plot .hit { fill: transparent; }
+  .tip { position: absolute; z-index: 2; pointer-events: none; white-space: nowrap; font: 11px/1.45 var(--mono); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 6px; padding: 5px 8px; }
+
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: 14px 30px; margin-top: 16px; align-items: start; }
+  table { width: 100%; border-collapse: collapse; }
+  th { font-weight: 600; font-size: 12px; text-align: right; padding: 4px 0; }
+  td { padding: 5px 0; border-top: 1px solid var(--line); text-align: right; font: 12.5px var(--mono); }
+  td:first-child, th:first-child { text-align: left; font-family: inherit; font-weight: 400; color: var(--muted); }
+  .res { display: inline-flex; gap: 3px; vertical-align: middle; }
+  .res i { width: 16px; font: 600 10px/16px var(--mono); text-align: center; border-radius: 3px; color: var(--surface); }
+  .res .W { background: var(--up); }
+  .res .L { background: var(--down); }
+
+  .out { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+  .out p { margin: 0 0 4px; }
+  .out b { color: var(--fg); font-weight: 600; }
+  .asks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .asks button { border-radius: 999px; padding: 4px 11px; font-size: 12px; }
+  .asks button:disabled { opacity: 0.5; cursor: default; }
+  @media (max-width: 520px) {
+    .cols { grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; }
+    .stats { gap: 4px 16px; }
+    .stats b { font-size: 18px; }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+  const MARKETS = { PTS: "Points", REB: "Rebounds", AST: "Assists", "3PM": "3-pointers", FG3M: "3-pointers", STL: "Steals", BLK: "Blocks", TOV: "Turnovers" };
+  const one = (v) => (v == null ? "–" : Number(v).toFixed(1));
+  const odds = (p) => (p == null ? "–" : p > 0 ? `+${p}` : `−${-p}`);
+  const price = (s) => (s.over == null && s.under == null ? "" : ` ${odds(s.over)}/${odds(s.under)}`) + (s.stale ? " stale" : "");
+  const day = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+  const surname = (name) => name.replace(/ (Jr\.?|Sr\.?|II|III|IV)$/, "").split(" ").slice(1).join(" ") || name;
+
+  // The posted lines grouped by value: his counted line first, then the most sources.
+  function groups(v) {
+    const by = new Map();
+    v.posted.forEach((p) => by.set(p.line, [...(by.get(p.line) || []), p]));
+    if (by.size && v.line.source === "user" && !by.has(v.line.value)) by.set(v.line.value, [{ source: "Your line" }]);
+    return [...by].sort((a, b) => (b[0] === v.line.value) - (a[0] === v.line.value) || b[1].length - a[1].length);
+  }
+  // The line one game is counted against: the tapped line, else the server's own for that game.
+  const lineOf = (g, chosen) => (chosen == null ? g.line : chosen);
+  // The server's rule (tools/game_logs.py `_display`), for a tapped line only: strictly over, a missing stat counts as 0.
+  function overCount(v, chosen) {
+    if (chosen == null || chosen === v.line.value) return v.season.over_line;
+    return `${v.games.filter((g) => (g.value ?? 0) > chosen).length}/${v.games.length}`;
+  }
+
+  function linesRow(v, chosen) {
+    const { esc } = window.sp, all = groups(v), at = chosen ?? v.line.value;
+    if (!all.length) return "";
+    const chips = all.map(([line, s]) => `<button type="button" class="ln" data-line="${line}" aria-pressed="${line === at}"><b>${line}</b>${s.length > 2 ? `${s.length} sources` : s.map((x) => esc(x.source) + price(x)).join(" · ")}</button>`).join("");
+    const open = all.find(([line, s]) => line === at && s.length > 2);
+    return `<div class="lines" role="group" aria-label="Posted lines">${chips}</div>`
+      + (open ? `<div class="sources">${open[1].map((x) => `<span>${esc(x.source)}${price(x)}</span>`).join(" · ")}</div>` : "");
+  }
+
+  function stats(v, chosen) {
+    const count = overCount(v, chosen);
+    const of = v.line.source === "closing" && chosen == null ? "over that day's line" : v.line.source === "season_average" && chosen == null ? "over his average" : "over";
+    return `<div class="stats">${count ? `<div><b>${count}</b><span>${of}</span></div>` : ""}`
+      + `<div><b>${one(v.season.season_average)}</b><span>${window.sp.esc((MARKETS[v.stat] || v.stat).toLowerCase())}</span></div>`
+      + `${v.minutes == null ? "" : `<div><b>${one(v.minutes)}</b><span>minutes</span></div>`}</div>`;
+  }
+
+  function teams(v) {
+    if (!v.teams.length) return "";
+    const { esc } = window.sp, row = (name, cell) => `<tr><td>${name}</td>${v.teams.map((t) => `<td>${cell(t)}</td>`).join("")}</tr>`;
+    return `<table><tr><th></th>${v.teams.map((t) => `<th>${esc(t.team)}</th>`).join("")}</tr>`
+      + row("Pace", (t) => one(t.pace)) + row("Offense", (t) => one(t.off_rating)) + row("Defense", (t) => one(t.def_rating))
+      + row("Days rest", (t) => (t.back_to_back ? "B2B" : t.rest_days ?? "–"))
+      + row("Last 5", (t) => `<span class="res">${t.last_5.map((r) => `<i class="${r === "W" ? "W" : "L"}">${esc(r)}</i>`).join("")}</span>`) + "</table>";
+  }
+  function drivers(v) {
+    if (!v.drivers.length) return "";
+    const { esc, minus } = window.sp;
+    return `<table><tr><th>Matchup</th><th>His share</th><th>${esc(v.opponent || "Opponent")} allows</th></tr>${v.drivers.map((d) =>
+      `<tr><td>${esc(d.slice)}</td><td>${esc(d.diet_share ?? "–")}</td><td class="${/^[+]/.test(d.vs_league || "") ? "up" : /^-/.test(d.vs_league || "") ? "down" : ""}">${esc(minus(d.vs_league ?? "–"))}</td></tr>`).join("")}</table>`;
+  }
+
+  const LISTED = ["Out", "Doubtful", "Questionable", "Probable"]; // an Available player is playing
+  function injuries(v, d, chosen) {
+    const { esc } = window.sp, p = (s) => `<p>${s}</p>`;
+    if (!v.injuries) return p("Injury report unavailable");
+    if (!v.report) return p("No injury report stored for this date");
+    const listed = [d.team, v.opponent].filter(Boolean).flatMap((t) => LISTED.map((status) => {
+      const names = v.injuries.filter((i) => i.team === t && i.status === status && i.player !== d.player).map((i) => esc(i.player));
+      return names.length ? `${esc(t)} ${status.toLowerCase()}: <b>${names.join(", ")}</b>` : "";
+    })).filter(Boolean);
+    // Counted over the line the server counted, so they go when another line is tapped.
+    const splits = chosen == null || chosen === v.line.value
+      ? v.without.map((w) => `Without ${esc(w.teammate)}: <b class="num">${esc(w.over_line ?? `${w.games} games`)}</b>${w.over_line ? " over" : ""}, <b class="num">${one(w.average)}</b> a game`) : [];
+    return [...(listed.length ? listed : ["Nobody else on the injury report"]), ...splits].map(p).join("");
+  }
+
+  // What each button asks, in the user's words: the teammate who is out first.
+  function asks(v, d) {
+    const what = (MARKETS[v.stat] || v.stat).toLowerCase(), out = (v.injuries || []).find((i) => i.team === d.team && i.status === "Out" && i.player !== d.player);
+    const soft = v.drivers.find((x) => x.diet_share);
+    return [
+      out && [`Without ${surname(out.player)}`, `How have ${d.player}'s ${what} and minutes looked in games without ${out.player}?`],
+      soft && v.opponent && [`Defenses like ${v.opponent}`, `How has ${d.player} done in ${what} against defenses that rank like ${v.opponent} in ${soft.slice.toLowerCase()} allowed?`],
+      ["Minutes trend", `Show ${d.player}'s minutes and role over the last 10 games.`],
+      ["All lines", `Show every posted line for ${d.player} on ${d.date}, in every market.`],
+    ].filter(Boolean);
+  }
+
+  function chart(v, chosen, el) {
+    const w = Math.max(240, el.clientWidth || 600), H = 190, base = 168, left = 28, right = 38, step = (w - left - right) / v.games.length;
+    const lines = v.games.map((g) => lineOf(g, chosen)).filter((x) => x != null);
+    const top = Math.max(1, ...v.games.map((g) => g.value ?? 0), ...lines);
+    const unit = [0.5, 1, 2, 5, 10, 15, 20, 25, 50].find((u) => top / u <= 4) || 50;
+    const y = (n) => base - (n / (top * 1.04)) * (base - 8);
+    let s = "", month = "";
+    for (let n = unit; n <= top; n += unit) s += `<line class="grid" x1="${left}" x2="${w - right}" y1="${y(n)}" y2="${y(n)}"/><text x="${left - 6}" y="${y(n) + 4}" text-anchor="end">${n}</text>`;
+    const single = lines.length === v.games.length && lines.every((x) => x === lines[0]) ? lines[0] : null;
+    let labelled = -99;
+    v.games.forEach((g, i) => {
+      const x = left + i * step, at = lineOf(g, chosen), n = g.value ?? 0, gap = Math.min(2, step / 4);
+      const side = at == null ? "plain" : n > at ? "over" : "under";
+      s += `<rect class="bar ${side}" data-bar="${i}" x="${x + gap / 2}" y="${y(n)}" width="${step - gap}" height="${Math.max(0, base - y(n))}" rx="${Math.min(2, step / 4)}"/>`;
+      if (single == null && at != null) s += `<line class="tick" x1="${x}" x2="${x + step}" y1="${y(at)}" y2="${y(at)}"/>`;
+      const m = g.date.slice(0, 7);
+      if (m !== month) {
+        if (x - labelled >= 30) { s += `<text x="${x + 1}" y="${H - 6}">${new Date(`${g.date}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })}</text>`; labelled = x; }
+        month = m;
+      }
+    });
+    if (single != null) s += `<line class="mark" x1="${left}" x2="${w - right}" y1="${y(single)}" y2="${y(single)}"/><text class="at" x="${w - right + 5}" y="${y(single) + 4}">${single}</text>`;
+    v.games.forEach((g, i) => { s += `<rect class="hit" data-hit="${i}" x="${left + i * step}" y="0" width="${step}" height="${base}"/>`; });
+    const label = `${v.games.length} games this season${overCount(v, chosen) ? `, ${overCount(v, chosen)} over` : ""}`;
+    el.innerHTML = `<svg width="${w}" height="${H}" viewBox="0 0 ${w} ${H}" role="img" aria-label="${label}">${s}</svg><div class="tip" hidden></div>`;
+  }
+
+  let last = null, chosen = null;
+  window.renderCard = function (d, meta) {
+    const v = meta && meta["courtai/spot"], root = document.getElementById("root");
+    if (!v) { root.innerHTML = ""; root.className = ""; return; } // a needs_choice, or logs that gave no games
+    if (!last || last[0] !== d) chosen = null;
+    last = [d, meta];
+    const { esc, pct } = window.sp, g = v.game_line, his = (v.injuries || []).find((i) => i.player === d.player);
+    const spread = g ? ` · ${[g.spread == null ? "" : g.favorite ? `${esc(g.favorite)} ${odds(g.spread)}` : "Pick'em", g.total == null ? "" : `total ${g.total}`].filter(Boolean).join(" · ")}` : "";
+    const tables = [teams(v), drivers(v)].filter(Boolean).map((t) => `<div>${t}</div>`).join("");
+    const asked = window.askHost ? asks(v, d) : [];
+    root.className = "card";
+    root.innerHTML = `<div class="top"><div><div class="title">${esc(d.player)} · ${esc(MARKETS[v.stat] || v.stat)}</div>`
+      + `<div class="sub">${v.game ? `${esc(v.game)} · ` : ""}${day(d.date)}${spread}${his ? ` · <b class="his">${esc(his.status)}</b>` : ""}</div></div>`
+      + (v.score && v.score.value != null ? `<div class="score"><b class="${Math.round(v.score.value * 100) > 0 ? "up" : Math.round(v.score.value * 100) < 0 ? "down" : ""}">${pct(v.score.value)}</b><span class="sub">matchup${v.score.thin ? ", low confidence" : ""}</span></div>` : "") + "</div>"
+      + linesRow(v, chosen) + stats(v, chosen) + '<div class="plot" id="plot"></div>'
+      + (tables ? `<div class="cols">${tables}</div>` : "")
+      + `<div class="out">${v.score || v.opponent ? "" : "<p>Matchup unavailable</p>"}${injuries(v, d, chosen)}</div>`
+      + (asked.length ? `<div class="asks">${asked.map(([name], i) => `<button type="button" data-ask="${i}">${esc(name)}</button>`).join("")}</div>` : "")
+      + window.sp.asOf(d);
+    chart(v, chosen, document.getElementById("plot"));
+  };
+
+  document.addEventListener("click", (event) => {
+    const b = event.target.closest && event.target.closest("button");
+    if (!b || !last) return;
+    if (b.dataset.line) {
+      chosen = Number(b.dataset.line);
+      window.renderCard(...last);
+      document.querySelector(`[data-line="${b.dataset.line}"]`).focus();
+    } else if (b.dataset.ask) {
+      b.disabled = true;
+      const again = () => { b.disabled = false; };
+      window.askHost(asks(last[1]["courtai/spot"], last[0])[b.dataset.ask][1]).then(again, again);
+    }
+  });
+  function hover(event) {
+    const plot = document.getElementById("plot");
+    if (!plot) return;
+    const i = event.target.dataset ? event.target.dataset.hit : undefined, tip = plot.querySelector(".tip");
+    plot.querySelectorAll(".hot").forEach((n) => n.classList.remove("hot"));
+    if (i === undefined) { tip.hidden = true; return; }
+    const v = last[1]["courtai/spot"], g = v.games[i], at = lineOf(g, chosen), bar = plot.querySelector(`[data-bar="${i}"]`);
+    bar.classList.add("hot");
+    tip.innerHTML = `${window.sp.day(g.date)} ${g.home ? "vs" : "@"} ${window.sp.esc(g.opp)}<br><b>${g.value ?? "–"} ${window.sp.esc(v.stat)}</b>${v.line.source === "closing" && chosen == null && at != null ? ` (line ${at})` : ""} · ${g.MIN ?? "–"} min`;
+    tip.hidden = false;
+    const box = bar.getBBox();
+    tip.style.left = `${Math.max(0, Math.min(plot.clientWidth - tip.offsetWidth, box.x + box.width / 2 - tip.offsetWidth / 2))}px`;
+    tip.style.top = `${Math.max(-30, box.y - 46)}px`;
+  }
+  document.addEventListener("pointermove", hover);
+  document.addEventListener("pointerdown", hover);
+  let width = 0;
+  window.addEventListener("resize", () => {
+    const el = document.getElementById("plot");
+    if (el && last && el.clientWidth !== width) { width = el.clientWidth; chart(last[1]["courtai/spot"], chosen, el); }
+  });
+</script>
+<script>
+/*BRIDGE_JS*/
+</script>
+</body>
+</html>

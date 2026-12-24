@@ -16,7 +16,7 @@ const loadFixture = (card, name) => ({
   ...JSON.parse(read(`fixtures/${name}.json`)),
 });
 
-const base = ["slate", "matchup", "game-logs", "targets", "backtest", "rotation"].map(load);
+const base = ["slate", "matchup", "game-logs", "targets", "backtest", "rotation", "spot"].map(load);
 const edges = [
   { ...loadFixture("matchup", "matchup-unscheduled"), name: "matchup-unscheduled" },
   { ...loadFixture("matchup", "matchup-no-line"), name: "matchup-no-line" },
@@ -45,6 +45,10 @@ const edges = [
   { ...loadFixture("rotation", "rotation-ot"), name: "rotation-ot" },
   // A player-mode call: an Apps host still mounts the card, which must draw nothing.
   { ...loadFixture("rotation", "rotation-player"), name: "rotation-player", empty: true },
+  { ...loadFixture("spot", "spot-full"), name: "spot-full", messages: true },
+  { ...loadFixture("spot", "spot-season"), name: "spot-season" },
+  { ...loadFixture("spot", "spot-closing"), name: "spot-closing" },
+  { ...loadFixture("spot", "spot-needs-choice"), name: "spot-needs-choice", empty: true },
   // crf04/statsplus#154: the Targets (T2) and Backtest (B1) cards' edge states.
   ...["targets-unavailable", "targets-as-of-stale"].map((name) => ({ ...loadFixture("targets", name), name })),
   ...["backtest-full", "backtest-empty", "backtest-needs-choice"].map((name) => ({ ...loadFixture("backtest", name), name })),
@@ -90,6 +94,33 @@ async function rotationChecks(page, frame, j) {
 // summary and its card-only `_meta["courtai/record"]`. A Targets row opens on a tap, a summary tile regrades
 // the waffle, the waffle has one square per player-game, the tiles wrap two per row on a phone, and the
 // Backtest's Games list shows 12 rows until "Show all".
+async function spotChecks(page, frame, j) {
+  const where = (step) => `${j.file} [${step}]`;
+  const v = j.meta["courtai/spot"];
+  if ((await frame.locator(".bar").count()) !== v.games.length) errors.push(`${where("bars")}: one bar per game`);
+  const chips = frame.locator(".ln");
+  if ((await chips.count()) > 1) {
+    const line = Number(await chips.nth(1).getAttribute("data-line"));
+    await chips.nth(1).click();
+    const want = `${v.games.filter((g) => (g.value ?? 0) > line).length}/${v.games.length}`;
+    const got = await frame.locator(".stats b").first().innerText();
+    if (got !== want) errors.push(`${where("line")}: ${got} over ${line}, expected ${want}`);
+    if ((await frame.locator(".at").textContent()) !== String(line)) errors.push(`${where("line")}: the drawn line did not move`);
+    await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-line.png`, import.meta.url).pathname });
+    await chips.nth(0).click();
+  }
+  await frame.locator(".hit").last().hover();
+  if (!(await frame.locator(".tip").innerText()).includes(`${v.games.at(-1).MIN} min`)) errors.push(`${where("tip")}: no game on hover`);
+  const asks = frame.locator("[data-ask]");
+  if (!!(await asks.count()) !== !!j.messages) errors.push(`${where("asks")}: ${await asks.count()} buttons, host takes messages: ${!!j.messages}`);
+  if (j.messages) {
+    await asks.first().click();
+    await page.waitForTimeout(100);
+    const sent = await page.evaluate(() => window.__log.messages);
+    if (sent.length !== 1 || sent[0].role !== "user" || !sent[0].content[0].text.includes(j.structured.player)) errors.push(`${where("asks")}: sent ${JSON.stringify(sent)}`);
+  }
+}
+
 async function recordChecks(page, frame, j) {
   const where = (step) => `${j.file} [${step}]`;
   const overflow = async (step) => {
@@ -172,7 +203,7 @@ for (const j of jobs) {
   await page.setContent(
     `<!doctype html><body style="margin:0;padding:20px;background:${j.bg}"><div id="slot" style="border:1px solid rgba(127,127,127,.3);border-radius:12px;overflow:hidden;width:${j.width}px"></div><script>${bundle}</script></body>`
   );
-  await page.evaluate((a) => window.mountCard(a), { html: j.html, structured: j.structured, text: j.text, meta: j.meta, jsonCard: j.jsonCard, theme: j.theme, width: j.width });
+  await page.evaluate((a) => window.mountCard(a), { html: j.html, structured: j.structured, text: j.text, meta: j.meta, jsonCard: j.jsonCard, messages: j.messages, theme: j.theme, width: j.width });
   await page.waitForFunction(() => window.__log.initialized && window.__log.sizes.length > 0, null, { timeout: 5000 });
   await page.waitForTimeout(300);
   const frame = page.frames()[1];
@@ -401,6 +432,7 @@ for (const j of jobs) {
   if ((j.card === "targets" || j.card === "backtest") && j.structured) await recordChecks(page, frame, j);
   // crf04/statsplus#233: the phone layout folds players under 10 minutes into one line that expands in place
   // and collapses again; the wide layout has no fold.
+  if (j.card === "spot" && !j.empty) await spotChecks(page, frame, j);
   if (j.card === "rotation" && j.structured && j.structured.game) await rotationChecks(page, frame, j);
   if (j.empty) {
     const seen = await frame.evaluate(() => ({ text: document.body.innerText.trim(), height: Math.ceil(document.documentElement.getBoundingClientRect().height) }));

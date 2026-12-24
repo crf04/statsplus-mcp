@@ -1,7 +1,8 @@
 // Shared by every StatsPlus card. Inlined into each card at serve time.
 // Minimal MCP Apps View bridge (spec 2026-01-26): JSON-RPC 2.0 over
-// postMessage. Only what a display-only card needs (#83): the ui/initialize
-// handshake, host theming, tool results and size reports. Each card defines
+// postMessage. Only what the cards need (#83): the ui/initialize handshake, host
+// theming, tool results, size reports and, where the host accepts one, a message
+// to the chat (`window.askHost`, the get_spot card's buttons). Each card defines
 // window.renderCard(structuredContent, meta) before this script runs; `meta` is the result's
 // `_meta`, which carries card-only data (the Targets and Backtest cards' per-game record).
 (function () {
@@ -15,6 +16,11 @@
     send({ id, method, params });
   });
   const notify = (method, params) => send({ method, params });
+
+  // Set once the host says it accepts messages from a card (`hostCapabilities.message`); a card shows its
+  // buttons only then. The handshake ends before the host sends a tool result, so renderCard can read it.
+  window.askHost = null;
+  const ask = (text) => request("ui/message", { role: "user", content: [{ type: "text", text }] });
 
   function applyHost(ctx) {
     if (!ctx) return;
@@ -71,6 +77,7 @@
     protocolVersion: PROTOCOL,
   }).then((result) => {
     applyHost(result && result.hostContext);
+    if (result && result.hostCapabilities && result.hostCapabilities.message) window.askHost = ask;
     notify("ui/notifications/initialized", {});
   });
 })();
