@@ -633,3 +633,59 @@ async def test_a_date_with_no_games_reads_the_opening_and_no_teams(call):
         "record": {"players": 12, "read": 2.48, "l5": 3.65, "flags": 1, "flag_hits": 0},
         "teams": [],
     }
+
+
+async def test_sit_cases_run_from_the_fewest_sitting(call):
+    asked = ["Al Able", "Bo Baker", "Cy Cole"]
+
+    def read(player: str, minutes: float) -> dict:
+        return {
+            "name": player,
+            "start": False,
+            "min": minutes,
+            "lo": minutes - 5,
+            "hi": minutes + 5,
+            "changed": False,
+            "l5": None,
+            "why": "",
+        }
+
+    scenarios = []
+    for index in range(8):
+        plays = {p: not (index >> bit) & 1 for bit, p in enumerate(asked)}
+        players = [read(p, 30.0) for p in asked if plays[p]] + [read("Di Dunn", 20.0 + index)]
+        scenarios.append({"if": plays, "players": players})
+    document = {
+        "date": "2026-12-14",
+        "updated_at": "2026-12-14T11:42:00-05:00",
+        "finished": False,
+        "games": [{"away": "CHI", "home": "TOR", "tip_at": "2026-12-14T19:30:00-05:00"}],
+        "teams": {"CHI": {"questionable": asked, "happened": None, "scenarios": scenarios}},
+        "flags": [],
+        "swings": [],
+        "score": None,
+    }
+    result = await call("get_minutes", {"team": "CHI"}, via=serving(document))
+
+    assert lines_of(result)[3:] == [
+        "## CHI (CHI @ TOR, tip 7:30 PM ET): questionable Al Able, Bo Baker, Cy Cole",
+        "With every questionable player playing:",
+        "- Al Able, bench: 30.0 min (25.0–35.0), no last five",
+        "- Bo Baker, bench: 30.0 min (25.0–35.0), no last five",
+        "- Cy Cole, bench: 30.0 min (25.0–35.0), no last five",
+        "- Di Dunn, bench: 20.0 min (15.0–25.0), no last five",
+        "If Al Able sits (Bo Baker and Cy Cole play):",
+        "- Di Dunn: 20.0 → 21.0 min (16.0–26.0)",
+        "If Bo Baker sits (Al Able and Cy Cole play):",
+        "- Di Dunn: 20.0 → 22.0 min (17.0–27.0)",
+        "If Cy Cole sits (Al Able and Bo Baker play):",
+        "- Di Dunn: 20.0 → 24.0 min (19.0–29.0)",
+        "If Al Able and Bo Baker sit (Cy Cole plays):",
+        "- Di Dunn: 20.0 → 23.0 min (18.0–28.0)",
+        "If Al Able and Cy Cole sit (Bo Baker plays):",
+        "- Di Dunn: 20.0 → 25.0 min (20.0–30.0)",
+        "If Bo Baker and Cy Cole sit (Al Able plays):",
+        "- Di Dunn: 20.0 → 26.0 min (21.0–31.0)",
+        "If Al Able and Bo Baker and Cy Cole sit:",
+        "- Di Dunn: 20.0 → 27.0 min (22.0–32.0)",
+    ]

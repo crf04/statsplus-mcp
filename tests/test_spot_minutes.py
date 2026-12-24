@@ -5,6 +5,8 @@ rest of the spot answers. The spot is test_spot.py's: Cade Cunningham (DET) on 2
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 
@@ -136,3 +138,22 @@ async def test_a_failed_minutes_read_is_unavailable_and_the_spot_still_answers(c
     assert "Jalen Duren (DET): Out (Left ankle sprain)" in minutes
     assert f"Unavailable, {DRILL_MINUTES}: CourtAI returned an error (503 unavailable)." in minutes
     assert sections["game_logs"]["season"]["over_line"] == "8/11"
+
+
+async def test_a_player_read_only_when_a_teammate_sits_shows_those_cases(call):
+    document = json.loads(json.dumps(DETROIT))
+    document["teams"]["DET"]["scenarios"][0]["players"].pop(0)  # Cade Cunningham, read only if Thompson sits
+    via = spot_api(**{MINUTES_PATH: lambda r: httpx.Response(200, json=document)})
+    result = await call("get_spot", SPOT, via=via)
+    text, minutes = text_of(result), result.structured_content["sections"]["minutes"]
+
+    assert section_text(text, "Minutes and role").splitlines()[-2:] == [
+        "Cade Cunningham (DET): CourtAI's minutes read, made 10:15 AM ET, has no read with every questionable "
+        "player playing.",
+        "- If Ausar Thompson sits: 36.5 min (33.0–39.0)",
+    ]
+    assert minutes["projection"] == {
+        "player": "Cade Cunningham",
+        "team": "DET",
+        "cases": [{"case": "If Ausar Thompson sits", "min": 36.5, "lo": 33.0, "hi": 39.0}],
+    }
