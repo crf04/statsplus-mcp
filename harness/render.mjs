@@ -109,6 +109,30 @@ async function spotChecks(page, frame, j) {
     await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-line.png`, import.meta.url).pathname });
     await chips.nth(0).click();
   }
+  const lanes = frame.locator("[data-lane]");
+  if ((await lanes.count()) !== v.missing.length) errors.push(`${where("lanes")}: one row per missing teammate`);
+  if (v.missing.length) {
+    await lanes.first().click();
+    const dim = await frame.locator(".bar.dim").count(), want = v.games.length - v.missing[0].missed.length;
+    if (dim !== want) errors.push(`${where("lanes")}: ${dim} bars dimmed, expected ${want}`);
+    await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-lane.png`, import.meta.url).pathname });
+    await lanes.first().press("Enter");
+    if (await frame.locator(".bar.dim").count()) errors.push(`${where("lanes")}: Enter did not clear the teammate`);
+  }
+  // Labels in the plot's gutters stay inside the card and off the bars.
+  const clipped = await frame.evaluate(() => {
+    const width = document.querySelector(".plot").getBoundingClientRect(), first = document.querySelector(".bar").getBoundingClientRect();
+    return [...document.querySelectorAll(".plot text")].filter((t) => {
+      const b = t.getBoundingClientRect();
+      return b.width && (b.right > width.right + 2 || b.left < width.left - 2 || (t.classList.contains("name") && b.right > first.left + 1));
+    }).map((t) => t.textContent);
+  });
+  if (clipped.length) errors.push(`${where("labels")}: ${JSON.stringify(clipped)} overlap or leave the card`);
+  const collided = await frame.evaluate(() => {
+    const boxes = [...document.querySelectorAll(".plot text")].map((t) => [t.textContent, t.getBoundingClientRect()]).filter(([, b]) => b.width);
+    return boxes.flatMap(([a, x], i) => boxes.slice(i + 1).filter(([, y]) => x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 3 && y.top < x.bottom - 3).map(([b]) => `${a} / ${b}`));
+  });
+  if (collided.length) errors.push(`${where("labels")}: ${JSON.stringify(collided)} collide`);
   await frame.locator(".hit").last().hover();
   if (!(await frame.locator(".tip").innerText()).includes(`${v.games.at(-1).MIN} min`)) errors.push(`${where("tip")}: no game on hover`);
   const asks = frame.locator("[data-ask]");

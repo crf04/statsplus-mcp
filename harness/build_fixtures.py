@@ -53,10 +53,9 @@ from statsplus_mcp.results import ToolOutput, to_result  # noqa: E402
 from statsplus_mcp.server import build_server  # noqa: E402
 from statsplus_mcp.tools import backtest, game_logs, matchup, rotation, slate, targets  # noqa: E402
 from statsplus_mcp.tools.game_logs import VsFilter  # noqa: E402
-from test_card_spot import closing_logs, rich_api  # noqa: E402
+from test_card_spot import closing_logs, minutes_read, reports, rich_api, without  # noqa: E402
 from test_spot import board as spot_board  # noqa: E402
 from test_spot import game_logs as spot_logs  # noqa: E402
-from test_spot_minutes import DETROIT, MINUTES_PATH  # noqa: E402
 
 OUT = HERE / "fixtures"
 DATE = "2026-04-10"
@@ -315,7 +314,16 @@ async def _spots() -> None:
         }
         (OUT / name).write_text(json.dumps(payload, indent=2) + "\n")
 
-    await served("spot-full.json", rich_api(**{MINUTES_PATH: lambda r: httpx.Response(200, json=DETROIT)}))
+    roster = reports(
+        ("Ausar Thompson", "DET", "Questionable", 26.0),
+        ("Jalen Duren", "DET", "Out", 28.0),
+        ("Shai Gilgeous-Alexander", "DET", "Out", 33.0),
+        ("Tobias Harris", "DET", "Out", 14.0),
+        ("Paul Reed", "DET", "Out", 9.9),
+        ("Brandon Miller", "CHA", "Out", 32.8),
+    )
+    missed = without({"Jalen Duren": 4, "Shai Gilgeous-Alexander": 7, "Tobias Harris": 0, "Paul Reed": 5})
+    await served("spot-full.json", rich_api(**minutes_read(), **roster, **missed))
     await served("spot-closing.json", rich_api(**{"/games/game_logs": closing_logs}))
     await served("spot-needs-choice.json", FixtureTransport(), "Jalen Williams")
 
