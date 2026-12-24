@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 from mcp import Client
 from mcp.client import advertise
@@ -46,6 +48,17 @@ def _memoized_from_function(cls, fn, **kwargs):
 Tool.from_function = classmethod(_memoized_from_function)
 
 APPS = advertise("io.modelcontextprotocol/ui", {"mimeTypes": ["text/html;profile=mcp-app"]})
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Keep only slice i of n when CI sets TEST_SHARD=i/n: every n-th collected test, so the slices
+    are even and together hold each test exactly once."""
+
+    if shard := os.environ.get("TEST_SHARD"):
+        index, count = map(int, shard.split("/"))
+        if not 1 <= index <= count:
+            raise pytest.UsageError(f"TEST_SHARD must look like 2/3, got {shard!r}")
+        items[:] = items[index - 1 :: count]
 
 
 @pytest.fixture

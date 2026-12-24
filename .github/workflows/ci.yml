@@ -21,9 +21,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  checks:
+  gate:
+    name: gate (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      TEST_SHARD: ${{ matrix.shard }}/3
     steps:
       # Actions are pinned to commit SHAs, as in statsplus-backend.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,7 +55,20 @@ jobs:
           uv venv --python 3.11 .venv
           uv pip install --compile-bytecode -e ".[dev]"
 
-      # The completion gate: ruff, ruff format --check, and the offline test
-      # suite (no network, no credentials; /api and Firebase are faked).
+      # The completion gate: ruff, ruff format --check, and this shard's third of
+      # the offline test suite (no network, no credentials; /api and Firebase are
+      # faked).
       - name: Gate
         run: ./scripts/check.sh
+
+  # Keeps the name of the required status check: green only when every shard is.
+  checks:
+    needs: [gate]
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Require every shard to pass
+        env:
+          RESULT: ${{ needs.gate.result }}
+        run: '[[ "$RESULT" == success ]] || { echo "gate shards: $RESULT"; exit 1; }'
