@@ -445,6 +445,7 @@ async def test_no_read_outlives_the_call():
         game_logs=needs_choice,
         rotation=lambda: slow("rotation"),
         injuries=lambda: slow("injuries"),
+        minutes=lambda: slow("minutes"),
         board=lambda team, moves: slow("board"),
         matchup=lambda team: slow("matchup"),
     )
@@ -453,7 +454,11 @@ async def test_no_read_outlives_the_call():
 
     assert output.lines == ["Which Ball?"]
     assert time.perf_counter() - began < 1  # a refused name returns at once, not after the 5 s reads
-    assert sorted(finished) == ["injuries", "rotation"]  # both started reads were stopped before it returned
+    assert sorted(finished) == [
+        "injuries",
+        "minutes",
+        "rotation",
+    ]  # each started read was stopped before it returned
 
 
 async def test_the_board_starts_on_the_rotations_team_without_waiting_for_slow_logs(call, monkeypatch):

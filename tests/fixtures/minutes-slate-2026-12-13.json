@@ -1,0 +1,191 @@
+{
+  "date": "2026-12-13",
+  "updated_at": "2026-12-13T10:05:00-05:00",
+  "finished": true,
+  "games": [
+    {
+      "away": "NYK",
+      "home": "CHA",
+      "tip_at": "2026-12-13T19:00:00-05:00"
+    }
+  ],
+  "teams": {
+    "NYK": {
+      "questionable": [
+        "OG Anunoby"
+      ],
+      "happened": 1,
+      "scenarios": [
+        {
+          "if": {
+            "OG Anunoby": true
+          },
+          "players": [
+            {
+              "name": "Jalen Brunson",
+              "start": true,
+              "min": 35.0,
+              "lo": 31.0,
+              "hi": 39.0,
+              "changed": false,
+              "l5": 35.5,
+              "why": "lead guard",
+              "actual": 36.1
+            },
+            {
+              "name": "OG Anunoby",
+              "start": true,
+              "min": 32.0,
+              "lo": 27.0,
+              "hi": 36.0,
+              "changed": false,
+              "l5": 33.0,
+              "why": "starting forward if he plays",
+              "actual": null
+            },
+            {
+              "name": "Mikal Bridges",
+              "start": true,
+              "min": 34.0,
+              "lo": 30.0,
+              "hi": 38.0,
+              "changed": false,
+              "l5": 34.6,
+              "why": "starting wing",
+              "actual": 38.2
+            },
+            {
+              "name": "Miles McBride",
+              "start": false,
+              "min": 18.0,
+              "lo": 13.0,
+              "hi": 23.0,
+              "changed": false,
+              "l5": 19.0,
+              "why": "backup guard",
+              "actual": 27.5
+            }
+          ]
+        },
+        {
+          "if": {
+            "OG Anunoby": false
+          },
+          "players": [
+            {
+              "name": "Jalen Brunson",
+              "start": true,
+              "min": 36.0,
+              "lo": 32.0,
+              "hi": 40.0,
+              "changed": false,
+              "l5": 35.5,
+              "why": "lead guard",
+              "actual": 36.1
+            },
+            {
+              "name": "Mikal Bridges",
+              "start": true,
+              "min": 37.0,
+              "lo": 33.0,
+              "hi": 41.0,
+              "changed": false,
+              "l5": 34.6,
+              "why": "takes the forward minutes",
+              "actual": 38.2
+            },
+            {
+              "name": "Miles McBride",
+              "start": false,
+              "min": 26.0,
+              "lo": 21.0,
+              "hi": 31.0,
+              "changed": true,
+              "l5": 19.0,
+              "why": "moves up with Anunoby out",
+              "actual": 27.5
+            }
+          ]
+        }
+      ],
+      "out": []
+    },
+    "CHA": {
+      "questionable": [],
+      "happened": null,
+      "scenarios": [
+        {
+          "if": {},
+          "players": [
+            {
+              "name": "LaMelo Ball",
+              "start": true,
+              "min": 33.0,
+              "lo": 29.0,
+              "hi": 37.0,
+              "changed": false,
+              "l5": 32.4,
+              "why": "lead guard",
+              "actual": 34.0
+            },
+            {
+              "name": "Brandon Miller",
+              "start": true,
+              "min": 34.0,
+              "lo": 30.0,
+              "hi": 38.0,
+              "changed": false,
+              "l5": 29.5,
+              "why": "back to full minutes",
+              "actual": 30.5
+            },
+            {
+              "name": "Kon Knueppel",
+              "start": true,
+              "min": 30.0,
+              "lo": 26.0,
+              "hi": 34.0,
+              "changed": false,
+              "l5": 30.8,
+              "why": "starting wing",
+              "actual": 31.0
+            }
+          ]
+        }
+      ],
+      "out": []
+    }
+  },
+  "flags": [
+    {
+      "team": "CHA",
+      "name": "Brandon Miller",
+      "min": 34.0,
+      "l5": 29.5,
+      "gap": 4.5,
+      "why": "back to full minutes",
+      "changed": false,
+      "actual": 30.5
+    }
+  ],
+  "swings": [
+    {
+      "team": "NYK",
+      "out": "OG Anunoby",
+      "gainers": [
+        {
+          "name": "Miles McBride",
+          "from": 18.0,
+          "to": 26.0
+        }
+      ]
+    }
+  ],
+  "score": {
+    "players": 7,
+    "read": 2.1,
+    "l5": 3.4,
+    "flags": 1,
+    "flag_hits": 0
+  }
+}

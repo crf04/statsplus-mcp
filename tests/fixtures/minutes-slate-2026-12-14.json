@@ -1,0 +1,448 @@
+{
+  "date": "2026-12-14",
+  "updated_at": "2026-12-14T11:42:00-05:00",
+  "finished": false,
+  "games": [
+    {
+      "away": "CHI",
+      "home": "TOR",
+      "tip_at": "2026-12-14T19:30:00-05:00"
+    }
+  ],
+  "teams": {
+    "CHI": {
+      "questionable": [
+        "Norman Powell",
+        "Coby White"
+      ],
+      "happened": null,
+      "scenarios": [
+        {
+          "if": {
+            "Norman Powell": true,
+            "Coby White": true
+          },
+          "players": [
+            {
+              "name": "Coby White",
+              "start": true,
+              "min": 32.0,
+              "lo": 28.0,
+              "hi": 36.0,
+              "changed": false,
+              "l5": 31.4,
+              "why": "starting guard; 31.4 last five"
+            },
+            {
+              "name": "Josh Giddey",
+              "start": true,
+              "min": 33.0,
+              "lo": 29.0,
+              "hi": 37.0,
+              "changed": false,
+              "l5": 34.1,
+              "why": "primary ball handler"
+            },
+            {
+              "name": "Norman Powell",
+              "start": true,
+              "min": 28.0,
+              "lo": 22.0,
+              "hi": 32.0,
+              "changed": false,
+              "l5": 27.5,
+              "why": "back from a hamstring strain, minutes held near 28"
+            },
+            {
+              "name": "Matas Buzelis",
+              "start": true,
+              "min": 30.0,
+              "lo": 26.0,
+              "hi": 34.0,
+              "changed": true,
+              "l5": 24.2,
+              "why": "moves into the starting five"
+            },
+            {
+              "name": "Nikola Vucevic",
+              "start": true,
+              "min": 29.0,
+              "lo": 25.0,
+              "hi": 33.0,
+              "changed": false,
+              "l5": 29.8,
+              "why": "starting center"
+            },
+            {
+              "name": "Jordan Hawkins",
+              "start": false,
+              "min": 9.0,
+              "lo": 4.0,
+              "hi": 14.0,
+              "changed": false,
+              "l5": 10.2,
+              "why": "fringe wing"
+            },
+            {
+              "name": "Buddy Hield",
+              "start": false,
+              "min": 20.0,
+              "lo": 14.0,
+              "hi": 26.0,
+              "changed": false,
+              "l5": 21.3,
+              "why": "bench wing; 21.3 last five"
+            },
+            {
+              "name": "Kevin Huerter",
+              "start": false,
+              "min": 0.0,
+              "lo": 0.0,
+              "hi": 6.0,
+              "changed": false,
+              "l5": null,
+              "why": "out of the rotation"
+            }
+          ]
+        },
+        {
+          "if": {
+            "Norman Powell": false,
+            "Coby White": true
+          },
+          "players": [
+            {
+              "name": "Coby White",
+              "start": true,
+              "min": 33.0,
+              "lo": 29.0,
+              "hi": 37.0,
+              "changed": false,
+              "l5": 31.4,
+              "why": "starting guard; 31.4 last five"
+            },
+            {
+              "name": "Josh Giddey",
+              "start": true,
+              "min": 33.0,
+              "lo": 29.0,
+              "hi": 37.0,
+              "changed": false,
+              "l5": 34.1,
+              "why": "primary ball handler"
+            },
+            {
+              "name": "Matas Buzelis",
+              "start": true,
+              "min": 31.0,
+              "lo": 27.0,
+              "hi": 35.0,
+              "changed": true,
+              "l5": 24.2,
+              "why": "moves into the starting five"
+            },
+            {
+              "name": "Nikola Vucevic",
+              "start": true,
+              "min": 29.0,
+              "lo": 25.0,
+              "hi": 33.0,
+              "changed": false,
+              "l5": 29.8,
+              "why": "starting center"
+            },
+            {
+              "name": "Jordan Hawkins",
+              "start": false,
+              "min": 17.0,
+              "lo": 13.0,
+              "hi": 21.0,
+              "changed": false,
+              "l5": 10.2,
+              "why": "fringe wing"
+            },
+            {
+              "name": "Buddy Hield",
+              "start": false,
+              "min": 24.0,
+              "lo": 18.0,
+              "hi": 30.0,
+              "changed": false,
+              "l5": 21.3,
+              "why": "bench wing; 21.3 last five"
+            },
+            {
+              "name": "Kevin Huerter",
+              "start": false,
+              "min": 6.0,
+              "lo": 2.0,
+              "hi": 10.0,
+              "changed": false,
+              "l5": null,
+              "why": "out of the rotation"
+            }
+          ]
+        },
+        {
+          "if": {
+            "Norman Powell": true,
+            "Coby White": false
+          },
+          "players": [
+            {
+              "name": "Josh Giddey",
+              "start": true,
+              "min": 37.0,
+              "lo": 33.0,
+              "hi": 40.0,
+              "changed": false,
+              "l5": 34.1,
+              "why": "primary ball handler"
+            },
+            {
+              "name": "Norman Powell",
+              "start": true,
+              "min": 31.0,
+              "lo": 25.0,
+              "hi": 35.0,
+              "changed": false,
+              "l5": 27.5,
+              "why": "back from a hamstring strain, minutes held near 28"
+            },
+            {
+              "name": "Matas Buzelis",
+              "start": true,
+              "min": 30.0,
+              "lo": 26.0,
+              "hi": 34.0,
+              "changed": true,
+              "l5": 24.2,
+              "why": "moves into the starting five"
+            },
+            {
+              "name": "Nikola Vucevic",
+              "start": true,
+              "min": 29.0,
+              "lo": 25.0,
+              "hi": 33.0,
+              "changed": false,
+              "l5": 29.8,
+              "why": "starting center"
+            },
+            {
+              "name": "Jordan Hawkins",
+              "start": false,
+              "min": 12.0,
+              "lo": 7.0,
+              "hi": 17.0,
+              "changed": false,
+              "l5": 10.2,
+              "why": "fringe wing"
+            },
+            {
+              "name": "Buddy Hield",
+              "start": false,
+              "min": 22.0,
+              "lo": 16.0,
+              "hi": 28.0,
+              "changed": false,
+              "l5": 21.3,
+              "why": "bench wing; 21.3 last five"
+            },
+            {
+              "name": "Kevin Huerter",
+              "start": false,
+              "min": 0.0,
+              "lo": 0.0,
+              "hi": 6.0,
+              "changed": false,
+              "l5": null,
+              "why": "out of the rotation"
+            }
+          ]
+        },
+        {
+          "if": {
+            "Norman Powell": false,
+            "Coby White": false
+          },
+          "players": [
+            {
+              "name": "Josh Giddey",
+              "start": true,
+              "min": 38.0,
+              "lo": 34.0,
+              "hi": 41.0,
+              "changed": false,
+              "l5": 34.1,
+              "why": "primary ball handler"
+            },
+            {
+              "name": "Matas Buzelis",
+              "start": true,
+              "min": 32.0,
+              "lo": 28.0,
+              "hi": 36.0,
+              "changed": true,
+              "l5": 24.2,
+              "why": "moves into the starting five"
+            },
+            {
+              "name": "Nikola Vucevic",
+              "start": true,
+              "min": 30.0,
+              "lo": 26.0,
+              "hi": 34.0,
+              "changed": false,
+              "l5": 29.8,
+              "why": "starting center"
+            },
+            {
+              "name": "Jordan Hawkins",
+              "start": false,
+              "min": 20.0,
+              "lo": 15.0,
+              "hi": 25.0,
+              "changed": false,
+              "l5": 10.2,
+              "why": "fringe wing"
+            },
+            {
+              "name": "Buddy Hield",
+              "start": false,
+              "min": 27.0,
+              "lo": 21.0,
+              "hi": 32.0,
+              "changed": false,
+              "l5": 21.3,
+              "why": "bench wing; 21.3 last five"
+            },
+            {
+              "name": "Kevin Huerter",
+              "start": false,
+              "min": 12.0,
+              "lo": 6.0,
+              "hi": 18.0,
+              "changed": false,
+              "l5": null,
+              "why": "out of the rotation"
+            }
+          ]
+        }
+      ],
+      "out": [
+        {
+          "name": "Ayo Dosunmu",
+          "reason": "Right Ankle Sprain",
+          "missed": 0,
+          "l5": 29.2
+        },
+        {
+          "name": "Zach Collins",
+          "reason": "Left Wrist Fracture",
+          "missed": 12,
+          "l5": null
+        }
+      ]
+    },
+    "TOR": {
+      "questionable": [],
+      "happened": null,
+      "scenarios": [
+        {
+          "if": {},
+          "players": [
+            {
+              "name": "Scottie Barnes",
+              "start": true,
+              "min": 35.0,
+              "lo": 31.0,
+              "hi": 38.0,
+              "changed": false,
+              "l5": 34.8,
+              "why": "starting forward"
+            },
+            {
+              "name": "Jordan Walsh",
+              "start": true,
+              "min": 22.0,
+              "lo": 17.0,
+              "hi": 27.0,
+              "changed": false,
+              "l5": 21.5,
+              "why": "starting wing"
+            },
+            {
+              "name": "Allen Graves",
+              "start": false,
+              "min": 16.0,
+              "lo": 12.0,
+              "hi": 20.0,
+              "changed": true,
+              "l5": 28.4,
+              "why": "returns to second unit"
+            }
+          ]
+        }
+      ],
+      "out": []
+    }
+  },
+  "flags": [
+    {
+      "team": "CHI",
+      "name": "Matas Buzelis",
+      "min": 30.0,
+      "l5": 24.2,
+      "gap": 5.8,
+      "why": "moves into the starting five",
+      "changed": true,
+      "actual": null
+    },
+    {
+      "team": "TOR",
+      "name": "Allen Graves",
+      "min": 16.0,
+      "l5": 28.4,
+      "gap": -12.4,
+      "why": "returns to second unit",
+      "changed": true,
+      "actual": null
+    }
+  ],
+  "swings": [
+    {
+      "team": "CHI",
+      "out": "Norman Powell",
+      "gainers": [
+        {
+          "name": "Jordan Hawkins",
+          "from": 9.0,
+          "to": 17.0
+        },
+        {
+          "name": "Kevin Huerter",
+          "from": 0.0,
+          "to": 6.0
+        },
+        {
+          "name": "Buddy Hield",
+          "from": 20.0,
+          "to": 24.0
+        }
+      ]
+    },
+    {
+      "team": "CHI",
+      "out": "Coby White",
+      "gainers": [
+        {
+          "name": "Josh Giddey",
+          "from": 33.0,
+          "to": 37.0
+        }
+      ]
+    }
+  ],
+  "score": null
+}

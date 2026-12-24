@@ -53,6 +53,7 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "off_floor_minutes": (r"(?<![\d.]){v} off-floor minutes\b",),
     "spots_left_out": (r"(?<![\d.]){v} flagged spots? left out\b",),
     "players_left_out": (r"(?<![\d.]){v} players? left out\b",),
+    "cases_left_out": (r"(?<![\d.]){v} cases? left out\b",),
     "players_without_position": (
         r"(?<![\d.]){v} players? (?:was|were) left out because NBA\.com lists no Position",
     ),
@@ -100,6 +101,10 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "watchlist_size": (r"(?<![\d.]){v} watched players\b",),
     "games_covered": (r"(?<![\d.]){v} of \d+ games have play-by-play\b",),
     "games_total": (r"\b\d+ of {v} games have play-by-play\b",),
+    # get_minutes' track record and a date's score: "25 of 34 flags hit" (crf04/statsplus#574)
+    "flag_hits": (r"(?<![\d.]){v} of \d+ flags hit\b",),
+    "record.flags": (r"\b\d+ of {v} flags hit\b",),
+    "score.flags": (r"\b\d+ of {v} flags hit\b",),
     "book_only_unnamed": (r"(?<![\d.]){v} players? with (?:a )?sportsbook lines? (?:isn't|aren't) shown\b",),
 }
 

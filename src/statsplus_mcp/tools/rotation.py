@@ -33,7 +33,7 @@ from statsplus_mcp.tools.matchup import _team_not_found
 from statsplus_mcp.vocabulary import EMPTY_SLATE
 
 DESCRIPTION = (
-    "Who starts, how many minutes a player plays and when he plays, and what changed recently, from the "
+    "Who starts, how many minutes a player has played and when he plays, and what changed recently, from the "
     "regular-season play-by-play and box scores. Pass `player` (use 'Name (TEAM)' to pick between namesakes) "
     "for his starts, minutes, stints per game and closing games, recent vs season, his minutes by period "
     "(Q1-Q4, OT) and each recent game with starter or bench, minutes and the stints he played; or pass `team` "
@@ -73,7 +73,8 @@ DESCRIPTION = (
     "With a team's `without` or `with`, `game_logs: true` prints the same grid for the asked games under each "
     "player's split, a game he sat out as DNP: who played the minutes in exactly the games like tonight. A grid "
     "over the size cap leaves out the least-used players' games and names them. "
-    "Cannot answer: picks, predictions or probabilities; projected lineups, five-man lineup units or plus-minus (for on/off-floor splits use get_on_off)."
+    "Cannot answer: picks, predictions or probabilities; projected lineups, five-man lineup units or plus-minus (for on/off-floor splits use get_on_off); "
+    "the minutes a player will play tonight (CourtAI's minutes read: get_minutes)."
 )
 READING = (
     "Reading: for a player, give his starts and minutes recent vs season side by side, then when he plays "

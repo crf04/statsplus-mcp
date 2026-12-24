@@ -95,6 +95,35 @@ def to_result(
 
     if output.error:
         return error_result(output.text)
+    content, structured_content = _parts(output, structured, now, data_age, brief, json_card)
+    size = _chars(content, structured_content)
+    if size > MAX_RESULT_CHARS:  # pragma: no cover - guarded by trimming; a safety net only
+        raise ValueError(f"tool result is {size} chars, over the {MAX_RESULT_CHARS} limit")
+    return CallToolResult(
+        content=content,
+        structured_content=structured_content,
+        meta=output.meta if output.meta and (structured or output.meta_requested) else None,
+    )
+
+
+def result_chars(
+    output: ToolOutput,
+    *,
+    structured: bool,
+    now: datetime,
+    data_age: bool = True,
+    brief: bool = False,
+    json_card: bool = False,
+) -> int:
+    """The size `to_result` holds under MAX_RESULT_CHARS for the same arguments: every text block, plus the
+    structured content as JSON (escaped, so 'é' counts six characters)."""
+
+    return _chars(*_parts(output, structured, now, data_age, brief, json_card))
+
+
+def _parts(
+    output: ToolOutput, structured: bool, now: datetime, data_age: bool, brief: bool, json_card: bool
+) -> tuple[list[TextContent], dict[str, Any] | None]:
     footer = footer_lines(output.as_of, now, output.season_context) if data_age else []
     if brief and (output.reading or output.card):
         lines = [line for line in output.lines if not isinstance(line, Aside)]
@@ -120,15 +149,12 @@ def to_result(
         content.append(
             TextContent(type="text", text=json.dumps({"courtai/card": data}, separators=(",", ":")))
         )
-    size = sum(len(block.text) for block in content) + (
-        len(json.dumps(data)) if structured and not encoded else 0
-    )
-    if size > MAX_RESULT_CHARS:  # pragma: no cover - guarded by trimming; a safety net only
-        raise ValueError(f"tool result is {size} chars, over the {MAX_RESULT_CHARS} limit")
-    return CallToolResult(
-        content=content,
-        structured_content=data if structured and not encoded else None,
-        meta=output.meta if output.meta and (structured or output.meta_requested) else None,
+    return content, data if structured and not encoded else None
+
+
+def _chars(content: list[TextContent], structured_content: dict[str, Any] | None) -> int:
+    return sum(len(block.text) for block in content) + (
+        len(json.dumps(structured_content)) if structured_content is not None else 0
     )
 
 

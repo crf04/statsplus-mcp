@@ -335,7 +335,7 @@ async def test_the_server_and_glossary_point_rotation_questions_at_get_rotation(
         told = c.instructions
         glossary = (await c.read_resource("statsplus://vocabulary")).contents[0].text
     assert (
-        "For who starts, how many minutes a player plays, when he plays or whose minutes changed lately, "
+        "For who starts, when a player plays, how many minutes he has played or whose minutes changed lately, "
         "call get_rotation." in told
     )
     assert "**closed** = on court at the end of the fourth quarter" in glossary
