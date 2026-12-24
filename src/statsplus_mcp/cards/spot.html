@@ -103,12 +103,24 @@
       + (open ? `<div class="sources">${open[1].map((x) => `<span>${esc(x.source)}${price(x)}</span>`).join(" · ")}</div>` : "");
   }
 
-  function stats(v, chosen) {
+  // CourtAI's minutes read for the date (get_minutes): none stored, or him listed Out, shows nothing.
+  const projected = (d) => { const p = d.sections.minutes.projection; return p && p.min != null ? p : null; };
+  const range = (p) => `${p.lo}–${p.hi}`;
+  function projection(v, d) {
+    const { esc } = window.sp, p = d.sections.minutes.projection, down = (d.sections.minutes.unavailable || []).some((why) => why.startsWith("get_minutes("));
+    if (down) return "<p>Minutes projection unavailable</p>";
+    if (!p || p.out) return "";
+    const cases = (p.cases || []).slice(0, 3).map((c) => `<p>${esc(c.case)}: <b class="num">${one(c.min)}</b> minutes projected, ${range(c)}</p>`).join("");
+    return `<p>Minutes projection made ${esc(v.projection_made)}</p>${cases}`;
+  }
+
+  function stats(v, d, chosen) {
     const count = overCount(v, chosen);
     const of = v.line.source === "closing" && chosen == null ? "over that day's line" : v.line.source === "season_average" && chosen == null ? "over his average" : "over";
     return `<div class="stats">${count ? `<div><b>${count}</b><span>${of}</span></div>` : ""}`
       + `<div><b>${one(v.season.season_average)}</b><span>${window.sp.esc((MARKETS[v.stat] || v.stat).toLowerCase())}</span></div>`
-      + `${v.minutes == null ? "" : `<div><b>${one(v.minutes)}</b><span>minutes</span></div>`}</div>`;
+      + `${v.minutes == null ? "" : `<div><b>${one(v.minutes)}</b><span>minutes</span></div>`}`
+      + `${projected(d) ? `<div><b>${one(projected(d).min)}</b><span>projected, ${range(projected(d))}</span></div>` : ""}</div>`;
   }
 
   function teams(v) {
@@ -194,9 +206,9 @@
     root.innerHTML = `<div class="top"><div><div class="title">${esc(d.player)} · ${esc(MARKETS[v.stat] || v.stat)}</div>`
       + `<div class="sub">${v.game ? `${esc(v.game)} · ` : ""}${day(d.date)}${spread}${his ? ` · <b class="his">${esc(his.status)}</b>` : ""}</div></div>`
       + (v.score && v.score.value != null ? `<div class="score"><b class="${Math.round(v.score.value * 100) > 0 ? "up" : Math.round(v.score.value * 100) < 0 ? "down" : ""}">${pct(v.score.value)}</b><span class="sub">matchup${v.score.thin ? ", low confidence" : ""}</span></div>` : "") + "</div>"
-      + linesRow(v, chosen) + stats(v, chosen) + '<div class="plot" id="plot"></div>'
+      + linesRow(v, chosen) + stats(v, d, chosen) + '<div class="plot" id="plot"></div>'
       + (tables ? `<div class="cols">${tables}</div>` : "")
-      + `<div class="out">${v.score || v.opponent ? "" : "<p>Matchup unavailable</p>"}${injuries(v, d, chosen)}</div>`
+      + `<div class="out">${v.score || v.opponent ? "" : "<p>Matchup unavailable</p>"}${injuries(v, d, chosen)}${projection(v, d)}</div>`
       + (asked.length ? `<div class="asks">${asked.map(([name], i) => `<button type="button" data-ask="${i}">${esc(name)}</button>`).join("")}</div>` : "")
       + window.sp.asOf(d);
     chart(v, chosen, document.getElementById("plot"));

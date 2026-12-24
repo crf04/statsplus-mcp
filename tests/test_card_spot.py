@@ -15,6 +15,7 @@ from card_js import card_scripts, needs_node, run_js
 from fixture_api import GAME_CONTEXT, GAME_LINE, POSTED_LINE_PRICED, FixtureTransport, load, with_game_context
 from parity import missing_from_text
 from test_spot import POSTED, SPOT, spot_api, text_of
+from test_spot_minutes import DETROIT, MINUTES_PATH
 
 pytestmark = pytest.mark.anyio
 
@@ -191,6 +192,38 @@ async def test_an_unread_injury_report_is_said_to_be_unavailable(call):
 
     assert "Injury report unavailable" in seen
     assert "Nobody out" not in seen
+
+
+@needs_node
+async def test_his_projected_minutes_show_with_their_range_and_when_a_teammate_sits(call):
+    via = rich_api(**{MINUTES_PATH: lambda r: httpx.Response(200, json=DETROIT)})
+    result = await call("get_spot", SPOT, via=via)
+    seen = words(render(result))
+
+    assert "27.9 minutes 35.0 projected, 32–38" in seen
+    assert "Minutes projection made 10:15 AM ET" in seen
+    assert "If Ausar Thompson sits: 36.5 minutes projected, 33–39" in seen
+    assert "made 10:15 AM ET, is 35.0 min (32.0–38.0)" in text_of(result)
+
+
+@needs_node
+async def test_without_a_minutes_read_the_card_projects_nothing(call):
+    down = {MINUTES_PATH: lambda r: httpx.Response(503, json={"error": {"code": "unavailable"}})}
+
+    assert "project" not in words(render(await call("get_spot", SPOT, via=rich_api())))
+    seen = words(render(await call("get_spot", SPOT, via=rich_api(**down))))
+    assert "Minutes projection unavailable" in seen and "projected" not in seen
+
+
+@needs_node
+async def test_a_player_read_only_when_a_teammate_sits_has_no_headline_projection(call):
+    document = copy.deepcopy(DETROIT)
+    document["teams"]["DET"]["scenarios"][0]["players"].pop(0)
+    via = rich_api(**{MINUTES_PATH: lambda r: httpx.Response(200, json=document)})
+    seen = words(render(await call("get_spot", SPOT, via=via)))
+
+    assert "If Ausar Thompson sits: 36.5 minutes projected, 33–39" in seen
+    assert "35.0" not in seen
 
 
 @needs_node

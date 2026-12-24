@@ -55,6 +55,7 @@ from statsplus_mcp.tools import backtest, game_logs, matchup, rotation, slate, t
 from statsplus_mcp.tools.game_logs import VsFilter  # noqa: E402
 from test_card_spot import closing_logs, rich_api  # noqa: E402
 from test_spot import game_logs as spot_logs  # noqa: E402
+from test_spot_minutes import DETROIT, MINUTES_PATH  # noqa: E402
 
 OUT = HERE / "fixtures"
 DATE = "2026-04-10"
@@ -313,7 +314,7 @@ async def _spots() -> None:
         }
         (OUT / name).write_text(json.dumps(payload, indent=2) + "\n")
 
-    await served("spot-full.json", rich_api())
+    await served("spot-full.json", rich_api(**{MINUTES_PATH: lambda r: httpx.Response(200, json=DETROIT)}))
     await served("spot-closing.json", rich_api(**{"/games/game_logs": closing_logs}))
     await served("spot-needs-choice.json", FixtureTransport(), "Jalen Williams")
 

@@ -26,7 +26,7 @@ from statsplus_mcp.results import Aside, ToolOutput
 from statsplus_mcp.tools.game_logs import _line_text
 from statsplus_mcp.tools.game_logs_players import summary, summary_text
 from statsplus_mcp.tools.injuries import _line as injury_line
-from statsplus_mcp.tools.minutes import PlayerProjection, Slate, projection, projection_lines
+from statsplus_mcp.tools.minutes import PlayerProjection, Slate, projection, projection_lines, read_at
 
 logger = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -263,6 +263,7 @@ async def run(
     section("minutes", "Minutes and role", minutes_parts)
     if projected:
         sections["minutes"]["projection"] = projected[0]
+    made = read_at(slate) if isinstance(slate, Slate) and projected else None
     matched = matchup_read.data.get("player") if isinstance(matchup_read, ToolOutput) else None
     opponent = matched.get("opponent") if isinstance(matched, dict) else None
     section(
@@ -324,6 +325,7 @@ async def run(
         output.card, output.card_line = True, CARD_LINE
         output.meta = {
             VIEW: _view(answered_logs.data, sections, matchup_read, rotation, injuries, team, opponent)
+            | {"projection_made": made}
         }
     output.as_of = merged(o.as_of for o in used)
     output.season_context = answered_logs.season_context if answered_logs else None
