@@ -34,6 +34,7 @@ CALLS = {
     },
     "get_targets": {"date": "2026-04-10"},
     "get_rotation": {"game": "DET @ CHA", "date": "2026-04-10"},
+    "get_spot": {"player": "Cade Cunningham", "date": "2026-04-10"},
     "backtest_draft_target": {
         "opponent": "OKC",
         "qualifiers": [
@@ -68,6 +69,9 @@ async def run(extensions: dict | None) -> None:
             # The Targets and Backtest cards' per-game record is card-only `_meta` (crf04/statsplus#154).
             if name in ("get_targets", "backtest_draft_target"):
                 assert bool(call.meta and "courtai/record" in call.meta) == bool(extensions)
+            # The get_spot card's data, its game rows with it, is card-only too (crf04/statsplus#582).
+            if name == "get_spot":
+                assert bool(call.meta and "courtai/spot" in call.meta) == bool(extensions)
             print(
                 f"{name}: {uri} html={len(content.text)}B meta={content.meta} "
                 f"structured={call.structured_content is not None} text={len(text)} chars"

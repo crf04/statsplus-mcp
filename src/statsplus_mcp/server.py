@@ -11,8 +11,8 @@ SDK traps from crf04/statsplus#79:
   crf04/statsplus#154; get_on_off, crf04/statsplus#229), before the `MCPServer(...)`
   call. `get_rotation` (crf04/statsplus#223) has a card for one game (crf04/statsplus#233) and for a team's
   `without`/`with` split (crf04/statsplus#550): its other views draw an empty card. `get_injury_scenarios`, `get_season_stats`
-  (crf04/statsplus#277), `get_board` (crf04/statsplus#373), `get_defense_ranks` (crf04/statsplus#473) and
-  `get_spot` (crf04/statsplus#557) have no card and are added to the built server instead, as are
+  (crf04/statsplus#277), `get_board` (crf04/statsplus#373), `get_defense_ranks` (crf04/statsplus#473)
+  have no card and are added to the built server instead, as are
   `get_minutes` (crf04/statsplus#574) and the watchlist tools (crf04/statsplus#558).
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
@@ -1994,11 +1994,13 @@ def build_server(
         (get_on_off, "get_on_off", "On/off splits", on_off.DESCRIPTION, "on-off"),
         (get_injuries, "get_injuries", "Injury report", injuries.DESCRIPTION, "injuries"),
         (get_rotation, "get_rotation", "Rotation", rotation.DESCRIPTION, "rotation"),
+        (get_spot, "get_spot", "Player spot", spot.DESCRIPTION, "spot"),
     )
     card_of = {name: card for _, name, _, _, card in card_tools}
     # Each card's served HTML, built once: the ui:// resource and every report that shows the card.
     card_html = {
-        card: build_card(card) for card in ("slate", "matchup", "on-off", "injuries", "rotation", *FONT_CARDS)
+        card: build_card(card)
+        for card in ("slate", "matchup", "on-off", "injuries", "rotation", "spot", *FONT_CARDS)
     }
     apps = Apps()
     for fn, name, title, description, card in card_tools:
@@ -2066,13 +2068,6 @@ def build_server(
         description=minutes.DESCRIPTION,
         annotations=READ_ONLY,
     )(get_minutes)
-
-    server.tool(
-        name="get_spot",
-        title="Player spot",
-        description=spot.DESCRIPTION,
-        annotations=READ_ONLY,
-    )(get_spot)
 
     for fn, name, title, description, hints in (
         (get_watchlist, "get_watchlist", "Watchlist", watchlist.WATCHLIST_DESCRIPTION, READ_ONLY),

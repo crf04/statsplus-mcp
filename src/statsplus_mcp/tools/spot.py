@@ -60,7 +60,17 @@ READING = (
     "one drill-in that matters most. Say which section is unavailable, if any. Facts only: never say to take a "
     "side, never grade it."
 )
+CARD_LINE = (
+    "The user sees this answer's card with its numbers, so for a quick look this overrides the Reading line's "
+    "length and contents: 1-3 sentences with the takeaway and the one drill-in that matters most, no tables or "
+    "lists of the card's numbers. It changes nothing for a judgment, a deep dive or prop research: make the "
+    "further calls first."
+)
 LAST_N = 10  # his team's last N games for the minutes section
+VIEW = "courtai/spot"  # the card's data, in the result's `_meta` (see `_view`)
+CARD_DRIVERS = CARD_SPLITS = (
+    3  # the report lists a team by minutes, so the first splits are the largest roles
+)
 MIN_SPLIT_GAMES = 3  # a `without` split shown with fewer games says nothing
 
 
@@ -310,6 +320,11 @@ async def run(
     data = {"player": who, "team": team, "market": market, "date": day, "sections": sections}
     head = f"{who} ({team or 'team n/a'}), {market}, {day}: four sections, each read for this call."
     output = ToolOutput(data, [head, *lines], reading=READING)
+    if answered_logs and answered_logs.data["games"]:  # the card is his games: without them there is none
+        output.card, output.card_line = True, CARD_LINE
+        output.meta = {
+            VIEW: _view(answered_logs.data, sections, matchup_read, rotation, injuries, team, opponent)
+        }
     output.as_of = merged(o.as_of for o in used)
     output.season_context = answered_logs.season_context if answered_logs else None
     if any("unavailable" in s for s in sections.values()):
@@ -397,3 +412,95 @@ def _logs_section(
     elif not out:
         body.append("No teammate is listed Out on the day's report, so there is no without split.")
     return body, {"season": season} | ({"without": without} if without else {})
+
+
+def _view(
+    logs: dict[str, Any],
+    sections: dict[str, Any],
+    matchup: Read | None,
+    rotation: Read | None,
+    injuries: Read,
+    team: str | None,
+    opponent: str | None,
+) -> dict[str, Any]:
+    """The card's data (crf04/statsplus#582), card-only: the text states every fact in it but the game rows,
+    which stay out so that an answer does not read a story into his last few. A section that did not answer
+    leaves its part None."""
+
+    stat, line = logs["chart_stat"], logs["line"]
+    counted = (logs["display"] or {}).get("line")
+    # What a game without a closing line of its own is counted against.
+    every = line.get("season_average_value") if line["source"] == "closing" else counted
+    season = sections["game_logs"]["season"]
+    read = matchup.data if isinstance(matchup, ToolOutput) else {}
+    scored = next((m for m in read.get("markets") or [] if m["market"] == read.get("asked_market")), None)
+    posted = next((p for p in read.get("posted_lines") or [] if p["market"] == stat), None)
+    minutes = rotation.data.get("season_summary") if isinstance(rotation, ToolOutput) else None
+    listed = (
+        None
+        if not isinstance(injuries, ToolOutput) or injuries.error or injuries.unavailable
+        else [
+            {"player": i["player"], "team": i["team"], "status": i["status"]}
+            for i in injuries.data.get("injuries", [])
+            if i["team"] in (team, opponent)
+        ]
+    )
+    context = {t["team"]: t for t in read.get("game_context") or []}
+    return {
+        "stat": stat,
+        "opponent": opponent,
+        "game": (read.get("game") or {}).get("label"),
+        "line": {"value": counted, "source": line["source"]},
+        "posted": [
+            {"source": p.get("provider") or p["book"], "stale": bool(p.get("stale"))}
+            | {k: p[k] for k in ("line", "over", "under")}
+            for p in [*posted["providers"], *posted["books"]]
+        ]
+        if posted
+        else [],
+        "season": {k: season[k] for k in ("games", "season_average", "over_line")},
+        "minutes": minutes.get("minutes") if minutes else None,
+        "games": [
+            {
+                "date": g["date"],
+                "opp": g["opp"],
+                "home": g["home"],
+                "value": g[stat],
+                "MIN": g["MIN"],
+                "line": g["closing_line"]["value"] if g.get("closing_line") else every,
+            }
+            for g in logs["games"]
+        ],
+        "score": scored["season"] if scored else None,
+        "drivers": [
+            {k: d[k] for k in ("slice", "diet_share", "vs_league")}
+            for d in sorted(scored["drivers"], key=_contribution, reverse=True)[:CARD_DRIVERS]
+        ]
+        if scored
+        else [],
+        "teams": [_team_view(context[t]) for t in (team, opponent) if t in context],
+        "game_line": g if (g := read.get("game_line")) and g["stored"] else None,
+        "report": isinstance(injuries, ToolOutput) and bool(injuries.data.get("injuries")),
+        "injuries": listed,
+        "without": [
+            {k: w[k] for k in ("teammate", "games", "average", "over_line")}
+            for w in sections["game_logs"].get("without", [])
+            if "over_line" in w
+            and w["games"] < season["games"]  # a teammate who has not played splits nothing
+        ][:CARD_SPLITS],
+    }
+
+
+def _contribution(driver: dict[str, Any]) -> int:
+    return abs(int((driver.get("contribution") or "0%").rstrip("%")))
+
+
+def _team_view(t: dict[str, Any]) -> dict[str, Any]:
+    ratings = t["season_ratings"]
+    return {
+        "team": t["team"],
+        **{k: ratings[k] for k in ("pace", "off_rating", "def_rating")},
+        "rest_days": t["rest"]["rest_days"],
+        "back_to_back": t["rest"]["back_to_back"],
+        "last_5": [g["result"] for g in reversed(t["last_5"])],  # oldest first, as the card reads
+    }

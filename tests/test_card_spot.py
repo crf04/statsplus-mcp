@@ -1,0 +1,197 @@
+"""The get_spot card (crf04/statsplus#582): his season against the line with the game's team context, drawn by the
+served card under Node from `_meta["courtai/spot"]`, and the card line that keeps get_spot a preview."""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+from typing import Any
+
+import httpx
+import pytest
+
+from card_js import card_scripts, needs_node, run_js
+from fixture_api import GAME_CONTEXT, GAME_LINE, FixtureTransport, load, with_game_context
+from parity import missing_from_text
+from test_spot import POSTED, SPOT, spot_api, text_of
+
+pytestmark = pytest.mark.anyio
+
+RENDER = '(window.askHost = input.asks ? () => {} : null, window.renderCard(input.d, input.meta), document.getElementById("root").innerHTML)'
+
+
+def rich_api(**overrides: Any) -> FixtureTransport:
+    """Cade's spot with his posted lines, both teams' context and the game line in the Matchup."""
+
+    via = spot_api(**overrides)
+    block = {**copy.deepcopy(GAME_CONTEXT), "game_line": copy.deepcopy(GAME_LINE)}
+    via.matchups["0022501151"] = with_game_context(load("matchup-injuries-0022501151.json"), block)
+    return via
+
+
+def closing_logs(request: httpx.Request) -> httpx.Response:
+    """No posted line: his first game (31 points) closed at 32.5, the others count against his 25.8 average."""
+
+    body = load("game-logs-cade-cunningham.json")
+    first = min(body["game_logs"], key=lambda r: r["GAME_DATE"])
+    first["closing_line"] = {"value": 32.5, "book": "draftkings"}
+    return httpx.Response(200, json=body)
+
+
+def render(result, *, asks: bool = False) -> str:
+    payload = {"d": result.structured_content, "meta": result.meta, "asks": asks}
+    return run_js(card_scripts("spot"), RENDER, payload)
+
+
+def words(html: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))
+
+
+async def test_the_text_states_every_card_fact_but_the_game_rows(call):
+    result = await call("get_spot", SPOT, via=rich_api())
+    view = result.meta["courtai/spot"]
+
+    assert [(g["date"], g["value"], g["MIN"], g["line"]) for g in view["games"]][:2] == [
+        ("2025-11-21", 31, 38, 27.5),
+        ("2025-12-12", 29, 35, 27.5),
+    ]
+    assert len(view["games"]) == 11
+    # The rows are card-only: the text and the structured data hold the season's count, never his last few games.
+    assert "2025-11-21" not in text_of(result)
+    assert "courtai/spot" not in json.dumps(result.structured_content)
+    # Every other fact is said, whatever part of the text says it. `last_5` is the text's results, a letter each.
+    facts = {
+        k: view[k] for k in ("season", "posted", "drivers", "game_line", "injuries", "minutes", "without")
+    }
+    assert view["posted"] and view["drivers"] and view["injuries"] and view["without"] and view["game_line"]
+    text = text_of(result)
+    for entry in facts["posted"]:
+        assert f"{entry['source']} {entry['line']:g}" in text
+    assert missing_from_text({k: facts[k] for k in ("season", "drivers", "minutes", "without")}, text) == []
+    for team in view["teams"]:
+        assert f"pace {team['pace']:.1f}, offensive rating {team['off_rating']:.1f}" in text
+        assert f"defensive rating {team['def_rating']:.1f}" in text
+    for listed in facts["injuries"]:
+        assert re.search(rf"{listed['player']}.*{listed['status']}", text)
+
+
+async def test_a_client_without_cards_gets_no_card_data(call):
+    result = await call("get_spot", SPOT, via=rich_api(), apps=False)
+
+    assert "courtai/spot" not in result.meta
+    assert "The user sees this answer's card" not in text_of(result)
+
+
+async def test_the_card_line_keeps_the_further_calls_for_a_judgment(call):
+    lines = text_of(await call("get_spot", SPOT, via=rich_api())).splitlines()
+
+    assert lines[0].startswith("Reading: this is a preview.")
+    assert lines[1].startswith("The user sees this answer's card")
+    assert (
+        "It changes nothing for a judgment, a deep dive or prop research: make the further calls first."
+        in lines[1]
+    )
+    # The other cards' line tells the assistant to answer at once.
+    assert "this overrides the Reading line: answer in" not in lines[1]
+
+
+@needs_node
+async def test_the_card_shows_the_season_the_teams_and_the_matchup(call):
+    html = render(await call("get_spot", SPOT, via=rich_api()))
+    seen = words(html)
+
+    assert "Cade Cunningham · Points" in seen
+    assert "DET @ CHA · Fri, Apr 10 · DET −6.5 · total 224.5" in seen
+    assert "8/11 over 25.8 points 27.9 minutes" in seen
+    assert re.search(r"<tr><th></th><th>DET</th><th>CHA</th></tr>", html)
+    for name in ("Pace", "Offense", "Defense", "Days rest", "Last 5", "CHA allows"):
+        assert name in seen
+    assert "DET out: Jalen Duren" in seen
+    assert "CHA out: Brandon Miller" in seen
+    # His own status leads the card, once.
+    assert seen.count("Questionable") == 1 and "DET questionable" not in seen
+    assert "Without Jalen Duren: 4/4 over" in seen
+
+
+@needs_node
+async def test_one_bar_per_game_is_coloured_by_the_line(call):
+    result = await call("get_spot", SPOT, via=rich_api())
+    plot = run_js(
+        card_scripts("spot"),
+        '(window.renderCard(input.d, input.meta), document.getElementById("plot").innerHTML)',
+        {"d": result.structured_content, "meta": result.meta},
+    )
+
+    assert plot.count('class="bar over"') == 8
+    assert plot.count('class="bar under"') == 3
+    assert plot.count('class="mark"') == 1
+    assert 'class="tick"' not in plot
+
+
+@needs_node
+async def test_a_tapped_line_recounts_with_the_servers_rule(call):
+    view = (await call("get_spot", SPOT, via=rich_api())).meta["courtai/spot"]
+    values = [g["value"] for g in view["games"]]
+    assert 31 in values
+
+    # Exactly on the line is not over, and a missing stat counts as 0.
+    view["games"][1]["value"] = None
+    counted = run_js(card_scripts("spot"), "[overCount(input, null), overCount(input, 31)]", view)
+    assert counted == ["8/11", f"{sum(v > 31 for i, v in enumerate(values) if i != 1)}/11"]
+
+
+@needs_node
+async def test_each_game_keeps_its_own_closing_line_when_none_is_posted(call):
+    result = await call("get_spot", SPOT, via=rich_api(**{"/games/game_logs": closing_logs}))
+    view = result.meta["courtai/spot"]
+
+    assert view["line"] == {"value": None, "source": "closing"}
+    assert [g["line"] for g in view["games"]][:3] == [32.5, 25.8, 25.8]
+    assert "over that day's line" in words(render(result))
+
+
+async def test_a_teammate_who_has_not_played_gives_the_card_no_split(call):
+    def logs(request: httpx.Request) -> httpx.Response:  # the same 11 games with and without Duren
+        return httpx.Response(200, json=load("game-logs-cade-cunningham.json") | {"posted_line": POSTED})
+
+    result = await call("get_spot", SPOT, via=rich_api(**{"/games/game_logs": logs}))
+
+    assert result.structured_content["sections"]["game_logs"]["without"][0]["games"] == 11
+    assert result.meta["courtai/spot"]["without"] == []
+
+
+@needs_node
+async def test_a_failed_matchup_leaves_its_part_out(call):
+    down = {"/games/matchup": lambda r: httpx.Response(503, json={"error": {"code": "unavailable"}})}
+    seen = words(render(await call("get_spot", SPOT, via=rich_api(**down))))
+
+    assert "8/11 over" in seen
+    assert "Matchup unavailable" in seen
+    assert "Pace" not in seen and "allows" not in seen
+
+
+@needs_node
+async def test_an_unread_injury_report_is_said_to_be_unavailable(call):
+    down = {"/injuries": lambda r: httpx.Response(503, json={"error": {"code": "unavailable"}})}
+    seen = words(render(await call("get_spot", SPOT, via=rich_api(**down))))
+
+    assert "Injury report unavailable" in seen
+    assert "Nobody out" not in seen
+
+
+@needs_node
+async def test_the_buttons_show_only_where_the_host_takes_messages(call):
+    result = await call("get_spot", SPOT, via=rich_api())
+
+    assert "data-ask" not in render(result)
+    names = re.findall(r'data-ask="\d">([^<]+)<', render(result, asks=True))
+    assert names == ["Without Duren", "Defenses like CHA", "Minutes trend"]
+
+
+@needs_node
+async def test_an_answer_without_games_draws_nothing(call):
+    result = await call("get_spot", {"player": "Jalen Williams", "date": SPOT["date"]})
+
+    assert "courtai/spot" not in result.meta
+    assert render(result) == ""
