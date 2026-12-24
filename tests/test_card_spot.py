@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from card_js import card_scripts, needs_node, run_js
-from fixture_api import GAME_CONTEXT, GAME_LINE, POSTED_LINE_PRICED, FixtureTransport, load, with_game_context
+from fixture_api import GAME_CONTEXT, GAME_LINE, FixtureTransport, load, with_game_context
 from parity import missing_from_text
 from test_spot import POSTED, SPOT, spot_api, text_of
 from test_spot_minutes import DETROIT, MINUTES_PATH
@@ -67,12 +67,13 @@ async def test_the_text_states_every_card_fact_but_the_game_rows(call):
     }
     assert view["posted"] and view["drivers"] and view["injuries"] and view["without"] and view["game_line"]
     text = text_of(result)
-    assert ("Underdog", 27.5, -118, -104) in [
-        (p["source"], p["line"], p["over"], p["under"]) for p in view["posted"]
+    assert [(p["source"], p["line"], p["over"], p["under"]) for p in view["posted"]] == [
+        ("PrizePicks", 27.5, None, None),
+        ("Underdog", 26.5, 110, -136),
+        ("DraftKings", 26.5, -115, -105),
     ]
-    for p in view["posted"]:
-        prices = f"Over {p['over']:+d}, Under {p['under']:+d}" if p["over"] else "no per-pick price"
-        assert f"{p['source']} {p['line']:g}: {prices}" in text
+    row = next(line for line in text.splitlines() if "| DET | 27.5 |" in line)
+    assert "| 26.5 +110/-136 |" in row and "26.5 -115/-105" in row
     assert missing_from_text({k: facts[k] for k in ("season", "drivers", "minutes", "without")}, text) == []
     for team in view["teams"]:
         assert f"pace {team['pace']:.1f}, offensive rating {team['off_rating']:.1f}" in text
@@ -169,18 +170,10 @@ async def test_a_teammate_who_has_not_played_gives_the_card_no_split(call):
 @needs_node
 async def test_a_failed_matchup_leaves_its_part_out(call):
     down = {"/games/matchup": lambda r: httpx.Response(503, json={"error": {"code": "unavailable"}})}
-
-    def priced(request: httpx.Request) -> httpx.Response:
-        quotes = {
-            k: {"underdog": POSTED_LINE_PRICED[k]["underdog"]} for k in ("provider_lines", "line_prices")
-        }
-        body = load("game-logs-cade-cunningham.json") | {"posted_line": POSTED | quotes}
-        return httpx.Response(200, json=body)
-
-    seen = words(render(await call("get_spot", SPOT, via=rich_api(**down, **{"/games/game_logs": priced}))))
+    seen = words(render(await call("get_spot", SPOT, via=rich_api(**down))))
 
     assert "8/11 over" in seen
-    assert "27.5 Underdog −118/−104" in seen  # his game logs carry the quotes the Matchup did not
+    assert "27.5 PrizePicks" in seen and "26.5 Underdog +110/−136 · DraftKings −115/−105" in seen
     assert "Matchup unavailable" in seen
     assert "Pace" not in seen and "allows" not in seen
 
@@ -223,7 +216,7 @@ async def test_a_player_read_only_when_a_teammate_sits_has_no_headline_projectio
     seen = words(render(await call("get_spot", SPOT, via=via)))
 
     assert "If Ausar Thompson sits: 36.5 minutes projected, 33–39" in seen
-    assert "35.0" not in seen
+    assert re.search(r"27\.9 minutes (?!\d)", seen)  # no projected number beside his season average
 
 
 @needs_node
@@ -269,6 +262,27 @@ async def test_a_probable_player_is_on_the_card(call):
 
     seen = words(render(await call("get_spot", SPOT, via=rich_api(**{"/injuries": report}))))
     assert "DET probable: Jalen Duren" in seen and "CHA probable: Brandon Miller" in seen
+
+
+@needs_node
+async def test_players_listed_available_are_not_said_to_be_off_the_report(call):
+    def report(request: httpx.Request) -> httpx.Response:
+        body = load("injuries-2026-04-10.json")
+        for row in body["injuries"]:
+            row["status"] = "Available"
+        return httpx.Response(200, json=body)
+
+    seen = words(render(await call("get_spot", SPOT, via=rich_api(**{"/injuries": report}))))
+    assert "Nobody else out, doubtful, questionable or probable" in seen and "Jalen Duren" not in seen
+
+
+@needs_node
+async def test_a_failed_board_leaves_out_the_prices_not_the_line(call):
+    down = {"/games/board": lambda r: httpx.Response(503, json={"error": {"code": "unavailable"}})}
+    result = await call("get_spot", SPOT, via=rich_api(**down))
+
+    assert result.meta["courtai/spot"]["posted"] == []
+    assert "8/11 over" in words(render(result))
 
 
 @needs_node

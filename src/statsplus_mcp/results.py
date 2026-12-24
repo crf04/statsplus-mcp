@@ -69,6 +69,8 @@ class ToolOutput:
     # (e.g. `_meta["courtai/record"]`, a Backtest's per-game rows). Kept on the output, so a cached
     # entry keeps it.
     meta: dict[str, Any] | None = None
+    # What a tool that composes this answer reads (get_spot, from the board's rows); never sent.
+    parts: Any = None
     # The caller asked for `meta` (get_rotation `game_logs`): sent to every client, Apps or not.
     meta_requested: bool = False
 

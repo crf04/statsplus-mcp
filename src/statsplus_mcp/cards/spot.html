@@ -150,7 +150,7 @@
     // Counted over the line the server counted, so they go when another line is tapped.
     const splits = chosen == null || chosen === v.line.value
       ? v.without.map((w) => `Without ${esc(w.teammate)}: <b class="num">${esc(w.over_line ?? `${w.games} games`)}</b>${w.over_line ? " over" : ""}, <b class="num">${one(w.average)}</b> a game`) : [];
-    return [...(listed.length ? listed : ["Nobody else on the injury report"]), ...splits].map(p).join("");
+    return [...(listed.length ? listed : ["Nobody else out, doubtful, questionable or probable"]), ...splits].map(p).join("");
   }
 
   // What each button asks, in the user's words: the teammate who is out first.

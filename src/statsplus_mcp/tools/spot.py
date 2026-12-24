@@ -22,6 +22,7 @@ from statsplus_mcp.api import APIError
 from statsplus_mcp.auth_local import AuthError
 from statsplus_mcp.provenance import merged
 from statsplus_mcp.remote.token_provider import RemoteAuthError
+from statsplus_mcp.resolve import normalize
 from statsplus_mcp.results import Aside, ToolOutput
 from statsplus_mcp.tools.game_logs import _line_text
 from statsplus_mcp.tools.game_logs_players import summary, summary_text
@@ -324,7 +325,9 @@ async def run(
     if answered_logs and answered_logs.data["games"]:  # the card is his games: without them there is none
         output.card, output.card_line = True, CARD_LINE
         output.meta = {
-            VIEW: _view(answered_logs.data, sections, matchup_read, rotation, injuries, team, opponent)
+            VIEW: _view(
+                answered_logs.data, sections, board_read, matchup_read, rotation, injuries, team, opponent
+            )
             | {"projection_made": made}
         }
     output.as_of = merged(o.as_of for o in used)
@@ -419,6 +422,7 @@ def _logs_section(
 def _view(
     logs: dict[str, Any],
     sections: dict[str, Any],
+    board: Read | None,
     matchup: Read | None,
     rotation: Read | None,
     injuries: Read,
@@ -436,9 +440,6 @@ def _view(
     season = sections["game_logs"]["season"]
     read = matchup.data if isinstance(matchup, ToolOutput) else {}
     scored = next((m for m in read.get("markets") or [] if m["market"] == read.get("asked_market")), None)
-    # The Matchup's quotes, else (its read failed) the same ones his game logs carry.
-    quoted = next((p for p in read.get("posted_lines") or [] if p["market"] == stat), None)
-    posted = quoted or line.get("prices")
     minutes = rotation.data.get("season_summary") if isinstance(rotation, ToolOutput) else None
     listed = (
         None
@@ -455,13 +456,7 @@ def _view(
         "opponent": opponent,
         "game": (read.get("game") or {}).get("label"),
         "line": {"value": counted, "source": line["source"]},
-        "posted": [
-            {"source": p.get("provider") or p["book"], "stale": bool(p.get("stale"))}
-            | {k: p[k] for k in ("line", "over", "under")}
-            for p in [*posted["providers"], *posted["books"]]
-        ]
-        if posted
-        else [],
+        "posted": _quotes(board, logs["player"]["name"], team),
         "season": {k: season[k] for k in ("games", "season_average", "over_line")},
         "minutes": minutes.get("minutes") if minutes else None,
         "games": [
@@ -493,6 +488,20 @@ def _view(
             and w["games"] < season["games"]  # a teammate who has not played splits nothing
         ][:CARD_SPLITS],
     }
+
+
+def _quotes(board: Read | None, name: str, team: str | None) -> list[dict[str, Any]]:
+    """His row on the board the Lines section shows, one entry per source, without a line the backend labels as
+    not that source's line for him."""
+
+    rows = board.parts or [] if isinstance(board, ToolOutput) else []
+    row = next((r for r in rows if r.team == team and normalize(r.name) == normalize(name)), None)
+    return [
+        {"source": source, "stale": bool(e.get("stale"))} | {k: e[k] for k in ("line", "over", "under")}
+        for source, entries in (row.cells if row else {}).items()
+        for e in entries
+        if "label" not in e
+    ]
 
 
 def _contribution(driver: dict[str, Any]) -> float:

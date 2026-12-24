@@ -480,7 +480,9 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
         "",
         _closing(start, len(page), len(rows), later, disagreements, next_cursor, _unnamed_text(data)),
     ]
-    return _finish(body, ToolOutput(data, lines, reading=READING if history is None else MOVES_READING))
+    output = ToolOutput(data, lines, reading=READING if history is None else MOVES_READING)
+    output.parts = [row for _, row in page]
+    return _finish(body, output)
 
 
 def _no_history(board: Board) -> ToolOutput:

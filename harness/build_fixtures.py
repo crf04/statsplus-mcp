@@ -54,6 +54,7 @@ from statsplus_mcp.server import build_server  # noqa: E402
 from statsplus_mcp.tools import backtest, game_logs, matchup, rotation, slate, targets  # noqa: E402
 from statsplus_mcp.tools.game_logs import VsFilter  # noqa: E402
 from test_card_spot import closing_logs, rich_api  # noqa: E402
+from test_spot import board as spot_board  # noqa: E402
 from test_spot import game_logs as spot_logs  # noqa: E402
 from test_spot_minutes import DETROIT, MINUTES_PATH  # noqa: E402
 
@@ -327,7 +328,13 @@ async def _spots() -> None:
         ]
         return httpx.Response(200, json=body)
 
-    await served("spot-season.json", rich_api(**{"/games/game_logs": season}))
+    def many_books(request: httpx.Request) -> httpx.Response:
+        body = json.loads(spot_board(request).content)
+        books = body["games"][0]["players"][0]["book_lines"]["books"]
+        books += [{**books[0], "book": book} for book in ("fanduel", "betmgm", "betrivers", "pinnacle")]
+        return httpx.Response(200, json=body)
+
+    await served("spot-season.json", rich_api(**{"/games/game_logs": season, "/games/board": many_books}))
 
 
 async def _targets_and_backtests() -> None:
