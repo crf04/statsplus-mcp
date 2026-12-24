@@ -87,9 +87,10 @@ _INSTRUCTIONS = (
     "says what to bet. "
     "For how a player has played recently or whether he went over a number or his line, call "
     "query_game_logs before searching the web. "
-    "For how one player looks against his line in one market tonight (his posted lines, minutes, teammates out, "
-    "Matchup Score and games over the line), call get_spot once, never that chain of get_board, get_rotation, "
-    "get_injuries, get_matchup and query_game_logs. To compare several players' game logs (their last 10, games "
+    "For a quick look at one player against his line in one market tonight, call get_spot. It is a preview, not "
+    "the research: when the user wants a judgment on the line, a deep dive or prop research, go on to the tools "
+    "for whatever stands out in it (query_game_logs with `without`, `vs` or `minutes`, get_rotation, "
+    "get_injury_scenarios, get_on_off, get_matchup, get_board). To compare several players' game logs (their last 10, games "
     "over a line), call query_game_logs once with `players` (2 to 15 names), never once per player. "
     'For what changed since the user last checked ("what changed since I last checked", "any news on my guys", '
     '"anything new on the injury report"), call get_changes once: injury-report status changes and '

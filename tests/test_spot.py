@@ -17,8 +17,10 @@ import httpx
 import pytest
 from mcp import Client
 
-from fixture_api import FixtureTransport, load
+from fixture_api import GAME_CONTEXT, GAME_LINE, FixtureTransport, load, with_game_context
 from parity import missing_from_text
+from test_matchup_game_context import CONTEXT_LINES
+from test_matchup_game_line import LINE as GAME_LINE_TEXT
 
 pytestmark = pytest.mark.anyio
 
@@ -159,7 +161,10 @@ async def test_one_call_answers_all_four_sections_each_naming_its_drill_in(call)
     assert "Cade Cunningham (DET)" in minutes and "31.2" in minutes  # his recent minutes, from the rotation
     assert "Jalen Duren (DET): Out (Left ankle sprain)" in minutes
     assert "Brandon Miller" not in minutes  # CHA's entry is not his teammate's
-    assert "PTS: Season +8% vs league (favourable)." in section_text(text, "Matchup")
+    matchup = section_text(text, "Matchup")
+    assert "2026-04-10 official NBA injury report for CHA: 1 players listed." in matchup
+    assert "Brandon Miller (CHA): Out (Right knee soreness)" in matchup and "Jalen Duren" not in matchup
+    assert "PTS: Season +8% vs league (favourable)." in matchup
 
     assert sections["game_logs"]["season"] == {
         "games": 11,
@@ -168,8 +173,6 @@ async def test_one_call_answers_all_four_sections_each_naming_its_drill_in(call)
         "line": 27.5,
         "line_source": "posted_line",
         "over_line": "8/11",
-        "over_line_last5": "4/5",
-        "over_line_last10": "7/10",
     }
     assert sections["game_logs"]["without"] == [
         {
@@ -182,15 +185,15 @@ async def test_one_call_answers_all_four_sections_each_naming_its_drill_in(call)
             "line": 27.5,
             "line_source": "posted_line",
             "over_line": "4/4",
-            "over_line_last5": "4/4",
-            "over_line_last10": "4/4",
         }
     ]
     logs = section_text(text, "Game logs at the line")
     assert (
-        "This season: 11 games; PTS average 29.36 (season 25.8); over the line 27.5 (posted_line) in 8/11, "
-        "last 5 4/5, last 10 7/10."
+        "This season: 11 games; PTS average 29.36 (season 25.8); over the line 27.5 (posted_line) in 8/11."
     ) in logs
+    assert (
+        "last 5" not in logs and "last 10" not in logs
+    )  # the season is the count; a short window picks a story
     assert missing_from_text(data, text) == []
 
     # One read per source, plus the logs again without the teammate listed Out; the board asked with his team.
@@ -241,16 +244,33 @@ async def test_a_named_line_is_counted_in_the_season_and_every_split(call):
     assert [(w["line"], w["line_source"], w["over_line"]) for w in logs["without"]] == [(30.5, "user", "2/4")]
 
 
-async def test_the_routing_sends_a_spot_question_to_get_spot_and_several_players_to_players(
-    server_for, transport
-):
+async def test_the_matchup_section_states_the_game_context_and_line_until_brief_leaves_them_out(call):
+    def served() -> FixtureTransport:
+        via = spot_api()
+        block = {**copy.deepcopy(GAME_CONTEXT), "game_line": copy.deepcopy(GAME_LINE)}
+        via.matchups["0022501151"] = with_game_context(load("matchup-0022501151.json"), block)
+        return via
+
+    full = section_text(text_of(await call("get_spot", SPOT, via=served())), "Matchup").splitlines()
+    brief = section_text(text_of(await call("get_spot", {**SPOT, "brief": True}, via=served())), "Matchup")
+
+    told = [*CONTEXT_LINES, GAME_LINE_TEXT]
+    assert [line for line in full if line in told] == told
+    assert [line for line in brief.splitlines() if line in told] == []
+    assert "PTS: Season +8% vs league (favourable)." in brief
+
+
+async def test_the_routing_makes_get_spot_a_preview_that_research_goes_past(server_for, transport):
     async with Client(server_for(transport)) as client:
         told = client.instructions
         tools = {t.name: t for t in (await client.list_tools()).tools}
     assert (
-        "For how one player looks against his line in one market tonight (his posted lines, minutes, teammates "
-        "out, Matchup Score and games over the line), call get_spot once"
+        "For a quick look at one player against his line in one market tonight, call get_spot. It is a preview, "
+        "not the research"
     ) in told
+    assert "never that chain" not in told
+    assert "not enough on its own" in tools["get_spot"].description
+    assert "instead of chaining" not in tools["get_spot"].description
     assert "call query_game_logs once with `players` (2 to 15 names), never once per player." in told
     assert tools["get_spot"].annotations.read_only_hint
     assert tools["get_spot"].input_schema["required"] == ["player"]
