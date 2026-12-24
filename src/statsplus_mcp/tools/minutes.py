@@ -575,18 +575,19 @@ def projection_lines(found: PlayerProjection, slate: Slate) -> tuple[dict[str, A
         entry["out"] = _out_entry(found.out)
         return entry, [f"{who} is listed Out in {made}: {_out_line(entry['out']).removeprefix('- ')}."]
     if found.read is None:
-        return entry, [f"{who} has no read with every questionable player playing in {made}."]
-    read = _read_entry(found.read, False)
-    entry |= {k: v for k, v in read.items() if k != "player"}
-    playing = " with every questionable player playing" if found.team.questionable else ""
-    l5 = f", last five {_m(read['l5'])}" if "l5" in read else ", no last five"
-    role = f", {read['role_change']}" if "role_change" in read else ""
-    why = f". Why: {read['why']}" if "why" in read else ""
-    seat = "as a starter" if read["role"] == "starter" else "off the bench"
-    lines = [
-        f"{who}: {made}, is {_m(read['min'])} min ({_m(read['lo'])}–{_m(read['hi'])}) {seat}"
-        f"{playing}{l5}{role}{why}"
-    ]
+        lines = [f"{who}: {made}, has no read with every questionable player playing."]
+    else:
+        read = _read_entry(found.read, False)
+        entry |= {k: v for k, v in read.items() if k != "player"}
+        playing = " with every questionable player playing" if found.team.questionable else ""
+        l5 = f", last five {_m(read['l5'])}" if "l5" in read else ", no last five"
+        role = f", {read['role_change']}" if "role_change" in read else ""
+        why = f". Why: {read['why']}" if "why" in read else ""
+        seat = "as a starter" if read["role"] == "starter" else "off the bench"
+        lines = [
+            f"{who}: {made}, is {_m(read['min'])} min ({_m(read['lo'])}–{_m(read['hi'])}) {seat}"
+            f"{playing}{l5}{role}{why}"
+        ]
     if found.name in found.team.questionable:
         lines.append(f"{found.name} is questionable: this read is for him playing.")
     if found.sits:

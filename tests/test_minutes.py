@@ -484,3 +484,30 @@ async def test_the_largest_document_the_contract_allows_answers_every_call_under
     if "player" in arguments:
         assert len(data["projection"]["cases"]) == 31  # his read in every case he plays
     assert missing_from_text(data, text) == []
+
+
+async def test_a_player_read_only_when_a_teammate_sits_shows_those_cases(call):
+    document = load("minutes-slate-2026-12-14.json")
+    williams = {
+        "name": "Patrick Williams",
+        "start": False,
+        "min": 14.0,
+        "lo": 10.0,
+        "hi": 18.0,
+        "changed": True,
+        "l5": None,
+        "why": "back into the rotation",
+    }
+    document["teams"]["CHI"]["scenarios"][1]["players"].append(williams)  # only when Norman Powell sits
+    result = await call("get_minutes", {"player": "Patrick Williams"}, via=serving(document))
+
+    assert lines_of(result)[3:5] == [
+        "Patrick Williams (CHI): CourtAI's minutes read, made 11:42 AM ET, has no read with every questionable "
+        "player playing.",
+        "- If Norman Powell sits (Coby White plays): 14.0 min (10.0–18.0)",
+    ]
+    assert result.structured_content["projection"] == {
+        "player": "Patrick Williams",
+        "team": "CHI",
+        "cases": [{"case": "If Norman Powell sits (Coby White plays)", "min": 14.0, "lo": 10.0, "hi": 18.0}],
+    }
