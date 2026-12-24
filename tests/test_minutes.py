@@ -554,3 +554,47 @@ async def test_each_read_and_flag_carries_the_documents_changed_even_near_his_la
         "- Allen Graves (TOR): 16.0 min vs last five 28.4 (gap -12.4). Why: returns to second unit"
         in lines_of(allen)
     )
+
+
+async def test_a_document_without_out_reads_as_no_one_out(call):
+    document = load("minutes-slate-2026-12-14.json")
+    del document["teams"]["CHI"]["out"]  # documents built before crf04/statsplus#545
+    result = await call("get_minutes", {"team": "CHI"}, via=serving(document))
+
+    assert not result.is_error
+    assert lines_of(result)[1:] == [*OPENING, FLAGS_HEAD, CHI_FLAG, *CHI_BLOCK[: CHI_BLOCK.index("Out:")]]
+    assert "out" not in result.structured_content["teams"][0]
+
+
+async def test_one_name_on_two_teams_asks_which(call):
+    document = load("minutes-slate-2026-12-14.json")
+    namesake = {**document["teams"]["CHI"]["scenarios"][0]["players"][5], "name": "Scottie Barnes"}
+    document["teams"]["CHI"]["scenarios"][0]["players"].append(namesake)
+    result = await call("get_minutes", {"player": "Scottie Barnes"}, via=serving(document))
+
+    assert result.structured_content == {
+        "needs_choice": [
+            {"name": "Scottie Barnes", "team": "CHI"},
+            {"name": "Scottie Barnes", "team": "TOR"},
+        ],
+        "reason": "identical_names",
+    }
+
+
+async def test_a_player_is_not_read_in_the_case_where_he_sits(call):
+    document = load("minutes-slate-2026-12-14.json")
+    sitting = {**document["teams"]["CHI"]["scenarios"][0]["players"][2], "min": 0.0, "lo": 0.0, "hi": 0.0}
+    document["teams"]["CHI"]["scenarios"][1]["players"].insert(
+        0, sitting
+    )  # Norman Powell, who sits in case 1
+    result = await call("get_minutes", {"player": "Norman Powell"}, via=serving(document))
+
+    assert lines_of(result)[3:6] == [
+        "Norman Powell (CHI): CourtAI's minutes read, made 11:42 AM ET, is 28.0 min (22.0–32.0) as a starter with "
+        "every questionable player playing, last five 27.5. Why: back from a hamstring strain, minutes held near 28",
+        "Norman Powell is questionable: this read is for him playing.",
+        "- If Coby White sits (Norman Powell plays): 31.0 min (25.0–35.0)",
+    ]
+    assert [c["case"] for c in result.structured_content["projection"]["cases"]] == [
+        "If Coby White sits (Norman Powell plays)"
+    ]
