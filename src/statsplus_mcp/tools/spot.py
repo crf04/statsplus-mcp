@@ -122,10 +122,6 @@ def _unavailable(read: Read | None, why: str | None = None) -> str | None:
     return None
 
 
-def _answered(read: Read | None) -> bool:
-    return isinstance(read, ToolOutput) and not read.error and not read.unavailable
-
-
 def _text(output: ToolOutput) -> list[str]:
     """A section's lines: the tool's own answer without its framing asides (links)."""
 
@@ -233,11 +229,6 @@ async def run(
             {"unavailable": reasons} if reasons else {}
         )
 
-    opponent = matchup_read.data.get("player", {}).get("opponent") if _answered(matchup_read) else None
-    matchup_lines = list(matchup_read.lines) if isinstance(matchup_read, ToolOutput) else []
-    if opponent and _answered(injuries) and injuries.data.get("injuries"):  # type: ignore[union-attr]
-        matchup_lines += _injury_lines(injuries, opponent, day)  # type: ignore[arg-type]
-
     def text(read: Read | None) -> list[str]:
         return _text(read) if isinstance(read, ToolOutput) else []
 
@@ -262,6 +253,8 @@ async def run(
     section("minutes", "Minutes and role", minutes_parts)
     if projected:
         sections["minutes"]["projection"] = projected[0]
+    matched = matchup_read.data.get("player") if isinstance(matchup_read, ToolOutput) else None
+    opponent = matched.get("opponent") if isinstance(matched, dict) else None
     section(
         "matchup",
         "Matchup",
@@ -269,9 +262,19 @@ async def run(
             (
                 _call("get_matchup", game=team, date=date, player=player, market=market),
                 matchup_read,
-                matchup_lines,  # with its team context and game line, Asides that `brief` leaves out
-            )
+                # With its team context and game line, Asides that `brief` leaves out.
+                matchup_read.lines if isinstance(matchup_read, ToolOutput) else [],
+            ),
+            (
+                _call("get_injuries", date=day, team=opponent),
+                injuries if opponent else None,
+                # An empty report is said once, in the minutes section.
+                _injury_lines(injuries, opponent, day)
+                if isinstance(injuries, ToolOutput) and injuries.data.get("injuries")
+                else [],
+            ),
         ],
+        why="the Matchup read did not name his opponent" if team else no_team,
     )
     logs_body, logs_data = (
         _logs_section(

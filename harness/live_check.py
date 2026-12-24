@@ -210,7 +210,7 @@ def check_spot_quick(calls, texts, answer):
 def check_spot_judgment(calls, texts, answer):
     more = after_spot(calls)
     if more is None:
-        return ["warn: get_spot not called"]
+        return [f"get_spot not called (calls: {calls})"]
     return (
         [] if len(set(more) - {"get_spot"}) else ["a judgment was answered from the get_spot preview alone"]
     )

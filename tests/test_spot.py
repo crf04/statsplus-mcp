@@ -147,7 +147,10 @@ async def test_one_call_answers_all_four_sections_each_naming_its_drill_in(call)
             "get_rotation(player='Cade Cunningham', last_n=10)",
             "get_injuries(date='2026-04-10', team='DET')",
         ],
-        "matchup": ["get_matchup(game='DET', date='2026-04-10', player='Cade Cunningham', market='PTS')"],
+        "matchup": [
+            "get_matchup(game='DET', date='2026-04-10', player='Cade Cunningham', market='PTS')",
+            "get_injuries(date='2026-04-10', team='CHA')",
+        ],
         "game_logs": ["query_game_logs(player='Cade Cunningham', market='PTS', date='2026-04-10')"],
     }
     assert not any("unavailable" in s for s in sections.values())
@@ -266,15 +269,37 @@ async def test_the_routing_makes_get_spot_a_preview_that_research_goes_past(serv
         tools = {t.name: t for t in (await client.list_tools()).tools}
     assert (
         "For a quick look at one player against his line in one market tonight, call get_spot. It is a preview, "
-        "not the research"
+        "not the research: when the user wants a judgment on the line, a deep dive or prop research, go on to the "
+        "tools for whatever stands out in it"
     ) in told
     assert "never that chain" not in told
-    assert "not enough on its own" in tools["get_spot"].description
+    assert (
+        "not enough on its own for a judgment, a deep dive or prop research, which go on to the tools"
+    ) in tools["get_spot"].description
     assert "instead of chaining" not in tools["get_spot"].description
     assert "call query_game_logs once with `players` (2 to 15 names), never once per player." in told
     assert tools["get_spot"].annotations.read_only_hint
     assert tools["get_spot"].input_schema["required"] == ["player"]
     assert "players" in tools["query_game_logs"].input_schema["properties"]
+
+
+async def test_the_answer_asks_for_more_calls_before_a_judgment(call):
+    reading = next(
+        line
+        for line in text_of(await call("get_spot", SPOT, via=spot_api())).splitlines()
+        if "Reading:" in line
+    )
+    assert "do not answer yet: first make at least two more calls on what stands out here" in reading
+
+
+async def test_the_opponents_injuries_are_said_to_be_unavailable_when_the_matchup_read_fails(call):
+    down = {"/games/matchup": lambda r: httpx.Response(503, json={"error": {"code": "unavailable"}})}
+    result = await call("get_spot", SPOT, via=spot_api(**down))
+
+    assert (
+        "Unavailable, get_injuries(date='2026-04-10'): the Matchup read did not name his opponent."
+    ) in section_text(text_of(result), "Matchup")
+    assert "Jalen Duren (DET): Out" in section_text(text_of(result), "Minutes and role")
 
 
 DRILL_ROTATION = "get_rotation(player='Cade Cunningham', last_n=10)"
