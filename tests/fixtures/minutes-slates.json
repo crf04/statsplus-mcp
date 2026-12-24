@@ -1,0 +1,41 @@
+{
+  "dates": [
+    {
+      "date": "2026-12-14",
+      "games": 1,
+      "flags": 2,
+      "score": null
+    },
+    {
+      "date": "2026-12-13",
+      "games": 1,
+      "flags": 1,
+      "score": {
+        "players": 7,
+        "read": 2.1,
+        "l5": 3.4,
+        "flags": 1,
+        "flag_hits": 0
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "games": 1,
+      "flags": 0,
+      "score": {
+        "players": 5,
+        "read": 3.0,
+        "l5": 4.0,
+        "flags": 0,
+        "flag_hits": 0
+      }
+    }
+  ],
+  "record": {
+    "players": 12,
+    "read": 2.48,
+    "l5": 3.65,
+    "flags": 1,
+    "flag_hits": 0
+  }
+}

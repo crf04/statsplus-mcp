@@ -246,6 +246,16 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             return httpx.Response(200, json=load("teams-season-minutes-cha.json"))
         if path == "/user/reports" and request.method == "POST":
             return httpx.Response(201, json=CREATED_REPORT)
+        if path == "/minutes/slates":
+            return httpx.Response(200, json=load("minutes-slates.json"))
+        if (minutes := re.fullmatch(r"/minutes/slates/(\d{4}-\d{2}-\d{2})", path)) is not None:
+            # Only the dates with a fixture document; any other is the contract's 404 (C).
+            file = FIXTURES / f"minutes-slate-{minutes.group(1)}.json"
+            if not file.exists():
+                return httpx.Response(
+                    404, json={"error": {"code": "not_found", "message": "No minutes slate for that date."}}
+                )
+            return httpx.Response(200, json=load(file.name))
         if path in WATCHLIST_FIXTURES:
             return httpx.Response(200, json=load(WATCHLIST_FIXTURES[path][request.method]))
         return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": "unknown"}})

@@ -14,7 +14,9 @@ caller's last check; `GET /user/watchlist` lists it. The two saved-Target Backte
 `/games/rotation` serves `get_rotation` (crf04/statsplus#223) and `/players/season_stats` serves
 `get_season_stats` (crf04/statsplus#277), and `/games/board` serves `get_board` (crf04/statsplus#373).
 `/games/seasons` lists the seasons CourtAI offers, from which `get_slate`, `get_matchup` and the game-log
-tools pick the web app's default season (crf04/statsplus#348). A fifth POST, `/usage/mcp-tool-calls`, reports
+tools pick the web app's default season (crf04/statsplus#348). `/minutes/slates` (the stored dates and the track
+record) and `/minutes/slates/<date>` (one date's Minutes Slate document) serve `get_minutes` and get_spot's
+projected minutes (crf04/statsplus#574). A fifth POST, `/usage/mcp-tool-calls`, reports
 one usage event per tool call (crf04/statsplus#261); it is best-effort and goes through `post_usage_event`
 only. Every request carries `X-CourtAI-Client: mcp`, so the backend counts it as MCP, not web, traffic.
 """
@@ -58,6 +60,8 @@ ALLOWED_ENDPOINTS = frozenset(
         ("GET", "/injury_scenarios"),
         ("GET", "/user/profile"),
         ("GET", "/user/watchlist"),
+        ("GET", "/minutes/slates"),
+        ("GET", "/minutes/slates/<date>"),
         ("POST", "/user/targets/preview"),
         ("POST", "/user/targets"),
         ("POST", "/user/saved-filter-sets"),
@@ -91,6 +95,8 @@ GATED_ENDPOINTS = frozenset(
         ("GET", "/injury_scenarios"),
         ("GET", "/user/profile"),
         ("GET", "/user/watchlist"),
+        ("GET", "/minutes/slates"),
+        ("GET", "/minutes/slates/<date>"),
         ("POST", "/user/targets/preview"),
         ("POST", "/user/targets"),
         ("POST", "/user/saved-filter-sets"),
@@ -108,6 +114,7 @@ USAGE_TIMEOUT_SECONDS = 3.0
 _TEMPLATES = (
     (re.compile(r"/teams/[A-Z]{3}/season-minutes"), "/teams/<tricode>/season-minutes"),
     (re.compile(r"/user/targets/[1-9][0-9]*/backtest"), "/user/targets/<id>/backtest"),
+    (re.compile(r"/minutes/slates/[0-9]{4}-[0-9]{2}-[0-9]{2}"), "/minutes/slates/<date>"),
 )
 
 
@@ -435,6 +442,17 @@ class StatsPlusAPI:
         through `publish_report`, after every card call was rerun."""
 
         return await self.post("/user/reports", body)
+
+    async def minutes_slates(self) -> dict[str, Any]:
+        """Every stored Minutes Slate date, newest first, and the track record over the finished ones
+        (crf04/statsplus `docs/contracts/minutes-slates.md` B)."""
+
+        return await self.get("/minutes/slates")
+
+    async def minutes_slate(self, date: str) -> dict[str, Any]:
+        """One date's Minutes Slate document as pushed, or `404 not_found` (the same contract, C)."""
+
+        return await self.get(f"/minutes/slates/{date}")
 
     async def watchlist(self) -> dict[str, Any]:
         """The caller's watchlist (crf04/statsplus#558)."""
