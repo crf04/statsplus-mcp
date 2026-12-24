@@ -1853,6 +1853,9 @@ def build_server(
                 moves=moves,
             )
 
+        async def minutes_read() -> minutes.Slate | None:
+            return await minutes.read_slate(await call_api(), day)
+
         reads = spot.Reads(
             game_logs=lambda **extra: one_player_logs(
                 player=player, market=market, date=date, vs=None, last_n=None, season=None, **extra
@@ -1868,6 +1871,7 @@ def build_server(
                 game_logs=False,
             ),
             injuries=lambda: get_injuries_output(date=day, team=None),
+            minutes=minutes_read,
             board=board_read,
             matchup=lambda team: get_matchup_output(
                 game=team,

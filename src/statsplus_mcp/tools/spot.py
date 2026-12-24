@@ -1,8 +1,9 @@
 """get_spot (crf04/statsplus#557): one player and market on one Slate date in one call, composed from the reads
-behind get_board, get_rotation, get_injuries, get_matchup and query_game_logs.
+behind get_board, get_rotation, get_injuries, get_matchup and query_game_logs, plus CourtAI's minutes read for the
+date when one is stored (get_minutes, crf04/statsplus#574).
 
-His game logs, his rotation and the day's injury report start at once. The board and his Matchup start as soon as
-his team is known (from whichever of his game logs and rotation names it first), and his game logs without each teammate the report lists
+His game logs, his rotation, the day's injury report and the date's minutes read start at once. The board and
+his Matchup start as soon as his team is known (from whichever of his game logs and rotation names it first), and his game logs without each teammate the report lists
 as Out start as soon as both the logs and the report have answered, so the call takes its longest chain of
 dependent reads, not the sum of rounds. Each section names the tool and arguments to drill in with. A section
 whose read fails, whatever the failure, is said to be unavailable and the others still answer. Facts only:
@@ -15,7 +16,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 
 from statsplus_mcp.api import APIError
 from statsplus_mcp.auth_local import AuthError
@@ -25,16 +26,19 @@ from statsplus_mcp.results import Aside, ToolOutput
 from statsplus_mcp.tools.game_logs import _line_text
 from statsplus_mcp.tools.game_logs_players import summary, summary_text
 from statsplus_mcp.tools.injuries import _line as injury_line
+from statsplus_mcp.tools.minutes import PlayerProjection, Slate, projection, projection_lines
 
 logger = logging.getLogger(__name__)
+T = TypeVar("T")
 
 DESCRIPTION = (
     "Use for how one player looks against his line in one market on a Slate date ('how does X look against "
     "his points line tonight'), instead of chaining get_board, get_rotation, get_injuries, get_matchup and "
     "query_game_logs. One call returns four sections, read concurrently: Lines (every source's posted line "
     "for him in `market` with today's sportsbook movement, from get_board with `moves`); Minutes and role (his "
-    "minutes and starts over his team's last 10 games, from get_rotation, and his teammates on the day's "
-    "official injury report with their status, from get_injuries); Matchup (the market's Matchup Score and its "
+    "minutes and starts over his team's last 10 games, from get_rotation, his teammates on the day's "
+    "official injury report with their status, from get_injuries, and CourtAI's minutes read for the date when "
+    "it has one, with each case of questionable teammates sitting that moves him, from get_minutes); Matchup (the market's Matchup Score and its "
     "drivers, from get_matchup); Game logs at the line (the games over his posted line, or `line` when given, "
     "over the season and his last 10, and the same split without each teammate listed Out that day when it "
     "has at least 3 games, from query_game_logs with `without`). Each section names the tool and arguments to "
@@ -60,6 +64,7 @@ class Reads:
     game_logs: Callable[..., Awaitable[ToolOutput]]  # query_game_logs' arguments beyond player/market/date
     rotation: Callable[[], Awaitable[ToolOutput]]
     injuries: Callable[[], Awaitable[ToolOutput]]
+    minutes: Callable[[], Awaitable[Slate | None]]  # the date's minutes read; None when none is stored
     board: Callable[[str, bool], Awaitable[ToolOutput]]  # (team, moves)
     matchup: Callable[[str], Awaitable[ToolOutput]]  # (team)
 
@@ -67,7 +72,7 @@ class Reads:
 Read = ToolOutput | Exception  # a read's answer, or why it gave none
 
 
-async def _attempt(read: Callable[[], Awaitable[ToolOutput]]) -> Read:
+async def _attempt(read: Callable[[], Awaitable[T]]) -> T | Exception:
     """Any failure of one read (a backend error, an answer this server cannot parse) is that section's alone.
     Cancellation and a sign-in failure are not a section's: they propagate, so the dispatch words them. The log
     names the exception's type only, never its message or chain, which can carry credentials."""
@@ -135,9 +140,9 @@ def _refused(logs: Read) -> bool:
 async def run(
     player: str, market: str, date: str | None, day: str, line: float | None, reads: Reads
 ) -> ToolOutput:
-    started: list[asyncio.Task[Read]] = []
+    started: list[asyncio.Task[Any]] = []
 
-    def start(read: Callable[[], Coroutine[Any, Any, ToolOutput]]) -> asyncio.Task[Read]:
+    def start(read: Callable[[], Coroutine[Any, Any, T]]) -> asyncio.Task[T | Exception]:
         task = asyncio.ensure_future(_attempt(read))
         started.append(task)
         return task
@@ -153,6 +158,7 @@ async def run(
     try:
         logs_task = start(lambda: reads.game_logs(line=line))
         rotation_task, injuries_task = start(reads.rotation), start(reads.injuries)
+        minutes_task = start(reads.minutes)
         # The board and Matchup need his team: take it from whichever of his logs and rotation names it first.
         team: str | None = None
         waiting = {logs_task, rotation_task}
@@ -184,6 +190,7 @@ async def run(
         board_read = await board_task if board_task else None
         matchup_read = await matchup_task if matchup_task else None
         splits: list[Read | None] = [await t for t in split_tasks]
+        slate = await minutes_task
     finally:
         for task in started:
             task.cancel()
@@ -223,18 +230,22 @@ async def run(
         "Lines",
         [(_call("get_board", date=date, market=market, team=team, moves=True), board_read, text(board_read))],
     )
-    section(
-        "minutes",
-        "Minutes and role",
-        [
-            (_call("get_rotation", player=player, last_n=LAST_N), rotation, text(rotation)),
-            (
-                _call("get_injuries", date=day, team=team),
-                injuries if team else None,
-                _injury_lines(injuries, team, day) if isinstance(injuries, ToolOutput) else [],
-            ),
-        ],
-    )
+    projected = _projected(slate, name or player, team)
+    minutes_parts = [
+        (_call("get_rotation", player=player, last_n=LAST_N), rotation, text(rotation)),
+        (
+            _call("get_injuries", date=day, team=team),
+            injuries if team else None,
+            _injury_lines(injuries, team, day) if isinstance(injuries, ToolOutput) else [],
+        ),
+    ]
+    # No minutes read stored for the date, or none for him: the section stays as it was.
+    if isinstance(slate, Exception) or projected:
+        read = slate if isinstance(slate, Exception) else ToolOutput(*projected)  # type: ignore[misc]
+        minutes_parts.append((_call("get_minutes", date=day, player=player), read, text(read)))
+    section("minutes", "Minutes and role", minutes_parts)
+    if projected:
+        sections["minutes"]["projection"] = projected[0]
     section(
         "matchup",
         "Matchup",
@@ -285,6 +296,17 @@ async def run(
     if any("unavailable" in s for s in sections.values()):
         output.unavailable = "part"
     return output
+
+
+def _projected(
+    slate: Slate | Exception | None, query: str, team: str | None
+) -> tuple[dict[str, Any], list[str]] | None:
+    """His read on the date's minutes read (get_minutes' entry and lines), or None when there is none to show."""
+
+    if not isinstance(slate, Slate):
+        return None
+    found = projection(slate, f"{query} ({team})" if team else query)
+    return projection_lines(found, slate) if isinstance(found, PlayerProjection) else None
 
 
 def _out_teammates(injuries: Read, team: str | None, name: str | None) -> list[str] | None:
