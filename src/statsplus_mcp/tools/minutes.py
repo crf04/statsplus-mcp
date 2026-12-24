@@ -378,10 +378,17 @@ def _compact(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{k: e[k] for k in COMPACT if k in e} for e in entries]
 
 
-def _team_block(slate: Slate, team: Team, first: str | None = None) -> tuple[dict[str, Any], list[str]]:
+def _cases_call(slate: Slate, team: Team) -> str:
+    return f"get_minutes(date='{slate.date}', player='<name> ({team.code})')"
+
+
+def _team_block(
+    slate: Slate, team: Team, first: str | None = None, cases: int | None = None
+) -> tuple[dict[str, Any], list[str]]:
     """A team's case 0 in full (`first`'s row first), every other case as the players whose minutes move, and
     its Out list. On a finished date the case that happened carries actual minutes (in full when it is not
-    case 0)."""
+    case 0). Cases run the one that happened first, then by how few sit; past `cases` of them the rest are
+    counted and pointed to the player call, which reads him in every case."""
 
     happened = None if not slate.finished else team.happened if team.questionable else 0
     base = team.scenarios[0]
@@ -398,8 +405,13 @@ def _team_block(slate: Slate, team: Team, first: str | None = None) -> tuple[dic
     reads = [_read_entry(p, happened == 0) for p in rows]
     entry["players"] = _compact(reads)
     lines += [_read_line(e) for e in reads]
-    cases = []
-    for index, scenario in enumerate(team.scenarios[1:], start=1):
+    order = sorted(
+        range(1, len(team.scenarios)), key=lambda i: (i != happened, len(team.scenarios[i].sitting), i)
+    )
+    shown = order if cases is None else order[:cases]
+    cases_out = []
+    for index in shown:
+        scenario = team.scenarios[index]
         label = case_label(scenario) + (" (what happened)" if happened == index else "")
         case: dict[str, Any] = {"case": label}
         swing = _swing_names(slate, team, scenario)
@@ -416,9 +428,13 @@ def _team_block(slate: Slate, team: Team, first: str | None = None) -> tuple[dic
         case["players"] = _compact(reads)
         gains = f"; 4+ minute gains: {swing}" if swing else ""
         lines += [f"{label}{gains}:", *body]
-        cases.append(case)
-    if cases:
-        entry["cases"] = cases
+        cases_out.append(case)
+    if cases_out:
+        entry["cases"] = cases_out
+    if left := len(order) - len(shown):
+        lines.append(
+            f"{left} cases left out to fit this answer; each player's read in every case: {_cases_call(slate, team)}."
+        )
     if team.out:
         outs = [_out_entry(o) for o in team.out]
         entry["out"] = _compact(outs)
@@ -487,7 +503,9 @@ def _opening(slate: Slate, index: Index) -> tuple[dict[str, Any], list[str]]:
 
 
 def _size(output: ToolOutput) -> int:
-    return len(output.text) + len(json.dumps(output.data))
+    """As `to_result` counts it: the Reading line above the text, and the structured content."""
+
+    return len(output.reading or "") + 1 + len(output.text) + len(json.dumps(output.data))
 
 
 def _slate_output(
@@ -499,36 +517,52 @@ def _slate_output(
     first: str | None = None,
 ) -> ToolOutput:
     """The opening, then each team in turn while the answer fits the budget; the rest are named with the
-    call that reads each."""
+    call that reads each, and their flags go with them. One team left that still does not fit shows fewer of
+    its sit cases, down to case 0 alone."""
 
+    most = max(len(t.scenarios) for t in teams) - 1
+    ladder = [(n, None) for n in range(len(teams), 0, -1)] + [(1, k) for k in range(most - 1, -1, -1)]
+    for shown, cases in ladder:
+        output = _answer(slate, index, teams[:shown], teams[shown:], flags, lead, first, cases)
+        if _size(output) <= BUDGET:
+            break
+    return output
+
+
+def _answer(
+    slate: Slate,
+    index: Index,
+    teams: list[Team],
+    left_out: list[Team],
+    flags: list[Flag],
+    lead: tuple[dict[str, Any], list[str]] | None,
+    first: str | None,
+    cases: int | None,
+) -> ToolOutput:
     data, lines = _opening(slate, index)
     if lead:
         data["projection"] = lead[0]
         lines += lead[1]
-    if flags:
-        data["flags"] = [_flag_entry(f, slate.finished) for f in flags]
+    gone = {t.code for t in left_out}
+    if shown_flags := [f for f in flags if f.team not in gone]:
+        data["flags"] = [_flag_entry(f, slate.finished) for f in shown_flags]
         lines += [
             "Flags (read at 10+ minutes, 4+ minutes off the last five):",
             *(_flag_line(e) for e in data["flags"]),
         ]
-    blocks = [_team_block(slate, team, first) for team in teams]
-    shown = len(blocks)
-    while True:
-        output = ToolOutput(
-            {**data, "teams": [entry for entry, _ in blocks[:shown]]},
-            [*lines, *(line for _, block in blocks[:shown] for line in block)],
-            reading=READING,
+    blocks = [_team_block(slate, team, first, cases) for team in teams]
+    data["teams"] = [entry for entry, _ in blocks]
+    if cases is not None:  # one team, shown with `cases` of its sit cases
+        data["cases_left_out"] = len(teams[0].scenarios) - 1 - cases
+        data["cases_call"] = _cases_call(slate, teams[0])
+    lines += [line for _, block in blocks for line in block]
+    if left_out:
+        calls = [f"get_minutes(date='{slate.date}', team='{t.code}')" for t in left_out]
+        data["teams_left_out"] = calls
+        lines.append(
+            f"{len(left_out)} teams left out to fit this answer, with their flags; read each with {', '.join(calls)}."
         )
-        left_out = [entry["team"] for entry, _ in blocks[shown:]]
-        if left_out:
-            calls = [f"get_minutes(date='{slate.date}', team='{code}')" for code in left_out]
-            output.data["teams_left_out"] = calls
-            output.lines.append(
-                f"{len(left_out)} teams left out to fit this answer; read each with {', '.join(calls)}."
-            )
-        if shown <= 1 or _size(output) <= BUDGET:
-            return output
-        shown -= 1
+    return ToolOutput(data, lines, reading=READING)
 
 
 def projection_lines(found: PlayerProjection, slate: Slate) -> tuple[dict[str, Any], list[str]]:

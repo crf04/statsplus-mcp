@@ -316,7 +316,10 @@ async def test_a_slate_too_big_for_one_answer_names_the_teams_left_out(call):
     assert data["teams_left_out"] == [
         f"get_minutes(date='2026-12-14', team='{code}')" for code in sorted(TEAM_NAMES)[len(shown) :]
     ]
-    assert f"{30 - len(shown)} teams left out to fit this answer; read each with " in result.content[0].text
+    assert (
+        f"{30 - len(shown)} teams left out to fit this answer, with their flags; read each with "
+        in result.content[0].text
+    )
     assert len(result.content[0].text) + len(json.dumps(data)) <= MAX_RESULT_CHARS
 
 
@@ -370,3 +373,114 @@ async def test_a_sitting_player_listed_at_0_in_his_own_case_is_not_a_teammate_wh
     result = await call("get_minutes", {"team": "CHI"}, via=serving(document))
 
     assert lines_of(result)[1:] == [*OPENING, FLAGS_HEAD, CHI_FLAG, *CHI_BLOCK]
+
+
+def worst_slate() -> dict:
+    """Every limit the contract allows at once (minutes-slates.md): 15 games, 30 teams with 5 questionable players
+    and 32 scenarios of 25 reads each, every read moving in every sit case, 80-character names, 600-character
+    whys, 25 Out players with 120-character reasons, 120 flags (25 on the last team), 60 swings with 24 gainers,
+    and a finished date whose last case happened."""
+
+    codes = sorted(TEAM_NAMES)
+    why = "w" * 600
+
+    def name(code: str, n: int) -> str:
+        return f"{code} {n:02d} ".ljust(80, "n")
+
+    def read(player: str, minutes: float) -> dict:
+        return {
+            "name": player,
+            "start": True,
+            "min": minutes,
+            "lo": 0.0,
+            "hi": 60.0,
+            "changed": True,
+            "l5": 25.5,
+            "why": why,
+            "actual": 33.3,
+        }
+
+    teams = {}
+    for code in codes:
+        roster = [name(code, n) for n in range(60)]
+        asked = roster[:5]
+        scenarios = []
+        for index in range(32):
+            plays = {player: not (index >> bit) & 1 for bit, player in enumerate(asked)}
+            playing = [p for p in roster if plays.get(p, True)][:25]
+            scenarios.append(
+                {"if": plays, "players": [read(p, 10.0 + index + n / 10) for n, p in enumerate(playing)]}
+            )
+        out = [
+            {"name": name(code, 60 + n), "reason": "r" * 120, "missed": 999, "l5": None} for n in range(25)
+        ]
+        teams[code] = {"questionable": asked, "happened": 31, "scenarios": scenarios, "out": out}
+    flag_teams = [codes[-1]] * 25 + [c for c in codes[:-1] for _ in range(4)][:95]
+    flags = [
+        {
+            "team": c,
+            "name": name(c, n % 25),
+            "min": 30.0,
+            "l5": 18.0,
+            "gap": 12.0,
+            "why": why,
+            "changed": True,
+        }
+        | {"actual": 20.0}
+        for n, c in enumerate(flag_teams)
+    ]
+    swings = [
+        {
+            "team": c,
+            "out": name(c, s),
+            "gainers": [{"name": name(c, 5 + g), "from": 9.0, "to": 17.0} for g in range(24)],
+        }
+        for c in codes
+        for s in range(2)
+    ]
+    score = {"players": 1_000_000, "read": 999.99, "l5": 999.99, "flags": 1_000_000, "flag_hits": 1_000_000}
+    return {
+        "date": "2026-12-14",
+        "updated_at": "2026-12-14T11:42:00-05:00",
+        "finished": True,
+        "games": [
+            {"away": codes[i], "home": codes[i + 1], "tip_at": "2026-12-14T19:30:00-05:00"}
+            for i in range(0, 30, 2)
+        ],
+        "teams": teams,
+        "flags": flags,
+        "swings": swings,
+        "score": score,
+    }
+
+
+WASHINGTON = sorted(TEAM_NAMES)[-1]  # the last game's home team: shown last in a full answer
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [{}, {"team": WASHINGTON}, {"player": f"{WASHINGTON} 07 ".ljust(80, "n") + f" ({WASHINGTON})"}],
+    ids=["no-arg", "team", "player"],
+)
+async def test_the_largest_document_the_contract_allows_answers_every_call_under_the_cap(call, arguments):
+    result = await call("get_minutes", arguments, via=serving(worst_slate()))
+    data, text = result.structured_content, result.content[0].text
+
+    assert not result.is_error, text
+    assert len(text) + len(json.dumps(data)) <= MAX_RESULT_CHARS
+    team = data["teams"][0]
+    assert len(team["players"]) == 25  # case 0 stays whole
+    if arguments:
+        assert [t["team"] for t in data["teams"]] == [WASHINGTON] and "teams_left_out" not in data
+        assert team["cases"][0]["case"].endswith("sit (what happened)")
+        assert data["cases_left_out"] == 31 - len(team["cases"]) > 0
+        assert (
+            f"{data['cases_left_out']} cases left out to fit this answer; each player's read in every case: "
+            f"get_minutes(date='2026-12-14', player='<name> ({WASHINGTON})')."
+        ) in text
+    else:
+        assert len(data["teams"]) == 1 and len(data["teams_left_out"]) == 29
+        assert {f["team"] for f in data["flags"]} == {data["teams"][0]["team"]}
+    if "player" in arguments:
+        assert len(data["projection"]["cases"]) == 31  # his read in every case he plays
+    assert missing_from_text(data, text) == []
