@@ -10,7 +10,9 @@ whose defender cannot be named is not deleted, since those arguments could not c
 answer is lost (a timeout, a 5xx) is never sent again: the Targets are read once more, and the answer says
 what is known and still gives the old values.
 
-Another session's edit between the read and the write is not detected: the backend takes no revision.
+Another session's edit between the read and the write is not detected, because the backend takes no
+revision: the write still lands, and after a delete that newer version is lost for good, since the answer
+holds the one read first.
 """
 
 from __future__ import annotations
@@ -109,11 +111,20 @@ def _invalid(sentence: str) -> ToolOutput:
     return ToolOutput({"error": "input", "limits": [sentence]}, [sentence], error=True)
 
 
+async def _read(api: StatsPlusAPI) -> list[dict[str, Any]]:
+    """The caller's stored Targets. A reply without a list of Targets is an error, never "no Targets"."""
+
+    body = await api.targets()
+    targets = body.get("targets") if isinstance(body, dict) else None
+    if not isinstance(targets, list) or not all(isinstance(t, dict) for t in targets):
+        raise APIError(200, "invalid_response", "CourtAI returned a Target list that could not be read.")
+    return targets
+
+
 async def _stored(api: StatsPlusAPI, target_id: int, title: str) -> dict[str, Any] | ToolOutput:
     """The caller's stored Target with this id, when its title is the one named; else what to say."""
 
-    targets = (await api.targets()).get("targets") or []
-    target = next((t for t in targets if t.get("id") == target_id), None)
+    target = next((t for t in await _read(api) if t.get("id") == target_id), None)
     if target is None:
         return _missing(target_id)
     if not same_title(title, target.get("title")):
@@ -137,7 +148,7 @@ async def _read_again(api: StatsPlusAPI, target_id: int) -> tuple[bool, dict[str
     """After an unconfirmed write: whether the Targets could be read, and this one when it is there."""
 
     try:
-        targets = (await api.targets()).get("targets") or []
+        targets = await _read(api)
     except APIError:
         return False, None
     return True, next((t for t in targets if t.get("id") == target_id), None)
@@ -315,7 +326,10 @@ async def update_target(
     if "conditions" in changes and old_defender and old_defender.get("player_id") not in names:
         names = (await _defender_rosters(api, [{"target": stored}])).get(opponent, {}) | names
     try:
-        updated = (await api.update_target(target_id, changes)).get("target") or {}
+        reply = await api.update_target(target_id, changes)
+        updated = reply.get("target") if isinstance(reply, dict) else None
+        if not isinstance(updated, dict) or updated.get("id") != target_id:
+            raise APIError(200, "invalid_response", "CourtAI's answer did not hold the edited Target.")
     except APIError as error:
         if not _unconfirmed(error):
             return _refused(error, target_id, opponent)

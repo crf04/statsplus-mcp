@@ -759,3 +759,49 @@ async def test_a_stored_end_date_survives_an_edit_and_a_delete(call):
 
     assert patches(transport)[0]["conditions"]["to"] == "2026-03-15"
     assert deleted.structured_content["save_target_arguments"]["to_date"] == "2026-03-15"
+
+
+# --- A reply that is JSON but not the documented shape proves nothing ------------------------
+
+
+@pytest.mark.parametrize("reply", [[], {"success": True}, {"targets": None}, {"targets": ["x"]}])
+async def test_an_unreadable_check_after_a_lost_delete_is_unknown_and_keeps_the_definition(call, reply):
+    transport = losing("DELETE", [])
+    read = transport.overrides["/user/targets"]
+    transport.overrides["/user/targets"] = lambda r: (
+        None if read(r) is None else httpx.Response(200, json=reply)
+    )
+
+    result = await call("delete_target", {"target_id": 7, "title": CHA}, via=transport)
+
+    assert not result.is_error
+    assert result.structured_content["deleted"] is None
+    assert result.structured_content["save_target_arguments"] == CHA_SAVE_ARGUMENTS
+    assert "no longer opens" not in text_of(result)
+
+
+@pytest.mark.parametrize("reply", [[], {"success": True}, {"target": None}, {"target": {"id": 8}}])
+async def test_an_edit_reply_without_the_target_is_settled_by_reading_it(call, reply):
+    def respond(request: httpx.Request) -> httpx.Response | None:
+        return httpx.Response(200, json=reply) if request.method == "PATCH" else None
+
+    result = await call(
+        "update_target",
+        {"target_id": 7, "title": CHA, "note": "Rim"},
+        via=FixtureTransport({"/user/targets/7": respond}),
+    )
+
+    assert result.structured_content["updated"] is None
+    assert "Note: stored Leaks PnR; asked for Rim." in text_of(result)
+
+
+@pytest.mark.parametrize("tool", ["update_target", "delete_target"])
+async def test_an_unreadable_target_list_is_an_error_and_sends_no_write(call, tool):
+    transport = FixtureTransport({"/user/targets": lambda r: httpx.Response(200, json={"success": True})})
+    arguments = {"target_id": 7, "title": CHA}
+
+    result = await call(tool, arguments | ({"note": "Rim"} if tool == "update_target" else {}), via=transport)
+
+    assert result.is_error
+    assert "You have no Target" not in text_of(result)
+    assert writes(transport) == []
