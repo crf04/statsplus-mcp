@@ -66,7 +66,7 @@ DESCRIPTION = (
     "season's shares, games and averages throughout and says nothing about today's players. To tune a Draft, call again with one "
     "thing changed. Per-game "
     "rows are drawn on the card only, never in the text; use query_game_logs for them. Cannot answer: picks, predictions or "
-    "probabilities; editing or deleting Targets; sweeping or ranking many Drafts (one Draft per "
+    "probabilities; editing or deleting Targets (update_target, delete_target); sweeping or ranking many Drafts (one Draft per "
     "call). Draft Backtests are limited per minute: run several Drafts one at a time, never in parallel. "
     "This only reads: to keep a Draft, call save_target, and only when the user asks."
 )

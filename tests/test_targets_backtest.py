@@ -389,7 +389,7 @@ async def test_saved_targets_with_position_and_average_qualifiers_read_in_words_
     lines = text_of(result).splitlines()
     # Groups read in Guard, Wing, Big order whatever order the Target stored them in.
     assert (
-        "Target 'Wing/Big · 3PA avg ≥ 0.3 vs CHA' (opponent CHA; Qualifiers: Position Wing/Big; "
+        "Target 'Wing/Big · 3PA avg ≥ 0.3 vs CHA' (https://courtai.app/targets/7; opponent CHA; Qualifiers: Position Wing/Big; "
         "Season average 3PA ≥ 0.3), note: Leaks PnR;"
     ) in lines[1]
     assert "  Fit: Jalen Duren (DET, Big): no line in CourtAI's books." in lines

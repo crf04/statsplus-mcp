@@ -220,11 +220,13 @@ async def test_the_login_page_names_the_app_asking_for_access(
     assert '<meta name="viewport" content="width=device-width, initial-scale=1">' in page.text
     assert '<link rel="icon" href="data:image/svg+xml,' in page.text
     assert '<div class="brand"><svg class="mark"' in page.text
-    # The consent sentence (crf04/statsplus#255): reads, saves two things on request, never edits or deletes.
+    # The consent sentence (crf04/statsplus#255, #600): reads, saves two things and edits or deletes a Target on
+    # request, never edits or deletes a Saved Filter Set.
     assert (
-        "<li>It can read your CourtAI data, and save Targets and Saved Filter Sets when you ask. "
-        "It never edits or deletes anything in your account.</li>"
+        "<li>It can read your CourtAI data. When you ask, it can save Targets and Saved Filter Sets, and edit or "
+        "delete a Target. It never edits or deletes a Saved Filter Set.</li>"
     ) in page.text
+    assert "never edits or deletes anything" not in page.text
     assert "Read-only" not in page.text
     assert '<a href="https://courtai.app/privacy">Privacy</a>' in page.text
     assert '<a href="https://courtai.app/terms">Terms</a>' in page.text

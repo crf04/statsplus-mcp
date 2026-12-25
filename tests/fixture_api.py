@@ -214,6 +214,10 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             return _season_stats(request)
         if path == "/user/targets/resolve":
             return httpx.Response(200, json=load("targets-resolve-2026-04-10.json"))
+        if path == "/user/targets" and request.method == "GET":
+            return httpx.Response(200, json=load("targets-list.json"))
+        if (one := re.fullmatch(r"/user/targets/(\d+)", path)) is not None:
+            return _edit_target(request, int(one.group(1)))
         if path == "/user/targets/backtests":
             return httpx.Response(200, json=target_backtests())
         if (backtest := re.fullmatch(r"/user/targets/(\d+)/backtest", path)) is not None:
@@ -517,6 +521,25 @@ def target_backtests(
         "published_season": "2025-26",
         "backtests": items,
     }
+
+
+# `updated_at` of a Target the fixture backend edits.
+EDITED_AT = "2026-12-25T12:00:00+00:00"
+
+
+def _edit_target(request: httpx.Request, target_id: int) -> httpx.Response:
+    """`PATCH` and `DELETE /api/user/targets/<id>` over `targets-list.json`, as the backend answers them:
+    each PATCH key replaces its whole stored value (the title stays, since the fixture cannot derive one);
+    a Target not listed is the backend's 404."""
+
+    stored = next((t for t in load("targets-list.json")["targets"] if t["id"] == target_id), None)
+    if stored is None:
+        return _not_found("The requested target was not found.")
+    if request.method == "DELETE":
+        return httpx.Response(200, json={"success": True, "message": "Target deleted"})
+    changes = json.loads(request.content)
+    edited = {**stored, **changes, "updated_at": EDITED_AT}
+    return httpx.Response(200, json={"success": True, "target": edited})
 
 
 def _defense_ranks(request: httpx.Request) -> httpx.Response:

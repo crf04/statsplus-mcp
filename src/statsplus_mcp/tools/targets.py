@@ -35,6 +35,7 @@ from statsplus_mcp.vocabulary import (
     tip_text,
     vs_league_text,
 )
+from statsplus_mcp.web_app import WEB_APP
 
 DESCRIPTION = (
     "The signed-in user's own CourtAI Targets (an opponent plus Qualifiers, each a rule a player must meet: "
@@ -42,7 +43,9 @@ DESCRIPTION = (
     "Slate: which Targets' opponents play that date, and which opposing players fit every Qualifier, with "
     "their Position and Diet shares, the league average share and the opponent's rank on each Qualifier's slice (1-30, "
     "30 = allows the most). `date` is the Slate date (YYYY-MM-DD); omit it for today. Cannot answer: picks, "
-    "predictions or probabilities; editing or deleting Targets (save a Draft with save_target; the web app edits and deletes). Each Target also shows its "
+    "predictions or probabilities; editing or deleting Targets (save a Draft with save_target; edit or delete one with "
+    "update_target or delete_target, by the id in its link). Each Target gives its link, https://courtai.app/targets/<id>, "
+    "and also shows its "
     "Conditions and stat preferences; its player-minutes Condition narrows Backtests only, not these Fits. "
     "The fits and each Target's Backtest read CourtAI's default season, the newest season it offers up to the "
     "Slate date's (2026-27 once it is offered), as the web app's Targets page does, and the answer names it. "
@@ -321,6 +324,12 @@ def position_suffix(player: dict[str, Any]) -> str:
     return f", {player['position']}" if player.get("position") else ""
 
 
+def target_url(target_id: int) -> str:
+    """A saved Target's page in the web app; its id is how update_target and delete_target name it."""
+
+    return f"{WEB_APP}/targets/{target_id}"
+
+
 def _team_label(game: dict[str, Any]) -> str:
     return f"{game['away']['tricode']} @ {game['home']['tricode']}"
 
@@ -362,6 +371,7 @@ def _target(item: dict[str, Any], rosters: dict[str, dict[int, str]]) -> dict[st
     ]
     return {
         "title": target.get("title"),
+        "url": target_url(target.get("id")),
         "opponent": target.get("opponent"),
         "note": target.get("note"),
         "qualifiers": qualifiers,
@@ -394,7 +404,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         lines.append("The user has no Targets.")
     for t in d["targets"]:
         rules = "; ".join(qualifier_text(q) for q in t["qualifiers"])
-        head = f"Target '{t['title']}' (opponent {t['opponent']}; Qualifiers: {rules})"
+        head = f"Target '{t['title']}' ({t['url']}; opponent {t['opponent']}; Qualifiers: {rules})"
         if t["note"]:
             head += f", note: {t['note']}"
         if t["conditions"]:

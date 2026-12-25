@@ -3,7 +3,8 @@
 `save_target` builds its Draft with the code `backtest_draft_target` uses (`backtest.build_draft`) and
 POSTs it to `/user/targets`. `save_filter_set` maps its inputs with the code `query_game_logs` uses
 (`game_logs._plan`), resolves the player and teammates the way it does, and POSTs the query string, in the
-web app's canonical parameter order, to `/user/saved-filter-sets`. Nothing edits or deletes either; the
+web app's canonical parameter order, to `/user/saved-filter-sets`. Neither edits or deletes
+(`tools/target_edit.py` edits and deletes a saved Target; nothing edits a Saved Filter Set); the
 backend's limits (a duplicate, a cap, invalid input) come back as data, never as a tool error.
 """
 
@@ -27,7 +28,7 @@ MAX_NAME = 100
 
 TARGET_DESCRIPTION = (
     "Save one Draft Target to the user's CourtAI account as a Target. Call it only when the user asks to "
-    "save; one Target per call; it never edits or deletes anything. Takes backtest_draft_target's inputs "
+    "save; one Target per call; it only creates (update_target and delete_target edit and delete one). Takes backtest_draft_target's inputs "
     "(an opponent, 1-10 Qualifiers, each a rule a player must meet: a Diet share, a Position of Guard, Wing "
     "or Big (at most one per Target), or a season average in a stat; and optional Conditions: a date range, a defender's minutes, each "
     "player's own minutes; `columns` and `graded_by` become the Target's stat preferences, omitted they "
@@ -36,7 +37,7 @@ TARGET_DESCRIPTION = (
     "saved Target's title, its Qualifiers and Conditions in words and its link in the web app, "
     "https://courtai.app/targets/<id>. Say so when the user already has a Target for that opponent with "
     "the same Qualifiers, or holds the maximum 50 Targets: nothing is saved then. Cannot answer: picks, "
-    "predictions or probabilities; editing or deleting Targets (the web app does that); saving more than "
+    "predictions or probabilities; editing or deleting Targets (update_target, delete_target); saving more than "
     "one Target per call."
 )
 
@@ -61,7 +62,7 @@ FILTER_SET_DESCRIPTION = (
 )
 
 # The backend's 409 `operation_conflict` messages (statsplus-backend), each in the MCP's words.
-_TARGET_CONFLICTS = {
+TARGET_CONFLICTS = {
     "A target for that opponent already has those qualifiers.": (
         "You already have a Target for {opponent} with these Qualifiers; nothing new was saved."
     ),
@@ -134,7 +135,7 @@ async def save_target(
     try:
         saved = await api.create_target(body)
     except APIError as error:
-        return _refused(error, _TARGET_CONFLICTS, opponent=built.tricode)
+        return _refused(error, TARGET_CONFLICTS, opponent=built.tricode)
     target = saved.get("target") or {}
     target_id = target.get("id")
     url = f"{WEB_APP}/targets/{target_id}"

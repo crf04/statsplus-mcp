@@ -1,0 +1,56 @@
+{
+  "success": true,
+  "targets": [
+    {
+      "id": 7,
+      "opponent": "CHA",
+      "title": "CHA vs P&R ball handler ≥ 30%",
+      "note": "Leaks PnR",
+      "conditions": {
+        "defender": {
+          "player_id": 1628970,
+          "comparator": "at_least",
+          "minutes": 25
+        },
+        "from": "2026-01-01",
+        "to": null,
+        "player_minutes": 10
+      },
+      "stat_preferences": {
+        "columns": [
+          "PTS/36",
+          "TS%"
+        ],
+        "graded_by": "PTS/36"
+      },
+      "qualifiers": [
+        {
+          "base": "play_types",
+          "slice_key": "PRBallHandler",
+          "comparator": "at_or_above",
+          "threshold": 0.3
+        }
+      ],
+      "created_at": "2026-03-01T12:00:00+00:00",
+      "updated_at": "2026-03-01T12:00:00+00:00"
+    },
+    {
+      "id": 8,
+      "opponent": "MIA",
+      "title": "MIA vs Transition ≥ 20%",
+      "note": null,
+      "conditions": null,
+      "stat_preferences": null,
+      "qualifiers": [
+        {
+          "base": "play_types",
+          "slice_key": "Transition",
+          "comparator": "at_or_above",
+          "threshold": 0.2
+        }
+      ],
+      "created_at": "2026-02-01T12:00:00+00:00",
+      "updated_at": "2026-02-01T12:00:00+00:00"
+    }
+  ]
+}

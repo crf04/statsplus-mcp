@@ -117,6 +117,8 @@ def saved_set(name: str = "Cade vs bigs") -> dict:
 
 # The watchlist (crf04/statsplus#558): two idempotent edits of the caller's own list, a removal deleting an
 # entry, and get_changes, which records the last check on every call, so it writes and is not idempotent.
+# update_target and delete_target (crf04/statsplus#600): one saved Target overwritten or deleted per call.
+EDITS = {"update_target", "delete_target"}
 WATCHLIST_HINTS = {
     "watch_players": (False, False, True),
     "unwatch_players": (False, True, True),
@@ -124,17 +126,23 @@ WATCHLIST_HINTS = {
 }
 
 
-async def test_only_the_creates_and_the_watchlist_edits_can_write(server_for, transport):
+async def test_only_the_creates_the_target_edits_and_the_watchlist_edits_can_write(server_for, transport):
     tools = {t.name: t for t in await server_for(transport).list_tools()}
 
-    assert {name for name, t in tools.items() if t.annotations.read_only_hint is False} == SAVES | {
+    assert {name for name, t in tools.items() if t.annotations.read_only_hint is False} == SAVES | EDITS | {
         "watch_players",
         "unwatch_players",
         "get_changes",
     }
     for name, tool in tools.items():
         hints = tool.annotations
-        if name in WATCHLIST_HINTS:
+        if name in EDITS:
+            assert (hints.read_only_hint, hints.destructive_hint, hints.idempotent_hint) == (
+                False,
+                True,
+                True,
+            )
+        elif name in WATCHLIST_HINTS:
             assert (hints.read_only_hint, hints.destructive_hint, hints.idempotent_hint) == WATCHLIST_HINTS[
                 name
             ]

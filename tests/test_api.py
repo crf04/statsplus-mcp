@@ -26,7 +26,6 @@ pytestmark = pytest.mark.anyio
     "path",
     [
         "/games/matchup/selection",
-        "/user/targets",
         "/user/targets/7",
         "/user/targets/07/backtest",
         "/user/targets/-7/backtest",
@@ -63,6 +62,9 @@ async def test_allowlist_refuses_other_paths_before_any_request(path):
         ("GET", "/user/targets/resolve"),
         ("GET", "/user/targets/backtests"),
         ("GET", "/user/targets/7/backtest"),
+        ("GET", "/user/targets"),
+        ("PATCH", "/user/targets/7"),
+        ("DELETE", "/user/targets/7"),
         ("GET", "/teams/OKC/season-minutes"),
         ("GET", "/user/profile"),
         ("POST", "/user/targets/preview"),
@@ -78,7 +80,7 @@ async def test_each_allowlisted_endpoint_reaches_the_backend_with_its_method(met
     # The fixture may refuse a parameterless request (400/404); reaching it is what is under test.
     with contextlib.suppress(APIError):
         params = [("game_id", "0022501151")] if path == "/games/matchup" else []
-        await api._request(method, path, params=params, body={} if method == "POST" else None)
+        await api._request(method, path, params=params, body={} if method in ("POST", "PATCH") else None)
     sent = [*transport.requests, *transport.usage_requests]  # usage events are recorded apart
     assert [(r.method, r.url.path) for r in sent] == [(method, f"/api{path}")]
 
@@ -154,8 +156,15 @@ def test_the_allowlisted_posts_are_the_preview_the_three_creates_the_watchlist_a
         "/usage/mcp-tool-calls",
     }
     assert gated_posts == posts - {"/usage/mcp-tool-calls"}
-    # Nothing else writes: no PUT, PATCH or DELETE on any route.
-    assert {method for method, _ in ALLOWED_ENDPOINTS} == {"GET", "POST"}
+
+
+def test_the_only_edit_and_delete_are_one_saved_target_and_nothing_is_put():
+    # crf04/statsplus#600: update_target and delete_target, behind the same gate as every other user route.
+    edits = {(method, path) for method, path in ALLOWED_ENDPOINTS if method not in ("GET", "POST")}
+
+    assert edits == {("PATCH", "/user/targets/<id>"), ("DELETE", "/user/targets/<id>")}
+    assert edits <= GATED_ENDPOINTS
+    assert ("GET", "/user/targets") in GATED_ENDPOINTS
 
 
 @pytest.mark.parametrize("method", ["PUT", "PATCH", "DELETE"])
@@ -163,19 +172,56 @@ def test_the_allowlisted_posts_are_the_preview_the_three_creates_the_watchlist_a
     "path",
     [
         "/user/targets",
-        "/user/targets/7",
+        "/user/targets/",
+        "/user/targets/resolve",
+        "/user/targets/backtests",
+        "/user/targets/preview",
+        "/user/targets/7/backtest",
+        "/user/targets/07",
+        "/user/targets/0",
+        "/user/targets/-7",
+        "/user/targets/7/",
+        "/user/targets/7/../resolve",
+        "/user/targets/<id>",
         "/user/saved-filter-sets",
         "/user/saved-filter-sets/7",
         "/user/reports",
         "/user/reports/k3x9q2mtzr",
+        "/user/watchlist",
+        "/user/profile",
     ],
 )
-async def test_the_creates_cannot_be_edited_or_deleted(method, path):
+async def test_no_other_user_route_can_be_edited_or_deleted(method, path):
     transport = FixtureTransport()
     api = make_api(transport)
     with pytest.raises(EndpointNotAllowed):
         await api._request(method, path, body={"name": "x"})
     assert transport.requests == []
+
+
+async def test_a_saved_target_can_be_put_by_no_method_but_patch_and_delete():
+    transport = FixtureTransport()
+    api = make_api(transport)
+    for method in ("PUT", "POST", "GET"):
+        with pytest.raises(EndpointNotAllowed):
+            await api._request(method, "/user/targets/7", body={"note": "x"})
+    assert transport.requests == []
+
+
+async def test_the_edit_and_delete_take_an_integer_target_id_only():
+    transport = FixtureTransport()
+    api = make_api(transport)
+    await api.update_target(7, {"note": "Rim"})
+    await api.delete_target(8)
+    for bad in ("7", "resolve", "../resolve", True, 7.0, 0, -7):
+        with pytest.raises(EndpointNotAllowed):
+            await api.update_target(bad, {"note": "Rim"})  # type: ignore[arg-type]
+        with pytest.raises(EndpointNotAllowed):
+            await api.delete_target(bad)  # type: ignore[arg-type]
+    assert [(r.method, str(r.url), r.content) for r in transport.requests] == [
+        ("PATCH", "https://statsplus.test/api/user/targets/7", b'{"note":"Rim"}'),
+        ("DELETE", "https://statsplus.test/api/user/targets/8", b""),
+    ]
 
 
 async def test_the_creates_send_their_json_bodies_with_the_bearer_token():

@@ -4,10 +4,12 @@ This repository is the StatsPlus MCP server. It answers Claude's questions about
 CourtAI data by reading the StatsPlus backend `/api` and turning those payloads
 into short, relabelled tool results; [README.md](README.md#tools) lists the
 tools. The server trims, sorts and relabels; it never computes a statistic. Its
-only writes are the three create-only tools (`save_target`, `save_filter_set`,
-`publish_report`), one item per call and only when the user asks, and the
-caller's own watchlist (`watch_players`, `unwatch_players`, and `get_changes`
-recording the last check). Nothing else edits or deletes.
+only writes are the three creates (`save_target`, `save_filter_set`,
+`publish_report`), the edit and delete of one saved Target (`update_target`,
+`delete_target`, crf04/statsplus#600), one item per call and only when the user
+asks, and the caller's own watchlist (`watch_players`, `unwatch_players`, and
+`get_changes` recording the last check). Nothing edits or deletes a Saved Filter
+Set or a report.
 
 ## Start here
 
@@ -59,9 +61,12 @@ would otherwise be wrong, never to make a tool simpler.
 
 - **Allowlist.** `StatsPlusAPI` calls only `api.ALLOWED_ENDPOINTS`, each as its own
   method and path, and refuses anything else before sending; tests pin the set.
-  Writes go only through the create-only POSTs and the caller's own watchlist,
-  all in `GATED_ENDPOINTS`, plus the ungated usage event. Never add PUT, PATCH
-  or DELETE. Every request carries `X-CourtAI-Client: mcp`.
+  Writes go only through the creates, the caller's own watchlist and the one
+  saved-Target `PATCH` and `DELETE /user/targets/<id>`, all in `GATED_ENDPOINTS`,
+  plus the ungated usage event. The `<id>` template matches a positive integer
+  only, and `tests/test_api.py` pins that no other user route takes PATCH or
+  DELETE. Never add PUT, or another PATCH or DELETE. Every request carries
+  `X-CourtAI-Client: mcp`.
 - **One rank direction.** Ranks run 1-30, where 30 = allows the most (1 = allows
   the fewest), as the backend and web app use (crf04/statsplus#121). Matchup
   ranks pass through unchanged. A game-log range `[low, high]` is sent as the

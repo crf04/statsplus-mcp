@@ -6,7 +6,9 @@ admin or unrelated route even by mistake. Four POSTs are allowed: `/user/targets
 Draft Target and writes nothing (crf04/statsplus#103), the two creates `/user/targets` and
 `/user/saved-filter-sets` save one Target or one Saved Filter Set when the user asks
 (crf04/statsplus#255), and the third create `/user/reports` publishes one CourtAI report, after its card
-calls were rerun (`publish_report`, crf04/statsplus#342); nothing edits or deletes any of them. The
+calls were rerun (`publish_report`, crf04/statsplus#342). The only edit and delete are of one saved Target,
+`PATCH` and `DELETE /user/targets/<id>` (crf04/statsplus#600), each read first through `GET /user/targets`;
+nothing edits or deletes a Saved Filter Set or a report, and nothing is PUT. The
 watchlist (crf04/statsplus#558) adds three more: `/user/watchlist` and `/user/watchlist/remove` add and remove
 players on the caller's own watchlist, and `/user/changes` reads what changed for them and records the
 caller's last check; `GET /user/watchlist` lists it. The two saved-Target Backtest reads
@@ -50,6 +52,7 @@ ALLOWED_ENDPOINTS = frozenset(
         ("GET", "/matchups/unscheduled"),
         ("GET", "/players"),
         ("GET", "/players/season_stats"),
+        ("GET", "/user/targets"),
         ("GET", "/user/targets/resolve"),
         ("GET", "/user/targets/backtests"),
         ("GET", "/user/targets/<id>/backtest"),
@@ -69,6 +72,8 @@ ALLOWED_ENDPOINTS = frozenset(
         ("POST", "/user/watchlist"),
         ("POST", "/user/watchlist/remove"),
         ("POST", "/user/changes"),
+        ("PATCH", "/user/targets/<id>"),
+        ("DELETE", "/user/targets/<id>"),
         ("POST", "/usage/mcp-tool-calls"),
     }
 )
@@ -86,6 +91,7 @@ GATED_ENDPOINTS = frozenset(
         ("GET", "/games/seasons"),
         ("GET", "/matchups/unscheduled"),
         ("GET", "/players/season_stats"),
+        ("GET", "/user/targets"),
         ("GET", "/user/targets/resolve"),
         ("GET", "/user/targets/backtests"),
         ("GET", "/user/targets/<id>/backtest"),
@@ -104,6 +110,8 @@ GATED_ENDPOINTS = frozenset(
         ("POST", "/user/watchlist"),
         ("POST", "/user/watchlist/remove"),
         ("POST", "/user/changes"),
+        ("PATCH", "/user/targets/<id>"),
+        ("DELETE", "/user/targets/<id>"),
     }
 )
 # The cheapest read behind that gate, for `confirm_access`: the caller's own profile row.
@@ -114,6 +122,7 @@ USAGE_TIMEOUT_SECONDS = 3.0
 _TEMPLATES = (
     (re.compile(r"/teams/[A-Z]{3}/season-minutes"), "/teams/<tricode>/season-minutes"),
     (re.compile(r"/user/targets/[1-9][0-9]*/backtest"), "/user/targets/<id>/backtest"),
+    (re.compile(r"/user/targets/[1-9][0-9]*"), "/user/targets/<id>"),
     (re.compile(r"/minutes/slates/[0-9]{4}-[0-9]{2}-[0-9]{2}"), "/minutes/slates/<date>"),
 )
 
@@ -235,6 +244,12 @@ class StatsPlusAPI:
 
     async def post(self, path: str, body: dict[str, Any]) -> Any:
         return await self._request("POST", path, body=body)
+
+    async def patch(self, path: str, body: dict[str, Any]) -> Any:
+        return await self._request("PATCH", path, body=body)
+
+    async def delete(self, path: str) -> Any:
+        return await self._request("DELETE", path)
 
     async def _request(
         self, method: str, path: str, *, params: Params = (), body: dict[str, Any] | None = None
@@ -375,9 +390,23 @@ class StatsPlusAPI:
     async def target_backtest(self, target_id: int, season: str | None = None) -> dict[str, Any]:
         """One saved Target's Backtest, in `season` (the backend's default when None)."""
 
-        if isinstance(target_id, bool) or not isinstance(target_id, int):
-            raise EndpointNotAllowed(f"A Target id must be an integer, got {target_id!r}.")
-        return await self.get(f"/user/targets/{target_id}/backtest", _season(season))
+        return await self.get(f"/user/targets/{_target_id(target_id)}/backtest", _season(season))
+
+    async def targets(self) -> dict[str, Any]:
+        """The caller's saved Targets, newest first, each as stored (`GET /user/targets`)."""
+
+        return await self.get("/user/targets")
+
+    async def update_target(self, target_id: int, changes: dict[str, Any]) -> dict[str, Any]:
+        """Edit one saved Target (`PATCH /user/targets/<id>`): each key replaces its whole stored value.
+        A write, reached only through `update_target`."""
+
+        return await self.patch(f"/user/targets/{_target_id(target_id)}", changes)
+
+    async def delete_target(self, target_id: int) -> dict[str, Any]:
+        """Delete one saved Target (`DELETE /user/targets/<id>`), reached only through `delete_target`."""
+
+        return await self.delete(f"/user/targets/{_target_id(target_id)}")
 
     async def team_season_minutes(self, tricode: str, season: str | None = None) -> dict[str, Any]:
         return await self.get(f"/teams/{tricode}/season-minutes", [("season", season)] if season else [])
@@ -518,6 +547,14 @@ def _retry_after(response: httpx.Response) -> int | None:
 
     value = response.headers.get("Retry-After", "").strip()
     return int(value) if value.isascii() and value.isdigit() else None
+
+
+def _target_id(target_id: int) -> int:
+    """A saved Target's id as the backend's `<int:target_id>` takes it: a positive integer, never text."""
+
+    if isinstance(target_id, bool) or not isinstance(target_id, int) or target_id < 1:
+        raise EndpointNotAllowed(f"A Target id must be a positive integer, got {target_id!r}.")
+    return target_id
 
 
 def _season(season: str | None) -> Params:

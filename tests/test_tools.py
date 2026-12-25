@@ -41,6 +41,8 @@ CALLS = {
     "watch_players": {"players": ["Jayson Tatum", "Jalen Brunson", "Jalen Williams", "Nobody Atall"]},
     "unwatch_players": {"players": ["Jayson Tatum", "Luka Doncic", "Jalen Williams", "Nobody Atall"]},
     "get_changes": {"date": "2026-12-17"},
+    "update_target": {"target_id": 7, "title": "CHA vs P&R ball handler ≥ 30%", "from_date": "2026-02-01"},
+    "delete_target": {"target_id": 7, "title": "CHA vs P&R ball handler ≥ 30%"},
     "backtest_draft_target": {
         "opponent": "OKC",
         "qualifiers": [
@@ -227,6 +229,8 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
         "save_target",
         "save_filter_set",
         "publish_report",
+        "update_target",
+        "delete_target",
     }
     for tool in tools:
         assert "Cannot answer" in tool.description
@@ -234,14 +238,16 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
             assert "bottom 10" in tool.description
             assert "only when the user asks about unfavourable matchups" in tool.description
         assert "picks" in tool.description and "probabilities" in tool.description
-        # Only the three creates, the two watchlist edits and get_changes, which records the last check,
-        # write (crf04/statsplus#255, #342, #558); test_save.py pins their annotations.
+        # Only the three creates, the Target edit and delete, the two watchlist edits and get_changes, which
+        # records the last check, write (crf04/statsplus#255, #342, #558, #600); test_save.py pins their annotations.
         assert tool.annotations.read_only_hint is (
             tool.name
             not in (
                 "save_target",
                 "save_filter_set",
                 "publish_report",
+                "update_target",
+                "delete_target",
                 "watch_players",
                 "unwatch_players",
                 "get_changes",
@@ -250,7 +256,7 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
         # A Backtest covers a season and on/off splits a season, not a Slate date (crf04/statsplus#103: no
         # `date` argument). get_rotation takes one only to name a game (`game` + `date`, crf04/statsplus#233).
         # A saved Target or Filter Set is timeless: neither takes a Slate date. A report's date is in its
-        # document, and each card call carries its own.
+        # document, and each card call carries its own. Editing or deleting a saved Target takes none either.
         assert ("date" in tool.input_schema["properties"]) is (
             tool.name
             not in (
@@ -261,6 +267,8 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
                 "save_target",
                 "save_filter_set",
                 "publish_report",
+                "update_target",
+                "delete_target",
                 "get_watchlist",
                 "watch_players",
                 "unwatch_players",
@@ -2064,6 +2072,8 @@ async def test_the_date_argument_says_not_to_guess_a_future_game(server_for, tra
             "get_watchlist",
             "watch_players",
             "unwatch_players",
+            "update_target",
+            "delete_target",
         ):
             continue
         date = tool.input_schema["properties"]["date"]["description"]

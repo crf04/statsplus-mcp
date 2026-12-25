@@ -38,6 +38,8 @@ OMITTED = {
             "watch_players",
             "unwatch_players",
             "get_changes",
+            "update_target",
+            "delete_target",
         )
     },
     "get_rotation_player": {"player": "Ausar Thompson"},
@@ -82,7 +84,8 @@ async def answers(call) -> dict[str, dict]:
 async def test_every_tool_answers_an_omitted_season_exactly_as_before(call, server_for):
     tools = {t.name for t in await server_for(FixtureTransport()).list_tools()}
     # publish_report takes no season: each card call it reruns answers as that tool does (test_reports.py).
-    # get_board takes none either and came after crf04/statsplus#330 (test_board.py), as did get_defense_ranks.
+    # get_board takes none either and came after crf04/statsplus#330 (test_board.py), as did get_defense_ranks
+    # and the Target edit and delete (test_target_edit.py), whose `season` only finds a new defender.
     assert {name_of(key) for key in OMITTED} == tools - {
         "publish_report",
         "get_board",
@@ -93,6 +96,8 @@ async def test_every_tool_answers_an_omitted_season_exactly_as_before(call, serv
         "watch_players",
         "unwatch_players",
         "get_changes",
+        "update_target",
+        "delete_target",
     }
 
     recorded = await answers(call)
