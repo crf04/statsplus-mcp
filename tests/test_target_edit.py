@@ -469,6 +469,8 @@ async def test_delete_sends_one_delete_and_answers_with_the_full_definition_and_
         "There is no undo. To save it again, call save_target with "
         + json.dumps(CHA_SAVE_ARGUMENTS, ensure_ascii=False)
         + "; it then gets a new ID and a new saved date.",
+        "Limit: Saving it again gives the stat columns PTS, PTS/36, TS%, because save_target adds each column's "
+        "raw or /36 twin.",
     ]
     assert result.structured_content["deleted"] is True
     assert result.structured_content["save_target_arguments"] == CHA_SAVE_ARGUMENTS
@@ -601,3 +603,159 @@ async def test_every_structured_value_is_in_the_text(call, tool, arguments):
     result = await call(tool, arguments)
 
     assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+# --- A write whose answer is lost, and a delete that could not be undone (AC6) --------------
+
+
+def losing(method: str, then: list | None, failure: str = "timeout") -> FixtureTransport:
+    """A backend whose answer to `method` is lost; `then` is the Target list it gives afterwards, or None
+    when that read is lost too."""
+
+    wrote = False
+
+    def write(request: httpx.Request) -> httpx.Response | None:
+        nonlocal wrote
+        if request.method != method:
+            return None
+        wrote = True
+        if failure == "timeout":
+            raise httpx.ReadTimeout("lost", request=request)
+        return httpx.Response(502, text="bad gateway")
+
+    def read(request: httpx.Request) -> httpx.Response | None:
+        if not wrote:
+            return None
+        if then is None:
+            raise httpx.ReadTimeout("lost", request=request)
+        return httpx.Response(200, json={"success": True, "targets": then})
+
+    return FixtureTransport({"/user/targets/7": write, "/user/targets": read})
+
+
+@pytest.mark.parametrize("failure", ["timeout", "502"])
+async def test_a_delete_whose_answer_is_lost_but_took_effect_gives_the_definition(call, failure):
+    transport = losing("DELETE", load("targets-list.json")["targets"][1:], failure)
+
+    result = await call("delete_target", {"target_id": 7, "title": CHA}, via=transport)
+
+    assert not result.is_error
+    assert result.structured_content["deleted"] is True
+    assert result.structured_content["save_target_arguments"] == CHA_SAVE_ARGUMENTS
+    assert [m for m, _ in sent(transport)].count("DELETE") == 1
+
+
+@pytest.mark.parametrize(
+    ("then", "sentence"),
+    [
+        (
+            load("targets-list.json")["targets"],
+            "CourtAI did not confirm the delete, and the Target was still there when checked just after. "
+            "Check get_targets before trying again.",
+        ),
+        (
+            None,
+            "CourtAI did not confirm the delete, so it is not known whether the Target was deleted. "
+            "Check get_targets before trying again.",
+        ),
+    ],
+)
+async def test_an_unconfirmed_delete_says_so_and_still_gives_the_definition(call, then, sentence):
+    result = await call("delete_target", {"target_id": 7, "title": CHA}, via=losing("DELETE", then))
+
+    assert not result.is_error
+    assert result.structured_content["deleted"] is None
+    assert result.structured_content["save_target_arguments"] == CHA_SAVE_ARGUMENTS
+    text = text_of(result)
+    assert text.splitlines()[0] == sentence
+    assert "Deleted the Target" not in text
+    assert "Note: Leaks PnR" in text
+    assert not missing_from_text(result.structured_content, text)
+
+
+async def test_an_edit_whose_answer_is_lost_but_took_effect_shows_before_and_after(call):
+    edited = [{**t, "note": "Rim"} if t["id"] == 7 else t for t in load("targets-list.json")["targets"]]
+
+    result = await call(
+        "update_target", {"target_id": 7, "title": CHA, "note": "Rim"}, via=losing("PATCH", edited)
+    )
+
+    assert result.structured_content["updated"] is True
+    assert result.structured_content["changes"] == [{"field": "Note", "before": "Leaks PnR", "after": "Rim"}]
+
+
+@pytest.mark.parametrize("then", [load("targets-list.json")["targets"], None])
+async def test_an_unconfirmed_edit_says_so_and_gives_the_old_and_new_values(call, then):
+    result = await call(
+        "update_target", {"target_id": 7, "title": CHA, "note": "Rim"}, via=losing("PATCH", then)
+    )
+
+    assert not result.is_error
+    assert result.structured_content["updated"] is None
+    assert text_of(result).splitlines() == [
+        "CourtAI did not confirm the edit, so it is not known whether the Target changed. "
+        "Check get_targets before trying again.",
+        "Note: stored Leaks PnR; asked for Rim.",
+    ]
+
+
+@pytest.mark.parametrize(
+    "roster",
+    [
+        httpx.Response(200, json={"success": True, "season": "2025-26", "players": []}),
+        httpx.Response(500, json={"error": {"code": "internal_error", "message": "Down."}}),
+    ],
+)
+async def test_a_target_whose_defender_cannot_be_named_is_not_deleted(call, roster):
+    transport = FixtureTransport({"/teams/CHA/season-minutes": lambda r: roster})
+
+    result = await call("delete_target", {"target_id": 7, "title": CHA}, via=transport)
+
+    assert writes(transport) == []
+    assert result.structured_content["changed"] is False
+    assert text_of(result).splitlines() == [
+        "The Target's defender Condition names a player CourtAI could not name just now, so a deleted copy "
+        "could not be saved again as it was; nothing was changed. Try again later, or delete it in the web "
+        "app: https://courtai.app/targets/7"
+    ]
+
+
+async def test_the_delete_answer_says_when_saving_again_adds_a_stat_column(call):
+    result = await call("delete_target", {"target_id": 7, "title": CHA})
+
+    assert result.structured_content["limits"] == [
+        "Saving it again gives the stat columns PTS, PTS/36, TS%, because save_target adds each column's raw "
+        "or /36 twin."
+    ]
+
+
+async def test_a_blank_note_is_refused_and_does_not_clear_the_note(call, transport):
+    result = await call("update_target", {"target_id": 7, "title": CHA, "note": "   "})
+
+    assert result.is_error
+    assert writes(transport) == []
+    assert "To remove the note, name it in clear" in text_of(result)
+
+
+@pytest.mark.parametrize("tool", ["update_target", "delete_target"])
+async def test_the_start_of_a_title_is_not_the_title(call, transport, tool):
+    arguments = {"target_id": 7, "title": "CHA vs P&R ball handler"}
+
+    await call(tool, arguments | ({"note": "Rim"} if tool == "update_target" else {}))
+
+    assert writes(transport) == []
+
+
+async def test_a_stored_end_date_survives_an_edit_and_a_delete(call):
+    stored = load("targets-list.json")["targets"]
+    stored[0]["conditions"]["to"] = "2026-03-15"
+
+    def read(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"success": True, "targets": stored})
+
+    transport = FixtureTransport({"/user/targets": read})
+    await call("update_target", {"target_id": 7, "title": CHA, "from_date": "2026-02-01"}, via=transport)
+    deleted = await call("delete_target", {"target_id": 7, "title": CHA}, via=transport)
+
+    assert patches(transport)[0]["conditions"]["to"] == "2026-03-15"
+    assert deleted.structured_content["save_target_arguments"]["to_date"] == "2026-03-15"

@@ -5,7 +5,12 @@ id has the title the call names, ignoring case and extra spaces; otherwise nothi
 says what that id is. `PATCH /user/targets/<id>` replaces each key it carries whole, so `conditions` and
 `stat_preferences` are rebuilt from the stored value with only the named part changed, and a stored
 defender, held as a player id, goes back unchanged. A call that changes nothing sends no write. A delete
-answers with the full definition and note, in save_target's arguments, because there is no undo.
+answers with the full definition and note, in save_target's arguments, because there is no undo; a Target
+whose defender cannot be named is not deleted, since those arguments could not carry him. A write whose
+answer is lost (a timeout, a 5xx) is never sent again: the Targets are read once more, and the answer says
+what is known and still gives the old values.
+
+Another session's edit between the read and the write is not detected: the backend takes no revision.
 """
 
 from __future__ import annotations
@@ -74,6 +79,15 @@ BACKTEST_CHANGED = (
     "describe the old rule; get_targets gives the new Backtest."
 )
 
+DELETE_UNKNOWN = (
+    "CourtAI did not confirm the delete, so it is not known whether the Target was deleted. "
+    "Check get_targets before trying again."
+)
+DELETE_STILL_THERE = (
+    "CourtAI did not confirm the delete, and the Target was still there when checked just after. "
+    "Check get_targets before trying again."
+)
+
 
 def same_title(given: str, stored: str | None) -> bool:
     """A title as the user or Claude typed it against the stored one: case and extra spaces ignored."""
@@ -111,6 +125,22 @@ async def _stored(api: StatsPlusAPI, target_id: int, title: str) -> dict[str, An
             url=url,
         )
     return target
+
+
+def _unconfirmed(error: APIError) -> bool:
+    """Whether the backend may have made the write although its answer was lost or unreadable."""
+
+    return error.status < 400 or error.status >= 500
+
+
+async def _read_again(api: StatsPlusAPI, target_id: int) -> tuple[bool, dict[str, Any] | None]:
+    """After an unconfirmed write: whether the Targets could be read, and this one when it is there."""
+
+    try:
+        targets = (await api.targets()).get("targets") or []
+    except APIError:
+        return False, None
+    return True, next((t for t in targets if t.get("id") == target_id), None)
 
 
 def _refused(error: APIError, target_id: int, opponent: str) -> ToolOutput:
@@ -225,6 +255,8 @@ async def update_target(
             return _invalid(f"{name} must be YYYY-MM-DD, got {value!r}; {NOTHING_CHANGED}.")
     if note is not None and len(note) > MAX_NOTE:
         return _invalid(f"note must be at most {MAX_NOTE} characters; {NOTHING_CHANGED}.")
+    if note is not None and not note.strip():
+        return _invalid(f"The new note is blank; {NOTHING_CHANGED}. To remove the note, name it in clear.")
     if qualifiers and sum(isinstance(q, backtest.PositionQualifier) for q in qualifiers) > 1:
         return _invalid(
             "A Target holds at most one Position Qualifier; name every group in it. Nothing was changed."
@@ -237,7 +269,7 @@ async def update_target(
     changes: dict[str, Any] = {}
 
     if note is not None or "note" in cleared:
-        new_note = None if "note" in cleared else (note.strip() or None)
+        new_note = None if note is None else note.strip()
         if new_note != stored.get("note"):
             changes["note"] = new_note
 
@@ -285,7 +317,12 @@ async def update_target(
     try:
         updated = (await api.update_target(target_id, changes)).get("target") or {}
     except APIError as error:
-        return _refused(error, target_id, opponent)
+        if not _unconfirmed(error):
+            return _refused(error, target_id, opponent)
+        _, now = await _read_again(api, target_id)
+        if now is None or any(now.get(key) != value for key, value in changes.items()):
+            return _edit_unconfirmed(stored, changes, names)
+        updated = now
     return _updated(stored, updated, changes, names)
 
 
@@ -299,9 +336,11 @@ def _defender_not_found(found: ToolOutput) -> ToolOutput:
     return ToolOutput({**found.data, "limits": [sentence]}, lines)
 
 
-def _updated(
+def _rows(
     stored: dict[str, Any], updated: dict[str, Any], changes: dict[str, Any], names: dict[int, str]
-) -> ToolOutput:
+) -> list[tuple[str, str, str]]:
+    """Each changed field in words: its name, the stored value and the new one."""
+
     opponent = stored.get("opponent") or ""
     rows: list[tuple[str, str, str]] = []
     if updated.get("title") != stored.get("title"):
@@ -328,6 +367,27 @@ def _updated(
                 _column_words(updated.get("stat_preferences")),
             )
         )
+    return rows
+
+
+def _edit_unconfirmed(stored: dict[str, Any], changes: dict[str, Any], names: dict[int, str]) -> ToolOutput:
+    sentence = (
+        "CourtAI did not confirm the edit, so it is not known whether the Target changed. "
+        "Check get_targets before trying again."
+    )
+    rows = _rows(stored, {**stored, **changes}, changes, names)
+    data = {
+        "updated": None,
+        "changes": [{"field": field, "stored": old, "asked_for": new} for field, old, new in rows],
+        "limits": [sentence],
+    }
+    return ToolOutput(data, [sentence, *(f"{f}: stored {old}; asked for {new}." for f, old, new in rows)])
+
+
+def _updated(
+    stored: dict[str, Any], updated: dict[str, Any], changes: dict[str, Any], names: dict[int, str]
+) -> ToolOutput:
+    rows = _rows(stored, updated, changes, names)
     limits = [BACKTEST_CHANGED] if {"qualifiers", "conditions"} & changes.keys() else []
     title = updated.get("title") or stored.get("title")
     url = target_url(stored["id"])
@@ -354,17 +414,29 @@ async def delete_target(api: StatsPlusAPI, *, target_id: int, title: str) -> Too
         return stored
     opponent = stored.get("opponent") or ""
     names: dict[int, str] = {}
-    if ((stored.get("conditions") or {}).get("defender")) is not None:
+    if (defender := (stored.get("conditions") or {}).get("defender")) is not None:
         names = (await _defender_rosters(api, [{"target": stored}])).get(opponent, {})
+        if defender.get("player_id") not in names:
+            return _unchanged(
+                "The Target's defender Condition names a player CourtAI could not name just now, so a "
+                f"deleted copy could not be saved again as it was; {NOTHING_CHANGED}. Try again later, or "
+                f"delete it in the web app: {target_url(target_id)}"
+            )
     try:
         await api.delete_target(target_id)
     except APIError as error:
-        return _refused(error, target_id, opponent)
+        if not _unconfirmed(error):
+            return _refused(error, target_id, opponent)
+        read, now = await _read_again(api, target_id)
+        if not read:
+            return _deleted(stored, names, DELETE_UNKNOWN)
+        if now is not None:
+            return _deleted(stored, names, DELETE_STILL_THERE)
     return _deleted(stored, names)
 
 
 def _save_arguments(stored: dict[str, Any], names: dict[int, str]) -> tuple[dict[str, Any], list[str]]:
-    """save_target's arguments that save this Target again, and what they cannot carry."""
+    """save_target's arguments that save this Target again, and what saving it again would change."""
 
     arguments: dict[str, Any] = {
         "opponent": stored.get("opponent"),
@@ -373,29 +445,30 @@ def _save_arguments(stored: dict[str, Any], names: dict[int, str]) -> tuple[dict
     limits = []
     conditions = stored.get("conditions") or {}
     if defender := conditions.get("defender"):
-        if (name := names.get(defender.get("player_id"))) is not None:
-            arguments["defender"] = {
-                "name": name,
-                "comparator": defender["comparator"],
-                "minutes": defender["minutes"],
-            }
-        else:
-            limits.append(
-                "The defender Condition's player could not be named from the opponent's roster, so these "
-                "arguments leave it out."
-            )
+        arguments["defender"] = {
+            "name": names[defender["player_id"]],
+            "comparator": defender["comparator"],
+            "minutes": defender["minutes"],
+        }
     for name, key in (("from_date", "from"), ("to_date", "to"), ("player_minutes", "player_minutes")):
         if conditions.get(key) is not None:
             arguments[name] = conditions[key]
     if preferences := stored.get("stat_preferences"):
         arguments["columns"] = preferences["columns"]
         arguments["graded_by"] = preferences["graded_by"]
+        if (saved := backtest.with_per_36(preferences["columns"])) != preferences["columns"]:
+            limits.append(
+                f"Saving it again gives the stat columns {', '.join(saved)}, because save_target adds each "
+                "column's raw or /36 twin."
+            )
     if stored.get("note"):
         arguments["note"] = stored["note"]
     return arguments, limits
 
 
-def _deleted(stored: dict[str, Any], names: dict[int, str]) -> ToolOutput:
+def _deleted(stored: dict[str, Any], names: dict[int, str], unconfirmed: str | None = None) -> ToolOutput:
+    """The deleted Target's definition; `unconfirmed` says what is not known when the answer was lost."""
+
     opponent = stored.get("opponent") or ""
     url = target_url(stored["id"])
     saved = (stored.get("created_at") or "")[:10]
@@ -404,7 +477,7 @@ def _deleted(stored: dict[str, Any], names: dict[int, str]) -> ToolOutput:
     preferences = stored.get("stat_preferences")
     arguments, limits = _save_arguments(stored, names)
     data = {
-        "deleted": True,
+        "deleted": None if unconfirmed else True,
         "target": {
             "title": stored.get("title"),
             "opponent": opponent,
@@ -417,15 +490,20 @@ def _deleted(stored: dict[str, Any], names: dict[int, str]) -> ToolOutput:
         },
         "url": url,
         "save_target_arguments": arguments,
-        "limits": limits,
+        "limits": limits if unconfirmed is None else [unconfirmed, *limits],
     }
-    lines = [
-        f"Deleted the Target '{stored.get('title')}' (saved {saved}); {url} no longer opens.",
+    named = f"'{stored.get('title')}' (saved {saved})"
+    lines = (
+        [f"Deleted the Target {named}; {url} no longer opens."]
+        if unconfirmed is None
+        else [unconfirmed, f"The Target {named}: {url}"]
+    )
+    lines += [
         f"Opponent {opponent}; Qualifiers: {'; '.join(qualifier_text(q) for q in qualifiers)}; "
         f"Conditions: {'; '.join(conditions) or 'none'}.",
         f"Stat columns: {_column_words(preferences)}.",
         f"Note: {stored.get('note') or 'none'}",
-        f"There is no undo. To save it again, call save_target with {json.dumps(arguments, ensure_ascii=False)}; "
+        f"There is no undo. {'To save it again' if unconfirmed is None else 'If it is gone'}, call save_target with {json.dumps(arguments, ensure_ascii=False)}; "
         "it then gets a new ID and a new saved date.",
     ]
     return ToolOutput(data, lines + limit_lines(limits))
