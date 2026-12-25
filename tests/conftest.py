@@ -10,6 +10,7 @@ from mcp.server.mcpserver.tools.base import Tool
 import gate_slot
 from fixture_api import NOW, TODAY, FixtureTransport, make_api
 from statsplus_mcp.server import build_server
+from statsplus_mcp.tools import on_off
 
 # Every test builds its own server, and the SDK derives each tool's argument model and JSON schema
 # from the function's signature on every build: the same result each time, and most of the suite's
@@ -72,11 +73,15 @@ def transport() -> FixtureTransport:
 
 
 @pytest.fixture
-def server_for():
+def server_for(monkeypatch):
     """build_server over the fixture transport.
 
     `send_date_to` mirrors STATSPLUS_GAME_LOGS_DATE_TO and `sheet_filters` STATSPLUS_SHEET_FILTERS, `hide_data_age` STATSPLUS_HIDE_DATA_AGE.
     """
+
+    # get_on_off reads an unavailable split again after two real seconds; tests/test_on_off_slot.py
+    # covers that wait on its own clock.
+    monkeypatch.setattr(on_off, "SLOT_SECONDS", 0)
 
     def build(
         transport: FixtureTransport,
