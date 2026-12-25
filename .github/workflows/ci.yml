@@ -23,7 +23,7 @@ concurrency:
 jobs:
   gate:
     name: gate (${{ matrix.shard }}/3)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
     strategy:
       fail-fast: false
