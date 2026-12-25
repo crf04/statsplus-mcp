@@ -890,8 +890,9 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
         "- Injuries on the Slate: only a scheduled game's Matchup carries the official NBA injury report.",
         "- Opponent ranks as of a past date: game-log opponent ranks use the whole season as of today.",
         "- Each game's opponent rank: the backend does not report it.",
-        "- Editing or deleting Targets or Saved Filter Sets: the connector only creates them (save_target,"
-        " save_filter_set, one per call, only when the user asks); the web app edits and deletes.",
+        "- Editing or deleting Saved Filter Sets: the connector only creates them (save_filter_set, one per call,"
+        " only when the user asks); the web app edits and deletes them. A saved Target can be edited or deleted,"
+        " one per call and only when the user asks (update_target, delete_target).",
         "- Sweeping and ranking many Draft Targets: a Backtest reads one Draft per call and saves nothing.",
     ]
     return "\n".join(lines) + "\n"

@@ -122,7 +122,7 @@ _FOOT = """</main>
 _SIGN_IN = """<h1>{heading}</h1>
 <p class="lede">{lede}</p>
 <ul>
-<li>It can read your CourtAI data, and save Targets and Saved Filter Sets when you ask. It never edits or deletes anything in your account.</li>
+<li>It can read your CourtAI data. When you ask, it can save Targets and Saved Filter Sets, and edit or delete a Target. It never edits or deletes a Saved Filter Set.</li>
 <li>Use the Google account you sign in to CourtAI with.</li>
 <li>You can disconnect CourtAI at any time from {host_settings}.</li>
 </ul>
