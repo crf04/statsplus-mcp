@@ -798,3 +798,33 @@ async def test_a_waitlisted_caller_is_not_served_a_board_another_caller_warmed_b
         assert refused.is_error
         assert refused.content[0].text == WAIT_TEXT
     assert backend.paths().count("/api/games/board") == reads  # nothing was fetched for B
+
+
+# --- query_game_logs checks names against the shared /players read (crf04/statsplus#584) ---
+
+THREE = {"players": ["Cade Cunningham", "Jalen Duren", "Jalen Brunsen"], "date": DATE}
+ONE = {"player": "Jalen Duren", "date": DATE}
+
+
+async def test_game_log_calls_read_the_player_list_once_within_the_hold():
+    cold_three, cold_one = (
+        await Backend().call("user-a", "query_game_logs", THREE),
+        await Backend().call("user-a", "query_game_logs", ONE),
+    )
+    backend = Backend()
+
+    three = await backend.call("user-a", "query_game_logs", THREE)
+    one = await backend.call("user-c", "query_game_logs", ONE)
+
+    assert (_answer(three), _answer(one)) == (_answer(cold_three), _answer(cold_one))
+    assert backend.paths().count("/api/players") == 1
+
+
+async def test_a_waitlisted_caller_is_refused_game_logs_named_from_another_callers_player_list():
+    backend = Backend()
+    await backend.call("user-a", "query_game_logs", ONE)
+
+    refused = await backend.call("user-b", "query_game_logs", ONE)
+
+    assert (refused.is_error, refused.content[0].text) == (True, WAIT_TEXT)
+    assert backend.paths().count("/api/players") == 1

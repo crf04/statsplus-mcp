@@ -948,6 +948,7 @@ def build_server(
             now=clock,
             # The Log Workspace's default: the newest offered season not after today's.
             defaults=defaults(today().isoformat(), call_api),
+            players=lambda: cache.players(resolved_api),
         )
 
     async def query_game_logs(
@@ -1226,8 +1227,9 @@ def build_server(
         # A write, per-user and uncached: the one create of a Saved Filter Set, only when the user asks.
         async def work() -> ToolOutput:
             call_api = api_per_call()
+            resolved_api = await call_api()
             return await save.save_filter_set(
-                await call_api(),
+                resolved_api,
                 name=name,
                 player=player,
                 vs=vs,
@@ -1244,6 +1246,7 @@ def build_server(
                 sheet_filters=sheet_filters,
                 today=today,
                 defaults=defaults(today().isoformat(), call_api),
+                players=lambda: cache.players(resolved_api),
             )
 
         return await call(

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 from mcp import Client
 from mcp.client import advertise
 from mcp.server.mcpserver.tools.base import Tool
 
+import gate_slot
 from fixture_api import NOW, TODAY, FixtureTransport, make_api
 from statsplus_mcp.server import build_server
 from statsplus_mcp.tools import on_off
@@ -44,6 +47,17 @@ def _memoized_from_function(cls, fn, **kwargs):
 
 
 Tool.from_function = classmethod(_memoized_from_function)
+
+
+def pytest_xdist_auto_num_workers(config):
+    """Queue full runs: outside CI, `-n auto` over a test directory takes this machine's gate slot
+    and holds it until the run exits. None keeps xdist's worker count."""
+
+    full = any((config.invocation_params.dir / arg).is_dir() for arg in config.args)
+    if full and not config.option.collectonly and not os.environ.get("CI"):
+        config._statsplus_gate_slot = gate_slot.take()
+    return None
+
 
 APPS = advertise("io.modelcontextprotocol/ui", {"mimeTypes": ["text/html;profile=mcp-app"]})
 
