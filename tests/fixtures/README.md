@@ -69,6 +69,7 @@ set on purpose so that tests can pin behavior:
 | (built by `tests/test_board_moves.py`'s `with_moves`) | `GET /api/games/board?date=2026-01-15&market=PTS&moves=true` as crf04/statsplus-backend#788 documents it (crf04/statsplus#491, sportsbooks only): `board-2026-01-15-pts.json` with each row's `moves` by book (Tatum's DraftKings moved, his FanDuel moved and back, Walsh's FanDuel moved only its Over price), `moves_sources` the six books, and `pulled` a DraftKings and a FanDuel line (one stored the evening before). Built from the contract, not recorded |
 | `players.json` | `GET /api/players` |
 | `targets-resolve-2026-04-10.json` | `GET /api/user/targets/resolve?date=2026-04-10` (the CHA Target carries Conditions and stat preferences; the MIA Target has neither) |
+| `targets-list.json` | `GET /api/user/targets`: the resolve fixture's two Targets (7, CHA, and 8, MIA) in the shape `Target.to_dict` returns, newest first; built from that fixture, not recorded. `fixture_api._edit_target` answers `PATCH` (each key replaces its stored value) and `DELETE` `/api/user/targets/<id>` over it, and the backend's 404 for any other id |
 | `targets-preview-okc.json` | `POST /api/user/targets/preview` (any body: a Corner 3 ≥ 40% Draft against OKC with a Chet Holmgren `under 20` defender Condition) |
 | `targets-backtest-7.json` | `GET /api/user/targets/7/backtest` (the CHA Target: 10 players, 15 player-games) |
 | `targets-backtest-8.json` | `GET /api/user/targets/8/backtest` (the MIA Target: 5 players, 12 player-games) |

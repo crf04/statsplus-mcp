@@ -1,5 +1,6 @@
-"""Builds the StatsPlus `MCPServer`: sixteen read tools, the create-only `save_target` and
-`save_filter_set` (crf04/statsplus#255) and `publish_report` (crf04/statsplus#342), the watchlist edits
+"""Builds the StatsPlus `MCPServer`: sixteen read tools, the creates `save_target` and
+`save_filter_set` (crf04/statsplus#255) and `publish_report` (crf04/statsplus#342), the one-Target edit and
+delete `update_target` and `delete_target` (crf04/statsplus#600), the watchlist edits
 `watch_players` and `unwatch_players` (crf04/statsplus#558), the vocabulary
 resource, and the skills under `skills/` over the Skills extension (`skills.py`, crf04/statsplus#523).
 
@@ -75,6 +76,7 @@ from statsplus_mcp.tools import (
     season_stats,
     slate,
     spot,
+    target_edit,
     targets,
     watchlist,
 )
@@ -129,7 +131,10 @@ _INSTRUCTIONS = (
     "For the user's own Targets and which opposing players fit them on a Slate, call get_targets. To test a "
     "Target idea without saving it (a Draft: an opponent plus Qualifiers), call backtest_draft_target, one "
     "Draft per call, changing one thing per call to tune it. Only when the user asks to save, call save_target "
-    "for a Draft Target or save_filter_set for a player's game-log filters, one per call. When the user wants a "
+    "for a Draft Target or save_filter_set for a player's game-log filters, one per call. Only when the user asks "
+    "to change or delete a saved Target, call update_target or delete_target, one Target per call, with the id "
+    "from its get_targets link and its title; when a delete could mean more than one Target, list them and ask "
+    "first. When the user wants a "
     "finished report or brief as a page or a link to share, call publish_report once, after confirming its "
     "cards with them. "
     "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
@@ -261,8 +266,8 @@ READ_ONLY = ToolAnnotations(
     read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )
 
-# The two create-only tools (crf04/statsplus#255): they write one item to the user's account when asked,
-# and never edit or delete.
+# The three creates (crf04/statsplus#255, crf04/statsplus#342): they write one item to the user's account
+# when asked, and never edit or delete.
 SAVE = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True
 )
@@ -279,6 +284,23 @@ UNWATCH = ToolAnnotations(
 CHECK = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True
 )
+
+# update_target and delete_target (crf04/statsplus#600): one saved Target per call, overwritten or deleted, so
+# an app that asks before destructive tools asks; repeating either leaves the same end state.
+EDIT = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=True
+)
+TargetId = Annotated[
+    int,
+    Field(ge=1, description="The Target's id: the number at the end of its get_targets link, /targets/<id>."),
+]
+TargetTitle = Annotated[
+    str,
+    Field(
+        min_length=1,
+        description="The Target's title as get_targets gives it; nothing changes unless it is the stored title.",
+    ),
+]
 
 WatchPlayers = Annotated[
     list[Annotated[str, Field(min_length=1)]],
@@ -1201,6 +1223,101 @@ def build_server(
             work=work,
         )
 
+    async def update_target(
+        ctx: Context,
+        target_id: TargetId,
+        title: TargetTitle,
+        note: Annotated[
+            str | None,
+            Field(
+                min_length=1,
+                max_length=save.MAX_NOTE,
+                description=f"The new note, up to {save.MAX_NOTE} characters; it replaces the stored note.",
+            ),
+        ] = None,
+        qualifiers: Annotated[
+            list[backtest.Qualifier] | None,
+            Field(
+                min_length=1,
+                max_length=10,
+                description="The full new list of 1-10 Qualifiers, as backtest_draft_target takes them; it "
+                "replaces every stored Qualifier.",
+            ),
+        ] = None,
+        defender: DraftDefender = None,
+        from_date: DraftFromDate = None,
+        to_date: DraftToDate = None,
+        player_minutes: DraftPlayerMinutes = None,
+        columns: Annotated[
+            list[StatColumnArg] | None,
+            Field(
+                min_length=1,
+                description="The full new list of stat columns: the stored ones to keep plus any to add; a "
+                "new column comes with its raw or /36 twin.",
+            ),
+        ] = None,
+        graded_by: Annotated[
+            StatColumnArg | None,
+            Field(description="The column players are ordered by; one of the Target's columns."),
+        ] = None,
+        season: SaveSeason = None,
+        clear: Annotated[
+            list[target_edit.ClearField] | None,
+            Field(
+                min_length=1,
+                description="Fields to clear, only when the user asks: the note, a Condition, or the stat "
+                "columns (back to the web app's defaults).",
+            ),
+        ] = None,
+    ) -> CallToolResult:
+        # A write, per-user and uncached: one saved Target, only when the user asks.
+        async def work() -> ToolOutput:
+            return await target_edit.update_target(
+                await api(),
+                target_id=target_id,
+                title=title,
+                note=note,
+                qualifiers=qualifiers,
+                defender=defender,
+                from_date=from_date,
+                to_date=to_date,
+                player_minutes=player_minutes,
+                columns=columns,
+                graded_by=graded_by,
+                season=season,
+                clear=clear,
+            )
+
+        return await call(
+            ctx,
+            None,
+            tool="update_target",
+            arguments={
+                "target_id": target_id,
+                "title": title,
+                "qualifiers": [q.model_dump() for q in qualifiers] if qualifiers else None,
+                "defender": defender.model_dump() if defender else None,
+                "from_date": from_date,
+                "to_date": to_date,
+                "player_minutes": player_minutes,
+                "columns": columns,
+                "graded_by": graded_by,
+                "season": season,
+                "clear": clear,
+                "note_chars": len(note) if note else None,  # free text stays out of the log
+            },
+            work=work,
+        )
+
+    async def delete_target(ctx: Context, target_id: TargetId, title: TargetTitle) -> CallToolResult:
+        # A write, per-user and uncached: one saved Target, only when the user asks.
+        async def work() -> ToolOutput:
+            return await target_edit.delete_target(await api(), target_id=target_id, title=title)
+
+        return await call(
+            ctx, None, tool="delete_target", arguments={"target_id": target_id, "title": title}, work=work
+        )
+
     async def save_filter_set(
         ctx: Context,
         name: Annotated[
@@ -2087,14 +2204,20 @@ def build_server(
         annotations=READ_ONLY,
     )(get_defense_ranks)
 
-    # The three creates have no card either; the only tools that are not read-only (crf04/statsplus#255,
-    # crf04/statsplus#342).
+    # The three creates (crf04/statsplus#255, crf04/statsplus#342) and the Target edit and delete
+    # (crf04/statsplus#600) have no card either.
     for fn, name, title, description in (
         (save_target, "save_target", "Save a Target", save.TARGET_DESCRIPTION),
         (save_filter_set, "save_filter_set", "Save a Filter Set", save.FILTER_SET_DESCRIPTION),
         (publish_report, "publish_report", "Publish a report", reports.DESCRIPTION),
     ):
         server.tool(name=name, title=title, description=description, annotations=SAVE)(fn)
+
+    for fn, name, title, description in (
+        (update_target, "update_target", "Edit a Target", target_edit.UPDATE_DESCRIPTION),
+        (delete_target, "delete_target", "Delete a Target", target_edit.DELETE_DESCRIPTION),
+    ):
+        server.tool(name=name, title=title, description=description, annotations=EDIT)(fn)
 
     @server.resource(
         "statsplus://vocabulary",

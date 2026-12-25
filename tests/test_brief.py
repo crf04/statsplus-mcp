@@ -114,12 +114,14 @@ async def test_every_read_tool_takes_brief_and_no_write_tool_does(server_for, tr
     assert sorted(t.name for t in tools if "brief" in t.input_schema["properties"]) == READ_TOOLS
     # The watchlist tools have no Reading line, context or link to leave out (crf04/statsplus#558).
     assert sorted(t.name for t in tools if t.name not in READ_TOOLS) == [
+        "delete_target",
         "get_changes",
         "get_watchlist",
         "publish_report",
         "save_filter_set",
         "save_target",
         "unwatch_players",
+        "update_target",
         "watch_players",
     ]
 
