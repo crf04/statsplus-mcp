@@ -232,6 +232,9 @@ def login_page_html(
     if app_name:
         heading = f"Connect CourtAI to {app_name}"
         lede = f"{app_name} is asking to read your CourtAI slates, matchups, game logs and saved Targets."
+        if app_name == "Antigravity":
+            # Its callback page shows the code to copy, so anyone who started the flow could ask for it.
+            lede += " Paste the code you get only into Antigravity, never into a website or a message."
         host_settings = f"{app_name}'s connector settings"
         app_short = app_name
     else:

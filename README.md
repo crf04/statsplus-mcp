@@ -251,12 +251,13 @@ authorization server (built on the MCP Python SDK's
 `OAuthAuthorizationServerProvider`), with a Google sign-in page it serves itself
 at `/login` (Firebase `signInWithRedirect(GoogleAuthProvider)`, no popup, from a button click; the server proxies `/__/auth/*` to `<project>.firebaseapp.com` and sets the page's `authDomain` to its own host, crf04/statsplus#237). A viewer adds the
 connector's public URL (`https://<host>/mcp`) in Claude (web, Desktop or
-mobile), ChatGPT (Developer mode) or Grok Bot (custom connector), signs in with Google, and every tool call
+mobile), ChatGPT (Developer mode), Grok Bot (custom connector) or Antigravity, signs in with Google, and every tool call
 after that runs against their own StatsPlus account, never the owner's.
-Registration accepts three fixed HTTPS redirect URIs, Claude's
+Registration accepts four fixed HTTPS redirect URIs, Claude's
 `https://claude.ai/api/mcp/auth_callback`, ChatGPT's
-`https://chatgpt.com/connector_platform_oauth_redirect` and Grok Bot's
-`https://www.cursor.com/agents/mcp/oauth/callback`, plus HTTP loopback on
+`https://chatgpt.com/connector_platform_oauth_redirect`, Grok Bot's
+`https://www.cursor.com/agents/mcp/oauth/callback` and Antigravity's
+`https://antigravity.google/oauth-callback`, plus HTTP loopback on
 any port. Discovery advertises RFC 9207 issuer identification and every
 authorization response carries `iss`, which ChatGPT requires before it uses that
 stable callback.

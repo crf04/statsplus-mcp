@@ -202,6 +202,11 @@ async def _login_page(client: httpx.AsyncClient, redirect_uri: str) -> httpx.Res
             "Connect CourtAI to Grok Bot",
             "Grok Bot is asking",
         ),
+        (
+            "https://antigravity.google/oauth-callback",
+            "Connect CourtAI to Antigravity",
+            "Antigravity is asking",
+        ),
         ("http://localhost:8765/callback", "Connect CourtAI", "An app on this computer is asking"),
     ],
 )
@@ -319,6 +324,7 @@ async def test_dynamic_client_registration(client: httpx.AsyncClient) -> None:
         "https://chatgpt.com/connector_platform_oauth_redirect",
         "https://claude.ai/api/mcp/auth_callback",
         "https://www.cursor.com/agents/mcp/oauth/callback",
+        "https://antigravity.google/oauth-callback",
         "http://127.0.0.1:54123/callback",
     ],
 )
@@ -370,6 +376,7 @@ async def test_authorization_server_metadata_advertises_issuer_identification(
         "https://chatgpt.com/connector_platform_oauth_redirect",
         "https://claude.ai/api/mcp/auth_callback",
         "https://www.cursor.com/agents/mcp/oauth/callback",
+        "https://antigravity.google/oauth-callback",
         "http://127.0.0.1:54123/callback",
     ],
 )
@@ -381,6 +388,42 @@ async def test_sign_in_returns_code_state_and_issuer_to_the_exact_callback(
     # code + state + iss.
     _, code, _ = await _sign_in(client, private_key, redirect_uri=redirect_uri, resource=f"{ISSUER}/mcp")
     assert code
+
+
+@pytest.mark.anyio
+async def test_a_client_registered_for_codes_only_can_still_refresh(client: httpx.AsyncClient) -> None:
+    """Antigravity registers `grant_types: ["authorization_code"]`, then refreshes hourly."""
+
+    response = await client.post(
+        "/register",
+        json={
+            "redirect_uris": ["https://antigravity.google/oauth-callback"],
+            "grant_types": ["authorization_code"],
+            "response_types": ["code"],
+            "token_endpoint_auth_method": "none",
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["grant_types"] == ["authorization_code", "refresh_token"]
+    refused = await client.post(
+        "/token",
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": "unknown",
+            "client_id": response.json()["client_id"],
+        },
+    )
+    # Past the client's grant-type check: only the made-up token is refused.
+    assert refused.json()["error"] == "invalid_grant"
+
+
+@pytest.mark.anyio
+async def test_the_antigravity_sign_in_page_says_where_the_code_may_be_pasted(
+    client: httpx.AsyncClient,
+) -> None:
+    warning = "Paste the code you get only into Antigravity, never into a website or a message."
+    assert warning in (await _login_page(client, "https://antigravity.google/oauth-callback")).text
+    assert "Paste the code" not in (await _login_page(client, "https://claude.ai/api/mcp/auth_callback")).text
 
 
 async def _authorize(
