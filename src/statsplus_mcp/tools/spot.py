@@ -613,7 +613,7 @@ def _link_lines(links: list[dict[str, Any]]) -> list[str]:
         return []
     return [
         "Links that open his line in the source's bet slip, for the user to review there. Give them when the user "
-        "asks to open or place a line, both sides or the side they named, never as a suggestion:",
+        "asks to open or place a line, always the over and the under together, never as a suggestion:",
         *(f"- {x['source']} {_line_text(x['line'])}: over {x['over']} | under {x['under']}" for x in links),
     ]
 

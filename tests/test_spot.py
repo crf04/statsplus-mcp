@@ -19,6 +19,7 @@ from mcp import Client
 
 from fixture_api import GAME_CONTEXT, GAME_LINE, FixtureTransport, load, with_game_context
 from parity import missing_from_text
+from statsplus_mcp.ops.cache import SharedCache
 from test_matchup_game_context import CONTEXT_LINES
 from test_matchup_game_line import LINE as GAME_LINE_TEXT
 
@@ -239,6 +240,17 @@ async def test_the_lines_section_links_the_asked_players_line_at_each_source(cal
     ) in section_text(text, "Lines")
     assert "mate.example" not in text
     assert missing_from_text(data, text) == []
+
+
+async def test_links_are_read_again_on_every_call(call):
+    # The backend drops a link at the tip, so an answer held from before it would still offer one.
+    via = spot_api(**{"/games/board": linked_board})
+    held = SharedCache()
+    await call("get_spot", SPOT, via=via, cache=held)
+    via.overrides["/games/board"] = board
+    again = await call("get_spot", SPOT, via=via, cache=held)
+
+    assert "bet_links" not in again.structured_content["sections"]["lines"]
 
 
 async def test_fanduels_link_names_its_state(call):

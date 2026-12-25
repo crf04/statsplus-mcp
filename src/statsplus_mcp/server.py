@@ -1961,7 +1961,7 @@ def build_server(
         async def board_read(team: str, moves: bool) -> ToolOutput:
             resolved_api = await call_api()
             return await board.run(
-                lambda params: cache.board(resolved_api, tuple(params), date=dict(params)["date"]),
+                resolved_api.board,  # uncached: a held bet-slip link could outlive the tip or its hour
                 date,
                 eastern_today(clock),
                 market=market,
