@@ -1972,6 +1972,7 @@ def build_server(
                 cursor=None,
                 now=datetime.fromtimestamp(clock(), tz=UTC),
                 moves=moves,
+                links=True,
             )
 
         async def minutes_read() -> minutes.Slate | None:

@@ -24,6 +24,7 @@ from statsplus_mcp.provenance import merged
 from statsplus_mcp.remote.token_provider import RemoteAuthError
 from statsplus_mcp.resolve import normalize
 from statsplus_mcp.results import Aside, ToolOutput
+from statsplus_mcp.tools.board import SOURCE_NAMES, Row
 from statsplus_mcp.tools.game_logs import _line_text
 from statsplus_mcp.tools.game_logs_players import summary, summary_text
 from statsplus_mcp.tools.injuries import _line as injury_line
@@ -37,7 +38,8 @@ DESCRIPTION = (
     "his points line tonight'): the place to start, and not enough on its own for a judgment, a deep dive or "
     "prop research, which go on to the tools for whatever stands out in it. One call returns four sections, "
     "read concurrently: Lines (every source's posted line "
-    "for him in `market` with today's sportsbook movement, from get_board with `moves`); Minutes and role (his "
+    "for him in `market` with today's sportsbook movement, from get_board with `moves`, and a link to each side of "
+    "his line in the bet slip at FanDuel, Kalshi and Novig where they have one); Minutes and role (his "
     "minutes and starts over his team's last 10 games, from get_rotation, his teammates on the day's "
     "official injury report with their status, from get_injuries, and CourtAI's minutes read for the date when "
     "it has one, with each case of questionable teammates sitting that moves him, from get_minutes); Matchup (the market's Matchup Score and its "
@@ -68,6 +70,7 @@ CARD_LINE = (
     "further calls first."
 )
 LAST_N = 10  # his team's last N games for the minutes section
+LINK_NAMES = {"fanduel": "FanDuel (New York)"}  # its ids are one state's
 VIEW = "courtai/spot"  # the card's data, in the result's `_meta` (see `_view`)
 CARD_DRIVERS = CARD_MISSING = 3
 SUFFIXES = {"jr", "sr", "ii", "iii", "iv"}  # not "v": V.J. Edgecombe
@@ -243,11 +246,20 @@ async def run(
     def text(read: Read | None) -> list[str]:
         return _text(read) if isinstance(read, ToolOutput) else []
 
+    links = _bet_links(board_read, name or player, team)
     section(
         "lines",
         "Lines",
-        [(_call("get_board", date=date, market=market, team=team, moves=True), board_read, text(board_read))],
+        [
+            (
+                _call("get_board", date=date, market=market, team=team, moves=True),
+                board_read,
+                [*text(board_read), *_link_lines(links)],
+            )
+        ],
     )
+    if links:
+        sections["lines"]["bet_links"] = links
     projected = _projected(slate, name or player, team)
     tonight = _tonight(projected, injuries) if projected else None
     minutes_parts = [
@@ -573,12 +585,44 @@ def _tonight(found: PlayerProjection, injuries: Read) -> Tonight:
     return Tonight(tuple(cases), tuple(settled))
 
 
-def _quotes(board: Read | None, name: str, team: str | None) -> list[dict[str, Any]]:
-    """His row on the board the Lines section shows, one entry per source, without a line the backend labels as
-    not that source's line for him."""
+def _row(board: Read | None, name: str, team: str | None) -> Row | None:
+    """His row on the board the Lines section shows."""
 
     rows = board.parts or [] if isinstance(board, ToolOutput) else []
-    row = next((r for r in rows if r.team == team and normalize(r.name) == normalize(name)), None)
+    return next((r for r in rows if r.team == team and normalize(r.name) == normalize(name)), None)
+
+
+def _bet_links(board: Read | None, name: str, team: str | None) -> list[dict[str, Any]]:
+    """His row's bet-slip links with the line each opens (crf04/statsplus#607), both sides or neither."""
+
+    row = _row(board, name, team)
+    return [
+        {
+            "source": LINK_NAMES.get(key, SOURCE_NAMES[key]),
+            "line": row.cells[SOURCE_NAMES[key]][0]["line"],
+            "over": sides["over"],
+            "under": sides["under"],
+        }
+        for key, sides in ((row.links if row else None) or {}).items()
+        if SOURCE_NAMES.get(key) in row.cells  # type: ignore[union-attr]
+    ]
+
+
+def _link_lines(links: list[dict[str, Any]]) -> list[str]:
+    if not links:
+        return []
+    return [
+        "Links that open his line in the source's bet slip, for the user to review there. Give them when the user "
+        "asks to open or place a line, both sides or the side they named, never as a suggestion:",
+        *(f"- {x['source']} {_line_text(x['line'])}: over {x['over']} | under {x['under']}" for x in links),
+    ]
+
+
+def _quotes(board: Read | None, name: str, team: str | None) -> list[dict[str, Any]]:
+    """His row on the board, one entry per source, without a line the backend labels as not that source's line
+    for him."""
+
+    row = _row(board, name, team)
     return [
         {"source": source, "stale": bool(e.get("stale"))} | {k: e[k] for k in ("line", "over", "under")}
         for source, entries in (row.cells if row else {}).items()

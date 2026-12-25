@@ -201,9 +201,70 @@ async def test_one_call_answers_all_four_sections_each_naming_its_drill_in(call)
 
     # One read per source, plus the logs again without the teammate listed Out; the board asked with his team.
     board_reads = [dict(r.url.params) for r in via.requests if r.url.path == "/api/games/board"]
-    assert board_reads == [{"date": DATE, "market": "PTS", "team": "DET", "moves": "true"}]
+    assert board_reads == [{"date": DATE, "market": "PTS", "team": "DET", "moves": "true", "links": "true"}]
     without = [p for p in via.game_log_params() if ("players_off[]", "Jalen Duren") in p]
     assert len(via.game_log_params()) == 2 and len(without) == 1
+
+
+LINKS = {
+    "draftkings": {"over": "https://dk.example/o", "under": "https://dk.example/u"},
+    "kalshi": {
+        "over": "https://kalshi.com/markets/x?side=yes",
+        "under": "https://kalshi.com/markets/x?side=no",
+    },
+}
+
+
+def linked_board(request: httpx.Request) -> httpx.Response:
+    body = copy.deepcopy(BOARD)
+    cade = body["games"][0]["players"][0]
+    cade["lines"]["kalshi"] = 28.5
+    cade["bet_links"] = LINKS
+    mate = copy.deepcopy(cade) | {"player_id": 1, "name": "Tobias Harris"}
+    mate["bet_links"] = {"kalshi": {"over": "https://mate.example/o", "under": "https://mate.example/u"}}
+    body["games"][0]["players"].append(mate)
+    return httpx.Response(200, json=body)
+
+
+async def test_the_lines_section_links_the_asked_players_line_at_each_source(call):
+    result = await call("get_spot", SPOT, via=spot_api(**{"/games/board": linked_board}))
+    text, data = text_of(result), result.structured_content
+
+    assert data["sections"]["lines"]["bet_links"] == [
+        {"source": "DraftKings", "line": 26.5, **LINKS["draftkings"]},
+        {"source": "Kalshi", "line": 28.5, **LINKS["kalshi"]},
+    ]
+    assert (
+        "- Kalshi 28.5: over https://kalshi.com/markets/x?side=yes | under https://kalshi.com/markets/x?side=no"
+    ) in section_text(text, "Lines")
+    assert "mate.example" not in text
+    assert missing_from_text(data, text) == []
+
+
+async def test_fanduels_link_names_its_state(call):
+    def board_with_fanduel(request: httpx.Request) -> httpx.Response:
+        body = copy.deepcopy(BOARD)
+        cade = body["games"][0]["players"][0]
+        cade["book_lines"]["books"][0]["book"] = "fanduel"
+        cade["bet_links"] = {"fanduel": {"over": "https://fd.example/o", "under": "https://fd.example/u"}}
+        return httpx.Response(200, json=body)
+
+    text = text_of(await call("get_spot", SPOT, via=spot_api(**{"/games/board": board_with_fanduel})))
+
+    assert "- FanDuel (New York) 26.5: over https://fd.example/o | under https://fd.example/u" in text
+
+
+async def test_a_backend_that_does_not_take_links_still_answers_the_lines(call):
+    def older(request: httpx.Request) -> httpx.Response:
+        if "links" in request.url.params:
+            error = {"code": "invalid_input", "message": "x", "details": {"parameters": ["links"]}}
+            return httpx.Response(400, json={"error": error})
+        return board(request)
+
+    result = await call("get_spot", SPOT, via=spot_api(**{"/games/board": older}))
+
+    assert "opened 25.5" in section_text(text_of(result), "Lines")  # with its line history
+    assert "bet_links" not in result.structured_content["sections"]["lines"]
 
 
 async def test_a_failed_section_is_unavailable_and_the_others_still_answer(call):
