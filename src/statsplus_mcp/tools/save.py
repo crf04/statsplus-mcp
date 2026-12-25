@@ -10,7 +10,7 @@ backend's limits (a duplicate, a cap, invalid input) come back as data, never as
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import date as Date
 from typing import Any
 
@@ -197,6 +197,7 @@ async def save_filter_set(
     sheet_filters: bool = False,
     today: Callable[[], Date] = Date.today,
     defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
+    players: Callable[[], Awaitable[list[str]]],
 ) -> ToolOutput:
     """`defaults` reads CourtAI's default season when it is not the Published Season
     (crf04/statsplus#348), which finds the player when no `season` is named; the set does not store it,
@@ -240,7 +241,7 @@ async def save_filter_set(
     stat_params, stat_filters = merged
     params = game_logs.one_range_per_stat(plan.params, stat_params)
     teammates = [*plan.with_names, *plan.without_names]
-    found = await game_logs._fetch(api, player, params, plan.season_value, teammates)
+    found = await game_logs._fetch(api, player, params, plan.season_value, teammates, players)
     if isinstance(found, ToolOutput):
         return found
     # The backend can answer an unknown teammate inside a successful empty answer (see query_game_logs).

@@ -7,7 +7,7 @@ import math
 import re
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from datetime import date as Date
@@ -646,6 +646,7 @@ async def run(
     columns: list[str] | None = None,
     now: Callable[[], float] = time.time,
     defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
+    players: Callable[[], Awaitable[list[str]]],
 ) -> ToolOutput:
     if line is not None and not (math.isfinite(line) and 0 <= line <= MAX_LINE):
         return _error(f"line must be a finite number from 0 to {MAX_LINE}, got {line!r}.", "line")
@@ -685,7 +686,7 @@ async def run(
     slate_day, start, end, cutoff, through = plan.slate_day, plan.start, plan.end, plan.cutoff, plan.through
     chart, line_day = plan.chart, plan.line_day
 
-    found = await _fetch(api, player, params, season_value, [*with_names, *without_names])
+    found = await _fetch(api, player, params, season_value, [*with_names, *without_names], players)
     if isinstance(found, ToolOutput):
         return found
     body, limits = found.body, found.limits
@@ -1023,7 +1024,8 @@ async def _fetch(
     query: str,
     params: list[tuple[str, str]],
     season: str | None,
-    teammates: list[str] | None = None,
+    teammates: list[str] | None,
+    players: Callable[[], Awaitable[list[str]]],
 ) -> _Found | ToolOutput:
     """Let the backend resolve the name, then check it against /players.
 
@@ -1040,9 +1042,9 @@ async def _fetch(
     name, _ = split_team_suffix(query)
     body = await _game_logs(api, name, params)
     if body is not None:
-        return await _checked(api, name, body)
+        return await _checked(name, body, players)
 
-    names = list(dict.fromkeys(await api.players()))
+    names = list(dict.fromkeys(await players()))
     # The backend answers an unknown teammate with the same 404 as an unknown player; ask each
     # teammate's own logs to tell which one it was.
     missing = await _missing_teammates(api, teammates or [], season)
@@ -1077,11 +1079,11 @@ async def _fetch(
     return ToolOutput(data, [line])
 
 
-async def _checked(api: StatsPlusAPI, name: str, body: dict[str, Any]) -> _Found:
+async def _checked(name: str, body: dict[str, Any], players: Callable[[], Awaitable[list[str]]]) -> _Found:
     """Logs for `name`, confirmed only when `name` is exactly a /players name."""
 
     try:
-        names = list(dict.fromkeys(await api.players()))
+        names = list(dict.fromkeys(await players()))
     except APIError as error:
         if error.refuses_the_account:
             raise

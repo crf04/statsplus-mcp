@@ -187,13 +187,12 @@ def cloned(count: int) -> dict:
 
     matchup = matchup_with_last_15()
     cade = next(p for p in matchup["players"] if p["name"] == "Cade Cunningham")
-    clones = []
-    for n in range(1, count + 1):
-        clone = deepcopy(cade)
-        clone["name"] = f"Clone {n:04d}"
-        clone["canonical_id"] = 9_000_000 + n
-        clone["injury_badge_ref"] = None
-        clones.append(clone)
+    # The clones share Cade's nested blocks: `served` copies the whole payload, and a deep copy of 2,400
+    # separate players took most of this file's time.
+    clones = [
+        {**cade, "name": f"Clone {n:04d}", "canonical_id": 9_000_000 + n, "injury_badge_ref": None}
+        for n in range(1, count + 1)
+    ]
     matchup["players"][1:1] = clones
     return matchup
 

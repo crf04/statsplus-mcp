@@ -572,6 +572,7 @@ async def test_run_refuses_a_non_finite_or_negative_line_before_any_request(tran
         send_date_to=False,
         today=lambda: TODAY,
         line=line,
+        players=make_api(transport).players,
     )
     assert result.error and result.data == {"error": "line"}
     assert "line must be a finite number from 0 to 1000" in result.lines[0]
