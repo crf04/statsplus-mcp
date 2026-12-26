@@ -157,6 +157,7 @@ class Board:
     order: tuple[str, ...] = ()  # game ids in paging order, recorded at page 1
     after: Key | None = None  # the last row the previous page showed
     moves: bool = False  # the sportsbooks' line history, crf04/statsplus#491
+    links: bool = False  # each row's bet-slip links, read for get_spot only (crf04/statsplus#607)
 
 
 def encode_cursor(board: Board) -> str:
@@ -232,6 +233,7 @@ async def run(
     now: datetime,
     no_vig: bool = False,
     moves: bool = False,
+    links: bool = False,
 ) -> ToolOutput:
     asked = _asked(date or today, market, team, sources, only or "all")
     if isinstance(asked, ToolOutput):
@@ -262,7 +264,7 @@ async def run(
         return await _one_game(read, asked, now, no_vig)
     if not asked.market:
         return await _index(read, asked, filtered=bool(team or only == "disagreements"), now=now)
-    return await _market(read, asked, now, no_vig)
+    return await _market(read, replace(asked, links=links), now, no_vig)
 
 
 def _asked(
@@ -354,6 +356,17 @@ async def _index(read: Read, board: Board, *, filtered: bool, now: datetime) -> 
     return _finish(body, ToolOutput(data, lines, reading=READING))
 
 
+async def _with_links(read: Read, params: list[tuple[str, str]]) -> dict[str, Any]:
+    """The board with its bet-slip links, or without them from a backend that does not take `links` yet."""
+
+    try:
+        return await read([*params, ("links", "true")])
+    except APIError as error:
+        if error.status == 400 and "links" in (error.details.get("parameters") or []):
+            return await read(params)
+        raise
+
+
 async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> ToolOutput:
     params: list[tuple[str, str]] = [("date", board.date), ("market", board.market)]
     if board.game:
@@ -370,7 +383,7 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
     if board.moves:
         params.append(("moves", "true"))
     try:
-        body = await read(params)
+        body = await _with_links(read, params) if board.links else await read(params)
     except APIError as error:
         if board.moves and error.status == 400 and "moves" in (error.details.get("parameters") or []):
             return _no_history(board)
@@ -694,6 +707,7 @@ class Row:
     cells: dict[str, list[dict[str, Any]]]  # column name -> its entries, in the backend's order
     books: frozenset[str]
     moves: Any = None  # the backend's `moves` for the row, by sportsbook key, with `moves: true`
+    links: Any = None  # the backend's `bet_links` for the row, by source key
 
     @property
     def differs(self) -> bool:
@@ -733,6 +747,7 @@ def _row(place: int, game: dict[str, Any], player: dict[str, Any], market: str, 
         cells,
         frozenset(entry["book"] for entry in books),
         player.get("moves"),
+        player.get("bet_links"),
     )
 
 
