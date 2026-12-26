@@ -376,6 +376,23 @@ async def test_the_opponents_injuries_are_said_to_be_unavailable_when_the_matchu
     assert "Jalen Duren (DET): Out" in section_text(text_of(result), "Minutes and role")
 
 
+async def test_a_team_with_no_game_on_the_slate_still_gets_his_games(call):
+    """The Matchup read then names no game, and the card, his season against the line, is still drawn."""
+
+    slate = load("slate-2026-04-10.json")
+    slate["games"] = [g for g in slate["games"] if g["away_team"]["tricode"] != "DET"]
+    assert slate["games"]
+    via = spot_api(**{"/games/slate": lambda r: httpx.Response(200, json=slate)})
+    result = await call("get_spot", SPOT, via=via)
+    text = text_of(result)
+
+    assert not result.is_error, text
+    assert '"DET" does not name exactly one game on the 2026-04-10 Slate.' in section_text(text, "Matchup")
+    assert "This season: " in section_text(text, "Game logs at the line")
+    assert result.meta["courtai/spot"]["game"] is None
+    assert result.meta["courtai/spot"]["games"]
+
+
 DRILL_ROTATION = "get_rotation(player='Cade Cunningham', last_n=10)"
 NO_SPLIT_UNKNOWN = "Who is Out today is unknown, so there is no without split."
 

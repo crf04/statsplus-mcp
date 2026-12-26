@@ -468,10 +468,11 @@ def _view(
         ]
     )
     context = {t["team"]: t for t in read.get("game_context") or []}
+    game = read.get("game")  # the asked text, not a game, when his team has none on the Slate
     return {
         "stat": stat,
         "opponent": opponent,
-        "game": (read.get("game") or {}).get("label"),
+        "game": game["label"] if isinstance(game, dict) else None,
         "line": {"value": counted, "source": line["source"]},
         "posted": _quotes(board, logs["player"]["name"], team),
         "season": {k: season[k] for k in ("games", "season_average", "over_line")},
