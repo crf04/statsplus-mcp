@@ -101,7 +101,9 @@ _INSTRUCTIONS = (
     "For who starts, when a player plays, how many minutes he has played or whose minutes changed lately, call "
     "get_rotation. For how many minutes a player will play tonight or on a coming Slate date, or who gains "
     "minutes if a player sits, call get_minutes when that date has CourtAI's minutes read (else get_rotation for "
-    "his recent minutes); its track record answers how accurate CourtAI's minutes reads are. Give every "
+    "his recent minutes); its track record answers how accurate CourtAI's minutes reads are. Pass it what the question is about "
+    "(`player`, `players` to compare, `without` for who gains, `game`, `track_record`), since its card takes that "
+    "shape. Give every "
     "get_minutes number as CourtAI's minutes read with when it was made, never as a fact or a certainty. For "
     "who starts or whose minutes went up in games a player missed, call get_rotation with `without`; for a "
     "player on today's injury report, get_injury_scenarios gives who starts and his teammates' stats, and "
@@ -1938,17 +1940,64 @@ def build_server(
                 "pick between namesakes."
             ),
         ] = None,
+        players: Annotated[
+            list[str] | None,
+            Field(
+                min_length=minutes.MIN_PLAYERS,
+                max_length=minutes.MAX_PLAYERS,
+                description="2 to 15 player names to compare side by side, from any teams, e.g. ['Coby White', "
+                "'Scottie Barnes']. Goes with `date` only. Never one call per player for that.",
+            ),
+        ] = None,
+        game: Annotated[
+            str | None,
+            Field(
+                description="One Slate game's two lineups, by its teams, e.g. 'CHI @ TOR' or 'Bulls at Raptors'. "
+                "Goes with `date` only."
+            ),
+        ] = None,
+        without: Annotated[
+            str | list[str] | None,
+            Field(
+                description="Who gains if he sits: a questionable player, or a list of them from one team, e.g. "
+                "'Norman Powell'. The answer opens on that case. With `player`, that player's minutes in it."
+            ),
+        ] = None,
+        track_record: Annotated[
+            bool,
+            Field(
+                description="Only how accurate CourtAI's minutes reads have been, over every finished date; with "
+                "`date`, that date's score too."
+            ),
+        ] = False,
         brief: Brief = False,
     ) -> CallToolResult:
         # Per-user and uncached, as the backend serves it only to a signed-in account (require_auth).
         async def work() -> ToolOutput:
-            return await minutes.run(await api(), date, team, player)
+            return await minutes.run(
+                await api(),
+                date,
+                team,
+                player,
+                players=players,
+                game=game,
+                without=without,
+                track_record=track_record,
+            )
 
         return await call(
             ctx,
             date,
             tool="get_minutes",
-            arguments={"date": date, "team": team, "player": player},
+            arguments={
+                "date": date,
+                "team": team,
+                "player": player,
+                "players": players,
+                "game": game,
+                "without": without,
+                "track_record": track_record,
+            },
             work=work,
             brief=brief,
         )

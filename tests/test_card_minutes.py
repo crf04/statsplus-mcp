@@ -44,6 +44,15 @@ def rows(html: str) -> list[str]:
     ]
 
 
+def asked_rows(html: str) -> list[str]:
+    """Each row's words in the views that open on what was asked."""
+
+    return [
+        words('<div class="' + part.split("</div>")[0])
+        for part in re.split(r'<div class="(?=cmp|change moves|miss)', html)[1:]
+    ]
+
+
 def serving(date: str, change) -> FixtureTransport:
     body: dict[str, Any] = load(f"minutes-slate-{date}.json")
     change(body)
@@ -123,8 +132,19 @@ async def test_a_team_opens_on_its_lineup_and_q_shows_it_without_him(call):
 
 @needs_node
 async def test_a_player_opens_with_his_minutes_in_each_case_that_moves_him(call):
-    html = render(await call("get_minutes", {"player": "Hawkins"}))
+    result = await call("get_minutes", {"player": "Hawkins"})
+    html = render(result)
 
+    assert "Jordan Hawkins CHI @ TOR" in words(html) and "9 min bench · last five 10.2" in words(html)
+    assert asked_rows(html) == [
+        "Everyone plays 9 4–14",
+        "N. Powell sits 17 13–21",
+        "C. White sits 12 7–17",
+        "N. Powell and C. White sit 20 15–25",
+    ]
+    assert "fringe wing" in words(html) and rows(html) == []
+
+    html = render(result, {"full": "1"})
     detail = words(html.split('<div class="detail">')[1].split("</div>")[0])
     assert detail == (
         "Range 4–14 · last five 10.2 fringe wing N. Powell sits: 17 C. White sits: 12 "
@@ -212,7 +232,9 @@ async def test_a_player_read_to_play_who_did_not_is_a_dnp(call):
 
 @needs_node
 async def test_a_player_read_at_0_still_opens_when_asked_for(call):
-    html = render(await call("get_minutes", {"player": "Huerter"}))
+    result = await call("get_minutes", {"player": "Huerter"})
+    assert "0 min bench" in words(render(result))
+    html = render(result, {"full": "1"})
 
     assert "Kevin Huerter 0" in rows(html)
     assert "Range 0–6 out of the rotation N. Powell sits: 6" in words(html)
@@ -229,3 +251,155 @@ async def test_a_range_that_moves_without_the_minutes_is_in_the_text_too(call):
     assert "- Josh Giddey: 33.0 → 33.0 min (21.0–45.0)" in result.content[0].text
     shown = render(result, {"sit": "CHI|Norman Powell"}, {"open": "CHI|Josh Giddey"})
     assert "Range 21–45" in words(shown)
+
+
+@needs_node
+async def test_a_player_asked_about_in_a_sit_case_opens_on_his_minutes_in_it(call):
+    result = await call("get_minutes", {"player": "Hawkins", "without": "Powell"})
+    html, text = render(result), result.content[0].text
+
+    assert "Asked: If Norman Powell sits (Coby White plays), Jordan Hawkins: 17.0 min (13.0–21.0)." in text
+    assert "17 min if N. Powell sits" in words(html)
+    assert [words(r) for r in re.findall(r'class="cmp on">(.*?)</div>', html)] == ["N. Powell sits 17 13–21"]
+    assert "Norman Powell Sits –" in rows(render(result, {"full": "1"}))
+
+    # Coby White sitting leaves Vucevic where he was: the case is still answered.
+    same = await call("get_minutes", {"player": "Vucevic", "without": "Coby White"})
+    assert "If Coby White sits (Norman Powell plays), Nikola Vucevic: 29.0 min (25.0–33.0)." in (
+        same.content[0].text
+    )
+    assert "C. White sits 29 25–33" in asked_rows(render(same))
+
+    himself = await call("get_minutes", {"player": "Norman Powell", "without": "Norman Powell"})
+    assert "Norman Powell: he does not play." in himself.content[0].text
+    assert "Does not play in this case" in words(render(himself))
+
+
+@needs_node
+async def test_a_sit_case_opens_on_who_gains_the_biggest_first(call):
+    result = await call("get_minutes", {"without": ["Powell", "Coby White"]})
+    html, lines = render(result), result.content[0].text.splitlines()
+
+    assert "If Norman Powell and Coby White sit" in words(html)
+    assert asked_rows(html) == [
+        "Kevin Huerter 0 → 12 +12",
+        "Jordan Hawkins 9 → 20 +11",
+        "Buddy Hield 20 → 27 +7",
+        "Josh Giddey 33 → 38 +5",
+        "Matas Buzelis 30 → 32 +2",
+        "Nikola Vucevic 29 → 30 +1",
+    ]
+    # The text opens on that case too, and lists it once.
+    assert lines[4] == "Asked, from CourtAI's minutes read, made 11:42 AM ET:"
+    assert [i for i, line in enumerate(lines) if line.startswith("If Norman Powell and Coby White sit")] == [
+        5
+    ]
+    assert "- Kevin Huerter: 0.0 → 12.0 min (6.0–18.0)" in lines[6:12]
+    assert "If Coby White sits (Norman Powell plays); 4+ minute gains: Josh Giddey:" in lines
+
+    lineup = render(result, {"full": "1"})
+    assert "Norman Powell Sits –" in rows(lineup) and "Coby White Sits –" in rows(lineup)
+    assert render(result, {"full": "1"}, {"full": ""}) == html
+
+
+@needs_node
+async def test_players_are_compared_side_by_side_in_the_order_asked(call):
+    names = ["Scottie Barnes", "Coby White", "Dosunmu", "Jordan", "Nobody Here"]
+    result = await call("get_minutes", {"players": names})
+    html, text = render(result), result.content[0].text
+
+    assert asked_rows(html) == [
+        "Scottie Barnes TOR 35 31–38",
+        "Coby White CHI · Q 32 28–36 N. Powell sits: 33",
+        "Ayo Dosunmu CHI Out: Right Ankle Sprain, new tonight, last five 29.2",
+    ]
+    assert "Scottie Barnes (TOR): CourtAI's minutes read, made 11:42 AM ET, is 35.0 min (31.0–38.0)" in text
+    assert "Ayo Dosunmu (CHI) is listed Out" in text
+    assert '"Jordan" matches 2 players, ask the user which: Jordan Hawkins (CHI), Jordan Walsh (TOR).' in text
+    assert '"Nobody Here": no player matching it' in text
+    assert "## CHI" not in text
+
+
+@needs_node
+async def test_players_on_a_finished_date_show_the_minutes_played(call):
+    names = ["LaMelo Ball", "OG Anunoby"]
+    result = await call("get_minutes", {"date": "2026-12-13", "players": names})
+    html, text = render(result), result.content[0].text
+
+    assert "Played 34" in asked_rows(html)[0] and ". Actual: 34.0 min" in text
+    assert "Did not play" in asked_rows(html)[1] and ". Actual: did not play" in text
+
+
+@needs_node
+async def test_a_game_opens_on_both_lineups(call):
+    result = await call("get_minutes", {"game": "Bulls at Raptors"})
+    html = render(result)
+
+    assert "Josh Giddey 33" in rows(html) and "Scottie Barnes 35" in rows(html)
+    assert "data-game" not in html
+
+    wrong = await call("get_minutes", {"game": "BOS @ LAL"})
+    assert "its games: CHI @ TOR." in wrong.content[0].text and render(wrong) == ""
+
+
+@needs_node
+async def test_the_track_record_opens_on_the_average_miss(call, transport):
+    result = await call("get_minutes", {"track_record": True})
+
+    assert asked_rows(render(result)) == ["CourtAI’s read 2.48 min", "Last-five average 3.65 min"]
+    assert "missed by 2.48 min on average (their last-five average missed by 3.65)" in result.content[0].text
+    assert not any(r.url.path.startswith("/api/minutes/slates/") for r in transport.requests)
+
+    dated = await call("get_minutes", {"track_record": True, "date": "2026-12-13"})
+    assert asked_rows(render(dated))[:2] == ["CourtAI’s read 2.1 min", "Last-five average 3.4 min"]
+    assert "This date's score: 7 players" in dated.content[0].text
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("without", "told"),
+    [
+        (
+            "Giddey",
+            "Josh Giddey plays in every case of CourtAI's minutes read for 2026-12-14: it stores a case without a "
+            "player only when he is questionable (CHI: Norman Powell, Coby White). For past games missed, call "
+            "get_rotation(team='CHI', without='Josh Giddey').",
+        ),
+        ("Nobody Here", 'No player matching "Nobody Here" is in CourtAI\'s minutes read for 2026-12-14.'),
+    ],
+)
+async def test_a_sit_case_the_read_does_not_store_says_so(call, without, told):
+    result = await call("get_minutes", {"without": without})
+
+    assert result.content[0].text.splitlines() == [told]
+    assert not result.is_error and render(result) == ""
+
+
+async def test_a_player_already_out_is_counted_out_in_the_read(call):
+    result = await call("get_minutes", {"without": "Dosunmu"})
+    note = "Ayo Dosunmu is already listed Out, so every CHI minutes read here counts him out."
+
+    assert note in result.content[0].text
+    assert "sitting" not in result.meta["courtai/minutes"]
+    both = await call("get_minutes", {"without": ["Dosunmu", "Powell"]})
+    assert note in both.content[0].text
+    assert both.meta["courtai/minutes"]["sitting"] == ["Norman Powell"]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "told"),
+    [
+        ({"players": ["Coby White", "Barnes"], "team": "CHI"}, "`players` is its own view"),
+        ({"game": "CHI @ TOR", "without": "Powell"}, "`game` is its own view"),
+        ({"track_record": True, "player": "Hawkins"}, "`track_record` is its own view"),
+        ({"players": ["Barnes", "Barnes"]}, "`players` takes 2 to 15 different names, got 1."),
+        ({"without": ["Powell", "Anunoby"]}, "`without` takes players from one team"),
+    ],
+)
+async def test_arguments_that_do_not_go_together_are_refused(call, arguments, told):
+    def two_teams(body):
+        body["teams"]["NYK"] = load("minutes-slate-2026-12-13.json")["teams"]["NYK"]
+
+    result = await call("get_minutes", arguments, via=serving("2026-12-14", two_teams))
+
+    assert result.is_error and told in result.content[0].text

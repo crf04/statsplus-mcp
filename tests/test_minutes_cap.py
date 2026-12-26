@@ -138,6 +138,33 @@ CALLS = [
 
 
 @pytest.mark.parametrize("char", CHARACTERS.values(), ids=CHARACTERS.keys())
+@pytest.mark.parametrize("shape", ["players", "without", "player-without", "game"])
+async def test_every_shape_on_the_largest_document_answers_under_the_cap(call, char, shape):
+    sits = [f"{name(char, FIRST, n)} ({FIRST})" for n in range(5)]
+    reader = f"{name(char, FIRST, 5)} ({FIRST})"
+    arguments = {
+        "players": {"players": [f"{name(char, FIRST, n)} ({FIRST})" for n in range(5, 20)]},
+        "without": {"without": sits},
+        "player-without": {"player": reader, "without": sits},
+        "game": {"game": f"{CODES[0]} @ {CODES[1]}"},
+    }[shape]
+    result = await call("get_minutes", arguments, via=serving(char))
+    data, words = result.structured_content, result.content[0].text
+
+    assert not result.is_error, words[:300]
+    assert len(words) + len(json.dumps(data)) <= MAX_RESULT_CHARS
+    assert missing_from_text(data, words) == []
+    if shape == "players":
+        assert [p["player"] for p in data["players"]] == [name(char, FIRST, n) for n in range(5, 20)]
+        assert all(p["cases_left_out"] > 0 for p in data["players"])
+    elif shape != "game":
+        assert data["asked_case"]["case"].startswith(f"If {name(char, FIRST, 0)} and ")
+        assert len(result.meta["courtai/minutes"]["sitting"]) == 5
+        opened = [c["sitting"] for c in result.meta["courtai/minutes"]["games"][0]["teams"][0]["cases"]]
+        assert shape != "without" or result.meta["courtai/minutes"]["sitting"] in opened
+
+
+@pytest.mark.parametrize("char", CHARACTERS.values(), ids=CHARACTERS.keys())
 @pytest.mark.parametrize(
     ("arguments", "team"), CALLS, ids=["no-arg", *CODES, f"player-{FIRST}", f"player-{LAST}"]
 )

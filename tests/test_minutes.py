@@ -227,7 +227,17 @@ async def test_a_finished_date_shows_actual_minutes_on_the_case_that_happened_an
 
 @pytest.mark.parametrize(
     "arguments",
-    [{}, {"team": "CHI"}, {"player": "Coby White"}, {"date": "2026-12-13"}, {"date": "2026-12-12"}],
+    [
+        {},
+        {"team": "CHI"},
+        {"player": "Coby White"},
+        {"players": ["Coby White", "Barnes"]},
+        {"without": "Powell"},
+        {"without": "Giddey"},
+        {"track_record": True},
+        {"date": "2026-12-13"},
+        {"date": "2026-12-12"},
+    ],
 )
 async def test_no_answer_uses_betting_words_or_a_line(call, arguments):
     result = await call("get_minutes", arguments)
@@ -350,7 +360,16 @@ async def test_the_routing_sends_future_minutes_to_get_minutes_and_past_minutes_
         "get_rotation."
     ) in told
     assert tools["get_minutes"].annotations.read_only_hint
-    assert set(tools["get_minutes"].input_schema["properties"]) == {"date", "team", "player", "brief"}
+    assert set(tools["get_minutes"].input_schema["properties"]) == {
+        "date",
+        "team",
+        "player",
+        "players",
+        "game",
+        "without",
+        "track_record",
+        "brief",
+    }
     assert "the minutes a player will play tonight (CourtAI's minutes read: get_minutes)" in (
         tools["get_rotation"].description
     )

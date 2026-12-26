@@ -9,8 +9,9 @@
 /*SHARED_CSS*/
   /* get_minutes, drawn from `_meta["courtai/minutes"]` (tools/minutes.py `_view`) in the web app's /minutes
      encodings: a bar out of 48 minutes, a tick at the last-five average, green or red 4+ minutes off it, amber
-     for minutes gained while a teammate sits. A Slate opens on its biggest changes with a chip per game; one
-     game, or one team, opens on its lineup. */
+     for minutes gained while a teammate sits. It opens on what was asked: a Slate on its biggest changes with a
+     chip per game, a game or team on its lineup, one player on his minutes in each case, several players side by
+     side, a sit case on who gains, and the track record on its average miss. */
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
   button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 3px; }
   .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; margin: 12px 0 4px; }
@@ -58,6 +59,32 @@
   .out summary { cursor: pointer; }
   .out b { font-weight: 600; color: var(--fg); }
   .out p { margin: 3px 0 0; }
+  .solo { display: flex; align-items: baseline; gap: 10px; margin: 12px 0 8px; }
+  .solo .big { white-space: nowrap; font-size: 12px; color: var(--muted); }
+  .solo .big b { font: 600 30px/1 var(--mono); color: var(--fg); }
+  .solo p { margin: 0; color: var(--muted); font-size: 12.5px; }
+  .cmp { display: grid; grid-template-columns: minmax(0, 170px) minmax(0, 1fr) 42px 58px; column-gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+  .list { margin-top: 10px; }
+  .cmp .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cmp .who span { color: var(--faint); font-size: 11px; }
+  .cmp.on .who { font-weight: 600; }
+  .cmp .band { position: relative; height: 12px; border-radius: 3px; background: var(--tint); }
+  .cmp .band i { position: absolute; }
+  .cmp .band .range { top: 3px; bottom: 3px; border-radius: 3px; background: var(--amber); opacity: .35; }
+  .cmp .band .at { top: 1px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--amber); }
+  .cmp .band .tick { top: 0; bottom: 0; width: 2px; background: var(--muted); }
+  .cmp .v { text-align: right; font-weight: 600; }
+  .cmp .r { text-align: right; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .cmp .sub { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+  .miss { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr) 76px; column-gap: 12px; align-items: center; padding: 6px 0; }
+  .miss .track { height: 8px; border-radius: 3px; background: var(--tint); }
+  .miss .track i { display: block; height: 100%; border-radius: 3px; background: var(--muted); }
+  .miss.ours .track i { background: var(--amber); }
+  .miss .v { text-align: right; font-weight: 600; white-space: nowrap; }
+  .change.moves { cursor: default; }
+  .change.moves .who { white-space: normal; }
+  .change.moves .track { color: var(--amber); }
+  .full-view { margin-top: 10px; border: 1px solid var(--line-strong); border-radius: 7px; padding: 4px 10px; font-size: 12px; font-weight: 600; }
   .foot { margin-top: 12px; padding-top: 8px; font-size: 11px; color: var(--muted); }
   .foot p { margin: 0; }
   @media (max-width: 520px) {
@@ -70,6 +97,8 @@
     .games button { padding: 4px 6px; font-size: 11px; }
     .change { grid-template-columns: minmax(0, 1fr) 92px 44px; column-gap: 8px; }
     .change .track { display: none; }
+    .cmp { grid-template-columns: minmax(0, 118px) minmax(0, 1fr) 34px 46px; column-gap: 8px; }
+    .cmp .who { white-space: normal; }
   }
 </style>
 </head>
@@ -89,12 +118,14 @@
   const short = (name) => { const [first, ...rest] = name.split(" "); return rest.length ? `${first[0]}. ${rest.join(" ")}` : name; };
 
   let view = null;
-  let state = null; // { game: index or null, sitting: {team: [names]}, open: {"team|player": true} }
+  let state = null; // { full: the lineup over the asked view, game: index or null, sitting: {team: [names]}, open: {"team|player": true} }
 
   const sameNames = (a, b) => a.length === b.length && a.every((n) => b.includes(n));
   const caseOf = (team, sitting) => team.cases.find((c) => sameNames(c.sitting, sitting));
   const sittingOf = (team) => state.sitting[team.team] || [];
   const toggled = (sitting, name) => (sitting.includes(name) ? sitting.filter((n) => n !== name) : [...sitting, name]);
+
+  const isAsked = (p) => Boolean(view.players && view.players.some((x) => x.player === p.player));
 
   // A team's rows for the chosen case, in the everyone-plays order: a sitting player keeps his place, and
   // players who appear only once someone sits come last. Nobody at 0 minutes shows unless he is questionable,
@@ -107,7 +138,7 @@
       const gain = sitting.length ? p.min - (was ? was.min : 0) : 0;
       return { ...p, l5: p.l5 ?? (was && was.l5), gain: gain >= 1 ? gain : 0, questionable: team.questionable.includes(p.player) };
     };
-    const plays = (p) => p.min > 0 || p.actual > 0 || team.questionable.includes(p.player) || p.player === view.player;
+    const plays = (p) => p.min > 0 || p.actual > 0 || team.questionable.includes(p.player) || isAsked(p);
     return [
       ...base.flatMap((p) => (sitting.includes(p.player) ? [{ ...p, sits: true, questionable: true, gain: 0 }] : current.has(p.player) ? [row(current.get(p.player))] : [])),
       ...now.players.filter((p) => !first.has(p.player)).map(row),
@@ -139,7 +170,7 @@
       ? `<button class="q" data-sit="${esc(key)}" aria-pressed="${Boolean(p.sits)}" aria-label="${esc(p.player)} sits">${p.sits ? "Sits" : "Q"}</button>`
       : `<span class="q">Q</span>`;
     const bar = p.sits ? "" : `<i class="bar" style="width:${width(p.min)}"></i>${p.l5 != null ? `<i class="tick" style="left:${width(p.l5)}"></i>` : ""}`;
-    return `<div class="${p.sits ? "sits" : ""}${view.player === p.player ? " asked" : ""}"><div class="line">
+    return `<div class="${p.sits ? "sits" : ""}${isAsked(p) ? " asked" : ""}"><div class="line">
       <button class="name" data-open="${esc(key)}" aria-expanded="${Boolean(state.open[key])}" aria-label="${esc(p.player)}"><span class="full">${esc(p.player)}</span><span class="short">${esc(short(p.player))}</span></button>${q}
       ${p.gain ? `<span class="gain">↑${num(p.gain)}</span>` : flagged ? `<span class="off ${tone(gap)}">${gap > 0 ? "↑" : "↓"}${num(Math.abs(gap))}</span>` : ""}
       ${actuals ? `<span class="played num">${played(p.actual)}</span>` : ""}
@@ -179,11 +210,104 @@
     }).join("")}${left > 0 ? `<p class="more">${left} more in the games above</p>` : ""}`;
   }
 
+  const pct = (v, most) => `${((100 * v) / most).toFixed(1)}%`;
+  const sitLabel = (names) => `${names.map(short).join(" and ")} ${names.length > 1 ? "sit" : "sits"}`;
+  const RANGE_KEY = "Dot: projected minutes out of 48. Band: range. Tick: last five.";
+
+  // One read on the 48-minute scale: range, minutes and last five.
+  function readRow(label, r, l5, on, sub) {
+    return `<div class="cmp${on ? " on" : ""}"><span class="who">${label}</span><span class="band"><i class="range" style="left:${width(r.lo)};width:${width(Math.max(r.hi - r.lo, 0))}"></i>${l5 != null ? `<i class="tick" style="left:${width(l5)}"></i>` : ""}<i class="at" style="left:${width(r.min)}"></i></span><span class="v num">${num(r.min)}</span><span class="r num">${num(r.lo)}–${num(r.hi)}</span>${sub ? `<span class="sub">${sub}</span>` : ""}</div>`;
+  }
+
+  const outNote = (o) => `Out: ${window.sp.esc(o.reason)}, ${window.sp.esc(o.absence)}${o.l5 != null ? `, last five ${num(o.l5)}` : ""}`;
+
+  // One player: his minutes, then a row per case that moves him, the asked case marked.
+  function solo(p) {
+    const { esc } = window.sp;
+    const asked = view.sitting, sits = asked && asked.includes(p.player), read = p.min != null ? p : null;
+    const head = asked ? p.asked : read;
+    const facts = [
+      asked ? `if ${esc(sitLabel(asked))}` : read && p.role === "starter" ? "starter" : read ? "bench" : "",
+      p.questionable ? "questionable" : "", p.l5 != null ? `last five ${num(p.l5)}` : "",
+      p.actual != null ? (played(p.actual) === "DNP" ? "did not play" : `played ${num(p.actual)}`) : "",
+    ].filter(Boolean).join(" · ");
+    const same = (c) => Boolean(asked) && sameNames(c.sitting, asked);
+    const rows = [
+      read && (p.cases.length || asked) ? readRow("Everyone plays", p, p.l5, !asked) : read ? readRow("Range", p, p.l5) : "",
+      ...p.cases.map((c) => readRow(esc(sitLabel(c.sitting)), c, p.l5, same(c))),
+      p.asked && !p.cases.some(same) ? readRow(esc(sitLabel(asked)), p.asked, p.l5, true) : "",
+    ].join("");
+    return `<div class="solo">${head ? `<div class="big"><b>${num(head.min)}</b> min</div>` : ""}<p>${sits ? "Does not play in this case" : p.out && !read ? outNote(p.out) : facts}</p></div>${rows}${p.why ? `<p class="more">${esc(p.why)}</p>` : ""}`;
+  }
+
+  // Several players, in the order asked.
+  function compare() {
+    const { esc } = window.sp;
+    return `<div class="list">${view.players.map((p) => {
+      const who = `${esc(p.player)} <span>${esc(p.team)}${p.questionable ? " · Q" : ""}</span>`;
+      const notes = [
+        p.actual != null ? (played(p.actual) === "DNP" ? "Did not play" : `Played ${num(p.actual)}`) : "",
+        ...p.cases.slice(0, 3).map((c) => `${esc(sitLabel(c.sitting))}: <b class="num">${num(c.min)}</b>`),
+        p.cases.length > 3 ? `${p.cases.length - 3} more cases` : "",
+      ].filter(Boolean).join(" · ");
+      if (p.min != null) return readRow(who, p, p.l5, false, notes);
+      return `<div class="cmp"><span class="who">${who}</span><span class="sub">${p.out ? outNote(p.out) : `Read only when a teammate sits. ${notes}`}</span></div>`;
+    }).join("")}</div>`;
+  }
+
+  // The asked sit case: whose minutes move, the biggest gain first.
+  function gains(team) {
+    const { esc } = window.sp;
+    const base = new Map(team.cases[0].players.map((p) => [p.player, p])), now = caseOf(team, view.sitting);
+    const moved = now.players.map((p) => ({ ...p, was: base.get(p.player) })).map((p) => ({ ...p, from: p.was ? p.was.min : 0 }))
+      .filter((p) => p.min !== p.from).sort((a, b) => b.min - b.from - (a.min - a.from));
+    if (!moved.length) return `<p class="more">No teammate’s minutes move.</p>`;
+    return `<div class="list">${moved.map((p) => {
+      const low = Math.min(p.min, p.from), high = Math.max(p.min, p.from);
+      const starts = p.role === "starter" && !(p.was && p.was.role === "starter");
+      const after = `${starts ? " · starts" : ""}${now.happened ? ` · ${p.actual > 0 ? "played " : ""}${played(p.actual)}` : ""}`;
+      return `<div class="change moves"><span class="who">${esc(p.player)}<span>${after}</span></span><span class="track"><i style="left:${width(low)};width:${width(high - low)}"></i></span><span class="was num">${num(p.from)} → ${num(p.min)}</span><span class="gap num">${signed(p.min - p.from)}</span></div>`;
+    }).join("")}</div>`;
+  }
+
+  // Average miss of the read against the last-five average, for one score.
+  function missed(label, s) {
+    const most = Math.max(s.read ?? 0, s.l5 ?? 0) || 1;
+    const bar = (name, v, ours) => (v == null ? "" : `<div class="miss${ours ? " ours" : ""}"><span>${name}</span><span class="track"><i style="width:${pct(v, most)}"></i></span><span class="v num">${num(v)} min</span></div>`);
+    return `<h3>${label}</h3>${bar("CourtAI’s read", s.read, true)}${bar("Last-five average", s.l5)}<p class="more">Average miss over ${s.players.toLocaleString("en-US")} reads. ${s.flag_hits.toLocaleString("en-US")} of ${s.flags.toLocaleString("en-US")} flags (4+ minutes off the last five) hit.</p>`;
+  }
+
+  const dayOf = (date) => new Date(`${date}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  const frame = (title, sub, body, foot) => `<div class="head"><div><div class="title">${window.sp.esc(title)}</div><div class="sub">${window.sp.esc(sub.filter(Boolean).join(" · "))}</div></div><div class="brand">CourtAI · Minutes</div></div>${body}${foot ? `<div class="foot rule"><p>${foot}</p></div>` : ""}`;
+
+  // The view for what was asked, or null for the Slate and lineup views.
+  function askedView() {
+    if (view.track_record) {
+      return frame("How accurate are the minutes reads", [view.date && dayOf(view.date)], `${view.score ? missed("This date", view.score) : ""}${view.record ? missed("All finished dates", view.record) : ""}`, "");
+    }
+    if (state.full || !(view.players || view.sitting)) return null;
+    const game = view.games[0], when = [dayOf(view.date), view.finished ? "Final" : game && game.tip, `read ${view.read_at}`];
+    const open = game ? `<button class="full-view" data-full="1">Full lineup</button>` : "";
+    if (view.players && view.players.length > 1) return frame("Projected minutes", when, compare(), RANGE_KEY);
+    if (view.players) {
+      const [p] = view.players;
+      return frame(p.player, [game ? game.game : p.team, ...when], solo(p) + open, p.min != null || p.cases.length ? RANGE_KEY : "");
+    }
+    return frame(`If ${view.sitting.join(" and ")} ${view.sitting.length > 1 ? "sit" : "sits"}`, [game.game, ...when], gains(game.teams[0]) + open, "Minutes with everyone playing → minutes in this case.");
+  }
+
   function draw() {
+    const asked = askedView();
+    if (asked) {
+      const root = document.getElementById("root");
+      root.className = "card";
+      root.innerHTML = asked;
+      return;
+    }
     const { esc } = window.sp;
     const root = document.getElementById("root");
     const game = view.games[state.game], many = view.games.length > 1;
-    const day = new Date(`${view.date}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+    const day = dayOf(view.date);
     const questionable = (g) => g.teams.reduce((n, t) => n + t.questionable.length, 0);
     const chips = !many ? "" : `<div class="games">${view.games.map((g, i) => `<button data-game="${i}" aria-pressed="${i === state.game}">${esc(g.game)}<span>${[view.finished ? "Final" : g.tip && g.tip.replace(" ET", ""), questionable(g) ? `${questionable(g)} Q` : ""].filter(Boolean).map(esc).join(" · ")}</span></button>`).join("")}</div>`;
     const key = !game ? "" : `<p>Bar: ${view.finished ? "read" : "projected"} minutes. Tick: last five.${game.teams.some((t) => t.cases.length > 1) ? " Tap Q to see the lineup without him." : ""}</p>`;
@@ -194,14 +318,15 @@
     const title = many ? "Projected minutes" : game.game;
     root.className = "card";
     root.innerHTML = `<div class="head"><div><div class="title">${esc(title)}</div><div class="sub">${esc([day, many ? "" : view.finished ? "Final" : game.tip, `read ${view.read_at}`].filter(Boolean).join(" · "))}</div></div><div class="brand">CourtAI · Minutes</div></div>
-      ${chips}${game ? lineup(game) : changes()}
+      ${chips}${game ? lineup(game) : changes()}${state.full ? '<button class="full-view" data-full="">Back</button>' : ""}
       <div class="foot rule">${key}${miss ? `<p>${miss}</p>` : ""}</div>`;
   }
 
   function onTap(event) {
-    const b = event.target && event.target.closest && event.target.closest("[data-game],[data-pick],[data-open],[data-sit]");
+    const b = event.target && event.target.closest && event.target.closest("[data-full],[data-game],[data-pick],[data-open],[data-sit]");
     if (!b) return;
-    const { game, pick, open, sit } = b.dataset;
+    const { full, game, pick, open, sit } = b.dataset;
+    if (full !== undefined) state.full = Boolean(full);
     if (game !== undefined) state.game = state.game === Number(game) ? null : Number(game);
     if (open !== undefined) state.open[open] = !state.open[open];
     if (pick !== undefined) { state.game = gameOf(pick.split("|")[0]); state.open[pick] = true; }
@@ -218,12 +343,13 @@
     const root = document.getElementById("root");
     view = (meta && meta["courtai/minutes"]) || null;
     if (!view) { root.onclick = null; root.className = ""; root.innerHTML = ""; return; }
-    const teams = view.games.flatMap((g) => g.teams);
+    const games = view.games || [], teams = games.flatMap((g) => g.teams);
     state = {
-      game: view.games.length === 1 ? 0 : null,
-      // A finished date opens on the case that happened.
-      sitting: Object.fromEntries(teams.map((t) => [t.team, (t.cases.find((c) => c.happened) || t.cases[0]).sitting])),
-      open: view.player ? { [`${teams[0].team}|${view.player}`]: true } : {},
+      full: false,
+      game: games.length === 1 ? 0 : null,
+      // The lineup opens on the asked case, else a finished date on the case that happened.
+      sitting: Object.fromEntries(teams.map((t) => [t.team, ((view.sitting && caseOf(t, view.sitting)) || t.cases.find((c) => c.happened) || t.cases[0]).sitting])),
+      open: teams.length && view.players ? { [`${teams[0].team}|${view.players[0].player}`]: true } : {},
     };
     root.onclick = onTap;
     draw();

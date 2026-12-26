@@ -317,7 +317,7 @@ def _serving(path: str, body: Any, status: int = 200) -> FixtureTransport:
 
 
 async def _minutes() -> None:
-    """The get_minutes card, as served: a Slate of two games, a player, a finished date and a name to choose."""
+    """The get_minutes card, as served: a view per kind of question, a finished date and a name to choose."""
 
     slate = load("minutes-slate-2026-12-14.json")
     slate["games"].append({"away": "NYK", "home": "CHA", "tip_at": "2026-12-14T20:00:00-05:00"})
@@ -326,6 +326,11 @@ async def _minutes() -> None:
     for name, via, arguments in (
         ("slate", two_games, {}),
         ("player", FixtureTransport(), {"player": "Hawkins"}),
+        ("asked", FixtureTransport(), {"player": "Hawkins", "without": "Powell"}),
+        ("compare", FixtureTransport(), {"players": ["Coby White", "Hawkins", "Scottie Barnes", "Dosunmu"]}),
+        ("without", FixtureTransport(), {"without": "Norman Powell"}),
+        ("game", FixtureTransport(), {"game": "CHI @ TOR"}),
+        ("record", FixtureTransport(), {"date": "2026-12-13", "track_record": True}),
         ("final", FixtureTransport(), {"date": "2026-12-13"}),
         ("needs-choice", FixtureTransport(), {"player": "Jordan"}),
     ):
