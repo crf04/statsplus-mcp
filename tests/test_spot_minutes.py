@@ -149,11 +149,14 @@ async def test_a_player_read_only_when_a_teammate_sits_shows_those_cases(call):
 
     assert section_text(text, "Minutes and role").splitlines()[-2:] == [
         "Cade Cunningham (DET): CourtAI's minutes read, made 10:15 AM ET, has no read with every questionable "
-        "player playing.",
+        "player playing"
+        ", last five 34.2. Why: If Ausar Thompson sits: primary creator; 34.2 last five",
         "- If Ausar Thompson sits: 36.5 min (33.0–39.0)",
     ]
     assert minutes["projection"] == {
         "player": "Cade Cunningham",
         "team": "DET",
+        "l5": 34.2,
+        "why": "If Ausar Thompson sits: primary creator; 34.2 last five",
         "cases": [{"case": "If Ausar Thompson sits", "min": 36.5, "lo": 33.0, "hi": 39.0}],
     }

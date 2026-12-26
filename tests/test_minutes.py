@@ -227,7 +227,17 @@ async def test_a_finished_date_shows_actual_minutes_on_the_case_that_happened_an
 
 @pytest.mark.parametrize(
     "arguments",
-    [{}, {"team": "CHI"}, {"player": "Coby White"}, {"date": "2026-12-13"}, {"date": "2026-12-12"}],
+    [
+        {},
+        {"team": "CHI"},
+        {"player": "Coby White"},
+        {"players": ["Coby White", "Barnes"]},
+        {"without": "Powell"},
+        {"without": "Giddey"},
+        {"track_record": True},
+        {"date": "2026-12-13"},
+        {"date": "2026-12-12"},
+    ],
 )
 async def test_no_answer_uses_betting_words_or_a_line(call, arguments):
     result = await call("get_minutes", arguments)
@@ -326,6 +336,20 @@ async def test_a_slate_too_big_for_one_answer_names_the_teams_left_out(call):
     assert len(result.content[0].text) + len(json.dumps(data)) <= MAX_RESULT_CHARS
 
 
+async def test_a_game_too_big_for_one_answer_gives_up_sit_cases_before_a_team(call):
+    # Either team fits whole on its own; the two together do not.
+    document = full_slate([5], 25, "w" * 300, 25)
+    game = document["games"][0]
+    alone = await call("get_minutes", {"team": game["away"]}, via=serving(document))
+    result = await call("get_minutes", {"game": f"{game['away']} @ {game['home']}"}, via=serving(document))
+    data, text = result.structured_content, result.content[0].text
+
+    assert "cases_left_out" not in alone.structured_content
+    assert [t["team"] for t in data["teams"]] == [game["away"], game["home"]]
+    assert len(data["cases_calls"]) == 2 and all(call in text for call in data["cases_calls"])
+    assert len(text) + len(json.dumps(data)) <= MAX_RESULT_CHARS
+
+
 async def test_the_routing_sends_future_minutes_to_get_minutes_and_past_minutes_to_get_rotation(
     server_for, transport
 ):
@@ -350,7 +374,16 @@ async def test_the_routing_sends_future_minutes_to_get_minutes_and_past_minutes_
         "get_rotation."
     ) in told
     assert tools["get_minutes"].annotations.read_only_hint
-    assert set(tools["get_minutes"].input_schema["properties"]) == {"date", "team", "player", "brief"}
+    assert set(tools["get_minutes"].input_schema["properties"]) == {
+        "date",
+        "team",
+        "player",
+        "players",
+        "game",
+        "without",
+        "track_record",
+        "brief",
+    }
     assert "the minutes a player will play tonight (CourtAI's minutes read: get_minutes)" in (
         tools["get_rotation"].description
     )
@@ -506,12 +539,14 @@ async def test_a_player_read_only_when_a_teammate_sits_shows_those_cases(call):
 
     assert lines_of(result)[3:5] == [
         "Patrick Williams (CHI): CourtAI's minutes read, made 11:42 AM ET, has no read with every questionable "
-        "player playing.",
+        "player playing"
+        ". Why: If Norman Powell sits (Coby White plays): back into the rotation",
         "- If Norman Powell sits (Coby White plays): 14.0 min (10.0–18.0)",
     ]
     assert result.structured_content["projection"] == {
         "player": "Patrick Williams",
         "team": "CHI",
+        "why": "If Norman Powell sits (Coby White plays): back into the rotation",
         "cases": [{"case": "If Norman Powell sits (Coby White plays)", "min": 14.0, "lo": 10.0, "hi": 18.0}],
     }
 
