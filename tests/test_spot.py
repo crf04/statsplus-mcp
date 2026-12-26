@@ -239,6 +239,7 @@ async def test_the_lines_section_links_the_asked_players_line_at_each_source(cal
         "- Kalshi 28.5: over https://kalshi.com/markets/x?side=yes | under https://kalshi.com/markets/x?side=no"
     ) in section_text(text, "Lines")
     assert "mate.example" not in text
+    assert "always the over and the under together, never as a suggestion" in text
     assert missing_from_text(data, text) == []
 
 
