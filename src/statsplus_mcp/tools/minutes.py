@@ -43,7 +43,7 @@ READING = (
     "both numbers. On a finished date, put the actual minutes beside the read."
 )
 CARD_LINE = (
-    "The user sees this answer's reads in a card, so for a minutes question this overrides the length "
+    "The user sees this answer's card, so for a minutes question this overrides the length "
     "Reading asks for: 1-3 sentences with the takeaway, each number still given as CourtAI's minutes read and when it "
     "was made; no tables or lists of the card's numbers. It changes nothing for a judgment, a deep dive or prop "
     "research: make the further calls first."
@@ -504,7 +504,10 @@ def _team_block(
             body = [_read_line(e) for e in reads]
         else:
             moved = [
-                p for p in playing if (b := base.read(p.name)) is None or (b.min, b.start) != (p.min, p.start)
+                p
+                for p in playing
+                if (b := base.read(p.name)) is None
+                or (b.min, b.lo, b.hi, b.start) != (p.min, p.lo, p.hi, p.start)
             ]
             reads = [_delta_entry(p, base.read(p.name)) for p in moved]
             body = [_delta_line(e) for e in reads] or ["- No teammate's minutes move."]

@@ -97,8 +97,8 @@
   const toggled = (sitting, name) => (sitting.includes(name) ? sitting.filter((n) => n !== name) : [...sitting, name]);
 
   // A team's rows for the chosen case, in the everyone-plays order: a sitting player keeps his place, and
-  // players who appear only once someone sits come last. Nobody at 0 minutes shows unless he is questionable
-  // or played.
+  // players who appear only once someone sits come last. Nobody at 0 minutes shows unless he is questionable,
+  // played or was asked for.
   function rowsOf(team) {
     const base = team.cases[0].players, sitting = sittingOf(team), now = caseOf(team, sitting);
     const first = new Map(base.map((p) => [p.player, p])), current = new Map(now.players.map((p) => [p.player, p]));
@@ -107,7 +107,7 @@
       const gain = sitting.length ? p.min - (was ? was.min : 0) : 0;
       return { ...p, l5: p.l5 ?? (was && was.l5), gain: gain >= 1 ? gain : 0, questionable: team.questionable.includes(p.player) };
     };
-    const plays = (p) => p.min > 0 || p.actual > 0 || team.questionable.includes(p.player);
+    const plays = (p) => p.min > 0 || p.actual > 0 || team.questionable.includes(p.player) || p.player === view.player;
     return [
       ...base.flatMap((p) => (sitting.includes(p.player) ? [{ ...p, sits: true, questionable: true, gain: 0 }] : current.has(p.player) ? [row(current.get(p.player))] : [])),
       ...now.players.filter((p) => !first.has(p.player)).map(row),

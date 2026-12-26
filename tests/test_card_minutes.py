@@ -113,6 +113,8 @@ async def test_a_team_opens_on_its_lineup_and_q_shows_it_without_him(call):
         "Buddy Hield ↑4 24",
         "Kevin Huerter ↑6 6",
     ]
+    white = rows(render(result, {"sit": "CHI|Coby White"}))
+    assert "Josh Giddey ↑4 37" in white and "Norman Powell Q ↑3 31" in white and "Coby White Sits –" in white
     both = rows(render(result, {"sit": "CHI|Norman Powell"}, {"sit": "CHI|Coby White"}))
     assert "Josh Giddey ↑5 38" in both and "Kevin Huerter ↑12 12" in both
     assert render(result, *[{"sit": "CHI|Norman Powell"}] * 2) == render(result)
@@ -206,3 +208,24 @@ async def test_a_player_read_to_play_who_did_not_is_a_dnp(call):
         "Brandon Miller ↑4.5 30.5 34",
         "Kon Knueppel DNP 30",
     ]
+
+
+@needs_node
+async def test_a_player_read_at_0_still_opens_when_asked_for(call):
+    html = render(await call("get_minutes", {"player": "Huerter"}))
+
+    assert "Kevin Huerter 0" in rows(html)
+    assert "Range 0–6 out of the rotation N. Powell sits: 6" in words(html)
+
+
+@needs_node
+async def test_a_range_that_moves_without_the_minutes_is_in_the_text_too(call):
+    def wider(body):
+        case = body["teams"]["CHI"]["scenarios"][1]
+        next(p for p in case["players"] if p["name"] == "Josh Giddey").update(min=33.0, lo=21.0, hi=45.0)
+
+    result = await call("get_minutes", {"team": "CHI"}, via=serving("2026-12-14", wider))
+
+    assert "- Josh Giddey: 33.0 → 33.0 min (21.0–45.0)" in result.content[0].text
+    shown = render(result, {"sit": "CHI|Norman Powell"}, {"open": "CHI|Josh Giddey"})
+    assert "Range 21–45" in words(shown)
