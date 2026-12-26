@@ -16,6 +16,7 @@ import pytest
 
 from fixture_api import FixtureTransport, full_season, load, strip_opening, with_two_season_minutes
 from parity import missing_from_text
+from test_default_season import IN_OCTOBER, offering
 
 pytestmark = pytest.mark.anyio
 
@@ -638,7 +639,12 @@ async def test_an_unknown_team_is_refused_before_any_request(call, transport):
 async def test_on_off_translates_names_to_ids_and_renders_every_teammate(call, transport):
     result = await call("get_on_off", {"team": "Nuggets", "off": ["Nikola Jokic"]})
 
-    assert transport.paths() == ["/api/teams/DEN/season-minutes", "/api/on_off", "/api/on_off"]
+    assert transport.paths() == [
+        "/api/games/seasons",
+        "/api/teams/DEN/season-minutes",
+        "/api/on_off",
+        "/api/on_off",
+    ]
     # The asked state, then its comparison: the team's full season, no players (crf04/statsplus#460).
     assert transport.on_off_params() == [
         [("team", "DEN"), ("season", "2025-26"), ("off[]", "203999")],
@@ -752,6 +758,34 @@ async def test_a_backtest_season_also_picks_that_seasons_roster(call, transport)
     ]
 
 
+async def test_no_season_reads_courtais_default_season_for_the_roster_and_both_splits(call, transport):
+    result = await call(
+        "get_on_off", {"team": "DEN", "off": ["Jokic"]}, via=offering(transport), **IN_OCTOBER
+    )
+
+    roster = next(r for r in transport.requests if r.url.path == "/api/teams/DEN/season-minutes")
+    assert dict(roster.url.params) == {"season": "2026-27"}
+    assert transport.on_off_params() == [
+        [("team", "DEN"), ("season", "2026-27"), ("off[]", "203999")],
+        [("team", "DEN"), ("season", "2026-27")],
+    ]
+    assert lines_of(result)[0].startswith("Denver Nuggets (DEN) 2026-27 with Nikola Jokić off the floor")
+
+
+async def test_a_named_season_wins_over_courtais_default(call, transport):
+    arguments = {"team": "DEN", "off": ["Jokic"], "season": "2025-26"}
+    await call("get_on_off", arguments, via=offering(transport), **IN_OCTOBER)
+
+    assert [dict(params)["season"] for params in transport.on_off_params()] == ["2025-26", "2025-26"]
+
+
+async def test_the_description_states_courtais_default_season(server_for, transport):
+    on_off = {tool.name: tool for tool in await server_for(transport).list_tools()}["get_on_off"]
+
+    assert "omit it for CourtAI's default season" in on_off.description
+    assert "CourtAI's default season" in on_off.input_schema["properties"]["season"]["description"]
+
+
 async def test_an_ambiguous_name_asks_which_player_and_fetches_nothing(call, transport):
     result = await call("get_on_off", {"team": "DEN", "on": ["Jamal"], "off": ["Jokic"]})
 
@@ -764,7 +798,7 @@ async def test_an_ambiguous_name_asks_which_player_and_fetches_nothing(call, tra
         {"name": "Jamal Cain", "team": "DEN"},
         {"name": "Jamal Murray", "team": "DEN"},
     ]
-    assert transport.paths() == ["/api/teams/DEN/season-minutes"]
+    assert transport.paths() == ["/api/games/seasons", "/api/teams/DEN/season-minutes"]
 
 
 async def test_a_name_off_the_roster_is_a_limit_with_close_names(call, transport):
@@ -775,7 +809,7 @@ async def test_a_name_off_the_roster_is_a_limit_with_close_names(call, transport
         "they've logged a game); nothing was fetched.",
         "DEN players with close names in 2025-26: Aaron Gordon.",
     ]
-    assert transport.paths() == ["/api/teams/DEN/season-minutes"]
+    assert transport.paths() == ["/api/games/seasons", "/api/teams/DEN/season-minutes"]
 
 
 @pytest.mark.parametrize(

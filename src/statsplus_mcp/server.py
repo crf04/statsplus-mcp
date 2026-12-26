@@ -1806,7 +1806,16 @@ def build_server(
         )
 
     async def get_on_off_output(*, team, on, off, season) -> ToolOutput:
-        return await on_off.run(await api(), team=team, on=on, off=off, season=season)
+        call_api = api_per_call()
+        return await on_off.run(
+            await call_api(),
+            team=team,
+            on=on,
+            off=off,
+            season=season,
+            # query_game_logs' default: the newest offered season not after today's.
+            defaults=defaults(today().isoformat(), call_api),
+        )
 
     async def get_on_off(
         ctx: Context,
@@ -1827,7 +1836,11 @@ def build_server(
             ),
         ] = None,
         season: Annotated[
-            str | None, Field(description="Season as 'YYYY-YY', e.g. '2025-26'. Omit for the default season.")
+            str | None,
+            Field(
+                description="Season as 'YYYY-YY', e.g. '2025-26'. Omit for CourtAI's default season, the one "
+                "query_game_logs reads."
+            ),
         ] = None,
         brief: Brief = False,
     ) -> CallToolResult:
