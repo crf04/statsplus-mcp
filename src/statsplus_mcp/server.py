@@ -13,8 +13,7 @@ SDK traps from crf04/statsplus#79:
   call. `get_rotation` (crf04/statsplus#223) has a card for one game (crf04/statsplus#233) and for a team's
   `without`/`with` split (crf04/statsplus#550): its other views draw an empty card. `get_injury_scenarios`, `get_season_stats`
   (crf04/statsplus#277), `get_board` (crf04/statsplus#373), `get_defense_ranks` (crf04/statsplus#473)
-  have no card and are added to the built server instead, as are
-  `get_minutes` (crf04/statsplus#574) and the watchlist tools (crf04/statsplus#558).
+  and the watchlist tools (crf04/statsplus#558) have no card and are added to the built server instead.
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
 """
@@ -2127,12 +2126,13 @@ def build_server(
         (get_injuries, "get_injuries", "Injury report", injuries.DESCRIPTION, "injuries"),
         (get_rotation, "get_rotation", "Rotation", rotation.DESCRIPTION, "rotation"),
         (get_spot, "get_spot", "Player spot", spot.DESCRIPTION, "spot"),
+        (get_minutes, "get_minutes", "Minutes read", minutes.DESCRIPTION, "minutes"),
     )
     card_of = {name: card for _, name, _, _, card in card_tools}
     # Each card's served HTML, built once: the ui:// resource and every report that shows the card.
     card_html = {
         card: build_card(card)
-        for card in ("slate", "matchup", "on-off", "injuries", "rotation", "spot", *FONT_CARDS)
+        for card in ("slate", "matchup", "on-off", "injuries", "rotation", "spot", "minutes", *FONT_CARDS)
     }
     apps = Apps()
     for fn, name, title, description, card in card_tools:
@@ -2193,13 +2193,6 @@ def build_server(
         description=board.DESCRIPTION,
         annotations=READ_ONLY,
     )(get_board)
-
-    server.tool(
-        name="get_minutes",
-        title="Minutes read",
-        description=minutes.DESCRIPTION,
-        annotations=READ_ONLY,
-    )(get_minutes)
 
     for fn, name, title, description, hints in (
         (get_watchlist, "get_watchlist", "Watchlist", watchlist.WATCHLIST_DESCRIPTION, READ_ONLY),

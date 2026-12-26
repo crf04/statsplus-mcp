@@ -16,7 +16,7 @@ const loadFixture = (card, name) => ({
   ...JSON.parse(read(`fixtures/${name}.json`)),
 });
 
-const base = ["slate", "matchup", "game-logs", "targets", "backtest", "rotation", "spot"].map(load);
+const base = ["slate", "matchup", "game-logs", "targets", "backtest", "rotation", "spot", "minutes"].map(load);
 const edges = [
   { ...loadFixture("matchup", "matchup-unscheduled"), name: "matchup-unscheduled" },
   { ...loadFixture("matchup", "matchup-no-line"), name: "matchup-no-line" },
@@ -50,6 +50,9 @@ const edges = [
   { ...loadFixture("spot", "spot-season"), name: "spot-season" },
   { ...loadFixture("spot", "spot-closing"), name: "spot-closing" },
   { ...loadFixture("spot", "spot-needs-choice"), name: "spot-needs-choice", empty: true },
+  // The get_minutes card: a full Slate, a player, a finished date, and an answer with no read.
+  ...["minutes-slate", "minutes-player", "minutes-final"].map((name) => ({ ...loadFixture("minutes", name), name })),
+  { ...loadFixture("minutes", "minutes-needs-choice"), name: "minutes-needs-choice", empty: true },
   // crf04/statsplus#154: the Targets (T2) and Backtest (B1) cards' edge states.
   ...["targets-unavailable", "targets-as-of-stale"].map((name) => ({ ...loadFixture("targets", name), name })),
   ...["backtest-full", "backtest-empty", "backtest-needs-choice"].map((name) => ({ ...loadFixture("backtest", name), name })),
@@ -89,6 +92,33 @@ async function rotationChecks(page, frame, j) {
   await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-fold-open.png`, import.meta.url).pathname });
   await frame.locator(".only-phone [data-fold]").first().click();
   if ((await rows()) !== before) errors.push(`${where("fold")}: did not collapse`);
+}
+
+// The get_minutes card: a Slate's biggest change opens his game, and Q shows a lineup without a player.
+async function minutesChecks(page, frame, j) {
+  const where = (step) => `${j.file} [${step}]`;
+  const shot = (step) => page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-${step}.png`, import.meta.url).pathname });
+  const fits = async (step) => {
+    if (await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) errors.push(`${where(step)}: horizontal overflow`);
+  };
+  if (j.meta["courtai/minutes"].games.length > 1) {
+    if (await frame.locator(".line").count()) errors.push(`${where("slate")}: a lineup shown before a game is picked`);
+    await frame.locator(".change").first().click();
+    if ((await frame.locator(".games [aria-pressed=true]").count()) !== 1) errors.push(`${where("pick")}: no game opened`);
+    await fits("pick");
+    await shot("picked");
+    const asked = frame.locator(".games [aria-pressed=false]", { hasText: " Q" });
+    if (await asked.count()) await asked.first().click();
+  }
+  if (!(await frame.locator(".line").count())) errors.push(`${where("lineup")}: no rows`);
+  const q = frame.locator(".q[aria-pressed=false]");
+  if (await q.count()) {
+    await q.first().click();
+    if (!(await frame.locator(".sits").count())) errors.push(`${where("sits")}: nobody sits`);
+    if (!(await frame.locator(".gain").count())) errors.push(`${where("sits")}: nobody gains`);
+    await fits("sits");
+    await shot("sits");
+  }
 }
 
 // crf04/statsplus#154: the Targets and Backtest cards draw the web app's Target record from the tool's
@@ -458,6 +488,7 @@ for (const j of jobs) {
   // crf04/statsplus#233: the phone layout folds players under 10 minutes into one line that expands in place
   // and collapses again; the wide layout has no fold.
   if (j.card === "spot" && !j.empty) await spotChecks(page, frame, j);
+  if (j.card === "minutes" && !j.empty) await minutesChecks(page, frame, j);
   if (j.card === "rotation" && j.structured && j.structured.game) await rotationChecks(page, frame, j);
   if (j.empty) {
     const seen = await frame.evaluate(() => ({ text: document.body.innerText.trim(), height: Math.ceil(document.documentElement.getBoundingClientRect().height) }));

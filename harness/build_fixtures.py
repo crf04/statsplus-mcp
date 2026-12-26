@@ -271,6 +271,7 @@ async def build() -> None:
     )
     await _targets_and_backtests()
     await _spots()
+    await _minutes()
 
     # A full 15-game Slate (crf04/statsplus#107 round 2): it must fit the result cap.
     _write_as_served(
@@ -313,6 +314,30 @@ CORNER_3 = backtest.ShotZoneQualifier(
 
 def _serving(path: str, body: Any, status: int = 200) -> FixtureTransport:
     return FixtureTransport({path: lambda _request: httpx.Response(status, json=deepcopy(body))})
+
+
+async def _minutes() -> None:
+    """The get_minutes card, as served: a Slate of two games, a player, a finished date and a name to choose."""
+
+    slate = load("minutes-slate-2026-12-14.json")
+    slate["games"].append({"away": "NYK", "home": "CHA", "tip_at": "2026-12-14T20:00:00-05:00"})
+    slate["teams"] |= load("minutes-slate-2026-12-13.json")["teams"]
+    two_games = _serving("/minutes/slates/2026-12-14", slate)
+    for name, via, arguments in (
+        ("slate", two_games, {}),
+        ("player", FixtureTransport(), {"player": "Hawkins"}),
+        ("final", FixtureTransport(), {"date": "2026-12-13"}),
+        ("needs-choice", FixtureTransport(), {"player": "Jordan"}),
+    ):
+        server = build_server(lambda via=via: make_api(via), today=lambda: TODAY, clock=NOW.timestamp)
+        async with Client(server, extensions=[APPS]) as client:
+            result = await client.call_tool("get_minutes", arguments)
+        payload = {
+            "structured": result.structured_content,
+            "text": result.content[0].text,
+            "meta": result.meta,
+        }
+        (OUT / f"minutes-{name}.json").write_text(json.dumps(payload, indent=2) + "\n")
 
 
 async def _spots() -> None:

@@ -17,6 +17,7 @@ from fixture_api import FixtureTransport, load
 from parity import missing_from_text
 from statsplus_mcp.resolve import TEAM_NAMES
 from statsplus_mcp.results import MAX_RESULT_CHARS
+from statsplus_mcp.tools.minutes import CARD_LINE
 
 pytestmark = pytest.mark.anyio
 
@@ -67,7 +68,9 @@ NO_BETTING = re.compile(r"\b(bets?|betting|edges?|locks?|lines?)\b", re.IGNORECA
 
 
 def lines_of(result) -> list[str]:
-    return result.content[0].text.splitlines()
+    """The text without the line that only frames an answer drawn as a card (tests/test_card_minutes.py)."""
+
+    return [line for line in result.content[0].text.splitlines() if line != CARD_LINE]
 
 
 def minutes_paths(transport: FixtureTransport) -> list[str]:
