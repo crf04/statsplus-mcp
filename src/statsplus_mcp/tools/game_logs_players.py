@@ -19,7 +19,7 @@ from statsplus_mcp.auth_local import AuthError
 from statsplus_mcp.provenance import merged
 from statsplus_mcp.remote.token_provider import RemoteAuthError
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, limit_lines
-from statsplus_mcp.tools.game_logs import _fmt, _line_text, cell, coverage_lines
+from statsplus_mcp.tools.game_logs import _fmt, _line_text, _words, cell, coverage_lines
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +41,12 @@ def summary(data: dict[str, Any]) -> dict[str, Any]:
     it counted and the games over it (overall, last 5, last 10)."""
 
     chart, line, display = data["chart_stat"], data["line"], data["display"] or {}
+    # `closing: true` (crf04/statsplus#429): which games had a close to count against, and from which books.
+    closes = (
+        {k: line[k] for k in ("closing_games", "books", "uncounted_games")}
+        if "uncounted_games" in line
+        else {}
+    )
     return {
         "games": len(data["games"]),
         "average": (data["averages"] or {}).get(chart),
@@ -50,6 +56,7 @@ def summary(data: dict[str, Any]) -> dict[str, Any]:
         "over_line": display.get("over_line"),
         "over_line_last5": display.get("over_line_last5"),
         "over_line_last10": display.get("over_line_last10"),
+        **closes,
     }
 
 
@@ -57,8 +64,13 @@ def summary_text(chart: str, row: dict[str, Any]) -> str:
     """`row` (a `summary`, or one without its recent counts) in words, every value on one line."""
 
     averages = f"{chart} average {_fmt(row['average'])} (season {_fmt(row['season_average'])})"
+    closes = ""
+    if "uncounted_games" in row:
+        had, none = row["closing_games"], row["uncounted_games"]
+        books = f" ({_words(row['books'])})" if row["books"] else ""
+        closes = f"; {had} of the {had + none} games had a closing line and {none} had none, which are not counted{books}"
     if row["over_line"] is None:
-        return f"{row['games']} games; {averages}; no line counted ({row['line_source']})."
+        return f"{row['games']} games; {averages}; no line counted ({row['line_source']}){closes}."
     if row["line"] is None:  # each game against its own closing line, the rest against his season average
         over = f"over each game's closing line ({row['line_source']})"
     else:
@@ -66,7 +78,7 @@ def summary_text(chart: str, row: dict[str, Any]) -> str:
     recent = [
         f"last {n} {row[key]}" for n, key in ((5, "over_line_last5"), (10, "over_line_last10")) if key in row
     ]
-    return f"{row['games']} games; {averages}; {over} in {', '.join([row['over_line'], *recent])}."
+    return f"{row['games']} games; {averages}; {over} in {', '.join([row['over_line'], *recent])}{closes}."
 
 
 async def run(players: list[str], read: Callable[[str], Awaitable[ToolOutput]]) -> ToolOutput:

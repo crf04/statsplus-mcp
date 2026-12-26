@@ -455,9 +455,39 @@ POSTED_LINE_SPLIT = {
 }
 
 
+# Rebounds closing lines by market (crf04/statsplus#429), sent in `closing_lines`. His season REB average is 6.2.
+#
+#   date        REB  closing REB line  default path (fallback 6.2)  closing: true
+#   2026-04-12    5  DraftKings 5.5    under                        under
+#   2026-03-27    7  DraftKings 6.5    over                         over
+#   2026-03-18    4  none              under 6.2                    not counted
+#   2026-03-06    6  FanDuel 6         not over (exactly on it)     not over
+#   2026-02-22    8  DraftKings 6.5    over                         over
+#   2026-02-09    6  none              under 6.2                    not counted
+#   2026-01-28    5  DraftKings 5.5    under                        under
+#   2026-01-15    7  DraftKings 6.5    over                         over
+#   2025-12-30    6  DraftKings 5.5    over                         over
+#   2025-12-12    5  none              under 6.2                    not counted
+#   2025-11-21    6  DraftKings 6.5    under                        under
+#
+# Default path: 4 of 11, newest 5 2 of 5, newest 10 4 of 10. `closing: true`: 4 of the 8 games with a close,
+# its newest 5 (back to 2026-01-28) 2 of 5, newest 10 (all 8) 4 of 8.
+REB_CLOSING_LINES = {
+    "2026-04-12": (5.5, "draftkings"),
+    "2026-03-27": (6.5, "draftkings"),
+    "2026-03-06": (6.0, "fanduel"),
+    "2026-02-22": (6.5, "draftkings"),
+    "2026-01-28": (5.5, "draftkings"),
+    "2026-01-15": (6.5, "draftkings"),
+    "2025-12-30": (5.5, "draftkings"),
+    "2025-11-21": (6.5, "draftkings"),
+}
+
+
 def game_logs_with_closing(
     closing: dict[str, tuple[float, str] | None] | None = None,
     *,
+    closing_lines: dict[str, dict[str, tuple[float, str]]] | None = None,
     every_row=None,
     drop_key: bool = False,
     games: int | None = None,
@@ -467,7 +497,8 @@ def game_logs_with_closing(
     null_posted_line: bool = False,
 ) -> FixtureTransport:
     """The Cade Cunningham logs where each game's `closing_line` is `closing[date]` (None: null), or
-    `every_row` on all of them; `drop_key` removes the key as a backend before #216 did."""
+    `every_row` on all of them; `drop_key` removes the key as a backend before #216 did. With `closing_lines`
+    each row also carries `closing_lines`, `{market: {value, book}}` from `closing_lines[date]` (else `{}`)."""
 
     body = load("game-logs-cade-cunningham.json")
     rows = []
@@ -479,6 +510,9 @@ def game_logs_with_closing(
             else:
                 found = (closing or {}).get(row["GAME_DATE"])
                 row["closing_line"] = None if found is None else {"value": found[0], "book": found[1]}
+        if closing_lines is not None:
+            by_market = closing_lines.get(row["GAME_DATE"], {})
+            row["closing_lines"] = {m: {"value": v, "book": b} for m, (v, b) in by_market.items()}
         rows.append(row)
     body = {**body, "game_logs": rows}
     if posted_line is not None:
