@@ -40,6 +40,7 @@ from fixture_api import (  # noqa: E402
     NOW,
     POSTED_LINE,
     POSTED_LINE_SPLIT,
+    REB_CLOSING_LINES,
     TODAY,
     FixtureTransport,
     full_slate,
@@ -167,6 +168,8 @@ async def build() -> None:
         "market": "PTS",
         "send_date_to": False,
         "sheet_filters": False,
+        # The /players list a name is checked against (crf04/statsplus#342), as the server reads it.
+        "players": make_api(FixtureTransport()).players,
     }
     _write("game-logs.json", await _game_logs_with(None, vs=FILTER, date=DATE, **common))
 
@@ -194,6 +197,19 @@ async def build() -> None:
     _write(
         "game-logs-closing.json",
         await game_logs.run(closing_api, today=lambda: TODAY, vs=None, date=None, **common),
+    )
+
+    # `closing: true` (crf04/statsplus#429): only games with a close count, over a posted line; the 3 without
+    # one are faint bars, and the legend and "Beat close" tally say so.
+    reb_closes = {date: {"REB": close} for date, close in REB_CLOSING_LINES.items()}
+    only_api = make_api(
+        game_logs_with_closing(MIXED_CLOSING_LINES, closing_lines=reb_closes, posted_line=POSTED_LINE)
+    )
+    _write(
+        "game-logs-closing-only.json",
+        await game_logs.run(
+            only_api, today=lambda: TODAY, vs=None, date=None, closing=True, **{**common, "market": "REB"}
+        ),
     )
 
     # Today's posted line (crf04/statsplus#238): one line across every bar, no closing ticks.

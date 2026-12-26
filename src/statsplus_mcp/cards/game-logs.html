@@ -85,6 +85,8 @@
   /* Games counted against their own closing line: a tick across each bar (dashed where the game fell back to the season average). */
   .chart .tick { stroke: var(--gold); stroke-width: 2.5; }
   .chart .tick.avg { stroke-width: 1.5; stroke-dasharray: 4 3; }
+  /* With `closing`, a game without a closing line of its own is not counted: a faint bar. */
+  .chart .uncounted { fill: var(--faint); opacity: 0.35; }
   /* A full-height hit area per game, so a short bar is as easy to hover as a tall one. */
   .chart .hit { fill: transparent; }
   .chart .hot { filter: brightness(1.18); }
@@ -94,11 +96,13 @@
   .tip .over { color: var(--up); }
   .tip .under { color: var(--down); }
   .tip .tip-o { color: var(--muted); }
+  .tip .uncounted { color: var(--muted); }
   .tag { position: absolute; max-width: calc(100% - 40px); overflow: hidden; text-overflow: ellipsis; font: 600 10px var(--mono); color: var(--gold); background: var(--surface); border: 1px solid var(--gold); border-radius: 4px; padding: 2px 6px; white-space: nowrap; pointer-events: none; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 11px; color: var(--muted); }
   .legend i { display: inline-block; vertical-align: middle; margin-right: 5px; width: 18px; }
   .legend .dash { border-top: 2px dashed var(--gold); }
   .legend .tick { border-top: 2.5px solid var(--gold); }
+  .legend .faint { height: 8px; background: var(--faint); opacity: 0.35; border-radius: 2px; }
   .legend b { font-family: var(--mono); color: var(--gold); font-weight: 600; }
 
   .others { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
@@ -154,6 +158,8 @@
   }
 
   const lineOf = (g, line) => (g.closing_line ? g.closing_line.value : line);
+  // Counted only against closing lines (`closing`): a game whose closing_line is null has no line and is not counted.
+  const uncounted = (g, line) => g.closing_line === null && line == null;
   // The opponent's season rank in the charted stat, worded as the web app's tooltip words it, then its rank on each vs filter's row.
   const rankOf = (g, metric) => [
     ...(g.opp_rank != null && metric ? [[g.opp_rank, metric]] : []),
@@ -163,8 +169,8 @@
   // The hover card for one game: its opponent, the charted stat against the line it is counted against, then the rest of its row.
   function tip(g, stat, line, others, perGame, metric) {
     const { day, esc } = window.sp;
-    const v = g[stat], lv = lineOf(g, line);
-    let vs = "";
+    const v = g[stat], lv = lineOf(g, line), out = uncounted(g, line);
+    let vs = out ? " · no closing line, not counted" : "";
     if (lv != null && v != null) {
       const side = v > lv ? "over" : v < lv ? "under" : "";
       const whose = g.closing_line ? ` · ${esc(g.closing_line.book)} close` : perGame ? " · season avg" : "";
@@ -174,7 +180,7 @@
     const rest = ["MIN", ...others].filter((k) => g[k] !== undefined)
       .map((k) => `${k} ${/_PCT$/.test(k) && g[k] != null ? `${Math.round(g[k] * 100)}%` : fmt(g[k])}`);
     return `<div class="tip-h">${day(g.date)} · ${g.home ? "vs" : "@"} ${esc(g.opp)}${rank}</div>`
-      + `<div class="tip-v"><b class="${v > (lv || 0) ? "over" : "under"}">${fmt(v)}</b> ${esc(stat)}${vs}</div>`
+      + `<div class="tip-v"><b class="${out ? "uncounted" : v > (lv || 0) ? "over" : "under"}">${fmt(v)}</b> ${esc(stat)}${vs}</div>`
       + `<div class="tip-o">${rest.join(" · ")}</div>`;
   }
 
@@ -197,12 +203,13 @@
     games.forEach((g, i) => {
       const x = left(i), v = g[stat] ?? 0, base = y(0), h = base - y(v), r = Math.min(6, bw / 4);
       const rank = rankOf(g, metric) && ` (${rankOf(g, metric)})`;
-      const own = g.closing_line ? `, ${esc(g.closing_line.book)} closing line ${g.closing_line.value}` : "";
+      const out = uncounted(g, line);
+      const own = g.closing_line ? `, ${esc(g.closing_line.book)} closing line ${g.closing_line.value}` : out ? ", no closing line, not counted" : "";
       // Rounded at the top only, as the web app's bars are.
       const d = h > r
         ? `M${x.toFixed(1)},${base.toFixed(1)}V${(y(v) + r).toFixed(1)}Q${x.toFixed(1)},${y(v).toFixed(1)} ${(x + r).toFixed(1)},${y(v).toFixed(1)}H${(x + bw - r).toFixed(1)}Q${(x + bw).toFixed(1)},${y(v).toFixed(1)} ${(x + bw).toFixed(1)},${(y(v) + r).toFixed(1)}V${base.toFixed(1)}Z`
         : `M${x.toFixed(1)},${base.toFixed(1)}V${y(v).toFixed(1)}H${(x + bw).toFixed(1)}V${base.toFixed(1)}Z`;
-      s += `<path class="${v > (lineOf(g, line) || 0) ? "over" : "under"}" data-i="${i}" d="${d}"/>`;
+      s += `<path class="${out ? "uncounted" : v > (lineOf(g, line) || 0) ? "over" : "under"}" data-i="${i}" d="${d}"/>`;
       hits += `<rect class="hit" data-i="${i}" x="${(L + slot * i).toFixed(1)}" y="${T}" width="${slot.toFixed(1)}" height="${H - T - B}" aria-label="${day(g.date)} ${g.home ? "vs" : "@"} ${esc(g.opp)}${rank}: ${fmt(g[stat])} ${stat}, ${fmt(g.MIN)} MIN${own}"/>`;
     });
     for (const { i, x } of dateLabels(games.map((_, i) => left(i) + bw / 2), L + 16, W - 16)) {
@@ -259,6 +266,12 @@
   function closingLegend(d, line) {
     const { esc } = window.sp;
     if (d.line.source !== "closing") return "";
+    if (d.line.uncounted_games != null) {
+      const u = d.line.uncounted_games;
+      const close = d.line.closing_games ? `<span><i class="tick"></i>Closing line <b>${d.line.books.map(esc).join(", ")}</b></span>` : "";
+      const none = u ? `<span><i class="faint"></i>No closing line · ${u} ${u === 1 ? "game" : "games"}, not counted</span>` : "";
+      return `<div class="legend">${close}${none}</div>`;
+    }
     const n = d.line.season_average_games;
     const avg = n ? `<span><i class="dash"></i>Season avg <b>${fmt(line)}</b> · ${n} ${n === 1 ? "game" : "games"}</span>` : "";
     return `<div class="legend"><span><i class="tick"></i>Closing line <b>${d.line.books.map(esc).join(", ")}</b></span>${avg}</div>`;
@@ -301,7 +314,7 @@
   }
 
   // The one line the chart counts games against: the season average the games without a closing line use, when games are counted against closing lines.
-  const chartLine = (d) => d.line.source === "closing" ? d.line.season_average_value
+  const chartLine = (d) => d.line.source === "closing" ? (d.line.season_average_value ?? null)
     : d.display ? d.display.line : (d.season_averages ? d.season_averages[d.chart_stat] : null);
 
   // Every provider and book posting the charted stat for the posted line's game, providers first.
@@ -455,7 +468,7 @@
       <div class="metrics">
         <div class="metric"><div class="k">${esc(stat)} avg</div><div class="v">${fmt(avg ? avg[stat] : null)}</div><div class="from">from <b>${fmt(season ? season[stat] : null)}</b></div><span class="corner">${fmtChg(disp ? disp.raw_change_pct : null)}</span></div>
         <div class="metric"><div class="k">Per-36</div><div class="v">${fmt(p36)}</div><div class="from">from <b>${fmt(sp36)}</b></div><span class="corner">${fmtChg(disp ? disp.per36_change_pct : null)}</span></div>
-        <div class="metric"><div class="k">${d.line.source === "season_average" ? "Over avg" : "Hit rate"}</div><div class="v">${counts.over_line || "n/a"}</div><div class="from">${counts.over_line_pct != null ? fmt(counts.over_line_pct) + "%" : "n/a"}</div><span class="corner recent">${recent(counts.over_line_last5, counts.over_line_last10)}</span></div>
+        <div class="metric"><div class="k">${d.line.source === "season_average" ? "Over avg" : d.line.uncounted_games != null ? "Beat close" : "Hit rate"}</div><div class="v">${counts.over_line || "n/a"}</div><div class="from">${counts.over_line_pct != null ? fmt(counts.over_line_pct) + "%" : "n/a"}</div><span class="corner recent">${recent(counts.over_line_last5, counts.over_line_last10)}</span></div>
       </div>
       ${closingLegend(d, line)}
       <div class="chart" id="chart"></div>

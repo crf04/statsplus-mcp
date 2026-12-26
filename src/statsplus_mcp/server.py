@@ -94,6 +94,7 @@ _INSTRUCTIONS = (
     "for whatever stands out in it (query_game_logs with `without`, `vs` or `minutes`, get_rotation, "
     "get_injury_scenarios, get_on_off, get_matchup, get_board). To compare several players' game logs (their last 10, games "
     "over a line), call query_game_logs once with `players` (2 to 15 names), never once per player. "
+    "For how often he beats his closing line, call query_game_logs with `closing` true. "
     'For what changed since the user last checked ("what changed since I last checked", "any news on my guys", '
     '"anything new on the injury report"), call get_changes once: injury-report status changes and '
     "sportsbook lines posted, moved or pulled for the players on their watchlist (get_watchlist lists it). Only "
@@ -1013,8 +1014,8 @@ def build_server(
                 le=game_logs.MAX_LINE,
                 allow_inf_nan=False,
                 description="The line to count games over for `market`, 0 to 1000 (a game exactly on it is not over); "
-                "omit it and the line day's line for `market` is used when there is one, else a points game "
-                "with a stored sportsbook closing line is counted against that line, every other game against his season average rounded to 1 decimal.",
+                "omit it and the line day's line for `market` is used when there is one, else a game "
+                "with a stored sportsbook closing line for `market` is counted against that line, every other game against his season average rounded to 1 decimal.",
             ),
         ] = None,
         line_date: Annotated[
@@ -1024,6 +1025,14 @@ def build_server(
                 "day's game (a game or Matchup the user named); default: the Slate `date`, else today."
             ),
         ] = None,
+        closing: Annotated[
+            bool,
+            Field(
+                description="True to count each game only against its own stored closing line for `market` "
+                "(how often he beats his closing line), even when a line is posted; a game without one is not "
+                "counted. Not with `line` or `line_date`."
+            ),
+        ] = False,
         columns: Annotated[
             list[game_logs.ColumnArg] | None,
             Field(
@@ -1055,6 +1064,7 @@ def build_server(
                 to_date=to_date,
                 line=line,
                 line_date=line_date,
+                closing=closing,
                 columns=columns,
             )
 
@@ -1080,6 +1090,7 @@ def build_server(
                 "to_date": to_date,
                 "line": line,
                 "line_date": line_date,
+                "closing": closing,
                 "columns": columns,
             },
             work=work,

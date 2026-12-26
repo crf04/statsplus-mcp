@@ -120,9 +120,11 @@ _DESCRIPTION = (
     "including 'has he gone over his line lately?': call this before searching the web. A line the user "
     "names wins. With none named, when the player has a posted line for the charted stat in today's game (or, "
     "when he does not play today, his next game within 7 days), every game is counted over that one line (the "
-    "answer names it, its day, provider and game). Otherwise a 2025-26 "
-    "points game CourtAI stored a sportsbook closing line for is counted against that line (the book is "
-    "named) and every other game against his season average; say how many games had a real line. "
+    "answer names it, its day, provider and game). Otherwise a game "
+    "CourtAI stored a sportsbook closing line for in the charted stat is counted against that line (the book "
+    "is named) and every other game against his season average; say how many games had a real line. "
+    "`closing` true counts each game only against its own closing line, even with a posted line, and leaves "
+    "out games without one. "
     "A player's game logs for a season, optionally only against opponents ranked in a range on one or more "
     "filters. `vs` is a list of {{filter, ranks: [low, high]}}{row_form} on a 1-30 scale where 30 = the "
     "opponent allows the most of that filter's metric (e.g. [23, 30] = the 8 that allow the most, [1, 8] = "
@@ -154,7 +156,7 @@ _DESCRIPTION = (
     "stat (default PTS); `line` (0 to 1000) is the number to count that stat's games over (a game exactly on it is not "
     "over; omit it and, when he has a line for that stat in the line day's game, every game is counted over "
     "that one line, named with its provider and game. `line_date` (YYYY-MM-DD) is that line day (default: the Slate `date`, else today, moving to his next game when he does not play today): pass it when the question is "
-    "about a specific day's game (a game or Matchup the user named); otherwise each points game is counted against its stored "
+    "about a specific day's game (a game or Matchup the user named); otherwise each game is counted against its stored "
     "closing line and any other game against his season average rounded to 1 decimal). Returns the filters in words with what each ranks, the backend's filtered and "
     "season averages (the season average ignores minutes, location, opponent, teammate, stat and from_date "
     "filters), and "
@@ -257,6 +259,14 @@ READING_CLOSING = (
     "and last 10, naming the book and how many of the games had a closing line (the rest used his season "
     "average); then the filtered vs season average; fewer than 8 games is thin. The game list is reference. "
     "End by offering one next step. Under 150 words, no extra sections."
+)
+# `closing: true`: only the games with a close count, and with none there is no hit rate.
+READING_CLOSING_ONLY = (
+    "Reading: lead with the games over each game's own closing line: overall, last 5 and last 10, all over "
+    "the games that had one, naming the books and how many of the games had a closing line (the rest are "
+    "not counted); with none stored, say so and give no hit rate. Then the filtered vs season average; "
+    "fewer than 8 counted games is thin. The game list is reference. End by offering one next step. Under "
+    "150 words, no extra sections."
 )
 # No line was named and every game is counted over the line day's posted line: its day, provider and game lead.
 READING_POSTED = (
@@ -643,6 +653,7 @@ async def run(
     to_date: str | None = None,
     line: float | None = None,
     line_date: str | None = None,
+    closing: bool = False,
     columns: list[str] | None = None,
     now: Callable[[], float] = time.time,
     defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
@@ -650,6 +661,12 @@ async def run(
 ) -> ToolOutput:
     if line is not None and not (math.isfinite(line) and 0 <= line <= MAX_LINE):
         return _error(f"line must be a finite number from 0 to {MAX_LINE}, got {line!r}.", "line")
+    if closing and (refused := "line" if line is not None else "line_date" if line_date else None):
+        return _error(
+            f"`closing` counts each game against its own closing line, so it cannot take `{refused}` as "
+            "well; pass one or the other.",
+            "closing",
+        )
     plan_with = functools.partial(
         _plan,
         vs=vs,
@@ -790,7 +807,8 @@ async def run(
     # The one limit a card keeps beside its title (crf04/statsplus#155): whose logs these are not.
     if identity_warning:
         player_data["identity_warning"] = identity_warning
-    closing = None
+    # Each game's own closing line for the charted stat, when games are counted against them.
+    closes = None
     prices = _posted_prices(body, chart, datetime.fromtimestamp(now(), tz=UTC))
     if line is not None:
         line_value = float(line)
@@ -798,6 +816,20 @@ async def run(
             "source": "user",
             "value": line_value,
             "note": f"The chart line is the line you asked for, {_line_text(line_value)}; games are counted over it.",
+        }
+    elif closing:
+        # Asked for (crf04/statsplus#429): only each game's own close counts, even over a posted line.
+        line_value = None
+        closes = [_closing_line(row, chart) for row in rows]
+        for game, close in zip(games, closes, strict=True):
+            game["closing_line"] = close
+        line_data = {
+            "source": "closing",
+            "value": None,
+            "note": f"Each game is counted only against its own stored closing {chart} line, as asked, whether "
+            "or not a line is posted; a game without one is not counted.",
+            **_close_books(closes),
+            "uncounted_games": closes.count(None),
         }
     elif (posted := _posted_line(body, chart)) is not None:
         # Today's posted line for the charted stat (crf04/statsplus#238): one value for every game.
@@ -838,8 +870,8 @@ async def run(
     else:
         line_value = _season_line(season_averages.get(MARKET_COLUMNS[chart]) if season_averages else None)
         through_words = f" through {through} (inclusive)" if through else ""
-        closing = _closing_lines(rows, chart, line_value)
-        if closing is None:
+        closes = _closing_lines(rows, chart, line_value)
+        if closes is None:
             line_data = {
                 "source": "season_average",
                 "value": line_value,
@@ -849,9 +881,9 @@ async def run(
             }
         else:
             # Each game with a stored closing line is counted against it, the others against the season average.
-            for game, closing_line in zip(games, closing, strict=True):
+            for game, closing_line in zip(games, closes, strict=True):
                 game["closing_line"] = closing_line
-            line_data = _closing_line_data(closing, line_value, through_words)
+            line_data = _closing_line_data(closes, line_value, through_words, chart)
     if prices:
         line_data["prices"] = prices
     data = {
@@ -878,7 +910,7 @@ async def run(
         "games": games,
         "line": line_data,
         "display": _display(
-            chart, averages, season_averages, games, markets, line_value, closing=closing is not None
+            chart, averages, season_averages, games, markets, line_value, closing=closes is not None
         ),
         "limits": limits,
     }
@@ -888,7 +920,7 @@ async def run(
         data["columns"] = extra_columns
     if not isinstance(merged := merge_stat_ranges(stats), str):
         link_params = filter_set_params(found, one_range_per_stat(params, merged[0]))
-        url_limits = _url_limits(chart, line, line_day)
+        url_limits = _url_limits(chart, line, line_day, closing)
         if not any(key == "season_filter" for key, _ in link_params):
             # The web app opens on its own default season, which need not be the one served here.
             if (served := _served_season(body)) is not None:
@@ -907,16 +939,21 @@ async def run(
     elif line_data["source"] == "posted_line":
         reading = READING_POSTED_WITHOUT if "split_note" in line_data else READING_POSTED
     else:
-        reading = READING if closing is None else READING_CLOSING
+        reading = READING_CLOSING_ONLY if closing else READING if closes is None else READING_CLOSING
     return read_from(body, ToolOutput(data, _lines(data), reading=reading, card=True), default_season)
 
 
-def _url_limits(chart: str, line: float | None, line_day: Date | None) -> list[str]:
+def _url_limits(chart: str, line: float | None, line_day: Date | None, closing: bool) -> list[str]:
     """What the answer applies that its Log Workspace link cannot carry."""
 
     if line_type(chart) is None:
         return [
             f"The web app cannot chart {chart}, so the link opens on PTS with the web app's default line."
+        ]
+    if closing:
+        return [
+            "The link cannot carry `closing`, so it opens on the web app's default line, not each game's "
+            "closing line."
         ]
     if line is not None:
         if link_line(line) is None:
@@ -1308,13 +1345,15 @@ def _display(
         return None
     if not games:
         # Nothing to compute per game or per 36: only the line and its 0/0 counts, so text and structure agree.
+        # Counted only against closing lines, no game had one: no hit rate.
+        empty = None if closing and line is None else "0/0"
         return {
             "per36": {},
             "season_per36": {},
             "line": line,
-            "over_line": "0/0",
-            "over_line_last5": "0/0",
-            "over_line_last10": "0/0",
+            "over_line": empty,
+            "over_line_last5": empty,
+            "over_line_last10": empty,
             "raw_change_pct": None,
             "per36_change_pct": None,
             "over_line_pct": None,
@@ -1334,11 +1373,14 @@ def _display(
     season_per36_raw_map = {m: per36(season, m) for m in markets}
     per36_map = {m: (v if v is None else round(v, 1)) for m, v in per36_raw_map.items()}
     season_per36_map = {m: (v if v is None else round(v, 1)) for m, v in season_per36_raw_map.items()}
-    recent = list(reversed(games))
 
     def line_of(game: dict[str, Any]) -> float | None:
         found = game.get("closing_line") if closing else None
         return found["value"] if found else line
+
+    # A game with no line to count against (`closing: true` and no close of its own) is not counted.
+    lined = [g for g in games if line_of(g) is not None]
+    recent = list(reversed(lined))
 
     def over(sample: list[dict[str, Any]]) -> str:
         # ChartComponent's overLineCount/numericOrZero: a missing stat counts as 0 (so it is
@@ -1348,8 +1390,8 @@ def _display(
         count = sum((g.get(chart) if g.get(chart) is not None else 0) > line_of(g) for g in sample)
         return f"{count}/{len(sample)}"
 
-    counted = line is not None or closing
-    over_line = over(games) if counted else None
+    counted = bool(lined)
+    over_line = over(lined) if counted else None
 
     def over_pct(ratio: str | None) -> float | None:
         if ratio is None:
@@ -1400,11 +1442,17 @@ def _season_line(season_average: float | None) -> float | None:
     return float(Decimal(season_average).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
 
 
-def _closing_line(row: dict[str, Any]) -> dict[str, Any] | None:
-    """The row's `closing_line` (crf04/statsplus#216) as `{value, book}` with the book's display name, or
-    None when it is null, absent or not a usable line (a number in the range a line can take, and a book)."""
+def _closing_line(row: dict[str, Any], chart: str) -> dict[str, Any] | None:
+    """The row's closing line for `chart`, `closing_lines[chart]` (crf04/statsplus#429; a row without that key
+    has only the points `closing_line`, crf04/statsplus#216), as `{value, book}` with the book's display
+    name, or None when it is null, absent or not a usable line (a number in the range a line can take, and a
+    book)."""
 
-    found = row.get("closing_line")
+    by_market = row.get("closing_lines")
+    if isinstance(by_market, dict):
+        found = by_market.get(chart)
+    else:
+        found = row.get("closing_line") if chart == "PTS" else None
     if not isinstance(found, dict):
         return None
     value, book = found.get("value"), found.get("book")
@@ -1526,37 +1574,41 @@ def _closing_lines(
     """Each game's closing line, in row order, when no line was named and games are to be counted against
     them (crf04/statsplus#180's priority); None otherwise.
 
-    The line is a points line, so only a PTS chart uses it. Every game must have a line to count against,
-    its own or the season-average `fallback`, so with no season average a game without a closing line
-    keeps the whole answer on today's (no line, no hit rate) rather than counting some games and not others.
+    Every game must have a line to count against, its own or the season-average `fallback`, so with no
+    season average a game without a closing line keeps the whole answer on today's (no line, no hit rate)
+    rather than counting some games and not others.
     """
 
-    if chart != "PTS":
-        return None
-    found = [_closing_line(row) for row in rows]
+    found = [_closing_line(row, chart) for row in rows]
     if not any(found) or (fallback is None and not all(found)):
         return None
     return found
 
 
+def _close_books(closes: list[dict[str, Any] | None]) -> dict[str, Any]:
+    """How many games had a closing line and from which books, most games first."""
+
+    games_by_book = Counter(found["book"] for found in closes if found)
+    return {
+        "closing_games": games_by_book.total(),
+        "books": sorted(games_by_book, key=lambda book: (-games_by_book[book], book.lower())),
+    }
+
+
 def _closing_line_data(
-    closing: list[dict[str, Any] | None], fallback: float | None, through: str
+    closing: list[dict[str, Any] | None], fallback: float | None, through: str, chart: str
 ) -> dict[str, Any]:
     """The `line` object when games are counted against their closing lines: no single `value`, how many
     games used one and from which books (most games first), and how many used the season average."""
 
-    own = [found for found in closing if found]
-    games_by_book = Counter(found["book"] for found in own)
-    fell_back = len(closing) - len(own)
+    fell_back = closing.count(None)
     return {
         "source": "closing",
         "value": None,
-        "note": "No line was named, so each game with a stored closing points line is counted against its own "
-        "line and each game without one against his season average rounded to 1 decimal"
-        + through
-        + ", as the web app draws it.",
-        "closing_games": len(own),
-        "books": sorted(games_by_book, key=lambda book: (-games_by_book[book], book.lower())),
+        "note": f"No line was named, so each game with a stored closing {'points' if chart == 'PTS' else chart} "
+        "line is counted against its own line and each game without one against his season average rounded "
+        "to 1 decimal" + through + ", as the web app draws it.",
+        **_close_books(closing),
         "season_average_games": fell_back,
         "season_average_value": fallback if fell_back else None,
     }
@@ -1572,20 +1624,26 @@ def _closing_sentence(d: dict[str, Any]) -> str:
     """The hit rate against each game's own closing line: the book and how many games had a real line."""
 
     stat, line, disp = d["chart_stat"], d["line"], d["display"]
-    books = line["books"]
-    names = books[0] if len(books) == 1 else f"{', '.join(books[:-1])} and {books[-1]}"
-    fell_back = line["season_average_games"]
-    average = (
-        f", counted against his {_line_text(line['season_average_value'])} season average"
-        if fell_back
-        else ""
-    )
+    books, had = line["books"], line["closing_games"]
+    lead = f"Chart stat {stat}; line source {line['source']}: {line['note']} "
+    if "uncounted_games" in line:  # `closing: true`: a game without a close is not counted
+        none = line["uncounted_games"]
+        coverage = (
+            f"{had} of the {had + none} games had a closing line and {none} had none, which are not counted"
+        )
+        if not had:
+            return f"{lead}No closing {stat} line is stored for these games: {coverage}, so there is no hit rate."
+        after = ""
+    else:
+        none = line["season_average_games"]
+        coverage = f"{had} of the {had + none} games had a closing line and {none} had none"
+        after = (
+            f", counted against his {_line_text(line['season_average_value'])} season average" if none else ""
+        )
     return (
-        f"Chart stat {stat}; line source {line['source']}: {line['note']} "
-        f"{stat} over his {names} closing line{'s' if len(books) > 1 else ''} in {disp['over_line']} games "
-        f"({_fmt(disp['over_line_pct'])}%), last 5 {disp['over_line_last5']}, "
-        f"last 10 {disp['over_line_last10']}; {line['closing_games']} of the {line['closing_games'] + fell_back} "
-        f"games had a closing line and {fell_back} had none{average} "
+        f"{lead}{stat} over his {_words(books)} closing line{'s' if len(books) > 1 else ''} in {disp['over_line']} "
+        f"games ({_fmt(disp['over_line_pct'])}%), last 5 {disp['over_line_last5']}, "
+        f"last 10 {disp['over_line_last10']}; {coverage}{after} "
         f"(strictly greater: a game exactly on its line is not over; "
         f"a game with no reported {stat} counts as under its line and still counts as a game, "
         f"matching the web app)."
@@ -1789,6 +1847,8 @@ def _lines(d: dict[str, Any]) -> list[str]:
         game = f"{g['date']} {where} {g['opp']}{rank}: " + ", ".join(f"{k} {cell(k, g[k])}" for k in stats)
         if g.get("closing_line"):
             game += f", closing line {_line_text(g['closing_line']['value'])} ({g['closing_line']['book']})"
+        elif "uncounted_games" in d["line"]:
+            game += ", no closing line (not counted)"
         lines.append(game)
     if "url" in d:
         lines.append(

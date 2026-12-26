@@ -96,10 +96,14 @@ would otherwise be wrong, never to make a tool simpler.
   carries a value, the text states it too.
 - **Line priority (crf04/statsplus#180).** A game-log answer leads with a line: a
   line the user names; else the line day's posted line (`line.source` =
-  `posted_line`); else, for PTS, each game's `closing_line` where usable and the
-  season average rounded to 1 decimal for the rest (`line.source` = `closing`,
-  `line.value` null); else the season average. A closing line is a points line
-  only. `tests/test_game_log_closing_lines.py` pins the fields.
+  `posted_line`); else each game's closing line for the charted stat
+  (`closing_lines[market]`, or for PTS `closing_line` on a row without that key)
+  where usable and the season average rounded to 1 decimal for the rest
+  (`line.source` = `closing`, `line.value` null); else the season average.
+  `closing: true` (crf04/statsplus#429) counts only each game's own close, over
+  any posted line, and leaves the rest out (`line.uncounted_games`).
+  `tests/test_game_log_closing_lines.py` and `test_game_log_closing_markets.py`
+  pin the fields.
 - **Text parity.** A tool's text states every value in its structured data;
   Claude reasons from the text, and `tests/parity.py` enforces this. The
   exemptions are listed there (`provenance`, `matchup_generation`, `data_age`,
