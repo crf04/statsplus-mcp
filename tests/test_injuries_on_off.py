@@ -779,8 +779,11 @@ async def test_a_published_default_season_is_named_rather_than_left_to_the_roste
     seasons = {**load("seasons-next-offered.json"), "default_season": "2026-27"}
     transport.overrides["/games/seasons"] = lambda request: httpx.Response(200, json=seasons)
 
-    await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, **IN_OCTOBER)
+    result = await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, **IN_OCTOBER)
 
+    roster = next(r for r in transport.requests if r.url.path == "/api/teams/DEN/season-minutes")
+    assert dict(roster.url.params) == {"season": "2026-27"}
+    assert lines_of(result)[0].startswith("Denver Nuggets (DEN) 2026-27 with Nikola Jokić off the floor")
     assert [dict(params)["season"] for params in transport.on_off_params()] == ["2026-27", "2026-27"]
 
 

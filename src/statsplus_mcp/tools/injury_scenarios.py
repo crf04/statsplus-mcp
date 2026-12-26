@@ -802,13 +802,8 @@ async def run(
             output = answer(room, cuts)
         return output
 
-    # Names are kept only in an answer that shows every game, player and flagged spot the counts alone do.
-    counts = fitted(SIZE_CUTS[-1:])
-    for first in range(len(SIZE_CUTS) - 1):
-        named = fitted(SIZE_CUTS[first:])
-        if _shown(named) == _shown(counts):
-            return named
-    return counts
+    # The answer that shows the most; on a tie the first, which names the most rows.
+    return max((fitted(SIZE_CUTS[first:]) for first in range(len(SIZE_CUTS))), key=_shown)
 
 
 def _slate_games(slate: dict[str, Any] | None, date: str) -> list[str]:
@@ -930,10 +925,11 @@ SIZE_CUTS: Cuts = (
 )
 
 
-def _shown(output: ToolOutput) -> list[tuple[str, int, int]]:
-    """Each game an answer shows, with how many of its players and flagged spots."""
+def _shown(output: ToolOutput) -> tuple[int, int, int]:
+    """How many flagged spots, listed players and games an answer shows."""
 
-    return [(g["game"], len(g["scenarios"]), g["flagged_spots"]) for g in output.data["games"]]
+    games = output.data["games"]
+    return sum(g["flagged_spots"] for g in games), sum(len(g["scenarios"]) for g in games), len(games)
 
 
 def _view(game: dict[str, Any], named: tuple[str, ...] | None = None) -> dict[str, Any]:
