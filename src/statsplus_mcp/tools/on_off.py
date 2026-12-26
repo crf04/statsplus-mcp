@@ -32,6 +32,7 @@ from collections.abc import Awaitable, Callable
 from difflib import get_close_matches
 from typing import Any, Literal
 
+from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import (
     TEAM_NAMES,
@@ -64,7 +65,7 @@ DESCRIPTION = (
     "SAC games through 2026-11-08' counts the team's finished regular-season games with stored play-by-play, "
     "the newest one's date; '1 game behind' names each finished game not yet stored) and when the asked "
     "lineup last occurred. Off-floor minutes are not the same sample as the games a player missed "
-    "(use query_game_logs `without` for those). `season` is 'YYYY-YY'; omit it for the default season. "
+    "(use query_game_logs `without` for those). `season` is 'YYYY-YY'; omit it for CourtAI's default season, the one query_game_logs reads. "
     "Cannot answer: picks, predictions or probabilities; what will happen without a player; Matchups (use "
     "get_matchup) or the injury report (use get_injuries)."
 )
@@ -109,6 +110,7 @@ async def run(
     on: list[str] | None,
     off: list[str] | None,
     season: str | None,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
     now: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> ToolOutput:
@@ -123,6 +125,8 @@ async def run(
     for field, names, cap in (("on", on_names, MAX_ON), ("off", off_names, MAX_OFF)):
         if len(names) > cap:
             return _error(f"`{field}` takes at most {cap} players, got {len(names)}.")
+    # Named even when it is the Published Season: the roster read's own default is not CourtAI's.
+    season = season or await defaults.for_date(None) or await defaults.backtest_for_date(None)
     # The roster endpoint serves only the Backtest seasons; NBA person ids are stable across seasons, so
     # any other season resolves names against the default roster. The split itself keeps the asked season.
     roster = await api.team_season_minutes(tricode, season if season in SEASONS else None)

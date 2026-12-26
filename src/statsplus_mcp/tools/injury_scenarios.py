@@ -3,7 +3,8 @@
 
 An Injury Scenario exists for each player the stored report lists as Questionable, Doubtful or Out. Its rows
 come from the backend (`/api/injury_scenarios`); this module only relabels them: flagged spots lead, grouped
-by game, and every other row is summarised as a count. A spot is flagged by the backend when the full-game
+by game, and every other row keeps its figures, or in a game over the size budget is named with why it was
+not flagged. A spot is flagged by the backend when the full-game
 split and the on/off per-36 split both move at least 10% the same way against the teammate's baseline with the
 injured player; the server never computes a shift, a flag or a rate. Limits come back as data and are stated
 in the same line as the number they qualify. Game and player ids never reach a result, except the ids that tell
@@ -294,19 +295,56 @@ def _spot(row: dict[str, Any], injured: dict[str, Any], sits_rows: list[dict[str
     }
 
 
+# Why a scored row is not flagged, in the words that name the rows a size cut leaves without figures.
+UNFLAGGED_WORDS = {
+    "unflagged_rows": "not flagged (full-game and per-36 did not both move 10% the same way)",
+    "insufficient_rows": "insufficient sample",
+    "incomplete_rows": "without complete on/off evidence",
+}
+
+
+def _tally_key(row: dict[str, Any]) -> str:
+    """The tally a scored row counts in."""
+
+    verdict = _verdict(row)
+    limits = set(verdict.get("limits") or [])
+    if verdict["flagged"]:
+        return "flagged_rows"
+    if {"insufficient", "insufficient_baseline"} & limits:
+        return "insufficient_rows"
+    return "incomplete_rows" if BLOCKING & limits else "unflagged_rows"
+
+
 def _tally(scored: list[dict[str, Any]]) -> dict[str, int]:
-    verdicts = [_verdict(r) for r in scored]
-    flagged = [v for v in verdicts if v["flagged"]]
-    rest = [v for v in verdicts if not v["flagged"]]
-    insufficient = [v for v in rest if {"insufficient", "insufficient_baseline"} & set(v.get("limits") or [])]
-    incomplete = [v for v in rest if v not in insufficient and BLOCKING & set(v.get("limits") or [])]
+    keys = [_tally_key(r) for r in scored]
     return {
         "scored_rows": len(scored),
-        "flagged_rows": len(flagged),
-        "insufficient_rows": len(insufficient),
-        "incomplete_rows": len(incomplete),
-        "unflagged_rows": len(rest) - len(insufficient) - len(incomplete),
+        **{
+            key: keys.count(key)
+            for key in ("flagged_rows", "insufficient_rows", "incomplete_rows", "unflagged_rows")
+        },
     }
+
+
+def _named_rows(scored: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every row that is not flagged, by why, with no figures: the teammates who share a list of markets once
+    with it, so a full game's names fit the budget."""
+
+    named = []
+    for key, words in UNFLAGGED_WORDS.items():
+        sharing: dict[tuple[str, ...], list[str]] = {}
+        for rows in _by_teammate(r for r in scored if _tally_key(r) == key):
+            sharing.setdefault(tuple(r["market"] for r in rows), []).append(rows[0]["player"])
+        if sharing:
+            named.append(
+                {
+                    "why": words,
+                    "rows": [
+                        {"teammates": names, "markets": list(markets)} for markets, names in sharing.items()
+                    ],
+                }
+            )
+    return named
 
 
 def _scenario(entry: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -335,6 +373,7 @@ def _scenario(entry: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any
     if branches:
         summary["teammates"] = len({r["player_id"] for r in sits})
         summary["tally"] = _tally(scored)
+        summary["named_rows"] = _named_rows(scored)
         if seasonal:
             team = injured["team"]
             flagged = sorted(
@@ -666,8 +705,8 @@ async def run(
     flagged = sum(g["flagged_spots"] for g in groups)
     scenarios = sum(len(g["scenarios"]) for g in groups)
 
-    def answer(budget: int) -> ToolOutput:
-        games, omitted, counts_only, trimmed = _fit(groups, budget)
+    def answer(budget: int, cuts: Cuts) -> ToolOutput:
+        games, omitted, size_cut, trimmed = _fit(groups, budget, cuts)
         seasonal = any("seasons" in entry["injured"] for entry in body.get("scenarios") or [])
         limits = list(RULES)
         if seasonal:
@@ -683,10 +722,10 @@ async def run(
             )
         if unnamed:
             limits.append("The Slate could not be read, so games are named by the injured players' teams.")
-        if counts_only:
+        if size_cut:
             limits.append(
-                f"The result is too large for per-row detail on {counts_only}: its unflagged and insufficient "
-                "rows are counts only; call again with `player=` for their rows."
+                f"The result is too large for per-row detail on {size_cut}; call again with `player=` for their "
+                "figures."
             )
         if trimmed:
             limits.append(
@@ -753,14 +792,18 @@ async def run(
         data = {key: value for key, value in data.items() if value is not None}
         return read_from(body, ToolOutput(data, _lines(data, games) + limit_lines(limits), reading=READING))
 
-    # The fit counts whole games; the notices and limits it adds are counted here, by fitting again with less
-    # room until the whole answer is within the budget.
-    output = answer(BUDGET)
-    room = BUDGET
-    while (over := _built(output) - BUDGET) > 0 and room > 0:
-        room -= over
-        output = answer(room)
-    return output
+    def fitted(cuts: Cuts) -> ToolOutput:
+        # The fit counts whole games; the notices and limits it adds are counted here, by fitting again with
+        # less room until the whole answer is within the budget.
+        output = answer(BUDGET, cuts)
+        room = BUDGET
+        while (over := _built(output) - BUDGET) > 0 and room > 0:
+            room -= over
+            output = answer(room, cuts)
+        return output
+
+    # The answer that shows the most; on a tie the first, which names the most rows.
+    return max((fitted(SIZE_CUTS[first:]) for first in range(len(SIZE_CUTS))), key=_shown)
 
 
 def _slate_games(slate: dict[str, Any] | None, date: str) -> list[str]:
@@ -868,13 +911,39 @@ def _no_such_game(game: str, date: str, slate: dict[str, Any], candidates: list[
     return read_from(slate, ToolOutput(data, lines))
 
 
-def _view(game: dict[str, Any], detail: bool) -> dict[str, Any]:
-    """The game as returned: with every unflagged row's figures (`detail`) or only the tallies."""
+# What a game over the budget says of its rows that are not flagged, the most first: the reasons whose rows it
+# names (the rest are in the tallies), and the limit that says so.
+Cuts = tuple[tuple[tuple[str, ...], str], ...]
+SIZE_CUTS: Cuts = (
+    (tuple(UNFLAGGED_WORDS), "its rows that are not flagged are named without figures"),
+    (
+        ("unflagged_rows",),
+        "its rows that are not flagged are named without figures, and its rows with an insufficient sample or "
+        "without complete on/off evidence are counts only",
+    ),
+    ((), "its rows that are not flagged are counts only"),
+)
 
-    scenarios = [
-        {k: v for k, v in sc.items() if detail or k not in ("other_rows", "other_teammates")}
-        for sc in game["scenarios"]
-    ]
+
+def _shown(output: ToolOutput) -> tuple[int, int, int]:
+    """How many flagged spots, listed players and games an answer shows."""
+
+    games = output.data["games"]
+    return sum(g["flagged_spots"] for g in games), sum(len(g["scenarios"]) for g in games), len(games)
+
+
+def _view(game: dict[str, Any], named: tuple[str, ...] | None = None) -> dict[str, Any]:
+    """The game as returned: with every unflagged row's figures, or (`named`) only the names of those not
+    flagged for one of these reasons."""
+
+    scenarios = []
+    for sc in game["scenarios"]:
+        dropped = ("named_rows",) if named is None else ("named_rows", "other_rows", "other_teammates")
+        view = {k: v for k, v in sc.items() if k not in dropped}
+        words = [UNFLAGGED_WORDS[key] for key in named or ()]
+        if rows := [group for group in sc.get("named_rows") or [] if group["why"] in words]:
+            view["named_rows"] = rows
+        scenarios.append(view)
     return {**game, "scenarios": scenarios}
 
 
@@ -889,7 +958,7 @@ def _size(game: dict[str, Any]) -> int:
 
 
 # What a per-season scenario states in its text only.
-TEXT_ONLY = ("other_teammates", "rotation_starts", "replacement_starters", "minutes_jumps")
+TEXT_ONLY = ("named_rows", "other_teammates", "rotation_starts", "replacement_starters", "minutes_jumps")
 
 
 def _public(game: dict[str, Any]) -> dict[str, Any]:
@@ -920,25 +989,28 @@ TRIM_RESERVE = 3_000
 
 
 def _fit(
-    groups: list[dict[str, Any]], budget: int
+    groups: list[dict[str, Any]], budget: int, cuts: Cuts
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str, str]:
     """Whole games, flagged first, until the next would pass the budget; the rest are named, not rendered.
 
-    The first game is always answered. If its rows do not fit it keeps counts only for unflagged rows; if it
-    is still over budget it keeps whole players in order, and a single player over budget keeps only the
-    flagged spots that fit. Everything left out is named, so the result always stays under the cap.
-    Returns the games, the omitted games, the games reduced to counts and the games trimmed.
+    The first game is always answered. If its rows do not fit, those not flagged give way one step of
+    `cuts` at a time; if it is still over budget it keeps whole players in order, and a single player over
+    budget keeps only the flagged spots that fit. Everything left out is named, so the result always stays under the cap.
+    Returns the games, the omitted games, the first game's size cut in words and the games trimmed.
     """
 
     shown: list[dict[str, Any]] = []
     used = 0
-    counts_only: list[str] = []
+    size_cut = ""
     trimmed: list[str] = []
     for index, group in enumerate(groups):
-        view = _view(group, True)
+        view = _view(group)
         if not shown and _size(view) > budget:
-            view = _view(group, False)
-            counts_only.append(group["game"])
+            for named, words in cuts:
+                view = _view(group, named)
+                size_cut = f"{group['game']}: {words}"
+                if _size(view) <= budget:
+                    break
             if _size(view) > budget:
                 view = _trim(view, budget - TRIM_RESERVE)
                 trimmed.append(group["game"])
@@ -947,10 +1019,10 @@ def _fit(
                 {"game": g["game"], "flagged_spots": g["flagged_spots"], "players": len(g["scenarios"])}
                 for g in groups[index:]
             ]
-            return shown, omitted, ", ".join(counts_only), ", ".join(trimmed)
+            return shown, omitted, size_cut, ", ".join(trimmed)
         used += _size(view)
         shown.append(view)
-    return shown, [], ", ".join(counts_only), ", ".join(trimmed)
+    return shown, [], size_cut, ", ".join(trimmed)
 
 
 def _assemble(
@@ -1022,6 +1094,7 @@ def _game_lines(game: dict[str, Any]) -> list[str]:
     lines += [_spot_line(s) for s in game["spots"]]
     for scenario in game["scenarios"]:
         lines.append(_scenario_line(scenario))
+        lines += _named_lines(scenario)
         if "seasons" in scenario:
             lines += _season_lines(scenario)
             continue
@@ -1034,6 +1107,17 @@ def _game_lines(game: dict[str, Any]) -> list[str]:
             "player= for him."
         )
     return lines
+
+
+def _named_lines(s: dict[str, Any]) -> list[str]:
+    """A size-cut scenario's unflagged rows by name, one line per reason."""
+
+    return [
+        f"With {s['player']} out, {group['why']}: "
+        + "; ".join(f"{', '.join(r['teammates'])}: {', '.join(r['markets'])}" for r in group["rows"])
+        + "."
+        for group in s.get("named_rows") or []
+    ]
 
 
 def _lines(d: dict[str, Any], games: list[dict[str, Any]]) -> list[str]:

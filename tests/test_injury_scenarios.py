@@ -482,7 +482,7 @@ async def test_a_large_slate_keeps_whole_games_in_order_and_names_the_rest(call)
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
-async def test_one_game_over_the_budget_is_still_answered_with_counts(call, monkeypatch):
+async def test_one_game_over_the_budget_names_the_rows_it_leaves_without_figures(call, monkeypatch):
     from statsplus_mcp.tools import injury_scenarios
 
     monkeypatch.setattr(injury_scenarios, "BUDGET", 10_000)
@@ -494,9 +494,88 @@ async def test_one_game_over_the_budget_is_still_answered_with_counts(call, monk
     assert not any(", not flagged:" in line for line in lines)
     assert any(line.startswith("Player 00 (DET, Questionable") for line in lines)
     assert (
-        "Limit: The result is too large for per-row detail on ATL @ BKN: its unflagged and insufficient rows "
-        "are counts only; call again with `player=` for their rows." in lines
+        "Limit: The result is too large for per-row detail on ATL @ BKN: its rows that are not flagged are named "
+        "without figures; call again with `player=` for their figures." in lines
     )
+    assert [line for line in lines if line.startswith("With Player 00 out")] == [
+        "With Player 00 out, not flagged (full-game and per-36 did not both move 10% the same way): "
+        "Tobias Harris: REB, 3PM; Ausar Thompson: AST, PRA, 3PM.",
+        "With Player 00 out, insufficient sample: Tobias Harris: AST; Isaiah Stewart: PTS, REB, AST, PRA, 3PM.",
+        "With Player 00 out, without complete on/off evidence: Ausar Thompson: PTS.",
+    ]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_names_give_way_before_a_flagged_spot_does(call, monkeypatch):
+    """As the budget shrinks, the rows that could not be judged lose their names first, then the rest, and
+    every flagged spot is still shown."""
+
+    from statsplus_mcp.tools import injury_scenarios
+
+    counts = ((), "its rows that are not flagged are counts only")
+    cuts = injury_scenarios.SIZE_CUTS
+    seen = []
+    for budget in range(12_000, 5_000, -50):
+        monkeypatch.setattr(injury_scenarios, "BUDGET", budget)
+        monkeypatch.setattr(injury_scenarios, "SIZE_CUTS", (counts,))
+        without_names = await call("get_injury_scenarios", {"date": DATE}, via=large_slate(players=1))
+        monkeypatch.setattr(injury_scenarios, "SIZE_CUTS", cuts)
+        result = await call("get_injury_scenarios", {"date": DATE}, via=large_slate(players=1))
+        assert len(text_of(result)) + len(json.dumps(result.structured_content)) <= budget + 1_000
+        spots = result.structured_content["games"][0]["flagged_spots"]
+        assert spots >= without_names.structured_content["games"][0]["flagged_spots"], budget
+        if spots < 3:
+            break
+        lines = lines_of(result)
+        named = [line.split(", ")[1][:12] for line in lines if line.startswith("With Player 00 out")]
+        cut = next((line for line in lines if "too large for per-row detail" in line), "")
+        state = (named, "counts only" in cut)
+        if not seen or seen[-1] != state:
+            seen.append(state)
+
+    assert seen == [
+        (["not flagged ", "insufficient", "without comp"], False),
+        (["not flagged "], True),
+        ([], True),
+    ]
+
+
+def shown(result) -> list[tuple[str, list[str], int]]:
+    """Each game an answer shows: its players and how many flagged spots."""
+
+    return [
+        (g["game"], [s["player"] for s in g["scenarios"]], g["flagged_spots"])
+        for g in result.structured_content["games"]
+    ]
+
+
+async def test_names_never_leave_out_a_later_game(call, monkeypatch):
+    """The second game is shown from the budget at which it fits beside the first game's counts, and the first
+    game's rows are named only once both fit."""
+
+    from statsplus_mcp.tools import injury_scenarios
+
+    first = ("ATL @ BKN", ["Player 00", "Player 15"], 6)
+    second = (f"{PAIRS[1][0]} @ {PAIRS[1][1]}", ["Player 01"], 3)
+    states = []
+    for budget in range(20_000, 30_000, 100):
+        monkeypatch.setattr(injury_scenarios, "BUDGET", budget)
+        result = await call("get_injury_scenarios", {"date": DATE}, via=large_slate(players=16))
+        state = (shown(result), "With Player 00 out, not flagged" in text_of(result))
+        if not states or states[-1] != state:
+            states.append(state)
+
+    assert states == [([first], True), ([first, second], False), ([first, second], True)]
+
+
+async def test_an_answer_with_names_that_shows_more_than_the_counts_is_kept(call, monkeypatch):
+    from statsplus_mcp.tools import injury_scenarios
+
+    monkeypatch.setattr(injury_scenarios, "BUDGET", 10_800)
+
+    result = await call("get_injury_scenarios", {"date": DATE}, via=large_slate(players=17))
+
+    assert shown(result) == [("ATL @ BKN", ["Player 00"], 3)]
 
 
 # --- a zero baseline: null shifts ----------------------------------------------

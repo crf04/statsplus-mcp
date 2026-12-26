@@ -341,6 +341,11 @@ async def test_okc_at_por_shows_every_players_flagged_spots_within_the_budget(ca
     )
     assert "Left out" not in text
     assert "too large to show every player or flagged spot" not in text
+    # A game this size drops the figures of its rows that are not flagged, never their names.
+    assert "its rows that are not flagged are named without figures; call again" in text
+    assert "OKC Teammate 04: REB, AST, PRA, 3PM" in next(
+        line for line in lines_of(result) if line.startswith("With Cason Wallace out, not flagged (")
+    )
     game = result.structured_content["games"][0]
     assert [
         (s["player"], sum(len(t["markets"]) for t in s["flagged_teammates"])) for s in game["scenarios"]
