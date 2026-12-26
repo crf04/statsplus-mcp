@@ -824,8 +824,8 @@ def build_server(
         game: Annotated[
             str | None,
             Field(
-                description="The Slate game by its teams, e.g. 'DET @ CHA' or 'Pistons at Hornets'. Omit, with "
-                "no `date`, for an Unscheduled Matchup against `opponent`."
+                description="The Slate game by its teams, e.g. 'DET @ CHA' or 'Pistons at Hornets'. Omit it with a "
+                "`player` for his team's game, or, with no `date`, for an Unscheduled Matchup against `opponent`."
             ),
         ] = None,
         date: MatchupDateArg = None,
@@ -889,7 +889,7 @@ def build_server(
         # call naming no game is refused before any read.
         reads_default = (
             not unscheduled
-            and bool(game or team or opponent)
+            and bool(game or team or opponent or player)
             and not (all_players_diets and matchup.diets_refusal(player, all_players, market))
         )
 

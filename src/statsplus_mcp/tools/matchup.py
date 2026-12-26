@@ -89,7 +89,7 @@ Market = Literal[
 MarketArg = either_spelling(Market, MARKET_SPELLINGS)
 
 _DESCRIPTION = (
-    "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', and pass the Slate "
+    "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', or pass only a `player` for his team's game, and pass the Slate "
     "`date` (YYYY-MM-DD; omit for today, or the next game day when today has no games, which the answer says). With `player`: per market, the Season Matchup Score (and Last 15, "
     "saying whether it agrees), the component score for each Base (Shot types, Shot zones, Play types, Assist "
     "locations, Traditional, and Rebound types once the backend sends it; null = no component), low-confidence flags, and the 1-2 driving Bases, each with its 1-2 driving slices "
@@ -199,6 +199,12 @@ async def run(
         )
     if game is None:
         game = " vs ".join(t for t in (team, opponent) if t)
+    his_team = None
+    if not game and player:
+        found = await _team_of(api, player, defaults)
+        if isinstance(found, ToolOutput):
+            return found
+        game = his_team = found
     if not game:
         message = (
             "Name the game (e.g. 'DET @ CHA', with its `date` for a past Slate), or pass `opponent` with no "
@@ -227,13 +233,19 @@ async def run(
         data = {"game": game, "date": slate_date, "game_candidates": match.candidates}
         if not games:
             lines = [f"No games on the {slate_date} Slate. {EMPTY_SLATE}"]
+        elif his_team:
+            lines = [
+                f"{player}'s team, {his_team}, has no game on the {slate_date} Slate. Games: "
+                + ", ".join(match.candidates)
+                + "."
+            ]
         else:
             lines = [
                 f'"{game}" does not name exactly one game on the {slate_date} Slate. Games: '
                 + ", ".join(match.candidates)
                 + "."
             ]
-        if date is None:
+        if date is None and not his_team:  # the retry needs an opponent the user named
             lines.append(RETRY_UNSCHEDULED)
         if early is not None:
             early.cancel()
@@ -275,6 +287,25 @@ async def run(
     _add_game_context(output, matchup)
     output.lines[:0] = note
     return read_from(matchup, output, default_season)
+
+
+async def _team_of(
+    api: StatsPlusAPI, player: str, defaults: season_choice.DefaultSeasons
+) -> str | ToolOutput:
+    """The team whose Slate game a call naming only a player means: his "(TEAM)" suffix, else the one his
+    rotation names. The rotation's own answer (namesakes, an unknown name, no games yet) when it names none."""
+
+    from statsplus_mcp.tools import rotation  # it imports this module
+
+    _, team = split_team_suffix(player)
+    if team:
+        return team
+    read = await rotation.run(api, player, None, 1, None, defaults=defaults)
+    if named := (read.data.get("player") or {}).get("team"):
+        return named
+    if "needs_choice" not in read.data:
+        read.lines.append("To see his Matchup, call again with his `game`, e.g. 'DET @ CHA'.")
+    return read
 
 
 # --- Unscheduled Matchup -------------------------------------------------------

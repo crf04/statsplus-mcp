@@ -1009,8 +1009,8 @@ async def test_unscheduled_unknown_opponent_lists_the_team_names(call, transport
     assert len(result.structured_content["valid_teams"]) == 30
 
 
-async def test_matchup_without_a_game_or_an_opponent_is_an_error(call, transport):
-    result = await call("get_matchup", {"player": "Cade Cunningham"})
+async def test_matchup_without_a_game_a_player_or_an_opponent_is_an_error(call, transport):
+    result = await call("get_matchup", {"market": "PTS"})
     assert result.is_error
     assert transport.requests == []
 

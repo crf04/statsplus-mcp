@@ -299,7 +299,7 @@ REFUSALS = [
     (
         "no-game",
         "get_matchup",
-        {"player": "Cade Cunningham"},
+        {"market": "PTS"},
         FixtureTransport,
         "Name the game (e.g. 'DET @ CHA'",
     ),
