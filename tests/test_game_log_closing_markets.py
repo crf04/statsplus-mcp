@@ -196,9 +196,43 @@ async def test_players_mode_states_each_players_closing_count(call):
     }
     assert (
         "over each game's closing line (closing) in 4/8, last 5 2/5, last 10 4/8; 8 of the 11 games had a "
-        "closing line and 3 had none, which are not counted (DraftKings and FanDuel)."
+        "closing line and 3 had none, which are not counted; books: DraftKings and FanDuel."
+    ) in text_of(result)
+    assert [p["over_line"] for p in data["players"]] == ["4/8", "4/8"]  # every player, not only the first
+    assert missing_from_text(data, text_of(result)) == []
+
+
+async def test_players_mode_says_which_games_fell_back_to_the_season_average(call):
+    result = await call(
+        "query_game_logs",
+        {"players": ["Cade Cunningham", "Jalen Duren"], "market": "REB"},
+        via=reb_closes(),
+    )
+    data = result.structured_content
+    assert data["players"][0]["season_average_games"] == 3
+    assert (
+        "in 4/11, last 5 2/5, last 10 4/10; 8 of the 11 games had a closing line and 3 had none, "
+        "counted against his 6.2 season average; books: DraftKings and FanDuel."
     ) in text_of(result)
     assert missing_from_text(data, text_of(result)) == []
+
+
+@pytest.mark.parametrize("market", ["AST", "3PM", "PRA", "FGM", "STL"])
+async def test_every_charted_market_reads_its_own_close(call, market):
+    lines = {"2026-03-06": {"PTS": (90.0, "betmgm"), market: (0.0, "fanduel")}}
+    data = (
+        await call(
+            "query_game_logs",
+            {**PLAYER, "market": market, "closing": True},
+            via=game_logs_with_closing(closing_lines=lines),
+        )
+    ).structured_content
+    assert (data["line"]["books"], data["line"]["closing_games"]) == (["FanDuel"], 1)
+
+
+async def test_a_posted_line_still_wins_when_closing_is_not_asked(call):
+    data = (await call("query_game_logs", REB, via=reb_closes(posted_line=POSTED_LINE))).structured_content
+    assert data["line"]["source"] == "posted_line"
 
 
 async def test_the_link_says_it_cannot_carry_closing(call):

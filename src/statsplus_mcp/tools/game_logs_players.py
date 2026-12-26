@@ -41,12 +41,9 @@ def summary(data: dict[str, Any]) -> dict[str, Any]:
     it counted and the games over it (overall, last 5, last 10)."""
 
     chart, line, display = data["chart_stat"], data["line"], data["display"] or {}
-    # `closing: true` (crf04/statsplus#429): which games had a close to count against, and from which books.
-    closes = (
-        {k: line[k] for k in ("closing_games", "books", "uncounted_games")}
-        if "uncounted_games" in line
-        else {}
-    )
+    # Counted against closing lines: how many games had one, from which books, and what became of the rest.
+    keys = ("closing_games", "books", "season_average_games", "season_average_value", "uncounted_games")
+    closes = {k: line[k] for k in keys if k in line}
     return {
         "games": len(data["games"]),
         "average": (data["averages"] or {}).get(chart),
@@ -65,10 +62,14 @@ def summary_text(chart: str, row: dict[str, Any]) -> str:
 
     averages = f"{chart} average {_fmt(row['average'])} (season {_fmt(row['season_average'])})"
     closes = ""
-    if "uncounted_games" in row:
-        had, none = row["closing_games"], row["uncounted_games"]
-        books = f" ({_words(row['books'])})" if row["books"] else ""
-        closes = f"; {had} of the {had + none} games had a closing line and {none} had none, which are not counted{books}"
+    if "closing_games" in row:
+        had, books = row["closing_games"], f"; books: {_words(row['books'])}" if row["books"] else ""
+        if "uncounted_games" in row:
+            none, rest = row["uncounted_games"], ", which are not counted"
+        else:
+            none, average = row["season_average_games"], row["season_average_value"]
+            rest = f", counted against his {_line_text(average)} season average" if none else ""
+        closes = f"; {had} of the {had + none} games had a closing line and {none} had none{rest}{books}"
     if row["over_line"] is None:
         return f"{row['games']} games; {averages}; no line counted ({row['line_source']}){closes}."
     if row["line"] is None:  # each game against its own closing line, the rest against his season average
