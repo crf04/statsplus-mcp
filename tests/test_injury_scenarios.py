@@ -512,14 +512,20 @@ async def test_names_give_way_before_a_flagged_spot_does(call, monkeypatch):
 
     from statsplus_mcp.tools import injury_scenarios
 
+    counts = ((), "its rows that are not flagged are counts only")
+    cuts = injury_scenarios.SIZE_CUTS
     seen = []
     for budget in range(12_000, 5_000, -50):
         monkeypatch.setattr(injury_scenarios, "BUDGET", budget)
+        monkeypatch.setattr(injury_scenarios, "SIZE_CUTS", (counts,))
+        without_names = await call("get_injury_scenarios", {"date": DATE}, via=large_slate(players=1))
+        monkeypatch.setattr(injury_scenarios, "SIZE_CUTS", cuts)
         result = await call("get_injury_scenarios", {"date": DATE}, via=large_slate(players=1))
         assert len(text_of(result)) + len(json.dumps(result.structured_content)) <= budget + 1_000
-        if "too large to show every player or flagged spot" in text_of(result):
+        spots = result.structured_content["games"][0]["flagged_spots"]
+        assert spots == without_names.structured_content["games"][0]["flagged_spots"], budget
+        if spots < 3:
             break
-        assert result.structured_content["games"][0]["flagged_spots"] == 3
         lines = lines_of(result)
         named = [line.split(", ")[1][:12] for line in lines if line.startswith("With Player 00 out")]
         cut = next((line for line in lines if "too large for per-row detail" in line), "")
@@ -532,6 +538,30 @@ async def test_names_give_way_before_a_flagged_spot_does(call, monkeypatch):
         (["not flagged "], True),
         ([], True),
     ]
+
+
+async def test_names_never_leave_out_a_later_game(call, monkeypatch):
+    """A game that fits beside the first game's counts is shown, whatever the first game's names would take."""
+
+    from statsplus_mcp.tools import injury_scenarios
+
+    via = large_slate(players=17)  # two players on each of the first two games, one on the others
+    counts = ((), "its rows that are not flagged are counts only")
+    cuts = injury_scenarios.SIZE_CUTS
+    named = 0
+    for budget in range(12_000, 30_000, 250):
+        monkeypatch.setattr(injury_scenarios, "BUDGET", budget)
+        monkeypatch.setattr(injury_scenarios, "SIZE_CUTS", (counts,))
+        without_names = await call("get_injury_scenarios", {"date": DATE}, via=via)
+        monkeypatch.setattr(injury_scenarios, "SIZE_CUTS", cuts)
+        result = await call("get_injury_scenarios", {"date": DATE}, via=via)
+        shown, floor = (
+            [(g["game"], [s["player"] for s in g["scenarios"]], g["flagged_spots"]) for g in r["games"]]
+            for r in (result.structured_content, without_names.structured_content)
+        )
+        assert shown == floor, budget
+        named += "With Player 00 out" in text_of(result)
+    assert named
 
 
 # --- a zero baseline: null shifts ----------------------------------------------

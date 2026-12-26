@@ -125,8 +125,8 @@ async def run(
     for field, names, cap in (("on", on_names, MAX_ON), ("off", off_names, MAX_OFF)):
         if len(names) > cap:
             return _error(f"`{field}` takes at most {cap} players, got {len(names)}.")
-    default_season = None if season else await defaults.for_date(None)
-    season = season or default_season
+    # Named even when it is the Published Season: the roster read's own default is not CourtAI's.
+    season = season or await defaults.for_date(None) or await defaults.backtest_for_date(None)
     # The roster endpoint serves only the Backtest seasons; NBA person ids are stable across seasons, so
     # any other season resolves names against the default roster. The split itself keeps the asked season.
     roster = await api.team_season_minutes(tricode, season if season in SEASONS else None)
@@ -167,7 +167,7 @@ async def run(
         now,
         sleep,
     )
-    return read_from(body, _output(body, tricode, roster_season, shown, other), default_season)
+    return read_from(body, _output(body, tricode, roster_season, shown, other))
 
 
 async def _compare(read: Callable[[], Awaitable[dict[str, Any]]]) -> dict[str, Any] | None:

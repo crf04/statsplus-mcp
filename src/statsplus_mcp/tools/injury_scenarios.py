@@ -705,8 +705,8 @@ async def run(
     flagged = sum(g["flagged_spots"] for g in groups)
     scenarios = sum(len(g["scenarios"]) for g in groups)
 
-    def answer(budget: int) -> ToolOutput:
-        games, omitted, size_cut, trimmed = _fit(groups, budget)
+    def answer(budget: int, cuts: Cuts) -> ToolOutput:
+        games, omitted, size_cut, trimmed = _fit(groups, budget, cuts)
         seasonal = any("seasons" in entry["injured"] for entry in body.get("scenarios") or [])
         limits = list(RULES)
         if seasonal:
@@ -792,14 +792,23 @@ async def run(
         data = {key: value for key, value in data.items() if value is not None}
         return read_from(body, ToolOutput(data, _lines(data, games) + limit_lines(limits), reading=READING))
 
-    # The fit counts whole games; the notices and limits it adds are counted here, by fitting again with less
-    # room until the whole answer is within the budget.
-    output = answer(BUDGET)
-    room = BUDGET
-    while (over := _built(output) - BUDGET) > 0 and room > 0:
-        room -= over
-        output = answer(room)
-    return output
+    def fitted(cuts: Cuts) -> ToolOutput:
+        # The fit counts whole games; the notices and limits it adds are counted here, by fitting again with
+        # less room until the whole answer is within the budget.
+        output = answer(BUDGET, cuts)
+        room = BUDGET
+        while (over := _built(output) - BUDGET) > 0 and room > 0:
+            room -= over
+            output = answer(room, cuts)
+        return output
+
+    # Names are kept only in an answer that shows every game, player and flagged spot the counts alone do.
+    counts = fitted(SIZE_CUTS[-1:])
+    for first in range(len(SIZE_CUTS) - 1):
+        named = fitted(SIZE_CUTS[first:])
+        if _shown(named) == _shown(counts):
+            return named
+    return counts
 
 
 def _slate_games(slate: dict[str, Any] | None, date: str) -> list[str]:
@@ -909,7 +918,8 @@ def _no_such_game(game: str, date: str, slate: dict[str, Any], candidates: list[
 
 # What a game over the budget says of its rows that are not flagged, the most first: the reasons whose rows it
 # names (the rest are in the tallies), and the limit that says so.
-SIZE_CUTS = (
+Cuts = tuple[tuple[tuple[str, ...], str], ...]
+SIZE_CUTS: Cuts = (
     (tuple(UNFLAGGED_WORDS), "its rows that are not flagged are named without figures"),
     (
         ("unflagged_rows",),
@@ -918,6 +928,12 @@ SIZE_CUTS = (
     ),
     ((), "its rows that are not flagged are counts only"),
 )
+
+
+def _shown(output: ToolOutput) -> list[tuple[str, int, int]]:
+    """Each game an answer shows, with how many of its players and flagged spots."""
+
+    return [(g["game"], len(g["scenarios"]), g["flagged_spots"]) for g in output.data["games"]]
 
 
 def _view(game: dict[str, Any], named: tuple[str, ...] | None = None) -> dict[str, Any]:
@@ -977,12 +993,12 @@ TRIM_RESERVE = 3_000
 
 
 def _fit(
-    groups: list[dict[str, Any]], budget: int
+    groups: list[dict[str, Any]], budget: int, cuts: Cuts
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str, str]:
     """Whole games, flagged first, until the next would pass the budget; the rest are named, not rendered.
 
     The first game is always answered. If its rows do not fit, those not flagged give way one step of
-    SIZE_CUTS at a time; if it is still over budget it keeps whole players in order, and a single player over
+    `cuts` at a time; if it is still over budget it keeps whole players in order, and a single player over
     budget keeps only the flagged spots that fit. Everything left out is named, so the result always stays under the cap.
     Returns the games, the omitted games, the first game's size cut in words and the games trimmed.
     """
@@ -994,7 +1010,7 @@ def _fit(
     for index, group in enumerate(groups):
         view = _view(group)
         if not shown and _size(view) > budget:
-            for named, words in SIZE_CUTS:
+            for named, words in cuts:
                 view = _view(group, named)
                 size_cut = f"{group['game']}: {words}"
                 if _size(view) <= budget:

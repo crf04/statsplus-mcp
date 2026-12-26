@@ -772,6 +772,18 @@ async def test_no_season_reads_courtais_default_season_for_the_roster_and_both_s
     assert lines_of(result)[0].startswith("Denver Nuggets (DEN) 2026-27 with Nikola Jokić off the floor")
 
 
+async def test_a_published_default_season_is_named_rather_than_left_to_the_roster(call, transport):
+    """After the Season Cutover CourtAI's default is the Published Season, which the roster read does not
+    follow: the fixture's, like the backend's, answers 2025-26 with none named."""
+
+    seasons = {**load("seasons-next-offered.json"), "default_season": "2026-27"}
+    transport.overrides["/games/seasons"] = lambda request: httpx.Response(200, json=seasons)
+
+    await call("get_on_off", {"team": "DEN", "off": ["Jokic"]}, **IN_OCTOBER)
+
+    assert [dict(params)["season"] for params in transport.on_off_params()] == ["2026-27", "2026-27"]
+
+
 async def test_a_named_season_wins_over_courtais_default(call, transport):
     arguments = {"team": "DEN", "off": ["Jokic"], "season": "2025-26"}
     await call("get_on_off", arguments, via=offering(transport), **IN_OCTOBER)
