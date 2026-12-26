@@ -208,7 +208,7 @@ async def test_a_missing_key_and_a_null_closing_line_give_the_same_whole_answer(
     assert text_of(keyed) == text_of(unkeyed)
 
 
-async def test_closing_lines_are_a_points_line_so_another_market_ignores_them(call):
+async def test_a_row_without_closing_lines_has_a_points_close_only_so_another_market_ignores_it(call):
     result = await call(
         "query_game_logs", {**PLAYER, "market": "REB"}, via=game_logs_with_closing(MIXED_CLOSING_LINES)
     )
@@ -219,7 +219,7 @@ async def test_closing_lines_are_a_points_line_so_another_market_ignores_them(ca
     assert "closing" not in text_of(result)
 
 
-async def test_a_combined_points_market_ignores_the_closing_lines_too(call):
+async def test_a_combined_points_market_ignores_a_points_only_close_too(call):
     data = (
         await call(
             "query_game_logs", {**PLAYER, "market": "PRA"}, via=game_logs_with_closing(MIXED_CLOSING_LINES)

@@ -80,6 +80,7 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "posted_by": (r"\bposted by {v} of \d+ sources?\b",),
     "source_count": (r"\bposted by \d+ of {v} sources?\b",),
     "season_average_games": (r"\bgames had a closing line and {v} had none\b",),
+    "uncounted_games": (r"\bgames had a closing line and {v} had none, which are not counted\b",),
     "season_games": (r"(?<![\d.]){v} \d{{4}}-\d{{2}} games? for him\b",),
     "matched_games": (r"\b{v} matching the filters\b",),
     "team_games.min": (r"(?<![\d.]){v}(?:–\d+)? games per team\b",),

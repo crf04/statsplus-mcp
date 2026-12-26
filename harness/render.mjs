@@ -25,6 +25,7 @@ const edges = [
   { ...loadFixture("game-logs", "game-logs-namesake"), name: "game-logs-namesake" },
   { ...loadFixture("game-logs", "game-logs-user-line"), name: "game-logs-user-line" },
   { ...loadFixture("game-logs", "game-logs-closing"), name: "game-logs-closing" },
+  { ...loadFixture("game-logs", "game-logs-closing-only"), name: "game-logs-closing-only" },
   { ...loadFixture("game-logs", "game-logs-posted-line"), name: "game-logs-posted-line" },
   { ...loadFixture("game-logs", "game-logs-line-sources"), name: "game-logs-line-sources" },
   { ...loadFixture("game-logs", "game-logs-selected-season"), name: "game-logs-selected-season" },
