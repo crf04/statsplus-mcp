@@ -201,7 +201,7 @@ async def run(
         game = " vs ".join(t for t in (team, opponent) if t)
     his_team = None
     if not game and player:
-        found = await _team_of(api, player, defaults)
+        found = await _team_of(api, player, season or await defaults.for_date(date))
         if isinstance(found, ToolOutput):
             return found
         game = his_team = found
@@ -289,18 +289,17 @@ async def run(
     return read_from(matchup, output, default_season)
 
 
-async def _team_of(
-    api: StatsPlusAPI, player: str, defaults: season_choice.DefaultSeasons
-) -> str | ToolOutput:
+async def _team_of(api: StatsPlusAPI, player: str, season: str | None) -> str | ToolOutput:
     """The team whose Slate game a call naming only a player means: his "(TEAM)" suffix, else the one his
-    rotation names. The rotation's own answer (namesakes, an unknown name, no games yet) when it names none."""
+    rotation in the Slate's `season` (None: the Published Season) names. The rotation's own answer (namesakes,
+    an unknown name, no games yet) when it names none."""
 
     from statsplus_mcp.tools import rotation  # it imports this module
 
     _, team = split_team_suffix(player)
     if team:
         return team
-    read = await rotation.run(api, player, None, 1, None, defaults=defaults)
+    read = await rotation.run(api, player, None, 1, season)
     if named := (read.data.get("player") or {}).get("team"):
         return named
     if "needs_choice" not in read.data:

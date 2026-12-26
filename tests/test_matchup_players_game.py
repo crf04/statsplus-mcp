@@ -5,6 +5,8 @@ The Slate is the fixtures' 2026-04-10 DET @ CHA; the rotation fixtures place Aus
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import httpx
 import pytest
 
@@ -13,17 +15,30 @@ from fixture_api import FixtureTransport, load
 pytestmark = pytest.mark.anyio
 
 DATE = "2026-04-10"
+IN_2026_27 = datetime(2026, 12, 26, 17, tzinfo=UTC).timestamp
 
 
 async def test_a_player_alone_reads_his_teams_game(call):
-    alone = await call("get_matchup", {"player": "Ausar Thompson", "date": DATE, "market": "PTS"})
-    named = await call(
-        "get_matchup", {"player": "Ausar Thompson", "date": DATE, "market": "PTS", "game": "DET @ CHA"}
+    result = await call("get_matchup", {"player": "Ron Holland II", "date": DATE, "market": "PTS"})
+    data = result.structured_content
+
+    assert not result.is_error, result.content[0].text
+    assert (data["game"]["label"], data["game"]["date"]) == ("DET @ CHA", DATE)
+    assert (data["player"]["name"], data["player"]["opponent"]) == ("Ron Holland II", "CHA")
+    assert data["markets"][0]["market"] == "PTS" and data["markets"][0]["season"] is not None
+
+
+async def test_a_past_slate_takes_his_team_from_its_own_season(call):
+    """In 2026-27 a 2026-04-10 Slate is last season's: his 2026-27 rotation, here empty, is not read."""
+
+    offered = load("seasons-next-offered.json")
+    via = FixtureTransport({"/games/seasons": lambda r: httpx.Response(200, json=offered)})
+    result = await call(
+        "get_matchup", {"player": "Ron Holland II", "date": DATE, "market": "PTS"}, via=via, clock=IN_2026_27
     )
 
-    assert not alone.is_error, alone.content[0].text
-    assert alone.structured_content["game"] == {"label": "DET @ CHA", "date": DATE}
-    assert alone.content[0].text == named.content[0].text
+    assert not result.is_error and "no_rotation_data" not in result.structured_content
+    assert result.structured_content["player"]["name"] == "Ron Holland II"
 
 
 async def test_a_team_suffix_names_the_team_without_a_rotation_read(call, transport):
