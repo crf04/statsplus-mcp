@@ -478,8 +478,11 @@ def _case_order(slate: Slate, team: Team, asked: int | None = None) -> list[int]
     )
 
 
-def _case_block(slate: Slate, team: Team, index: int) -> tuple[dict[str, Any], list[str]]:
-    """One sit case: the teammates whose minutes, range or role move, or every read when it is what happened."""
+def _case_block(
+    slate: Slate, team: Team, index: int, ranked: bool = False
+) -> tuple[dict[str, Any], list[str]]:
+    """One sit case: the teammates whose minutes, range or role move, or every read when it is what happened;
+    `ranked` puts the biggest gain first."""
 
     scenario, base = team.scenarios[index], team.scenarios[0]
     happened = _happened(slate, team) == index
@@ -489,6 +492,8 @@ def _case_block(slate: Slate, team: Team, index: int) -> tuple[dict[str, Any], l
     if swing:
         case["gains_4_plus"] = swing
     playing = [p for p in scenario.players if p.name not in scenario.sitting]
+    if ranked:
+        playing.sort(key=lambda p: (b.min if (b := base.read(p.name)) else 0) - p.min)
     if happened:
         reads = [_read_entry(p, True) for p in playing]
         body = [_read_line(e) for e in reads]
@@ -637,24 +642,36 @@ def _lead(
         entry, lines = projection_lines(_projection_of(team, player), slate)
         data: dict[str, Any] = {"projection": entry}
         if asked:
-            scenario = team.scenarios[asked]
-            data["asked_case"] = {"case": case_label(scenario)}
-            lines.append(f"Asked: {_asked_line(scenario, player)}")
+            data["asked_case"], line = _asked_read(slate, team, team.scenarios[asked], player)
+            lines.insert(0, line)
         return data, lines
     if asked:
-        case, lines = _case_block(slate, team, asked)
+        case, lines = _case_block(slate, team, asked, ranked=True)
         return {"asked_case": case}, [f"Asked, from CourtAI's minutes read, made {read_at(slate)}:", *lines]
     return None
 
 
-def _asked_line(scenario: Scenario, player: str) -> str:
+def _asked_read(slate: Slate, team: Team, scenario: Scenario, player: str) -> tuple[dict[str, Any], str]:
+    """The player's read in the asked case, with that case's own why."""
+
+    entry: dict[str, Any] = {"case": case_label(scenario), "player": player}
+    who = f"{entry['case']}, {player} ({team.code})"
     read = None if player in scenario.sitting else scenario.read(player)
-    answer = f"{_m(read.min)} min ({_m(read.lo)}–{_m(read.hi)})" if read else "he does not play"
-    return f"{case_label(scenario)}, {player}: {answer}."
+    if read is None:
+        return entry, f"{who}: he does not play in this case."
+    entry = _read_entry(read, False) | entry
+    seat = "as a starter" if read.start else "off the bench"
+    l5 = f", last five {_m(read.l5)}" if read.l5 is not None else ", no last five"
+    changed = f", {CHANGED}" if read.changed else ""
+    why = f". Why: {read.why}" if read.why else ""
+    return entry, (
+        f"{who}: CourtAI's minutes read, made {read_at(slate)}, is {_m(read.min)} min "
+        f"({_m(read.lo)}–{_m(read.hi)}) {seat}{l5}{changed}{why}"
+    )
 
 
 def _brief_lead(data: dict[str, Any]) -> dict[str, Any]:
-    keep = {"projection": LEAD_NUMBERS, "asked_case": ("case",)}
+    keep = {"projection": LEAD_NUMBERS, "asked_case": ("case", "min", "lo", "hi")}
     return {name: {k: v for k, v in entry.items() if k in keep[name]} for name, entry in data.items()}
 
 
@@ -665,13 +682,15 @@ def _fitted(
     player: str | None = None,
     asked: int | None = None,
     note: list[str] | None = None,
+    together: bool = False,
 ) -> ToolOutput:
     """The fullest answer for `codes` (and `player` or the `asked` case of the one team, leading) that
     `to_result` lets through. Each version of the read (as stored; names and free text clipped; clipped, with
     structured content cut to the opening, the lead's numbers and the calls) tries every team, then fewer down
     to one, the rest named with their calls, then that one with fewer sit cases down to none. The last try is
     one team's case 0, Out list and flags and the lead, every line clipped: only the contract's list lengths
-    bound it, under half the cap for any document, so it always fits (tests/test_minutes_cap.py)."""
+    bound it, under half the cap for any document, so it always fits (tests/test_minutes_cap.py).
+    `together` (one game's two teams) gives up sit cases before it gives up a team."""
 
     short, name = _clipped(slate), player and _clip(player, NAME)
     for version, detail, first in ((slate, True, player), (short, True, name), (short, False, name)):
@@ -685,16 +704,18 @@ def _fitted(
                 lead[0] if lead else {},
                 [*(_clip(n, 4 * CLIP) for n in note), *(lead[1] if lead else [])],
             )
-        sit_cases = _sit_cases(teams[0], first, asked) if teams else 0
+        sit_cases = max((_sit_cases(t, first, asked) for t in teams), default=0)
         ladder = [(n, None) for n in range(len(teams), 0, -1)] or [(0, None)]
-        ladder += [(1, k) for k in range(sit_cases - 1, -1, -1)]
+        if together:
+            ladder = ladder[:1]
+        ladder += [(len(teams) if together else 1, k) for k in range(sit_cases - 1, -1, -1)]
         for shown, cases in ladder:
             output = _answer(
                 version, index, teams[:shown], teams[shown:], flags, lead, first, asked, cases, detail
             )
             if _size(output) <= BUDGET:
                 return output
-    return output
+    return _fitted(slate, index, codes) if together else output
 
 
 def _sit_cases(team: Team, player: str | None, asked: int | None) -> int:
@@ -730,7 +751,9 @@ def _answer(
         ]
     blocks = [_team_block(slate, team, first, cases, asked, led=not first) for team in teams]
     data["teams"] = [entry if detail else {"team": entry["team"]} for entry, _ in blocks]
-    if cases is not None:  # one team, shown with `cases` of its sit cases
+    if cases is not None and len(teams) > 1:  # one game, each team shown with `cases` of its sit cases
+        data["cases_calls"] = [_cases_call(slate, t) for t in teams if _sit_cases(t, first, asked) > cases]
+    elif cases is not None:  # one team, shown with `cases` of its sit cases
         data["cases_left_out"] = _sit_cases(teams[0], first, asked) - cases
         data["cases_call"] = _cases_call(slate, teams[0])
     lines += [line for _, block in blocks for line in block]
@@ -779,7 +802,7 @@ def _players(slate: Slate, index: Index, names: list[str]) -> ToolOutput:
             whole = _projection_of(team, match.name if version is slate else _clip(match.name, NAME))
             sits = tuple(sorted(whole.sits, key=lambda c: len(c[0].sitting))[:cases])
             entry, told = projection_lines(replace(whole, sits=sits), version)
-            actual = _actual(version, team, whole.name) if whole.read else None
+            actual = _actual(version, whole)
             if actual is not None:
                 entry["actual"] = actual
                 told[0] += f". Actual: {actual if isinstance(actual, str) else f'{_m(actual)} min'}"
@@ -807,14 +830,24 @@ def _unmatched(slate: Slate, name: str, match: PlayerMatch) -> str:
     return f'"{asked}" matches {len(match.needs_choice)} players, ask the user which: {choices}{more}.'
 
 
-def _actual(slate: Slate, team: Team, name: str) -> float | str | None:
-    """His minutes on a finished date, None when no stored case matches who played."""
+def _actual(slate: Slate, found: PlayerProjection) -> float | str | None:
+    """His minutes on a finished date, None when no stored case matches who played or he was listed Out."""
 
-    happened = _happened(slate, team)
-    if happened is None:
+    happened = _happened(slate, found.team)
+    if happened is None or (found.read is None and found.out is not None):
         return None
-    read = team.scenarios[happened].read(name)
+    read = found.team.scenarios[happened].read(found.name)
     return "did not play" if read is None or read.actual is None else read.actual
+
+
+def _case_only(found: PlayerProjection) -> dict[str, Any]:
+    """The last five and why of a player read only when a teammate sits, from the case with the fewest sitting."""
+
+    if not found.sits:
+        return {}
+    scenario, read = min(found.sits, key=lambda s: len(s[0].sitting))
+    entry: dict[str, Any] = {"l5": read.l5} if read.l5 is not None else {}
+    return entry | ({"why": f"{case_label(scenario)}: {read.why}"} if read.why else {})
 
 
 def _player_row(slate: Slate, found: PlayerProjection) -> dict[str, Any]:
@@ -828,9 +861,10 @@ def _player_row(slate: Slate, found: PlayerProjection) -> dict[str, Any]:
     }
     if found.read is not None:
         row |= _read_entry(found.read, False)
-        actual = _actual(slate, found.team, found.name)
-        if actual is not None:
-            row["actual"] = actual
+    else:
+        row |= _case_only(found)
+    if (actual := _actual(slate, found)) is not None:
+        row["actual"] = actual
     if found.out is not None:
         row["out"] = _out_entry(found.out)
     return row
@@ -930,7 +964,7 @@ def _view(
         scenario = teams[0].scenarios[asked]
         view["sitting"] = list(scenario.sitting)
         if player and player not in scenario.sitting and (read := scenario.read(player)):
-            view["players"][0]["asked"] = {"min": read.min, "lo": read.lo, "hi": read.hi}
+            view["players"][0]["asked"] = _read_entry(read, False)
     return view
 
 
@@ -944,7 +978,11 @@ def projection_lines(found: PlayerProjection, slate: Slate) -> tuple[dict[str, A
         entry["out"] = _out_entry(found.out)
         return entry, [f"{who} is listed Out in {made}: {_out_line(entry['out']).removeprefix('- ')}."]
     if found.read is None:
-        lines = [f"{who}: {made}, has no read with every questionable player playing."]
+        only = _case_only(found)
+        entry |= only
+        l5 = f", last five {_m(only['l5'])}" if "l5" in only else ""
+        why = f". Why: {only['why']}" if "why" in only else ""
+        lines = [f"{who}: {made}, has no read with every questionable player playing{l5}{why}"]
     else:
         read = _read_entry(found.read, False)
         entry |= {k: v for k, v in read.items() if k != "player"}
@@ -1126,7 +1164,9 @@ async def run(
                     f"{', '.join(match.candidates) or 'none'}."
                 ],
             )
-        return _fitted(slate, index, [match.game[side]["tricode"] for side in ("away_team", "home_team")])
+        return _fitted(
+            slate, index, [match.game[side]["tricode"] for side in ("away_team", "home_team")], together=True
+        )
 
     if player:
         found = projection(slate, player)

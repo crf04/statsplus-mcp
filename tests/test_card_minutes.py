@@ -258,20 +258,23 @@ async def test_a_player_asked_about_in_a_sit_case_opens_on_his_minutes_in_it(cal
     result = await call("get_minutes", {"player": "Hawkins", "without": "Powell"})
     html, text = render(result), result.content[0].text
 
-    assert "Asked: If Norman Powell sits (Coby White plays), Jordan Hawkins: 17.0 min (13.0–21.0)." in text
+    # The asked case leads the text, before his read with everyone playing.
+    assert text.splitlines()[4].startswith(
+        "If Norman Powell sits (Coby White plays), Jordan Hawkins (CHI): CourtAI's minutes read, made 11:42 AM ET, "
+        "is 17.0 min (13.0–21.0) off the bench, last five 10.2"
+    )
+    assert text.splitlines()[5].startswith("Jordan Hawkins (CHI): CourtAI's minutes read")
     assert "17 min if N. Powell sits" in words(html)
     assert [words(r) for r in re.findall(r'class="cmp on">(.*?)</div>', html)] == ["N. Powell sits 17 13–21"]
     assert "Norman Powell Sits –" in rows(render(result, {"full": "1"}))
 
     # Coby White sitting leaves Vucevic where he was: the case is still answered.
     same = await call("get_minutes", {"player": "Vucevic", "without": "Coby White"})
-    assert "If Coby White sits (Norman Powell plays), Nikola Vucevic: 29.0 min (25.0–33.0)." in (
-        same.content[0].text
-    )
+    assert "is 29.0 min (25.0–33.0) as a starter" in same.content[0].text.splitlines()[4]
     assert "C. White sits 29 25–33" in asked_rows(render(same))
 
     himself = await call("get_minutes", {"player": "Norman Powell", "without": "Norman Powell"})
-    assert "Norman Powell: he does not play." in himself.content[0].text
+    assert "Norman Powell (CHI): he does not play in this case." in himself.content[0].text
     assert "Does not play in this case" in words(render(himself))
 
 
@@ -294,7 +297,14 @@ async def test_a_sit_case_opens_on_who_gains_the_biggest_first(call):
     assert [i for i, line in enumerate(lines) if line.startswith("If Norman Powell and Coby White sit")] == [
         5
     ]
-    assert "- Kevin Huerter: 0.0 → 12.0 min (6.0–18.0)" in lines[6:12]
+    assert [line.split(":")[0] for line in lines[6:12]] == [
+        "- Kevin Huerter",
+        "- Jordan Hawkins",
+        "- Buddy Hield",
+        "- Josh Giddey",
+        "- Matas Buzelis",
+        "- Nikola Vucevic",
+    ]
     assert "If Coby White sits (Norman Powell plays); 4+ minute gains: Josh Giddey:" in lines
 
     lineup = render(result, {"full": "1"})
@@ -328,6 +338,7 @@ async def test_players_on_a_finished_date_show_the_minutes_played(call):
 
     assert "Played 34" in asked_rows(html)[0] and ". Actual: 34.0 min" in text
     assert "Did not play" in asked_rows(html)[1] and ". Actual: did not play" in text
+    assert [p["actual"] for p in result.structured_content["players"]] == [34.0, "did not play"]
 
 
 @needs_node
@@ -403,3 +414,48 @@ async def test_arguments_that_do_not_go_together_are_refused(call, arguments, to
     result = await call("get_minutes", arguments, via=serving("2026-12-14", two_teams))
 
     assert result.is_error and told in result.content[0].text
+
+
+def only_when_a_teammate_sits(team: str, name: str):
+    def change(body):
+        everyone = body["teams"][team]["scenarios"][0]
+        everyone["players"] = [p for p in everyone["players"] if p["name"] != name]
+
+    return change
+
+
+@needs_node
+async def test_the_asked_case_carries_its_own_why(call):
+    def reason(body):
+        case = body["teams"]["CHI"]["scenarios"][1]
+        next(p for p in case["players"] if p["name"] == "Jordan Hawkins")["why"] = "takes the Powell minutes"
+
+    result = await call(
+        "get_minutes", {"player": "Hawkins", "without": "Powell"}, via=serving("2026-12-14", reason)
+    )
+
+    assert result.content[0].text.splitlines()[4].endswith("Why: takes the Powell minutes")
+    seen = words(render(result))
+    assert "takes the Powell minutes" in seen and "fringe wing" not in seen
+
+
+@needs_node
+async def test_a_player_read_only_in_a_sit_case_keeps_his_last_five_and_why(call):
+    via = serving("2026-12-14", only_when_a_teammate_sits("CHI", "Jordan Hawkins"))
+    asked = await call("get_minutes", {"player": "Hawkins", "without": "Powell"}, via=via)
+    alone = await call("get_minutes", {"player": "Hawkins"}, via=via)
+
+    assert "is 17.0 min (13.0–21.0) off the bench, last five 10.2" in asked.content[0].text
+    assert "17 min if N. Powell sits · last five 10.2" in words(render(asked))
+    assert "no read with every questionable player playing, last five 10.2" in alone.content[0].text
+    assert "last five 10.2" in words(render(alone))
+
+
+@needs_node
+async def test_a_player_read_only_in_the_case_that_happened_shows_his_minutes_played(call):
+    via = serving("2026-12-13", only_when_a_teammate_sits("NYK", "Miles McBride"))
+    names = ["Miles McBride", "LaMelo Ball"]
+    result = await call("get_minutes", {"date": "2026-12-13", "players": names}, via=via)
+
+    assert ". Actual: 27.5 min" in result.content[0].text
+    assert "Played 27.5" in asked_rows(render(result))[0]

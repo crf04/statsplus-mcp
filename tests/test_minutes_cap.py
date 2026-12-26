@@ -157,7 +157,9 @@ async def test_every_shape_on_the_largest_document_answers_under_the_cap(call, c
     if shape == "players":
         assert [p["player"] for p in data["players"]] == [name(char, FIRST, n) for n in range(5, 20)]
         assert all(p["cases_left_out"] > 0 for p in data["players"])
-    elif shape != "game":
+    elif shape == "game":
+        assert [t["team"] for t in data["teams"]] == CODES[:2] and "teams_left_out" not in data
+    else:
         assert data["asked_case"]["case"].startswith(f"If {name(char, FIRST, 0)} and ")
         assert len(result.meta["courtai/minutes"]["sitting"]) == 5
         opened = [c["sitting"] for c in result.meta["courtai/minutes"]["games"][0]["teams"][0]["cases"]]

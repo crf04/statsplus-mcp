@@ -225,10 +225,10 @@
   function solo(p) {
     const { esc } = window.sp;
     const asked = view.sitting, sits = asked && asked.includes(p.player), read = p.min != null ? p : null;
-    const head = asked ? p.asked : read;
+    const head = asked ? p.asked : read, l5 = (head && head.l5) ?? p.l5, why = asked ? p.asked && p.asked.why : p.why;
     const facts = [
       asked ? `if ${esc(sitLabel(asked))}` : read && p.role === "starter" ? "starter" : read ? "bench" : "",
-      p.questionable ? "questionable" : "", p.l5 != null ? `last five ${num(p.l5)}` : "",
+      p.questionable ? "questionable" : "", l5 != null ? `last five ${num(l5)}` : "",
       p.actual != null ? (played(p.actual) === "DNP" ? "did not play" : `played ${num(p.actual)}`) : "",
     ].filter(Boolean).join(" · ");
     const same = (c) => Boolean(asked) && sameNames(c.sitting, asked);
@@ -237,7 +237,7 @@
       ...p.cases.map((c) => readRow(esc(sitLabel(c.sitting)), c, p.l5, same(c))),
       p.asked && !p.cases.some(same) ? readRow(esc(sitLabel(asked)), p.asked, p.l5, true) : "",
     ].join("");
-    return `<div class="solo">${head ? `<div class="big"><b>${num(head.min)}</b> min</div>` : ""}<p>${sits ? "Does not play in this case" : p.out && !read ? outNote(p.out) : facts}</p></div>${rows}${p.why ? `<p class="more">${esc(p.why)}</p>` : ""}`;
+    return `<div class="solo">${head ? `<div class="big"><b>${num(head.min)}</b> min</div>` : ""}<p>${sits ? "Does not play in this case" : p.out && !read ? outNote(p.out) : facts}</p></div>${rows}${why ? `<p class="more">${esc(why)}</p>` : ""}`;
   }
 
   // Several players, in the order asked.

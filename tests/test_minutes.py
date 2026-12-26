@@ -525,12 +525,14 @@ async def test_a_player_read_only_when_a_teammate_sits_shows_those_cases(call):
 
     assert lines_of(result)[3:5] == [
         "Patrick Williams (CHI): CourtAI's minutes read, made 11:42 AM ET, has no read with every questionable "
-        "player playing.",
+        "player playing"
+        ". Why: If Norman Powell sits (Coby White plays): back into the rotation",
         "- If Norman Powell sits (Coby White plays): 14.0 min (10.0–18.0)",
     ]
     assert result.structured_content["projection"] == {
         "player": "Patrick Williams",
         "team": "CHI",
+        "why": "If Norman Powell sits (Coby White plays): back into the rotation",
         "cases": [{"case": "If Norman Powell sits (Coby White plays)", "min": 14.0, "lo": 10.0, "hi": 18.0}],
     }
 
