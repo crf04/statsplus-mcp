@@ -8,8 +8,11 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
+from card_js import card_scripts, needs_node, render_card, run_js
 from fixture_api import MIXED_CLOSING_LINES, POSTED_LINE, REB_CLOSING_LINES, game_logs_with_closing
 from parity import missing_from_text
 
@@ -202,4 +205,51 @@ async def test_the_link_says_it_cannot_carry_closing(call):
     data = (await call("query_game_logs", {**REB, "closing": True}, via=reb_closes())).structured_content
     assert data["url_limits"][0] == (
         "The link cannot carry `closing`, so it opens on the web app's default line, not each game's closing line."
+    )
+
+
+def chart_svg(structured) -> str:
+    expression = '(window.renderCard(input), document.getElementById("chart").innerHTML)'
+    return run_js(card_scripts("game-logs"), expression, structured)
+
+
+@needs_node
+async def test_the_card_draws_an_uncounted_game_as_a_faint_bar_and_says_so(call):
+    structured = (
+        await call("query_game_logs", {**REB, "closing": True}, via=reb_closes())
+    ).structured_content
+    html, svg = render_card("game-logs", structured), chart_svg(structured)
+    # Oldest first: 6/6.5 5/- 6/5.5 7/6.5 5/5.5 6/- 8/6.5 6/6 4/- 7/6.5 5/5.5.
+    assert re.findall(r'<path class="(over|under|uncounted)"', svg) == [
+        *("under", "uncounted", "over", "over", "under", "uncounted", "over", "under", "uncounted", "over"),
+        "under",
+    ]
+    assert svg.count('class="tick"') == 8 and 'class="tick avg"' not in svg and 'class="line"' not in svg
+    assert svg.count("no closing line, not counted") == 3
+    assert '<div class="k">Beat close</div><div class="v">4/8</div>' in html
+    assert (
+        '<div class="legend"><span><i class="tick"></i>Closing line <b>DraftKings, FanDuel</b></span>'
+        '<span><i class="faint"></i>No closing line · 3 games, not counted</span></div>'
+    ) in html
+    tip = "window.gameTip(input.games[1], 'REB', null, ['PTS', 'AST'], true)"
+    assert run_js(card_scripts("game-logs"), tip, structured) == (
+        '<div class="tip-h">Dec 12 · vs UTA</div>'
+        '<div class="tip-v"><b class="uncounted">5.0</b> REB · no closing line, not counted</div>'
+        '<div class="tip-o">MIN 35.0 · PTS 29.0 · AST 8.0</div>'
+    )
+
+
+@needs_node
+async def test_the_card_with_no_close_stored_draws_every_bar_faint(call):
+    structured = (
+        await call(
+            "query_game_logs", {**REB, "closing": True}, via=game_logs_with_closing(MIXED_CLOSING_LINES)
+        )
+    ).structured_content
+    html, svg = render_card("game-logs", structured), chart_svg(structured)
+    assert re.findall(r'<path class="(\w+)"', svg) == ["uncounted"] * 11
+    assert '<div class="k">Beat close</div><div class="v">n/a</div>' in html
+    assert (
+        '<div class="legend"><span><i class="faint"></i>No closing line · 11 games, not counted</span></div>'
+        in html
     )
