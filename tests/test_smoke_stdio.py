@@ -33,6 +33,7 @@ CARD_TOOLS = {
             "vs": [{"filter": "Play type: PnR ball handler", "ranks": [1, 8]}],
         },
     ),
+    "get_minutes": ("ui://statsplus/minutes.html", {}),
     "get_targets": ("ui://statsplus/targets.html", {"date": "2026-04-10"}),
     "backtest_draft_target": (
         "ui://statsplus/backtest.html",

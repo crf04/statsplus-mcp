@@ -116,7 +116,8 @@ would otherwise be wrong, never to make a tool simpler.
   result.
 - **Card-only `_meta`.** The Targets and Backtest cards' per-game record goes only
   in `_meta["courtai/record"]`, and the `get_spot` card's data, game rows
-  included, only in `_meta["courtai/spot"]` (`ToolOutput.meta`), sent to MCP
+  included, only in `_meta["courtai/spot"]`, and the `get_minutes` card's lineups in
+  `_meta["courtai/minutes"]` (`ToolOutput.meta`), sent to MCP
   Apps clients only, never in `structuredContent`; the text states every summary
   figure.
 - **SDK traps (crf04/statsplus#79).** Register every card tool with
@@ -128,7 +129,8 @@ would otherwise be wrong, never to make a tool simpler.
 ## Cards
 
 Cards render `structuredContent` (the Targets and Backtest cards also
-`_meta["courtai/record"]`, the `get_spot` card `_meta["courtai/spot"]`); the tool text states every fact a card shows, so a
+`_meta["courtai/record"]`, the `get_spot` card `_meta["courtai/spot"]`, the `get_minutes` card
+`_meta["courtai/minutes"]`); the tool text states every fact a card shows, so a
 non-Apps client reads the same answer.
 
 - A result with no view draws nothing at zero height, never a "No … data."
