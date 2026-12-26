@@ -336,6 +336,20 @@ async def test_a_slate_too_big_for_one_answer_names_the_teams_left_out(call):
     assert len(result.content[0].text) + len(json.dumps(data)) <= MAX_RESULT_CHARS
 
 
+async def test_a_game_too_big_for_one_answer_gives_up_sit_cases_before_a_team(call):
+    # Either team fits whole on its own; the two together do not.
+    document = full_slate([5], 25, "w" * 300, 25)
+    game = document["games"][0]
+    alone = await call("get_minutes", {"team": game["away"]}, via=serving(document))
+    result = await call("get_minutes", {"game": f"{game['away']} @ {game['home']}"}, via=serving(document))
+    data, text = result.structured_content, result.content[0].text
+
+    assert "cases_left_out" not in alone.structured_content
+    assert [t["team"] for t in data["teams"]] == [game["away"], game["home"]]
+    assert len(data["cases_calls"]) == 2 and all(call in text for call in data["cases_calls"])
+    assert len(text) + len(json.dumps(data)) <= MAX_RESULT_CHARS
+
+
 async def test_the_routing_sends_future_minutes_to_get_minutes_and_past_minutes_to_get_rotation(
     server_for, transport
 ):
