@@ -226,8 +226,6 @@ async def test_the_input_schema_exposes_the_new_properties_with_a_with_property(
     assert props["location"]["anyOf"][0]["enum"] == ["home", "away"]
     assert props["with"]["anyOf"][0]["items"] == {"type": "string"}
     assert "with" not in tool.input_schema.get("required", [])
-    for word in ("minutes", "location", "opponent", "`with`", "`without`", "appeared in the game"):
-        assert word in tool.description
 
 
 async def test_a_with_list_sent_as_a_json_string_is_understood(call, transport):

@@ -50,6 +50,7 @@ from statsplus_mcp.api import (
     StatsPlusAPI,
 )
 from statsplus_mcp.auth_local import AuthError, FirebaseTokenProvider
+from statsplus_mcp.descriptions import DESCRIPTIONS, instructions
 from statsplus_mcp.ops.access import request_stamp, was_authorized, watch_account
 from statsplus_mcp.ops.cache import CacheKey, SharedCache, eastern_today, normalize_key_text, reset_sources
 from statsplus_mcp.ops.call_log import log_call, reset_backend_calls
@@ -79,158 +80,9 @@ from statsplus_mcp.tools import (
     targets,
     watchlist,
 )
-from statsplus_mcp.vocabulary import RANK_SCALE, StatColumnArg, vocabulary_markdown
+from statsplus_mcp.vocabulary import StatColumnArg, vocabulary_markdown
 
 logger = logging.getLogger(__name__)
-
-_INSTRUCTIONS = (
-    "CourtAI reports NBA matchup facts and its own minutes reads from the user's own CourtAI account; it never "
-    "says what to bet. "
-    "For how a player has played recently or whether he went over a number or his line, call "
-    "query_game_logs before searching the web. "
-    "For a quick look at one player against his line in one market tonight, call get_spot. It is a preview, not "
-    "the research: when the user wants a judgment on the line, a deep dive or prop research, go on to the tools "
-    "for whatever stands out in it (query_game_logs with `without`, `vs` or `minutes`, get_rotation, "
-    "get_injury_scenarios, get_on_off, get_matchup, get_board). To compare several players' game logs (their last 10, games "
-    "over a line), call query_game_logs once with `players` (2 to 15 names), never once per player. "
-    "For how often he beats his closing line, call query_game_logs with `closing` true. "
-    'For what changed since the user last checked ("what changed since I last checked", "any news on my guys", '
-    '"anything new on the injury report"), call get_changes once: injury-report status changes and '
-    "sportsbook lines posted, moved or pulled for the players on their watchlist (get_watchlist lists it). Only "
-    "when the user asks to watch or stop watching players, call watch_players or unwatch_players. "
-    "For who starts, when a player plays, how many minutes he has played or whose minutes changed lately, call "
-    "get_rotation. For how many minutes a player will play tonight or on a coming Slate date, or who gains "
-    "minutes if a player sits, call get_minutes when that date has CourtAI's minutes read (else get_rotation for "
-    "his recent minutes); its track record answers how accurate CourtAI's minutes reads are. Pass it what the question is about "
-    "(`player`, `players` to compare, `without` for who gains, `game`, `track_record`), since its card takes that "
-    "shape. Give every "
-    "get_minutes number as CourtAI's minutes read with when it was made, never as a fact or a certainty. For "
-    "who starts or whose minutes went up in games a player missed, call get_rotation with `without`; for a "
-    "player on today's injury report, get_injury_scenarios gives who starts and his teammates' stats, and "
-    "get_minutes their minutes. For who does better, or whose stats go up, when a player is out, "
-    "call get_rotation with `team` and `without` (get_injury_scenarios for players on today's injury report). For one game's rotation (who played when, did they rest the starters, the rotation in last "
-    "night's game), call get_rotation with `game` and `date`. "
-    "For how teammates produce while a player is on or off the floor (sits, on the bench), call get_on_off; "
-    "for games a player missed, query_game_logs `without`; for who benefits if a player on the day's injury "
-    "report sits, get_injury_scenarios. For why a player missed a past game (his status and reason on the "
-    "stored injury reports), call get_injuries with `player` and `from_date`. "
-    'For how a player did over a whole past season ("how did X do in 2023-24", '
-    "2024-25, the last two seasons), call get_season_stats once per season; the current season's averages stay "
-    "with query_game_logs. For every posted line in one market across a slate (a board scan: which "
-    "players each provider and sportsbook posts, at what line and price, and where sources post different "
-    "lines), call get_board once per market and page with its cursor, never get_matchup per player. "
-    "For one game's posted lines in every market (a one-game deep dive), call get_board once with that `game` "
-    "and no `market`, never once per market. "
-    "For the Slate's best or worst matchups in a stat category, call get_slate with that `market`, once per "
-    "category, never get_matchup per game. "
-    "For league-wide defense (who allows the most or the fewest of a stat, which teams are top 10 in a Defense "
-    "Sheet row, ranking every team's defense in a category), call get_defense_ranks once with that Base, and "
-    "`metric` for one row, never get_matchup once per team. "
-    "For all the Matchup Scores in one game (every player, every market), call get_matchup once with that "
-    "`game`, no `player` and `all_players` true, never get_matchup once per player. "
-    "For every player's Diet shares in one game, call get_matchup once with that `game`, no `player` and "
-    "`all_players_diets` true, never get_matchup once per player. "
-    "For the user's own Targets and which opposing players fit them on a Slate, call get_targets. To test a "
-    "Target idea without saving it (a Draft: an opponent plus Qualifiers), call backtest_draft_target, one "
-    "Draft per call, changing one thing per call to tune it. Only when the user asks to save, call save_target "
-    "for a Draft Target or save_filter_set for a player's game-log filters, one per call. Only when the user asks "
-    "to change or delete a saved Target, call update_target or delete_target, one Target per call, with the id "
-    "from its get_targets link and its title; when a delete could mean more than one Target, list them and ask "
-    "first. When the user wants a "
-    "finished report or brief as a page or a link to share, call publish_report once, after confirming its "
-    "cards with them. "
-    "{ranks} Matchup Scores are labelled on the value (positive = more of the stat = favourable; for TOV, favourable means more turnovers). Name games by teams "
-    "and date ('DET @ CHA', 2026-04-10). When a tool returns needs_choice, ask the user which player they "
-    "mean. Limits come back as data: say them in the same sentence as the number. "
-    "get_matchup carries each player's status on the official NBA injury report for a scheduled game (the "
-    "Slate carries only each game's counts by status); when a player has one, state it in your opening sentence. "
-    "get_injuries lists the day's official report by date or team, or one player's statuses over a date range, "
-    "and get_on_off gives a team's on/off-floor "
-    "splits for named players, each teammate compared with his full season with the team: state a stale or "
-    "unavailable result, and each rate's minutes, next to the number. get_injury_scenarios shows each Questionable, Doubtful or Out player's teammate spots for the "
-    "plays and sits branches: lead with the flagged spots grouped by game, give both shifts with their "
-    "samples and season spans and 'beat X of N' against today's line, and state every limit in the same "
-    "sentence as its number; facts about past games only, never that a player will go over. "
-    "get_matchup (with a player), query_game_logs (for a posted line) and get_board list every provider's line with its "
-    "Over and Under price and every sportsbook's line and prices; quote a price as posted, in American odds "
-    "with its provider or book (a provider with no per-pick price, such as PrizePicks, has only its line), "
-    "and never turn it into an implied probability, a 'value' or an 'edge', or relate it to a Matchup Score. "
-    "With no `season`, get_matchup, get_slate, query_game_logs, get_targets and backtest_draft_target read "
-    "CourtAI's default season, as the web app "
-    "does: the newest season CourtAI offers, never after the game's or Slate date's season (today's for game "
-    "logs). Pass `season` only when the user names one. When the answer names its season (CourtAI's default "
-    "while it is not the published season, or one chosen in its place), say so and give each input still read "
-    "from an earlier season with its games, as the answer states them. "
-    "{age}{answer}{brief}The "
-    "statsplus://vocabulary resource has the glossary and filter table."
-)
-BRIEF_SENTENCE = (
-    "An agent making many calls (a slate scan, a one-game deep dive) can pass `brief: true` to any read tool "
-    "for the same numbers, rows and limits without the Reading lines, team context, links and full data-age "
-    "lines. "
-)
-DATA_AGE = (
-    "Answers end with a 'Data as of' line. Close your answer with one italic line giving the age of only the "
-    "stale or unavailable data groups the answer used (e.g. '*Play-type shares are 9 days old.*'); on a "
-    "follow-up, say 'same data age as above' unless the ages changed. "
-)
-ANSWER_SHAPE = (
-    "How to answer: answer only the market asked; with none named, answer points (PTS), then one line "
-    "listing any other market whose Season score is beyond ±5% vs league and is not low confidence. For one "
-    "player's Matchup, open "
-    "with the score and its label, then one bullet per Base the market has (for points: Shot types, Shot "
-    "zones and Play types, whose equal average is the points score); a market scored only by Traditional is "
-    "one line: score, opponent rank, % vs league. In each bullet name the drivers the tool lists for that "
-    "Base (one or two slices, the largest contributions), each with his share, the opponent's rank, % vs "
-    "league and its contribution where the tool gives them, and when the tool says a driver is pulling "
-    "against the score, say so in its words; tag a driver as his signature, with its SD, only when his usage "
-    "is at least +1 SD above league. A Base the tool lists no driver for is one line: its score (for "
-    "Traditional, with the opponent's rank and % vs league). Add a Minutes line "
-    "only when his season minutes average is already in the conversation and his last-10 average differs "
-    "from it by more than 4. Always add a one-line Last 15: its score when given (Play types has no Last "
-    "15), otherwise that it is unavailable. For a Slate, say which games or teams dominate and name 3-4 "
-    "players with the one driving slice behind each, without usage SD or usage-outlier language; take them from its "
-    "bottom 10 (least favourable) only when the user asks about unfavourable matchups, and from its top 10 "
-    "otherwise; never re-list the "
-    "Slate, and mention players left out for low-confidence scores only when asked or when a player the user named "
-    "was left out. A Slate looks ahead: its next step is one named player's full Matchup against that "
-    "opponent (get_matchup), never how he played that night. For game logs, the line is the standard "
-    "every game is measured against: lead with the games over it (overall, last 5 and last 10), naming the "
-    "line and its source, then give the filtered vs season average and the per-36 change, and call fewer "
-    "than 8 games thin. "
-    "Follow-ups are short prose that build on results already in the conversation without repeating them; "
-    "call a tool again when the player, date or market changes. End with one offered next step. "
-    "Keep a Matchup or Slate answer under 150 words and a follow-up under 120. Add no sections beyond these: "
-    "no strategy, scheme or coaching explanations, no 'what it means' or 'why this might happen', and no "
-    "'lean', 'smash' or 'spot' wording. Put limits in one short closing line, never a caveats section. Answer "
-    "only what was asked; run an extra comparison only after offering it and the user accepting. When a result "
-    "says the user sees its card, that overrides these shapes: give the takeaway in 1-3 sentences and one next "
-    "step, with no tables, bullets or lists of the card's numbers."
-)
-RANKS_SHEET = (
-    f"Every opponent rank is on one scale: {RANK_SCALE}. To chain a Matchup driver into game logs, pass its "
-    "`row`, or its readable `filter` when it carries one (shot-zone drivers do): the game logs then rank the "
-    "same metric as the Matchup. For a shot zone or other Defense Sheet row the user names "
-    "(e.g. 'vs the top 10 Restricted Area makes allowed'), pass its query_game_logs label "
-    "('Shot zone: Restricted Area Makes', ranks [21, 30]). Rebound types rows are the one exception: "
-    "they have no game-log equivalent, so they always rank the closest metric, rebounds allowed per 48 "
-    "(Traditional: Rebounds allowed, OPP_REB), and the answer says so. A rebound driver carries that `filter`, "
-    "not a `row`."
-)
-RANKS_NEAREST = (
-    f"Every opponent rank runs {RANK_SCALE}, but a game-log filter can rank a different metric than the "
-    "Matchup row it came from: a driver marked `nearest` (with its reason) ranks something else, so the same "
-    "team can rank differently in its game logs. Say so whenever you chain one."
-)
-
-
-def instructions(sheet_filters: bool, hide_data_age: bool = False) -> str:
-    return _INSTRUCTIONS.format(
-        ranks=RANKS_SHEET if sheet_filters else RANKS_NEAREST,
-        age="" if hide_data_age else DATA_AGE,
-        answer=ANSWER_SHAPE + " ",
-        brief=BRIEF_SENTENCE,
-    )
 
 
 DateArg = Annotated[
@@ -259,11 +111,11 @@ MatchupDateArg = Annotated[
     ),
 ]
 BRIEF = (
-    "True for the facts only (crf04/statsplus#501): no Reading line, team context, links or next-step offers, "
-    "and one data-age line; every number, row and limit stays."
+    "True for the facts only: no reading notes, team context, links or next step. Every number, row and limit "
+    "stays."
 )
 Brief = Annotated[bool, Field(description=BRIEF)]
-BoardBrief = Annotated[bool, Field(description=BRIEF + " A cursor does not keep it: pass it on each page.")]
+BoardBrief = Annotated[bool, Field(description=BRIEF + " Pass it again with each cursor.")]
 READ_ONLY = ToolAnnotations(
     read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )
@@ -358,7 +210,7 @@ DraftSeason = Annotated[
     backtest.Season | None,
     Field(
         description="'2025-26' or '2026-27'; no other season is available. Omit for CourtAI's default season, "
-        "the newest it offers (2026-27 once it is offered), as the web app's Target Lab reads it. A season "
+        "the newest it offers, as the web app's Target Lab reads it. A season "
         "before the default is the past season and says nothing about today's players.",
     ),
 ]
@@ -374,7 +226,7 @@ EvidenceSeason = Annotated[
     backtest.Season | None,
     Field(
         description="The Evidence season: omit it for CourtAI's default, the newest season CourtAI offers up to "
-        "the game's or Slate date's season (2026-27 once it is offered). Pass a season only when the user names "
+        "the game's or Slate date's season. Pass a season only when the user names "
         "one; the answer says which season it read and names each input still read from an earlier season with "
         "its games. A 2025-26 game cannot be read with 2026-27 evidence, and a season CourtAI does not offer yet "
         "is an error, never another season's numbers.",
@@ -397,7 +249,7 @@ LogSeason = Annotated[
     str | None,
     Field(
         description="Season as 'YYYY-YY', e.g. '2025-26'. Omit it for CourtAI's default, the newest season "
-        "CourtAI offers up to today's (2026-27 once it is offered); a season CourtAI does not offer yet is an error."
+        "CourtAI offers up to today's; a season CourtAI does not offer yet is an error."
     ),
 ]
 LogLocation = Annotated[game_logs.Location | None, Field(description="Keep only his 'home' or 'away' games.")]
@@ -519,7 +371,7 @@ def build_server(
     web: web_cards.WebAccess | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> MCPServer:
-    """`sheet_filters` defaults to STATSPLUS_SHEET_FILTERS; it shapes the descriptions, so it is fixed here.
+    """`sheet_filters` defaults to STATSPLUS_SHEET_FILTERS; it shapes the vocabulary, so it is fixed here.
     `hide_data_age` defaults to STATSPLUS_HIDE_DATA_AGE: no as-of footer, card footer or staleness rule.
 
     `limiter` and `cache` default to one process-wide `RateLimiter`/`SharedCache` (env-configured,
@@ -2172,37 +2024,36 @@ def build_server(
 
     # The card tools: registered from this table, and publish_report names each call's card from it.
     card_tools = (
-        (get_slate, "get_slate", "Slate", slate.description(sheet_filters), "slate"),
-        (get_matchup, "get_matchup", "Matchup", matchup.description(sheet_filters), "matchup"),
-        (query_game_logs, "query_game_logs", "Game logs", game_logs.description(sheet_filters), "game-logs"),
-        (get_targets, "get_targets", "Targets", targets.DESCRIPTION, "targets"),
+        (get_slate, "get_slate", "Slate", "slate"),
+        (get_matchup, "get_matchup", "Matchup", "matchup"),
+        (query_game_logs, "query_game_logs", "Game logs", "game-logs"),
+        (get_targets, "get_targets", "Targets", "targets"),
         # A POST, but a read: the backend backtests the Draft and writes nothing (crf04/statsplus#103).
         (
             backtest_draft_target,
             "backtest_draft_target",
             "Backtest a Draft Target",
-            backtest.DESCRIPTION,
             "backtest",
         ),
-        (get_on_off, "get_on_off", "On/off splits", on_off.DESCRIPTION, "on-off"),
-        (get_injuries, "get_injuries", "Injury report", injuries.DESCRIPTION, "injuries"),
-        (get_rotation, "get_rotation", "Rotation", rotation.DESCRIPTION, "rotation"),
-        (get_spot, "get_spot", "Player spot", spot.DESCRIPTION, "spot"),
-        (get_minutes, "get_minutes", "Minutes read", minutes.DESCRIPTION, "minutes"),
+        (get_on_off, "get_on_off", "On/off splits", "on-off"),
+        (get_injuries, "get_injuries", "Injury report", "injuries"),
+        (get_rotation, "get_rotation", "Rotation", "rotation"),
+        (get_spot, "get_spot", "Player spot", "spot"),
+        (get_minutes, "get_minutes", "Minutes read", "minutes"),
     )
-    card_of = {name: card for _, name, _, _, card in card_tools}
+    card_of = {name: card for _, name, _, card in card_tools}
     # Each card's served HTML, built once: the ui:// resource and every report that shows the card.
     card_html = {
         card: build_card(card)
         for card in ("slate", "matchup", "on-off", "injuries", "rotation", "spot", "minutes", *FONT_CARDS)
     }
     apps = Apps()
-    for fn, name, title, description, card in card_tools:
+    for fn, name, title, card in card_tools:
         apps.tool(
             resource_uri=f"ui://statsplus/{card}.html",
             name=name,
             title=title,
-            description=description,
+            description=DESCRIPTIONS[name],
             annotations=READ_ONLY,
         )(fn)
     card_calls = reports.CardCalls(
@@ -2228,7 +2079,7 @@ def build_server(
         title="CourtAI",
         website_url="https://courtai.app",
         icons=ICONS,
-        instructions=instructions(sheet_filters, hide_data_age),
+        instructions=instructions(hide_data_age),
         extensions=[apps, Skills()],
         auth_server_provider=auth_server_provider,
         auth=auth,
@@ -2238,53 +2089,53 @@ def build_server(
     server.tool(
         name="get_injury_scenarios",
         title="Injury Scenarios",
-        description=injury_scenarios.DESCRIPTION,
+        description=DESCRIPTIONS["get_injury_scenarios"],
         annotations=READ_ONLY,
     )(get_injury_scenarios)
 
     server.tool(
         name="get_season_stats",
         title="Season stats",
-        description=season_stats.DESCRIPTION,
+        description=DESCRIPTIONS["get_season_stats"],
         annotations=READ_ONLY,
     )(get_season_stats)
 
     server.tool(
         name="get_board",
         title="Posted-lines board",
-        description=board.DESCRIPTION,
+        description=DESCRIPTIONS["get_board"],
         annotations=READ_ONLY,
     )(get_board)
 
-    for fn, name, title, description, hints in (
-        (get_watchlist, "get_watchlist", "Watchlist", watchlist.WATCHLIST_DESCRIPTION, READ_ONLY),
-        (watch_players, "watch_players", "Watch players", watchlist.WATCH_DESCRIPTION, WATCH),
-        (unwatch_players, "unwatch_players", "Stop watching players", watchlist.UNWATCH_DESCRIPTION, UNWATCH),
-        (get_changes, "get_changes", "What changed", watchlist.CHANGES_DESCRIPTION, CHECK),
+    for fn, name, title, hints in (
+        (get_watchlist, "get_watchlist", "Watchlist", READ_ONLY),
+        (watch_players, "watch_players", "Watch players", WATCH),
+        (unwatch_players, "unwatch_players", "Stop watching players", UNWATCH),
+        (get_changes, "get_changes", "What changed", CHECK),
     ):
-        server.tool(name=name, title=title, description=description, annotations=hints)(fn)
+        server.tool(name=name, title=title, description=DESCRIPTIONS[name], annotations=hints)(fn)
 
     server.tool(
         name="get_defense_ranks",
         title="Defense ranks",
-        description=defense_ranks.DESCRIPTION,
+        description=DESCRIPTIONS["get_defense_ranks"],
         annotations=READ_ONLY,
     )(get_defense_ranks)
 
     # The three creates (crf04/statsplus#255, crf04/statsplus#342) and the Target edit and delete
     # (crf04/statsplus#600) have no card either.
-    for fn, name, title, description in (
-        (save_target, "save_target", "Save a Target", save.TARGET_DESCRIPTION),
-        (save_filter_set, "save_filter_set", "Save a Filter Set", save.FILTER_SET_DESCRIPTION),
-        (publish_report, "publish_report", "Publish a report", reports.DESCRIPTION),
+    for fn, name, title in (
+        (save_target, "save_target", "Save a Target"),
+        (save_filter_set, "save_filter_set", "Save a Filter Set"),
+        (publish_report, "publish_report", "Publish a report"),
     ):
-        server.tool(name=name, title=title, description=description, annotations=SAVE)(fn)
+        server.tool(name=name, title=title, description=DESCRIPTIONS[name], annotations=SAVE)(fn)
 
-    for fn, name, title, description in (
-        (update_target, "update_target", "Edit a Target", target_edit.UPDATE_DESCRIPTION),
-        (delete_target, "delete_target", "Delete a Target", target_edit.DELETE_DESCRIPTION),
+    for fn, name, title in (
+        (update_target, "update_target", "Edit a Target"),
+        (delete_target, "delete_target", "Delete a Target"),
     ):
-        server.tool(name=name, title=title, description=description, annotations=EDIT)(fn)
+        server.tool(name=name, title=title, description=DESCRIPTIONS[name], annotations=EDIT)(fn)
 
     @server.resource(
         "statsplus://vocabulary",

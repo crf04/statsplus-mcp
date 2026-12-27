@@ -41,45 +41,6 @@ MAX_CALLS = 48
 TOOLS = ("query_game_logs", "get_on_off", "get_matchup", "get_rotation", "get_injuries")
 RERUN_CONCURRENCY = 6
 
-DESCRIPTION = (
-    "Publish a finished report as a public CourtAI page, https://courtai.app/reports/<id>, that shows "
-    "CourtAI's own cards. Call it once, after you finish a report or brief the user wants as a page or a "
-    "link to share, or when a skill says to publish. `report` is the writing, as plain text (links only "
-    "as sources): a title, an optional date, up to 3 opening paragraphs, an optional skill and footnote, "
-    "and exactly one of `tabs` or `blocks`. Use `tabs` for a slate of graded spots: 1-5 tabs (layout "
-    "'tiles', 'rows' or 'list'), each with up to 60 items (a title, an optional grade tag strong, lean, "
-    "thin, pass or tipped, a subtitle, a key line, body paragraphs, [label, text] bullets, a watch line, "
-    "up to 8 card ids and up to 12 [fact, http(s) URL] sources). Use `blocks` for a single prop, an "
-    "argument with each card next to the sentence it supports, or prose: an ordered list of up to 120 "
-    "blocks, each {id, type, ...} with an id (a-z, 0-9, '-') unique in the report. Types: heading {text}, "
-    "paragraph {text, lede?} (lede marks the opening paragraph), list {items, ordered?}, callout {title?, "
-    "text, tone? 'warn' or 'plain'}, card {card: call id}, cards {cards: 2-3 call ids, shown in a row}, "
-    "spot {tag?, title, subtitle?, key?, cards?}, table {columns (1-6), rows (1-20, one cell per column)}, "
-    "items {layout, items} (a tab's items), sources {sources: [fact, URL] pairs}, and tabs {tabs: 2-5 of "
-    "{title, blocks}}, at the top level only, never inside another tabs block. Paragraph and callout text "
-    "may use **bold**, *italic* and lines starting '- ' for a bullet list; nothing else is formatted. "
-    "Example: {title, blocks: [{id: 'lede', type: 'paragraph', lede: true, text: 'Doncic is out; "
-    "**6.5 still sits below his role**.'}, {id: 'spot', type: 'spot', tag: 'lean', title: 'Austin "
-    "Reaves o6.5 AST'}, {id: 'split', type: 'card', card: 'lal-off-luka'}, {id: 'risks', type: "
-    "'callout', title: 'What loses it', text: '- A blowout costs him minutes.'}]}. Every card must "
-    "be a call listed in `calls` (at most 48) as {id, tool, args}: the tool you called "
-    "(query_game_logs, get_on_off, get_matchup, get_rotation with `game` and `date`, get_injuries) and "
-    "the arguments you called it with. The server reruns every call as the user, and each rerun counts "
-    "against the user's daily tool-call limit; a call that errors, needs a choice or draws no card "
-    "(get_matchup without a player and get_rotation without `game` draw none) "
-    "refuses the whole publish, naming the call id. `show_author` shows the user's public handle; off by "
-    "default, the page says 'Built by a CourtAI user'. Anyone with the link can view the report. A report "
-    "stays unlisted unless the user asks to share it publicly: only then set `listed` to put it in "
-    "CourtAI's public Research feed (https://courtai.app/research) under the user's public handle, which "
-    "a listed report always shows. Before you publish, confirm the list of cards with the user and ask "
-    "whether they want to add notes. `notes` is the user's own words, passed exactly as they wrote them: "
-    "never draft, rewrite or summarise notes, and leave `notes` out when the user gives none. The page "
-    "shows them as 'Notes from' the author: plain text, at most 2,000 characters, no links. Returns "
-    "the report's link: give it to the user. When it is refused, nothing is published and the reasons "
-    "come back as limits. Cannot answer: picks, predictions or probabilities; editing a published "
-    "report (its author does that on the report page); deleting one (the web app does that)."
-)
-
 
 def _iso_date(value: str | None) -> str | None:
     if value is not None:

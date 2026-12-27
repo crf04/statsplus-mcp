@@ -36,7 +36,8 @@ would otherwise be wrong, never to make a tool simpler.
 
 | Path | Role |
 | --- | --- |
-| `src/statsplus_mcp/server.py` | Builds the `MCPServer`: tool registration, annotations, `_INSTRUCTIONS`, the vocabulary resource; `call()` owns limits -> cache -> run -> log for every tool call |
+| `src/statsplus_mcp/server.py` | Builds the `MCPServer`: tool registration, annotations, the vocabulary resource; `call()` owns limits -> cache -> run -> log for every tool call |
+| `src/statsplus_mcp/descriptions.py` | The server instructions and every tool's description |
 | `src/statsplus_mcp/api.py` | The `/api` client, `ALLOWED_ENDPOINTS`, the backend error shape |
 | `src/statsplus_mcp/tools/` | One module per tool, plus shared readers (`matchup_reading`, `line_prices`, `backtest_record`, `save`) |
 | `src/statsplus_mcp/vocabulary.py` | Filter labels, Bases, the 1-30 rank scale, score labels, the resource text |
@@ -184,8 +185,11 @@ instructions; the rest are checked only by review.
 - Registration in `src/statsplus_mcp/server.py`: through `apps.tool(...)`
   before `MCPServer(...)` when it has a card, otherwise added to the built
   server (see the module docstring's SDK traps).
-- One routing sentence in the server instructions (`_INSTRUCTIONS` in
-  `server.py`) saying which questions call it, worded from its description.
+- Its description and its line in the instructions' "Which tool" list, both in
+  `src/statsplus_mcp/descriptions.py`: when to use it, what to use instead, and
+  its rules. What the answer holds is the answer's to say, and what an argument
+  takes is its `Field`'s. Add its question to `harness/routing/questions.py`, and
+  run that eval for any change to a description or the instructions.
 - Its row in the README [Tools](README.md#tools) table, and its place in the
   README's list of tools that render a card and tools that stay text-only.
   Name it in the README's `date` exceptions when it takes no Slate `date`.

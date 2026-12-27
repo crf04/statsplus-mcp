@@ -1,0 +1,105 @@
+"""Ask every question under each wording through Claude Code, then print what each got wrong and the totals.
+
+    run.py OUT WORDING.json [WORDING.json ...] [--models a,b] [--tries N] [--jobs N] [--only id,id]
+
+A finished run is kept in OUT and never asked again, so a stopped eval resumes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import random
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from itertools import product
+from pathlib import Path
+
+from questions import QUESTIONS, Question, faults
+
+HERE = Path(__file__).parent
+SYSTEM = "You are a helpful assistant. Today is Sunday, December 27, 2026 (US Eastern), 11:00 AM."
+
+
+def ask(out: Path, wording: Path, model: str, attempt: int, question: Question) -> None:
+    run = out / f"{wording.stem}.{model}.{attempt}.{question.id}"
+    kept = run.with_name(run.name + ".json")
+    if kept.exists():
+        return
+    # Claude sees this directory's name, so it says nothing about a test.
+    home = out / "home" / str(abs(hash(run.name)))
+    home.mkdir(parents=True, exist_ok=True)
+    calls = run.with_name(run.name + ".calls")
+    calls.write_text("")
+    env = {
+        "WORDING": str(wording),
+        "CACHE": str(out / "cache"),
+        "CALLS": str(calls),
+        "STATSPLUS_LIMIT_PER_MINUTE": "1000",
+        "STATSPLUS_LIMIT_PER_DAY": "10000",
+    }
+    # Claude Code hands the server its own environment too, which carries the API credentials.
+    server = {"command": sys.executable, "args": [str(HERE / "server.py")], "env": env}
+    config = home / "mcp.json"
+    config.write_text(json.dumps({"mcpServers": {"courtai": server}}))
+    command = ["claude", "-p", question.text, "--model", model, "--system-prompt", SYSTEM]
+    command += ["--mcp-config", str(config), "--strict-mcp-config", "--allowedTools", "mcp__courtai"]
+    command += ["--setting-sources", "", "--tools", "", "--no-session-persistence", "--max-turns", "8"]
+    command += ["--output-format", "json"]
+    try:
+        done = subprocess.run(
+            command,
+            cwd=home,
+            env={**os.environ, "ENABLE_TOOL_SEARCH": "false"},
+            capture_output=True,
+            text=True,
+            timeout=300,
+            stdin=subprocess.DEVNULL,
+        )
+        reply = json.loads(done.stdout)
+    except (subprocess.TimeoutExpired, json.JSONDecodeError) as error:
+        print(f"{run.name}: no answer ({type(error).__name__}); run again to retry", flush=True)
+        return
+    made = [json.loads(line) for line in calls.read_text().splitlines()]
+    kept.write_text(json.dumps({"answer": reply.get("result") or "", "calls": made}))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("wordings", type=Path, nargs="+")
+    parser.add_argument("--models", default="claude-sonnet-5-5,claude-haiku-5-5")
+    parser.add_argument("--tries", type=int, default=2)
+    parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--only", default="")
+    args = parser.parse_args()
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    questions = [q for q in QUESTIONS if not args.only or q.id in args.only.split(",")]
+    models = args.models.split(",")
+    cells = [
+        (out, w.resolve(), m, k, q)
+        for w, m, k, q in product(args.wordings, models, range(args.tries), questions)
+    ]
+    random.Random(1).shuffle(cells)
+    with ThreadPoolExecutor(args.jobs) as pool:
+        list(pool.map(lambda cell: ask(*cell), cells))
+
+    for wording, model in product(args.wordings, models):
+        passed = asked = words = 0
+        for attempt, question in product(range(args.tries), questions):
+            kept = out / f"{wording.stem}.{model}.{attempt}.{question.id}.json"
+            if not kept.exists():
+                continue
+            run = json.loads(kept.read_text())
+            found = faults(question, run["calls"], run["answer"])
+            asked, passed, words = asked + 1, passed + (not found), words + len(run["answer"].split())
+            if found:
+                print(f"{kept.stem}: {'; '.join(found)}")
+        print(f"{wording.stem} {model}: {passed}/{asked} passed, {words // max(asked, 1)} words an answer")
+
+
+if __name__ == "__main__":
+    main()

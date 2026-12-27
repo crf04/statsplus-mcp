@@ -37,23 +37,6 @@ from statsplus_mcp.vocabulary import (
 )
 from statsplus_mcp.web_app import WEB_APP
 
-DESCRIPTION = (
-    "The signed-in user's own CourtAI Targets (an opponent plus Qualifiers, each a rule a player must meet: "
-    "a Diet share, a Position of Guard, Wing or Big, or a season average in a stat) resolved against a "
-    "Slate: which Targets' opponents play that date, and which opposing players fit every Qualifier, with "
-    "their Position and Diet shares, the league average share and the opponent's rank on each Qualifier's slice (1-30, "
-    "30 = allows the most). `date` is the Slate date (YYYY-MM-DD); omit it for today. Cannot answer: picks, "
-    "predictions or probabilities; editing or deleting Targets (save a Draft with save_target; edit or delete one with "
-    "update_target or delete_target, by the id in its link). Each Target gives its link, https://courtai.app/targets/<id>, "
-    "and also shows its "
-    "Conditions and stat preferences; its player-minutes Condition narrows Backtests only, not these Fits. "
-    "The fits and each Target's Backtest read CourtAI's default season, the newest season it offers up to the "
-    "Slate date's (2026-27 once it is offered), as the web app's Targets page does, and the answer names it. "
-    "Each Backtest gives the web app's Targets figures for "
-    "every stat-preference column: mean difference from each player's own season average, /36 and % columns "
-    "weighted by minutes and attempts, relative difference and hit rate = player-games above his own "
-    "average). Per-game rows are drawn on the card only; use query_game_logs for them."
-)
 MAX_CONCURRENCY = 4  # the web app's Targets page reads at most four uncached Backtests at a time
 
 _COMPARATOR = {"at_or_above": "≥", "at_or_below": "≤"}

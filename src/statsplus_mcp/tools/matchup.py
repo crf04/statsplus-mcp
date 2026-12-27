@@ -88,64 +88,6 @@ Market = Literal[
 ]  # fmt: skip
 MarketArg = either_spelling(Market, MARKET_SPELLINGS)
 
-_DESCRIPTION = (
-    "Show one game's Matchup on a Slate. Name the game by its teams, e.g. 'DET @ CHA', or pass only a `player` for his team's game, and pass the Slate "
-    "`date` (YYYY-MM-DD; omit for today, or the next game day when today has no games, which the answer says). With `player`: per market, the Season Matchup Score (and Last 15, "
-    "saying whether it agrees), the component score for each Base (Shot types, Shot zones, Play types, Assist "
-    "locations, Traditional, and Rebound types once the backend sends it; null = no component), low-confidence flags, and the 1-2 driving Bases, each with its 1-2 driving slices "
-    "(the largest contributions, his Diet share times the opponent's % vs league; for a score of 3% or more "
-    "either way the first has the score's sign, and a slice pulling against the score says so): the "
-    "opponent's Defense Sheet row (its metric), the opponent's rank on a 1-30 scale where 30 = allows the "
-    "most, % vs league, the player's Diet share, the contribution and {chain} It also gives his minutes in his last 10 games, his whole "
-    "Diet in each Base (largest share first, with the league-average share) once, and per market the "
-    "opponent's rank and % vs league in every slice of that Diet. Without `player`: each team's top scores, the "
-    "opponent's 3 softest and 3 toughest slices, and each defense's full Defense Sheet: every slice of every "
-    "Base, grouped by Base and most allowed first, with its metric, rank, % vs league and game-log filter. For a "
-    "scheduled game both views also give each team's context before it: pace and offensive, defensive and net "
-    "rating (Season and Last 10, with their game counts), the last 5 results with margins, and the days of rest "
-    "and whether it is a back-to-back. With `opponent` and no `game` or `date` (a `player` or a "
-    "`team`): an Unscheduled Matchup, the same reading against that opponent's latest Defense Sheet with no "
-    "scheduled game; use it whenever the user names an opponent but no game or date. Scores are labelled on the value; positive = more of the "
-    "stat = favourable (for TOV, more turnovers). An ambiguous player returns `needs_choice` instead of data. Cannot answer: picks, predictions "
-    "or probabilities; how he actually played (use query_game_logs); lines or prices the backend does not send. A scheduled game's "
-    "Matchup carries each player's status on the official NBA injury report (the Slate carries only each game's counts by status): when one is "
-    "given, state it in your opening sentence. A player listed Out has no row; the result says so. "
-    "Pass `market` with a `player` to get only that market's block (his minutes and Diet stay); omit it for "
-    "every market. Without `player`, pass `all_players` true for all the Matchup Scores in the game: the team "
-    "view plus every listed player's Season score in every market, combos included, grouped by team, each with "
-    "its Last 15 agreement, low-confidence flag and injury status (one call, never one get_matchup per player); "
-    "`market` then narrows that grid to one market, and is otherwise ignored by the team view. Without `player`, "
-    "pass `all_players_diets` true for every player's Diet in the game instead of the team view (one call, never one "
-    "get_matchup per player): per team, each listed player's share and the league-average share in every slice of "
-    "every Base, whole percents marked above, below or equal to the league's before rounding, with his last-10 "
-    "minutes average and injury status; it has no scores or Defense Sheet, so join it with the team view's softest "
-    "and toughest slices. It cannot be combined with `player`, `all_players` or `market`. With `player` "
-    "the answer also lists, per market "
-    "shown, every provider's posted line with its Over and Under price (a provider with no per-pick price, "
-    "such as PrizePicks, says so), then every sportsbook's line and prices with the best Over and best Under "
-    "marked and the books' as_of; a Historical or Unscheduled Matchup says it has no posted lines. A scored market "
-    "with no line in CourtAI's data says CourtAI has no line for it: CourtAI does not carry every book, so never "
-    "say the market is not posted or offered. Quote a "
-    "price as posted (American odds, with its provider or book); never as a probability, value or edge, and "
-    "never against a Matchup Score."
-)
-CHAIN_SHEET = (
-    "the row reference `row` (sheet:<base>:<row key>), and also a readable `filter` when the row has one "
-    "(e.g. a shot-zone row: 'Shot zone: Restricted Area Makes'). Pass either straight to query_game_logs' "
-    "`vs` to rank the game logs on exactly the same metric and scale as this Matchup rank. Exception: a Rebound types "
-    "driver carries the closest filter (Traditional: Rebounds allowed, OPP_REB) instead of a `row`, because it "
-    "has no game-log equivalent."
-)
-CHAIN_NEAREST = (
-    "the game-log filter label to pass to query_game_logs. A filter marked `exact` ranks the same metric; one "
-    "marked `nearest` ranks a different metric (reason given), so a team's game-log rank can differ from "
-    "its Matchup rank: say so."
-)
-
-
-def description(sheet_filters: bool) -> str:
-    return _DESCRIPTION.format(chain=CHAIN_SHEET if sheet_filters else CHAIN_NEAREST)
-
 
 TOP_SCORES_PER_TEAM = 5
 READING_PLAYER = (

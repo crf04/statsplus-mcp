@@ -40,40 +40,6 @@ from statsplus_mcp.vocabulary import (
     tip_text,
 )
 
-_DESCRIPTION = (
-    "List a Slate's games, its top 10 players by one market's Season Matchup Score (`market`, points (PTS) "
-    "when omitted; the Blend, or the one component of a single-Base market such as TOV, STL, BLK or STKS; "
-    "favourable only; positive = more of the stat = favourable, for TOV more turnovers, e.g. '+9% vs league "
-    "(favourable)') and its bottom 10 (unfavourable only, least favourable first; name players from it only "
-    "when the user asks about unfavourable matchups). For several markets, call once per market. Each "
-    "listed player appears once, with his game, home or away, season scoring (PPG, points only) and, for "
-    "each Base the market has a component in (for points: Shot types, Shot zones, Play types), its component "
-    "score, every slice of his Diet in that Base, largest share first (only his largest slices when the "
-    "whole Diet would not fit the result, stated as a limit; for FG3A, 3PM, FG2A and FG2M a Shot types share "
-    "is of his 3PA or 2PA), with the opponent's rank on a 1-30 "
-    "scale where 30 = allows the most and its % vs league for that slice's row, then the Base's driving slice: "
-    "the largest contribution (his share times that % vs league; for a score of 3% or more either way, the "
-    "largest of the score's sign, with a larger slice pulling the other way named) (Traditional, which has "
-    "no Diet: its one row) with the opponent's metric and rank, and {chain} A low-confidence score is excluded and counted. `date` is the Slate date "
-    "(YYYY-MM-DD, US Eastern); omit it for today, or, when today has no games, the next game day (the answer names the date and says so; the last game day when no next one is scheduled). Each game also carries its injury counts: how many players "
-    "the official NBA injury report lists as Out, Doubtful, Questionable, Probable and Available, or that no "
-    "report is stored yet (name them with get_injuries). Cannot answer: picks, predictions or probabilities; "
-    "posted lines the backend lacks; per-player detail (use get_matchup) or game logs (use query_game_logs)."
-)
-CHAIN_SHEET = (
-    "`row`, the exact reference to pass to query_game_logs' `vs` (same metric and scale), and also a readable "
-    "`filter` that ranks the same row when it has one (e.g. 'Shot zone: Restricted Area Makes')."
-)
-CHAIN_NEAREST = (
-    "the game-log filter to pass to query_game_logs, marked `exact` (same metric) or `nearest` (a different "
-    "metric, reason given, so the same team can rank differently in the game logs)."
-)
-
-
-def description(sheet_filters: bool) -> str:
-    return _DESCRIPTION.format(chain=CHAIN_SHEET if sheet_filters else CHAIN_NEAREST)
-
-
 READING = (
     "Reading: say which games or teams dominate and name 3-4 players with the one driving slice behind each, from "
     "the bottom 10 only when the user asked about unfavourable matchups and from the top 10 otherwise; the "

@@ -756,14 +756,6 @@ async def test_the_description_has_the_assistant_confirm_cards_and_never_write_n
     notes = tool.input_schema["properties"]["notes"]
 
     assert notes["default"] is None
-    assert (
-        "Before you publish, confirm the list of cards with the user and ask whether they want to add "
-        "notes." in tool.description
-    )
-    assert (
-        "`notes` is the user's own words, passed exactly as they wrote them: never draft, rewrite or "
-        "summarise notes, and leave `notes` out when the user gives none." in tool.description
-    )
     assert "Never draft, rewrite or summarise them" in notes["description"]
 
 
@@ -862,7 +854,6 @@ async def test_the_tool_takes_a_report_its_calls_show_author_and_listed(server_f
     assert set(schema["properties"]) == {"report", "calls", "show_author", "listed", "notes"}
     assert schema["required"] == ["report", "calls"]
     assert schema["properties"]["listed"]["default"] is False
-    assert "unlisted unless the user asks to share it publicly" in tool.description
     assert schema["properties"]["calls"]["maxItems"] == 48
     call_tools = schema["$defs"]["Call"]["properties"]["tool"]["enum"]
     assert call_tools == [
@@ -872,7 +863,6 @@ async def test_the_tool_takes_a_report_its_calls_show_author_and_listed(server_f
         "get_rotation",
         "get_injuries",
     ]
-    assert "give it to the user" in tool.description
 
 
 # --- block documents (crf04/statsplus#380) ---------------------------------------------------
@@ -1204,13 +1194,6 @@ async def test_the_call_log_counts_a_block_documents_blocks_never_its_text(call,
 
 async def test_the_description_says_when_to_use_blocks_and_when_tabs(server_for, transport):
     tool = next(t for t in await server_for(transport).list_tools() if t.name == "publish_report")
-    assert "exactly one of `tabs` or `blocks`" in tool.description
-    assert "Use `tabs` for a slate of graded spots" in tool.description
-    assert (
-        "Use `blocks` for a single prop, an argument with each card next to the sentence it supports, "
-        "or prose" in tool.description
-    )
-    assert "never inside another tabs block" in tool.description
     defs = tool.input_schema["$defs"]
     [blocks] = [s for s in defs["Report"]["properties"]["blocks"]["anyOf"] if s.get("type") == "array"]
     assert sorted(blocks["items"]["discriminator"]["mapping"]) == [

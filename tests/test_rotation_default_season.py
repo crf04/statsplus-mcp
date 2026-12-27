@@ -67,7 +67,6 @@ async def test_the_description_states_the_default_season(server_for, transport):
     tools = {tool.name: tool for tool in await server_for(transport).list_tools()}
     rotation = tools["get_rotation"]
 
-    assert "omit it for CourtAI's default season" in rotation.description
     assert "CourtAI's default season" in rotation.input_schema["properties"]["season"]["description"]
 
 

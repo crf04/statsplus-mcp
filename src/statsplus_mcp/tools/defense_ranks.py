@@ -34,23 +34,6 @@ WINDOW_WORDS = {"season": "Season"}
 # Text plus structuredContent stay under the result cap, with room for the heading, footer and left-out list.
 BUDGET = MAX_RESULT_CHARS - 20_000
 
-DESCRIPTION = (
-    "Use for league-wide defense questions: who allows the most or the fewest of something, which teams are "
-    "the top 10 in a Defense Sheet row, or how far one defense is from the league in a category, e.g. 'who "
-    "allows the most corner 3s', 'which teams are top 10 in Restricted Area makes allowed', 'rank every team's "
-    "PnR ball handler defense'. One call returns all 30 teams for one Base (Shot types, Shot zones, Play types, "
-    "Assist locations, Traditional or Rebound types): every row the Defense Sheet publishes for each slice "
-    "(e.g. a shot zone's makes and attempts allowed, a play type's possessions and points, Traditional's "
-    f"turnovers, steals and blocks), each with its league average and every team's rank ({RANK_SCALE}), "
-    "value and % vs league, most allowed first. `metric` narrows the answer to one row, by its stat key as the "
-    "Base names it (e.g. 'FGM' in Shot zones, that stat in every slice; 'OPP_FTA' in Traditional; 'PTS' in Play "
-    "types) or its row reference (e.g. 'sheet:shot_zones:Restricted Area:FGM'); a bare stat such as 'FTA' is "
-    "read as the one row key it names ('OPP_FTA' in Traditional), and a metric the Base has no row for is "
-    "answered with the Base's metrics. Each row carries its query_game_logs "
-    "filter, so a rank range chains straight into game logs. Season window only. Never call get_matchup once "
-    "per team for these. Cannot answer: picks, predictions or probabilities; one player's Matchup (use "
-    "get_matchup); how a player did against these teams (use query_game_logs)."
-)
 READING = (
     "Reading: name the Base and season, then answer only the row the user asked about: the teams at the end "
     "they asked for (most or fewest allowed), each with rank, value and % vs league. End by offering one next step, such as game logs against that "

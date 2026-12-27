@@ -47,35 +47,6 @@ from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.on_off import missing_game
 from statsplus_mcp.vocabulary import percent_text
 
-DESCRIPTION = (
-    "Injury Scenarios for one Slate date (YYYY-MM-DD, US Eastern; omit for today), optionally for one `game` "
-    "(e.g. 'DET @ CHA') or one injured `player` (a name or part of one; namesakes come back as needs_choice): for each player the "
-    "official report lists as Questionable, Doubtful or Out, how each rotation teammate (15+ minutes a game) "
-    "has produced in games the injured player missed and in minutes with him off the floor (StatsPlus or PBPStats on/off), "
-    "against the teammate's baseline with him. Questionable and Doubtful players get a 'plays' and a 'sits' "
-    "branch; Out players only 'sits'. Points, rebounds, assists, PRA and threes are scored; a spot is flagged "
-    "when both kinds of evidence move at least 10% the same way. Each spot carries its sample sizes and season "
-    "spans, and today's posted line as 'beat X of N' in the games he missed when there is one. Samples under 3 "
-    "games without him or 150 off-floor minutes are insufficient and never flagged. Where the backend has "
-    "stored rotations (2025-26 onward) each flagged spot also gives the teammate's starts, games played and "
-    "minutes per game played in the games the injured player missed vs played, with the games behind each; a "
-    "scenario names who "
-    "started in his place (when he is a regular starter) and lists teammates under 15 minutes a game whose "
-    "minutes jump when he sits. Rotation figures are context only and never change a flag. "
-    "Every sample is one season's: a spot is flagged on this season when the teammate has at least 3 games "
-    "without and 3 with the injured player in it, otherwise on last season, and the other season's sample "
-    "follows as context; a season under 3 games or 150 minutes with him is never flagged. Teammates come from "
-    "this season's roster, less anyone listed Out. A G League or two-way assignment opens no scenario unless "
-    "`player` names him; the answer counts those skipped. `teammate` (a full name; namesakes come back as "
-    "needs_choice) keeps only his rows. "
-    "A whole-Slate answer gives one line per flagged spot, increases first; `game` adds rotation and the other "
-    "season, and `player` or `teammate` adds the figures of rows that are not flagged. "
-    "A whole-Slate or game answer uses on/off splits already fetched; one `player` fetches his. "
-    "Cannot answer: picks, predictions or probabilities; whether the player will play or a teammate will go "
-    "over a line; combinations of several absent players (use get_rotation `without` for the rotation, and "
-    "compose get_on_off and query_game_logs `without` for the stats); opponent-side effects; the minutes "
-    "teammates will play tonight (CourtAI's minutes read: get_minutes)."
-)
 READING = (
     "Reading: lead with the flagged spots, grouped by game ('DET @ CHA', date), increases before declines. For each give the teammate, the "
     "market, both shifts with their samples (games, off-floor minutes) and season spans, and 'beat X of N' "
