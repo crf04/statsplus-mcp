@@ -208,6 +208,7 @@ async def _login_page(client: httpx.AsyncClient, redirect_uri: str) -> httpx.Res
             "Antigravity is asking",
         ),
         ("cursor://anysphere.cursor-mcp/oauth/callback", "Connect CourtAI to Cursor", "Cursor is asking"),
+        ("https://agent.meta.ai/api/hatch/oauth/callback", "Connect CourtAI to Muse", "Muse is asking"),
         ("http://localhost:8765/callback", "Connect CourtAI", "An app on this computer is asking"),
     ],
 )
@@ -332,6 +333,7 @@ async def test_dynamic_client_registration(client: httpx.AsyncClient) -> None:
         "https://www.cursor.com/agents/mcp/oauth/callback",
         "https://antigravity.google/oauth-callback",
         "cursor://anysphere.cursor-mcp/oauth/callback",
+        "https://agent.meta.ai/api/hatch/oauth/callback",
         "http://127.0.0.1:54123/callback",
     ],
 )
@@ -408,6 +410,7 @@ async def test_authorization_server_metadata_advertises_issuer_identification(
         "https://www.cursor.com/agents/mcp/oauth/callback",
         "https://antigravity.google/oauth-callback",
         "cursor://anysphere.cursor-mcp/oauth/callback",
+        "https://agent.meta.ai/api/hatch/oauth/callback",
         "http://127.0.0.1:54123/callback",
     ],
 )
