@@ -29,7 +29,8 @@ A backend without the fields reads as it did.
 A whole Slate (crf04/statsplus#628) has to be short enough for Claude Code to show, which saves a longer answer
 to a file: a teammate's markets that share one sample share one line, a report time and limits every player of a
 game shares are stated once with the game, and rows that are not flagged are counts only. A night whose spots
-still do not fit gives its declines, then its increases too, by their two shifts alone, never fewer spots.
+still do not fit gives its declines, then its increases too, by their two shifts alone, then puts a teammate's
+increases and declines on one line, never fewer spots.
 """
 
 from __future__ import annotations
@@ -732,12 +733,12 @@ async def run(
         if slate_wide and seasonal:
             limits.append(
                 "A whole-Slate answer gives each flagged spot its flag season only; call again with `game=` for "
-                "the other season, rotation, who started in his place, minutes jumps and which rows are not flagged."
+                "the other season, how many teammates were compared, their rotation, a Questionable or Doubtful "
+                "player's plays branch, who started in his place, minutes jumps and which rows are not flagged."
             )
             if short:
                 limits.append(
-                    f"This Slate has too many flagged spots to show every figure, so {SHORT_WORDS[short]} only the "
-                    "two shifts; call again with `game=` for the averages and the record against today's line."
+                    f"This Slate has too many flagged spots to show every figure, so {SHORT_WORDS[short]}; call again with `game=` for the averages and the record against today's line."
                 )
             if any(NO_LINE in m["limits"] for g in games for _, _, m in _full_spots(g)):
                 limits.append(f"'{SHORT_NO_LINE}' means {NO_LINE}.")
@@ -820,7 +821,7 @@ async def run(
         for short in ((), *SHORT_WORDS):
             output = fitted(SIZE_CUTS[-1], short)
             text = "\n".join([output.reading or "", *output.lines])
-            if len(text) <= INLINE and "omitted" not in output.data:
+            if len(text) <= INLINE and _shown(output) == (flagged, scenarios, len(groups)):
                 break
         return output
     # The answer that shows the most; on a tie the first, which names the most rows.
@@ -944,9 +945,17 @@ SIZE_CUTS: tuple[Cut, ...] = (
     ),
     ((), "Rows that are not flagged are counts only"),
 )
-# The flagged spots a whole Slate over INLINE gives by their two shifts alone, the fewest first, and the words
-# that say so.
-SHORT_WORDS = {("down",): "its declines give", ("up", "down"): "its flagged spots give"}
+# How a whole Slate over INLINE is shortened, the least first, and the words that say so: the flagged spots it
+# gives by their two shifts alone, then a teammate's increases and declines on one line too.
+SHORT_WORDS = {
+    ("down",): "its declines give only the two shifts",
+    ("up", "down"): "its flagged spots give only the two shifts",
+    (
+        "up",
+        "down",
+        "together",
+    ): "its flagged spots give only the two shifts, a teammate's increases and declines on one line",
+}
 # Every row with its figures: what one named player or teammate gets while it fits.
 FULL: Cut = (tuple(UNFLAGGED_WORDS), "")
 
@@ -1168,7 +1177,9 @@ def _game_lines(game: dict[str, Any]) -> list[str]:
         head += f" ({sum(ups)} up, {len(ups) - sum(ups)} down)"
     report = [f"report time {game['report_time']} for every player below"] if "report_time" in game else []
     lines = ["; ".join([head, *report, *game.get("limits", [])]) + "."]
-    lines += [_spot_line(s) for s in game["spots"]] + _one_line_spots(game)
+    shared = _team_notes(game)
+    lines += [f"Every {team} spot below: {'; '.join(notes)}." for team, notes in shared.items() if notes]
+    lines += [_spot_line(s) for s in game["spots"]] + _one_line_spots(game, shared)
     for scenario in game["scenarios"]:
         lines.append(_scenario_line(scenario))
         if "seasons" not in scenario:
@@ -1202,7 +1213,8 @@ Spot = tuple[dict[str, Any], dict[str, Any], dict[str, Any]]
 
 def _one_line_groups(game: dict[str, Any]) -> list[list[Spot]]:
     """A whole-Slate answer's flagged spots in one game, increases first, then the larger sample: a teammate's
-    markets that moved the same way on the same games and minutes together."""
+    markets that moved the same way on the same games and minutes together. At its shortest his increases and
+    declines are together too, increases first."""
 
     groups: dict[tuple[Any, ...], list[Spot]] = {}
     for spot in _season_spots(game):
@@ -1212,7 +1224,7 @@ def _one_line_groups(game: dict[str, Any]) -> list[list[Spot]]:
         sample = m["seasons"][0]
         key = (
             id(t),
-            sample["shift"]["full_game"] < 0,
+            "together" in game["short"] or _way(m),
             sample["without"]["games"],
             sample["with_him"]["games"],
             sample["off_floor"]["off_floor_minutes"],
@@ -1242,25 +1254,51 @@ def _one_line_order(game: dict[str, Any]) -> list[Spot]:
     return [spot for spots in _one_line_groups(game) for spot in spots]
 
 
-def _one_line_spots(game: dict[str, Any]) -> list[str]:
+def _notes(spots: list[Spot]) -> list[str]:
+    """What the figures of one whole-Slate line leave out or limit: the limits all its markets share and the
+    games missing from the on/off split."""
+
+    _, t, first = spots[0]
+    notes = [
+        text for text in first["limits"] if text != NO_LINE and all(text in m["limits"] for _, _, m in spots)
+    ]
+    if missing := t.get("on_off_games_missing"):
+        notes.append(f"on/off split missing {' and '.join(missing)}")
+    return notes
+
+
+def _team_notes(game: dict[str, Any]) -> dict[str, list[str]]:
+    """By team, the notes every one of its whole-Slate lines carries, when it has more than one."""
+
+    teams: dict[str, list[list[str]]] = {}
+    for spots in _one_line_groups(game):
+        teams.setdefault(spots[0][0]["team"], []).append(_notes(spots))
+    return {
+        team: [note for note in lines[0] if len(lines) > 1 and all(note in notes for notes in lines)]
+        for team, lines in teams.items()
+    }
+
+
+def _one_line_spots(game: dict[str, Any], shared: dict[str, list[str]]) -> list[str]:
     lines = []
     for spots in _one_line_groups(game):
         sc, t, m = spots[0]
         sample = m["seasons"][0]
         wo, w, off = sample["without"], sample["with_him"], sample["off_floor"]
+        ways = " and ".join(dict.fromkeys(_way(m) for _, _, m in spots))
         head = (
-            f"{t['teammate']} {_condition({**sc, 'injured': sc['player']})}, {_way(m)} on "
+            f"{t['teammate']} {_condition({**sc, 'injured': sc['player']})}, {ways} on "
             f"{m['flag_season']}, {wo['games']} vs {w['games']} games, "
             f"{off['off_floor_minutes']} vs {w['on_floor_minutes']} min"
         )
-        parts = [_short_market(m, figures=_way(m) not in game["short"]) for _, _, m in spots]
-        if missing := t.get("on_off_games_missing"):
-            parts.append(f"on/off split missing {' and '.join(missing)}")
+        notes = _notes(spots)
+        parts = [_short_market(m, notes, figures=_way(m) not in game["short"]) for _, _, m in spots]
+        parts += [note for note in notes if note not in shared[sc["team"]]]
         if "pair_window" in t:
             window = t["pair_window"]
+            other = counted(window["excluded_games"], f"other {window['team']} game")
             parts.append(
-                f"games from {window['from']} only ({counted(window['excluded_games'], 'other ' + window['team'] + ' game')} "
-                "of his, when they were not teammates, left out)"
+                f"games from {window['from']} only ({other} of his, when they were not teammates, left out)"
             )
         lines.append(f"- {head}: " + "; ".join(parts) + ".")
     return lines
@@ -1275,12 +1313,12 @@ SPOT_LEGEND = (
 )
 
 
-def _short_market(m: dict[str, Any], *, figures: bool) -> str:
-    """One market of a whole-Slate line, whose games and minutes the line has already stated."""
+def _short_market(m: dict[str, Any], notes: list[str], *, figures: bool) -> str:
+    """One market of a whole-Slate line, whose games, minutes and shared `notes` the line states itself."""
 
     sample = m["seasons"][0]
     wo, w, off, shift = sample["without"], sample["with_him"], sample["off_floor"], sample["shift"]
-    limits = [text for text in m["limits"] if text != NO_LINE]
+    limits = [text for text in m["limits"] if text != NO_LINE and text not in notes]
     if not figures:
         return ", ".join(
             [f"{m['market']} {_pct(shift['full_game'])} / {_pct(shift['on_off_per36'])}", *limits]
