@@ -406,7 +406,9 @@ def targets_transport(state: str) -> FixtureTransport:
 
 
 async def test_a_fit_with_no_posted_market_before_the_game_is_final_is_a_rotation_player(call):
-    result = await call("get_targets", {"date": "2026-04-10"}, via=targets_transport("scheduled"))
+    result = await call(
+        "get_targets", {"date": "2026-04-10", "opponent": "CHA"}, via=targets_transport("scheduled")
+    )
     assert not result.is_error, text_of(result)
     assert missing_from_text(result.structured_content, text_of(result)) == []
     fits = result.structured_content["targets"][0]["fits"]
@@ -423,7 +425,9 @@ async def test_a_fit_with_no_posted_market_before_the_game_is_final_is_a_rotatio
 
 
 async def test_a_final_games_fit_with_no_posted_market_says_only_that_courtai_has_no_line(call):
-    result = await call("get_targets", {"date": "2026-04-10"}, via=targets_transport("final"))
+    result = await call(
+        "get_targets", {"date": "2026-04-10", "opponent": "CHA"}, via=targets_transport("final")
+    )
     fits = result.structured_content["targets"][0]["fits"]
     assert "rotation" not in fits[1]
     lines = text_of(result).splitlines()
@@ -446,4 +450,4 @@ async def test_the_cards_draw_a_rotation_player_through_their_own_code(call):
     html = render_card("slate", slate.structured_content)
     assert "Marcus Sasser" in html and "Moussa Diabate" in html
     targets = await call("get_targets", {"date": "2026-04-10"}, via=targets_transport("scheduled"))
-    assert "<b>Marcus Sasser</b>" in render_card("targets", targets.structured_content)
+    assert "<b>Marcus Sasser</b>" in render_card("targets", targets.structured_content, targets.meta)

@@ -956,7 +956,9 @@ def build_server(
         date: DateArg = None,
         opponent: Annotated[
             str | None,
-            Field(description="Only the Targets against this team, e.g. 'MIL' or 'Bucks'. Omit for all."),
+            Field(
+                description="Only the Targets against this team, in full, e.g. 'MIL' or 'Bucks'. Omit for all."
+            ),
         ] = None,
         list_only: Annotated[
             bool,

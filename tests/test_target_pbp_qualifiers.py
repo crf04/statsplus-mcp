@@ -149,7 +149,7 @@ async def test_get_targets_prints_a_saved_play_by_play_average_with_its_label(ca
     ]
     via = FixtureTransport({"/user/targets/resolve": lambda request: httpx.Response(200, json=resolve)})
 
-    result = await call("get_targets", {"date": "2026-04-10"}, via=via)
+    result = await call("get_targets", {"date": "2026-04-10", "opponent": "CHA"}, via=via)
 
     assert not result.is_error, text_of(result)
     assert result.structured_content["targets"][0]["qualifiers"] == [

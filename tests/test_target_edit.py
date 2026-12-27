@@ -72,12 +72,8 @@ async def test_get_targets_gives_each_targets_link_in_text_and_structured_data(c
         f"Target '{CHA}' (https",
         f"Target '{MIA}' (https",
     ]
-    assert any(
-        line.startswith(f"Target '{CHA}' (https://courtai.app/targets/7; opponent CHA;") for line in lines
-    )
-    assert any(
-        line.startswith(f"Target '{MIA}' (https://courtai.app/targets/8; opponent MIA;") for line in lines
-    )
+    assert any(line.startswith(f"Target '{CHA}' (https://courtai.app/targets/7): ") for line in lines)
+    assert any(line.startswith(f"Target '{MIA}' (https://courtai.app/targets/8): ") for line in lines)
 
 
 # --- AC2, AC3: update_target changes only what was named -----------------------------------

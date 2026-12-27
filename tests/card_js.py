@@ -51,11 +51,11 @@ def card_scripts(name: str) -> list[str]:
     return re.findall(r"<script>(.*?)</script>", build_card(name), re.S)
 
 
-def render_card(name: str, structured: dict[str, Any]) -> str:
-    """The HTML the served card writes into its root for this structuredContent."""
+def render_card(name: str, structured: dict[str, Any], meta: dict[str, Any] | None = None) -> str:
+    """The HTML the served card writes into its root for this structuredContent and card-only `_meta`."""
 
-    expression = '(window.renderCard(input), document.getElementById("root").innerHTML)'
-    return run_js(card_scripts(name), expression, structured)
+    expression = '(window.renderCard(input.d, input.meta), document.getElementById("root").innerHTML)'
+    return run_js(card_scripts(name), expression, {"d": structured, "meta": meta})
 
 
 def render_root(name: str, structured: dict[str, Any]) -> tuple[str, str]:

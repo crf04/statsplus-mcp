@@ -1812,9 +1812,9 @@ async def test_the_ranks_schema_is_a_plain_two_item_array(server_for, transport)
 
 
 async def test_targets_shape(call):
-    data = (await call("get_targets", {"date": DATE})).structured_content
+    data = (await call("get_targets", {"date": DATE, "opponent": "CHA"})).structured_content
     assert data["date"] == DATE and data["live_count"] == 1
-    live, idle = data["targets"]
+    (live,) = data["targets"]
     assert live["status"] == "live" and live["game"]["label"] == "DET @ CHA"
     assert live["qualifiers"] == [{"base": "Play types", "slice": "PnR ball handler", "rule": "≥ 30%"}]
     assert live["fits"] == [
@@ -1830,6 +1830,7 @@ async def test_targets_shape(call):
         m for m in live["context"][0]["metrics"] if m["metric"] == "PnR ball handler points allowed per 48"
     )
     assert pts["opponent_rank"] == 26  # the Matchup's rank, passed through
+    (idle,) = (await call("get_targets", {"date": DATE, "opponent": "MIA"})).structured_content["targets"]
     assert idle["status"] == "idle" and idle["game"] is None and idle["fits"] == []
 
 
@@ -1919,16 +1920,20 @@ def _targets_with(threshold: float, share: float):
 async def test_targets_spell_thresholds_and_shares_as_the_web_app_does(call):
     # Web: a threshold keeps the decimal it was typed with (formatShare), an observed
     # share is Math.round to the whole percent (formatObservedShare), halves rounding up.
-    result = await call("get_targets", CALLS["get_targets"], via=_targets_with(0.104, 0.605))
+    result = await call(
+        "get_targets", {**CALLS["get_targets"], "opponent": "CHA"}, via=_targets_with(0.104, 0.605)
+    )
     live = result.structured_content["targets"][0]
     assert live["qualifiers"][0]["rule"] == "≥ 10.4%"
     assert live["fits"][0]["shares"][0]["share"] == "61%"
-    whole = await call("get_targets", CALLS["get_targets"], via=_targets_with(0.3, 0.37))
+    whole = await call(
+        "get_targets", {**CALLS["get_targets"], "opponent": "CHA"}, via=_targets_with(0.3, 0.37)
+    )
     assert whole.structured_content["targets"][0]["qualifiers"][0]["rule"] == "≥ 30%"
 
 
 async def test_targets_name_opponent_metrics_in_words(call):
-    result = await call("get_targets", CALLS["get_targets"])
+    result = await call("get_targets", {**CALLS["get_targets"], "opponent": "CHA"})
     metrics = [m["metric"] for m in result.structured_content["targets"][0]["context"][0]["metrics"]]
     assert metrics == [
         "PnR ball handler possessions allowed per 48",
@@ -2029,9 +2034,9 @@ async def test_get_matchup_offers_the_unscheduled_matchup_in_its_arguments(serve
 
 
 async def test_targets_state_conditions_and_preferences_in_words(call, transport):
-    result = await call("get_targets", CALLS["get_targets"])
+    result = await call("get_targets", {**CALLS["get_targets"], "opponent": "CHA"})
     data, text = result.structured_content, text_of(result)
-    live, idle = data["targets"]
+    (live,) = data["targets"]
     assert live["conditions"] == [
         "CHA games on or after 2026-01-01",
         "CHA games where Miles Bridges played at least 25 minutes (a game he missed counts as 0)",
@@ -2039,13 +2044,14 @@ async def test_targets_state_conditions_and_preferences_in_words(call, transport
         "minutes are unknown)",
     ]
     assert live["stat_preferences"] == {"columns": ["PTS/36", "TS%"], "graded_by": "PTS/36"}
-    assert idle["conditions"] == [] and idle["stat_preferences"] is None
     assert "Conditions: CHA games on or after 2026-01-01; CHA games where Miles Bridges" in text
     assert "stat preferences: columns PTS/36, TS%, graded_by PTS/36" in text
     assert "1628970" not in text and "1628970" not in json.dumps(data)
     assert transport.paths().count("/api/teams/CHA/season-minutes") == 1
     assert "/api/teams/MIA/season-minutes" not in transport.paths()
     assert missing_from_text(data, text) == []
+    (idle,) = (await call("get_targets", {"date": DATE, "opponent": "MIA"})).structured_content["targets"]
+    assert idle["conditions"] == [] and idle["stat_preferences"] is None
 
 
 async def test_a_defender_the_roster_cannot_name_is_unnamed_with_a_limit(call):
@@ -2056,7 +2062,7 @@ async def test_a_defender_the_roster_cannot_name_is_unnamed_with_a_limit(call):
             )
         }
     )
-    result = await call("get_targets", CALLS["get_targets"], via=failing)
+    result = await call("get_targets", {**CALLS["get_targets"], "opponent": "CHA"}, via=failing)
     data, text = result.structured_content, text_of(result)
     assert not result.is_error
     assert data["targets"][0]["conditions"][1].startswith(
@@ -2084,9 +2090,9 @@ async def test_target_conditions_spell_every_field_and_share_one_roster_read(cal
             "player_minutes": 0,
         }
     )
-    result = await call("get_targets", CALLS["get_targets"], via=transport)
+    result = await call("get_targets", {**CALLS["get_targets"], "opponent": "CHA"}, via=transport)
     data, text = result.structured_content, text_of(result)
-    assert data["targets"][2]["conditions"] == [
+    assert data["targets"][1]["conditions"] == [
         "CHA games on or before 2026-03-31",
         "CHA games where a defender (name not available) played fewer than 0 minutes "
         "(a game he missed counts as 0)",

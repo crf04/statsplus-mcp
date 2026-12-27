@@ -39,9 +39,7 @@ def _error(status: int, code: str, message: str):
 
 
 async def test_each_target_carries_its_backtest_in_the_web_apps_figures(call, transport):
-    result = await call("get_targets", {"date": DATE})
-    cha, mia = result.structured_content["targets"]
-
+    await call("get_targets", {"date": DATE})
     # The batch read once; the single read only for the Target the batch reported uncached.
     assert transport.paths() == [
         "/api/games/seasons",
@@ -50,6 +48,9 @@ async def test_each_target_carries_its_backtest_in_the_web_apps_figures(call, tr
         "/api/user/targets/backtests",
         "/api/user/targets/8/backtest",
     ]
+    result = await call("get_targets", {"date": DATE, "opponent": "CHA"})
+    idle = await call("get_targets", {"date": DATE, "opponent": "MIA"})
+    (cha,), (mia,) = result.structured_content["targets"], idle.structured_content["targets"]
     # The CHA Target's own stat preferences (PTS/36, TS%), not the backend's default columns.
     assert cha["backtest"] == {
         "season": "2025-26",
@@ -127,8 +128,9 @@ async def test_each_target_carries_its_backtest_in_the_web_apps_figures(call, tr
     ) in text.splitlines()
     assert (
         "  Backtest PTS raw change -2.4 vs his own season PTS a game (-18.8% vs that baseline; hit rate 33%)."
-    ) in text.splitlines()
+    ) in text_of(idle).splitlines()
     assert missing_from_text(result.structured_content, text) == []
+    assert missing_from_text(idle.structured_content, text_of(idle)) == []
     # Fits, conditions and context are unchanged by the Backtest.
     assert cha["fits"][0]["name"] == "Cade Cunningham" and cha["context"] and mia["fits"] == []
 
@@ -136,8 +138,8 @@ async def test_each_target_carries_its_backtest_in_the_web_apps_figures(call, tr
 async def test_the_backtest_figures_are_the_web_apps_not_the_backends_unweighted_means(call):
     # The MIA body's backend summary is the unweighted per-game mean; the web weights PTS/36 by minutes.
     assert load("targets-backtest-8.json")["summary"]["columns"]["PTS/36"]["mean_difference"] == -2.552675
-    result = await call("get_targets", {"date": DATE})
-    mia = result.structured_content["targets"][1]["backtest"]["summary"]
+    result = await call("get_targets", {"date": DATE, "opponent": "MIA"})
+    mia = result.structured_content["targets"][0]["backtest"]["summary"]
     assert next(c for c in mia if c["column"] == "PTS/36")["mean_difference"] == "-2.3"
 
 
@@ -219,7 +221,7 @@ async def test_a_failed_backtest_blanks_only_its_own_target(call):
     # An `error` item is never re-read through the single route.
     assert "/api/user/targets/7/backtest" not in transport.paths()
     text = text_of(result)
-    assert "evidence available. Backtest unavailable: Failed to backtest the target." in text
+    assert "live, DET @ CHA (final). Backtest unavailable: Failed to backtest the target." in text
     assert missing_from_text(result.structured_content, text) == []
     # The card's record list keeps each Target's place: none for the unavailable one.
     record = result.meta["courtai/record"]
@@ -260,7 +262,8 @@ async def test_the_per_game_record_is_card_only(call):
         for value in (player["canonical_id"], player["team_id"], *(g["game_id"] for g in player["games"]))
     ]
     assert not [i for i in ids if i in json.dumps(result.meta)]
-    assert "drawn on the card" in text_of(result) and "query_game_logs" in text_of(result)
+    full = text_of(await call("get_targets", {"date": DATE, "opponent": "CHA"}))
+    assert "drawn on the card" in full and "query_game_logs" in full
 
 
 async def test_a_client_without_apps_gets_no_record(call):
@@ -318,9 +321,9 @@ async def test_legacy_games_without_box_lines_still_state_hit_rate_and_usage(cal
         for game in player["games"]:
             del game["line"]
     transport = FixtureTransport({"/user/targets/8/backtest": lambda request: httpx.Response(200, json=body)})
-    result = await call("get_targets", {"date": DATE}, via=transport)
+    result = await call("get_targets", {"date": DATE, "opponent": "MIA"}, via=transport)
 
-    mia = result.structured_content["targets"][1]["backtest"]["summary"]
+    mia = result.structured_content["targets"][0]["backtest"]["summary"]
     per36 = next(c for c in mia if c["column"] == "PTS/36")
     assert per36["mean_difference"] is None and per36["hit_rate"] is not None
     assert (
@@ -371,7 +374,7 @@ def position_transport(without_position: int | None = 3) -> FixtureTransport:
 async def test_saved_targets_with_position_and_average_qualifiers_read_in_words_with_each_fits_position(
     call,
 ):
-    result = await call("get_targets", {"date": DATE}, via=position_transport())
+    result = await call("get_targets", {"date": DATE, "opponent": "CHA"}, via=position_transport())
 
     cha = result.structured_content["targets"][0]
     assert cha["qualifiers"] == [
@@ -395,7 +398,7 @@ async def test_saved_targets_with_position_and_average_qualifiers_read_in_words_
 
 
 async def test_a_saved_targets_backtest_states_the_players_left_out_for_no_position(call):
-    result = await call("get_targets", {"date": DATE}, via=position_transport())
+    result = await call("get_targets", {"date": DATE, "opponent": "CHA"}, via=position_transport())
 
     cha = result.structured_content["targets"][0]
     assert cha["backtest"]["players_without_position"] == 3
@@ -407,7 +410,9 @@ async def test_a_saved_targets_backtest_states_the_players_left_out_for_no_posit
 
 
 async def test_a_backtest_without_the_count_states_no_position_limit(call):
-    result = await call("get_targets", {"date": DATE}, via=position_transport(without_position=None))
+    result = await call(
+        "get_targets", {"date": DATE, "opponent": "CHA"}, via=position_transport(without_position=None)
+    )
 
     assert "players_without_position" not in result.structured_content["targets"][0]["backtest"]
     assert "NBA.com lists no Position" not in text_of(result)
@@ -419,7 +424,7 @@ async def test_a_small_average_threshold_is_shown_at_its_own_precision_in_saved_
     resolve["targets"][0]["target"]["qualifiers"] = [{**POSITION_QUALIFIERS[1], "threshold": 0.004}]
     via.overrides["/user/targets/resolve"] = lambda request: httpx.Response(200, json=resolve)
 
-    result = await call("get_targets", {"date": DATE}, via=via)
+    result = await call("get_targets", {"date": DATE, "opponent": "CHA"}, via=via)
 
     assert result.structured_content["targets"][0]["qualifiers"] == [
         {"base": "Season average", "slice": "3PA", "rule": "≥ 0.004"}

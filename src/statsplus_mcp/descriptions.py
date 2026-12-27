@@ -72,7 +72,7 @@ Rules: name the line you counted against and its source. Fewer than 8 games is a
     "get_targets": """\
 Use for the user's own saved CourtAI Targets: which are live on a date, which players fit them, and each one's backtest ('any of my Targets live tonight?').
 
-A full answer for many Targets is cut off before you see it all. Pass `opponent` when the user names a team, and `list_only` to find a Target by name.
+Pass `opponent` to look into one team's Targets (their Conditions, the team's ranks, every stat column), and `list_only` to find a Target by name.
 
 Not for testing a new idea (backtest_draft_target) or for saving, changing or deleting one (save_target, update_target, delete_target).""",
     "backtest_draft_target": """\
