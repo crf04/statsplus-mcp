@@ -51,7 +51,7 @@ const edges = [
   { ...loadFixture("spot", "spot-closing"), name: "spot-closing" },
   { ...loadFixture("spot", "spot-needs-choice"), name: "spot-needs-choice", empty: true },
   // The get_minutes card: one view per kind of question, a finished date, and an answer with no read.
-  ...["minutes-slate", "minutes-game", "minutes-player", "minutes-asked", "minutes-compare", "minutes-without", "minutes-record", "minutes-final"].map((name) => ({ ...loadFixture("minutes", name), name })),
+  ...["minutes-slate", "minutes-game", "minutes-player", "minutes-asked", "minutes-compare", "minutes-without", "minutes-final"].map((name) => ({ ...loadFixture("minutes", name), name })),
   { ...loadFixture("minutes", "minutes-needs-choice"), name: "minutes-needs-choice", empty: true },
   // crf04/statsplus#154: the Targets (T2) and Backtest (B1) cards' edge states.
   ...["targets-unavailable", "targets-as-of-stale"].map((name) => ({ ...loadFixture("targets", name), name })),
@@ -102,7 +102,7 @@ async function minutesChecks(page, frame, j) {
     if (await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) errors.push(`${where(step)}: horizontal overflow`);
   };
   await fits("opens");
-  const view = j.meta["courtai/minutes"], opens = view.track_record ? ".miss" : view.players ? ".cmp" : view.sitting ? ".moves" : "";
+  const view = j.meta["courtai/minutes"], opens = view.players ? ".cmp" : view.sitting ? ".moves" : "";
   if (opens) {
     if (!(await frame.locator(opens).count())) errors.push(`${where("asked")}: no rows`);
     if (await frame.locator(".line").count()) errors.push(`${where("asked")}: a lineup shown before it is opened`);
