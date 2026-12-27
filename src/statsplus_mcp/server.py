@@ -951,15 +951,37 @@ def build_server(
             kwargs["with_"] = kwargs.pop("with")
         return await query_game_logs_impl(*args, **kwargs)
 
-    async def get_targets(ctx: Context, date: DateArg = None, brief: Brief = False) -> CallToolResult:
+    async def get_targets(
+        ctx: Context,
+        date: DateArg = None,
+        opponent: Annotated[
+            str | None,
+            Field(description="Only the Targets against this team, e.g. 'MIL' or 'Bucks'. Omit for all."),
+        ] = None,
+        list_only: Annotated[
+            bool,
+            Field(
+                description="Only each Target's id, title and link, with no Slate or backtest: use it to find "
+                "one to change or delete. `date` has no effect."
+            ),
+        ] = False,
+        brief: Brief = False,
+    ) -> CallToolResult:
         # Per-user (the caller's own Targets); never put in the shared cache.
         call_api = api_per_call()
 
         async def work() -> ToolOutput:
             # The Targets page's default: the newest offered season not after the Slate date's.
-            return await targets.run(await call_api(), date, defaults(cache.resolve_date(None), call_api))
+            return await targets.run(
+                await call_api(),
+                date,
+                defaults(cache.resolve_date(None), call_api),
+                opponent=opponent,
+                list_only=list_only,
+            )
 
-        return await call(ctx, date, tool="get_targets", arguments={"date": date}, work=work, brief=brief)
+        arguments = {"date": date, "opponent": opponent, "list_only": list_only}
+        return await call(ctx, date, tool="get_targets", arguments=arguments, work=work, brief=brief)
 
     async def backtest_draft_target(
         ctx: Context,

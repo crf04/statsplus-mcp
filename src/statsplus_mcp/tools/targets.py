@@ -8,6 +8,10 @@ Backtest fails says so with the backend's message; no other Target is blanked.
 With no date's season named, the fits and the Backtests read CourtAI's default season, the newest it offers
 up to the Slate date's (crf04/statsplus#446), as the Slate does. A default the backend refuses is read again
 with no season named, and the answer says so.
+
+A full answer for many Targets is longer than an assistant is shown, so `opponent` keeps only that team's
+Targets, and only their Backtests are read, and `list_only` answers each one's id, title and link from the
+stored Targets alone (`GET /user/targets`), reading no Slate and no Backtest (crf04/statsplus#619).
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.fan_out import all_or_first_failure
 from statsplus_mcp.provenance import block_of, merged
+from statsplus_mcp.resolve import resolve_team, team_list
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools import backtest_record as record
 from statsplus_mcp.tools.matchup_reading import NO_LINE, ROTATION_NO_LINE
@@ -53,9 +58,37 @@ DEFENDER_UNNAMED = "a defender (name not available)"
 PLAYER_MINUTES_NOT_RESOLVED = "(narrows Backtests only, not these Fits: a future game's minutes are unknown)"
 
 
+MANY_TARGETS = 10  # a full answer runs about 1,900 characters a Target, so more than this may be cut off
+FIND_ONE = "To find one, call again with `opponent`, or `list_only` for every title and link."
+
+
+async def stored_targets(api: StatsPlusAPI) -> list[dict[str, Any]]:
+    """The caller's stored Targets. A reply without a list of Targets is an error, never "no Targets"."""
+
+    body = await api.targets()
+    targets = body.get("targets") if isinstance(body, dict) else None
+    if not isinstance(targets, list) or not all(isinstance(t, dict) for t in targets):
+        raise APIError(200, "invalid_response", "CourtAI returned a Target list that could not be read.")
+    return targets
+
+
 async def run(
-    api: StatsPlusAPI, date: str | None, defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED
+    api: StatsPlusAPI,
+    date: str | None,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
+    *,
+    opponent: str | None = None,
+    list_only: bool = False,
 ) -> ToolOutput:
+    tricode = None
+    if opponent is not None and (tricode := resolve_team(opponent)) is None:
+        teams = team_list()
+        return ToolOutput(
+            {"team_not_found": opponent, "valid_teams": teams},
+            [f'"{opponent}" does not name one NBA team. Teams: {", ".join(teams)}.'],
+        )
+    if list_only:
+        return _listed(await stored_targets(api), tricode)
     default_season = await defaults.for_date(date)
     backtest_season = await defaults.backtest_for_date(date)
     fallbacks = []
@@ -68,6 +101,8 @@ async def run(
         backtest_season = None
         fallbacks.append(season_choice.fallback_words(default_season, "CourtAI's published season", error))
     items = body.get("targets") or []
+    if tricode is not None:
+        items = [item for item in items if (item.get("target") or {}).get("opponent") == tricode]
     rosters = await _defender_rosters(api, items)
     try:
         backtests = await _backtests(api, items, backtest_season)
@@ -95,6 +130,7 @@ async def run(
     data = {
         "date": body.get("slate_date") or date,
         "rank_scale": RANK_SCALE,
+        **({} if tricode is None else {"opponent": tricode}),
         "live_count": sum(t["status"] == "live" for t in targets),
         "targets": targets,
         "limits": limits,
@@ -113,6 +149,20 @@ async def run(
     if any(r is not None for r in records):
         output.meta = {record.META_KEY: records}
     return output
+
+
+def _listed(stored: list[dict[str, Any]], tricode: str | None) -> ToolOutput:
+    """Each Target's id, title and link, newest first. A title opens with its opponent."""
+
+    saved = [
+        {"id": t.get("id"), "title": t.get("title"), "url": target_url(t.get("id"))}
+        for t in stored
+        if tricode is None or t.get("opponent") == tricode
+    ]
+    against = "" if tricode is None else f" against {tricode}"
+    lines = [f"Saved Targets{against}: {len(saved)}."]
+    lines += [f"ID {t['id']}: {t['title']} ({t['url']})" for t in saved]
+    return ToolOutput({**({} if tricode is None else {"opponent": tricode}), "saved_targets": saved}, lines)
 
 
 async def _backtests(
@@ -377,14 +427,19 @@ def _target(item: dict[str, Any], rosters: dict[str, dict[int, str]]) -> dict[st
 
 
 def _lines(d: dict[str, Any]) -> list[str]:
+    opponent = d.get("opponent")
+    against = f" against {opponent}" if opponent else ""
     lines = [
-        f"{d['date']} Slate: {len(d['targets'])} Targets, {d['live_count']} live. Opponent ranks: {d['rank_scale']}."
+        f"{d['date']} Slate: {len(d['targets'])} Targets{against}, {d['live_count']} live. Opponent ranks: {d['rank_scale']}."
     ]
+    if not opponent and len(d["targets"]) > MANY_TARGETS:
+        # At the top, since a long answer's end may not reach the assistant.
+        lines.append(FIND_ONE)
     if d.get("season_choice"):
         lines += d["season_choice"]["words"]
     lines += d.get("season_fallback", [])
     if not d["targets"]:
-        lines.append("The user has no Targets.")
+        lines.append(f"The user has no Targets{against}.")
     for t in d["targets"]:
         rules = "; ".join(qualifier_text(q) for q in t["qualifiers"])
         head = f"Target '{t['title']}' ({t['url']}; opponent {t['opponent']}; Qualifiers: {rules})"
