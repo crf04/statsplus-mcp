@@ -19,6 +19,7 @@ from fixture_api import NOW, FixtureTransport, load, size_of, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.results import MAX_RESULT_CHARS
+from statsplus_mcp.tools.matchup import _most
 
 pytestmark = pytest.mark.anyio
 
@@ -323,3 +324,10 @@ async def test_an_unscheduled_team_matchup_carries_the_grid_for_its_team(call):
     grid = result.structured_content["all_players"]
     assert [t["team"] for t in grid["teams"]] == ["DET"]
     assert "not listed on the injury report" not in text
+
+
+def test_the_grid_keeps_the_most_players_that_fit():
+    assert _most(lambda n: n <= 7, 0, 20) == 7
+    assert _most(lambda n: True, 3, 9) == 9
+    # The low end is returned untested: the caller has already found that it fits.
+    assert _most(lambda n: False, 3, 9) == 3
