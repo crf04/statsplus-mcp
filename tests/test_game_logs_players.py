@@ -368,11 +368,12 @@ async def test_one_refused_entry_does_not_stop_the_others(call, backend):
 
 
 async def test_every_entry_refused_is_an_error(call, backend):
-    entries = [{"player": "Cade Cunningham", "line": 20}, {"player": "Jalen Duren", "line": 10}]
+    entries = [{"player": "Cade Cunningham", "line": 20}, {"player": " "}]
     result = await call("query_game_logs", {"players": entries, "closing": True}, via=backend)
 
     assert result.is_error
     assert "`closing` counts each game against its own closing line" in text_of(result)
+    assert "The entry names no player." in text_of(result)
     assert backend.game_log_params() == []
 
 
