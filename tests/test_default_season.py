@@ -578,3 +578,43 @@ async def test_no_description_or_instruction_says_the_default_is_2025_26(server_
         name: [] for name in surfaces
     }
     assert "read CourtAI's default season, as the web app does" in told
+
+
+# --- an Unscheduled Matchup -----------------------------------------------------------------------------
+
+NO_GAME = {"player": "Cade Cunningham", "opponent": "CHA"}
+
+
+async def test_an_unscheduled_matchup_reads_the_default_season(call):
+    via = offering(by_season())
+    result = await call("get_matchup", NO_GAME, via=via, **IN_OCTOBER)
+
+    assert ("/matchups/unscheduled", "2026-27") in seasons_sent(via)
+    assert "say its data is the 2026-27 season" in text_of(result)
+    assert DEFAULT in text_of(result)
+    assert "was chosen" not in text_of(result)
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "details"),
+    [(503, "season_unavailable", {}), (400, "invalid_input", {"parameters": ["season"]})],
+)
+async def test_an_unscheduled_matchup_the_default_season_cannot_serve_reads_the_published_one(
+    call, status, code, details
+):
+    via = offering(by_season())
+    answered = via.overrides["/matchups/unscheduled"]
+    refusal = {"code": code, "message": "The 2026-27 season is unavailable.", "details": details}
+    via.overrides["/matchups/unscheduled"] = lambda request: (
+        httpx.Response(status, json={"error": refusal})
+        if request.url.params.get("season") == "2026-27"
+        else answered(request)
+    )
+    result = await call("get_matchup", NO_GAME, via=via, **IN_OCTOBER)
+
+    assert not result.is_error, text_of(result)
+    assert [s for p, s in seasons_sent(via) if p == "/matchups/unscheduled"] == ["2026-27", None]
+    assert (
+        "CourtAI's default season, 2026-27, could not be read (The 2026-27 season is unavailable), so this "
+        "reads CourtAI's published season instead."
+    ) in text_of(result)

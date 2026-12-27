@@ -99,6 +99,17 @@ async def test_get_targets_reads_the_default_season_for_fits_and_backtests(call)
     assert "2025-26 Backtest" not in text_of(result)
 
 
+async def test_get_targets_footer_names_the_same_default_season_as_its_opening(call):
+    via = targets_by_season()
+    via.provenance = "fresh"
+
+    lines = text_of(await call("get_targets", {}, via=via, **IN_OCTOBER)).splitlines()
+
+    assert any(line.startswith("Data as of") for line in lines)
+    assert lines.count(DEFAULT) == 2
+    assert not any("was chosen" in line for line in lines)
+
+
 async def test_get_targets_names_the_published_season_on_backtests_while_2026_27_is_not_offered(
     call, transport
 ):

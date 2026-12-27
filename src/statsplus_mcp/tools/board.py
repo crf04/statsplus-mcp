@@ -394,6 +394,10 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
         return _no_history(board)
     games = body.get("games") or []
     if not games:
+        if board.team:
+            slate = [g["label"] for g in (await read([("date", day)])).get("games") or []]
+            if slate:
+                return _team_without_lines(body, day, board, slate)
         return _no_games(body, day, market=board.market)
     columns = _source_rows(body, now)
     board = replace(board, order=_order(board.order, games))
@@ -687,6 +691,17 @@ def _no_such_game(game: str, day: str, candidates: list[str], index: dict[str, A
     data = {"game": game, "date": day, "game_candidates": candidates}
     lines = [f'"{game}" does not name exactly one game on the {day} slate. Games: {", ".join(candidates)}.']
     return read_from(index, ToolOutput(data, lines))
+
+
+def _team_without_lines(body: dict[str, Any], day: str, board: Board, slate: list[str]) -> ToolOutput:
+    """An empty board on a day with games: the team is off, or plays in a game the `game` filter left out."""
+
+    where = f"is not in {board.game}" if any(board.team in g.split(" @ ") for g in slate) else "has no game"
+    data = {"date": day, "market": board.market, "team": board.team, "slate_games": slate}
+    lines = [
+        f"{board.team} {where} on the {day} slate, so no {board.market} lines. Games: {', '.join(slate)}."
+    ]
+    return read_from(body, ToolOutput(data, lines))
 
 
 def _no_games(body: dict[str, Any], day: str, market: str | None) -> ToolOutput:
