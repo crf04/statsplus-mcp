@@ -111,8 +111,7 @@ def resolve(players: Sequence[str | BaseModel], shared: dict[str, Any]) -> list[
         arguments = {**shared, **own, "player": own["player"].strip()}
         if arguments["market"] != shared["market"] and "line" not in own:
             arguments["line"] = None
-        if arguments["player"]:
-            resolved.append(arguments)
+        resolved.append(arguments)
     return resolved
 
 
@@ -126,15 +125,14 @@ async def run(entries: list[dict[str, Any]], read: Callable[..., Awaitable[ToolO
     """`entries` from `resolve`; `read(**entry)` answers one as its own single-player call."""
 
     entries = list({_question(e) + e["player"]: e for e in entries}.values())  # identical entries once
-    if not MIN_PLAYERS <= len(entries) <= MAX_PLAYERS:
-        message = f"`players` takes {MIN_PLAYERS} to {MAX_PLAYERS} different entries, got {len(entries)}."
-        return ToolOutput({}, [message], error=True)
     own_questions = len({_question(e) for e in entries}) > 1
     gate = asyncio.Semaphore(IN_FLIGHT)
 
     async def one(entry: dict[str, Any]) -> ToolOutput | Exception:
         """One entry's failure (a backend error, an answer this server cannot parse) is its alone; cancellation
         propagates."""
+        if not entry["player"]:
+            return ToolOutput({}, ["The entry names no player."], error=True)
         async with gate:
             try:
                 return await read(**entry)
@@ -153,11 +151,16 @@ async def run(entries: list[dict[str, Any]], read: Callable[..., Awaitable[ToolO
         raise outputs[0]  # type: ignore[misc]  # one cause for every entry: the dispatch words it
     refused = [o for o in outputs if isinstance(o, ToolOutput) and o.error]
     if len(refused) == len(outputs):
-        return refused[0]
+        return ToolOutput({}, list(dict.fromkeys(line for o in refused for line in o.lines)), error=True)
     answered = [o for o in outputs if isinstance(o, ToolOutput) and "games" in o.data]
     first = answered[0].data if answered else None
     rows_of = [_entry(e, o, own_questions) for e, o in zip(entries, outputs, strict=True)]
     limits = list(dict.fromkeys(limit for o in answered for limit in o.data["limits"]))
+    if own_questions:  # a limit of some entries only is stated under each of them
+        limits = [limit for limit in limits if all(limit in o.data["limits"] for o in answered)]
+        for row, o in zip(rows_of, outputs, strict=True):
+            if "rows" in row and (own := [x for x in o.data["limits"] if x not in limits]):
+                row["limits"] = own
     data: dict[str, Any] = {
         "season": first["applied"]["season"] if first else None,
         "players": rows_of,
@@ -196,7 +199,12 @@ def _entry(asked: dict[str, Any], output: ToolOutput | Exception, own_question: 
     entry = {"player": player["name"]} if player["name"] else {"closest_match_to": player["closest_match_to"]}
     entry["team"] = player["team"]
     if own_question:
-        entry |= {"market": d["chart_stat"], "filters": d["applied"]["summary"]}
+        applied = d["applied"]
+        entry |= {
+            "market": d["chart_stat"],
+            "through": applied["through_words"],
+            "filters": applied["summary"],
+        }
     if "identity_warning" in player:
         entry["identity_warning"] = player["identity_warning"]
     entry |= summary(d)
@@ -255,8 +263,9 @@ def _entry_lines(chart: str | None, entry: dict[str, Any]) -> list[str]:
         f"{k} {cell(k, avg[k])} (season {cell(k, season[k])})" for k in avg if k != "pbp_coverage"
     )
     asked = f" Asked columns, filtered averages: {columns}." if columns else ""
-    question = f", {chart}, {entry['filters']}" if "filters" in entry else ""
+    question = f", {chart}, {entry['through']}, {entry['filters']}" if "filters" in entry else ""
     lines = [f"{who} ({entry['team'] or 'team n/a'}){question}: {summary_text(chart, entry)}{asked}{warning}"]
+    lines += [f"  {line}" for line in limit_lines(entry.get("limits", []))]
     lines += coverage_lines(avg.get("pbp_coverage"), "  Play-by-play coverage, filtered games: ")
     lines += coverage_lines(season.get("pbp_coverage"), "  Play-by-play coverage, season games: ")
     if entry["rows"]:
