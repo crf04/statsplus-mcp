@@ -11,7 +11,7 @@ from datetime import date, timedelta
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, rotation_queries, serving, strip_opening, text_of
+from fixture_api import FixtureTransport, rotation_queries, serving, size_of, strip_opening, text_of
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
 from test_rotation_team_games import team_window_team
@@ -404,7 +404,7 @@ def roster(players: int, games: int) -> dict:
 async def test_an_eighteen_player_twenty_game_grid_is_printed_whole_under_the_result_limit(call):
     result = await call("get_rotation", {**GRID, "last_n": 20}, via=serving(roster(18, 20)))
 
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    size = size_of(result)
     assert size < MAX_RESULT_CHARS, size
     dates = [f"2026-{1 + g // 28:02d}-{1 + g % 28:02d}" for g in range(20)]
     grid = [line for line in text_of(result).splitlines() if line.startswith("  Games: ")]
@@ -420,7 +420,7 @@ async def test_a_thirty_player_twenty_game_grid_of_three_digit_stats_is_printed_
     result = await call("get_rotation", {**GRID, "last_n": 20}, via=serving(roster(30, 20)))
 
     assert not result.is_error, text_of(result)
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    size = size_of(result)
     assert size < MAX_RESULT_CHARS, size
     assert len([line for line in text_of(result).splitlines() if line.startswith("  Games: ")]) == 30
     assert "grid_left_out" not in result.structured_content
@@ -490,7 +490,7 @@ async def test_a_whole_season_grid_prints_every_players_games(call):
     result = await call("get_rotation", {**GRID, "last_n": 82}, via=serving(season_roster()))
 
     assert not result.is_error, text_of(result)
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    size = size_of(result)
     assert size < MAX_RESULT_CHARS, size
     data = result.structured_content
     assert "grid_left_out" not in data
@@ -541,7 +541,7 @@ async def test_a_grid_whose_text_alone_passes_the_cap_leaves_out_the_least_used_
     result = await call("get_rotation", {**GRID, "last_n": 82}, via=serving(oversized_season_roster()))
 
     assert not result.is_error, text_of(result)
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    size = size_of(result)
     assert size < MAX_RESULT_CHARS, size
     lines = text_of(result).splitlines()
     printed = [lines[n - 1].split(":")[0] for n, line in enumerate(lines) if line.startswith("  Games: ")]
@@ -589,7 +589,7 @@ async def test_a_long_split_grid_fits_the_result_cap_and_names_the_least_used_le
     result = await call("get_rotation", SPLIT_GRID, via=serving(big_without_split()))
 
     assert not result.is_error, text_of(result)
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    size = size_of(result)
     assert size < MAX_RESULT_CHARS, size
     data = result.structured_content
     left_out = [f"Teammate {n} Longname-Hyphenated" for n in range(29, 19, -1)]

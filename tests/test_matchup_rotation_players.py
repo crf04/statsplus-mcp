@@ -298,6 +298,7 @@ async def test_a_diet_view_over_budget_returns_the_pool_and_names_the_rotation_r
     data = result.structured_content
     pool = [p["name"] for p in matchup["players"] if p["player_source"] != "rotation"]
     shown = [p["player"] for t in data["teams"] for p in t["players"]]
+    assert len(shown) == 33  # one row fewer would leave room unused
     assert [name for name in shown if "Pool" in name] == pool
     left = [(e["player"], e["team"]) for e in data["left_out"]]
     rotation_names = [

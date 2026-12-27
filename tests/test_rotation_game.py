@@ -9,7 +9,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening, text_of
+from fixture_api import FixtureTransport, load, serving, strip_opening, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -86,10 +86,6 @@ def small_game(periods: int = 4) -> dict:
             },
         ],
     }
-
-
-def serving(body: dict) -> FixtureTransport:
-    return FixtureTransport({"/games/rotation": lambda r: httpx.Response(200, json=body)})
 
 
 async def test_one_game_is_both_teams_away_first_with_every_stint_stated(call):

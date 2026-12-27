@@ -7,7 +7,7 @@ from datetime import date
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, text_of
+from fixture_api import FixtureTransport, all_text_of, load, text_of
 from parity import missing_from_text
 from statsplus_mcp.tools import game_logs
 
@@ -490,7 +490,7 @@ async def test_a_user_line_is_named_with_its_source_in_the_hit_rate_sentence(cal
 async def test_the_text_names_the_line_exactly_as_counted(call):
     # 26.999999 is not 27: the 27-point game is over it, so the text must not round it to 27.
     result = await call("query_game_logs", {**PLAYER, "line": 26.999999})
-    text = "\n".join(c.text for c in result.content)
+    text = all_text_of(result)
     assert "PTS over the line 26.999999 (user) in 9/11 games" in text
     assert "the line you asked for, 26.999999;" in text
 
@@ -590,7 +590,7 @@ async def test_zero_games_keep_text_and_structure_in_parity(call, arguments):
     disp = result.structured_content["display"]
     assert disp["per36"] == {} and disp["others"] == {} and disp["raw_change_pct"] is None
     assert (disp["over_line"], disp["over_line_last5"], disp["over_line_last10"]) == ("0/0",) * 3
-    text = "\n".join(c.text for c in result.content)
+    text = all_text_of(result)
     assert missing_from_text(result.structured_content, text) == []
 
 

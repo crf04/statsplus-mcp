@@ -258,6 +258,7 @@ async def test_a_far_larger_payload_still_fits_and_counts_whom_it_cannot_name(ca
     # the rest are counted.
     assert grid["teams"][0]["players"] == []
     assert grid["left_out"][0] == {"player": "Cade Cunningham", "team": "DET"}
+    assert len(grid["left_out"]) == 1700  # one name fewer would leave room unused
     assert grid["left_out_unnamed"][-1] == {"team": "CHA", "players_unnamed": 2}
     assert "more DET players, and 2 more CHA players; call get_matchup with `player`" in text_of(result)
 
