@@ -152,6 +152,10 @@ class FixtureTransport(httpx.AsyncBaseTransport):
         # `token-<uid>` is a per-caller token (tests/test_ops_access.py), a signed JWT a browser's own
         # Firebase ID token (tests/remote/test_web_cards.py), and `id-token-for-` an OAuth grant's
         # (tests/remote/test_waitlist_races.py); every other test uses one.
+        path = request.url.path.removeprefix("/api")
+        if path == "/games/game_logs/preview.png":
+            assert "Authorization" not in request.headers  # an anonymous route
+            return self.overrides[path](request)
         authorization = request.headers["Authorization"]
         assert (
             authorization == "Bearer test-id-token"
@@ -159,7 +163,6 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             or authorization.startswith("Bearer eyJ")
             or authorization.startswith("Bearer id-token-for-")
         )
-        path = request.url.path.removeprefix("/api")
         key = f"{path}?game_id={request.url.params.get('game_id')}" if path == "/games/matchup" else path
         for candidate in (key, path):
             if candidate in self.overrides:

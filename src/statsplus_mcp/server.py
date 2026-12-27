@@ -332,6 +332,8 @@ def _owner_api_factory() -> Callable[[], StatsPlusAPI]:
 # backend Retry-After a Backtest waits out itself, once, before answering with the limit.
 PREVIEWS_IN_FLIGHT = 4
 PREVIEW_RETRY_SECONDS = 10
+# The longest an answer waits for its picture (STATSPLUS_GAME_LOG_IMAGE).
+PICTURE_SECONDS = 5.0
 
 
 def account_gate_text(error: APIError, tool: str | None = None) -> str:
@@ -449,6 +451,16 @@ def build_server(
         task = asyncio.create_task(post_usage(tool, outcome, latency_ms))
         usage_tasks.add(task)
         task.add_done_callback(usage_tasks.discard)
+
+    async def chart_image(params: list[tuple[str, str]]) -> bytes | None:
+        """A picture is an extra: no failure to get one, and no wait past the deadline, costs the answer."""
+
+        try:
+            async with asyncio.timeout(PICTURE_SECONDS):
+                return await (await api()).game_log_image(params)
+        except Exception as error:
+            logger.warning("no game-log image: %s", type(error).__name__)
+            return None
 
     async def call(
         ctx: Context,
@@ -572,13 +584,9 @@ def build_server(
             if gemini and link_fallback:
                 output = game_logs.with_chart_link(output)
             image = None
-            if (
-                game_log_image
-                and link_fallback
-                and not gemini
-                and (params := game_logs.image_params(output)) is not None
-                and (image := await (await api()).game_log_image(params)) is not None
-            ):
+            if game_log_image and link_fallback and not gemini and output.picture:
+                image = await chart_image(output.picture)
+            if image is not None:
                 output = replace(output, lines=[game_logs.IMAGE_LINE, *output.lines])
             result = to_result(
                 output,

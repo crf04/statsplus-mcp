@@ -108,7 +108,7 @@ CLIENT_HEADER = {"X-CourtAI-Client": "mcp"}
 USAGE_PATH = "/usage/mcp-tool-calls"
 USAGE_TIMEOUT_SECONDS = 3.0
 PREVIEW_PATH = "/games/game_logs/preview.png"
-PREVIEW_TIMEOUT_SECONDS = 5.0
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # The backend's brand card, sent as a 200 when it could not draw the data (docs/contracts/game-log-preview.md).
 PREVIEW_FALLBACK_CACHE = "public, max-age=60"
 _TEMPLATES = (
@@ -353,26 +353,18 @@ class StatsPlusAPI:
 
     async def game_log_image(self, params: Params) -> bytes | None:
         """The PNG a shared game-log link unfurls to, or None when the backend has no data card for it.
-        A picture is an extra: no failure to get one is raised."""
+        The route is anonymous, so no token is sent."""
 
-        try:
-            _, response = await asyncio.wait_for(
-                self._send("GET", PREVIEW_PATH, params, None), PREVIEW_TIMEOUT_SECONDS
-            )
-        except (APIError, TimeoutError) as error:
-            logger.warning("game-log image not attached: %s", type(error).__name__)
-            return None
+        response = await self._http().get(PREVIEW_PATH, params=list(params), headers=CLIENT_HEADER)
         cache_control = response.headers.get("cache-control")
         if (
-            response.status_code != 200
-            or response.headers.get("content-type") != "image/png"
-            or cache_control == PREVIEW_FALLBACK_CACHE
+            response.status_code == 200
+            and cache_control != PREVIEW_FALLBACK_CACHE
+            and response.content.startswith(PNG_SIGNATURE)
         ):
-            logger.warning(
-                "game-log image not attached: status=%s cache=%s", response.status_code, cache_control
-            )
-            return None
-        return response.content
+            return response.content
+        logger.warning("no game-log image: status=%s cache=%s", response.status_code, cache_control)
+        return None
 
     async def rotation(self, params: Params) -> dict[str, Any]:
         return await self.get("/games/rotation", params)

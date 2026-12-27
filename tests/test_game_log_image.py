@@ -3,12 +3,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 
 import httpx
 import pytest
 
 from fixture_api import MIXED_CLOSING_LINES, FixtureTransport, game_logs_with_closing
+from statsplus_mcp import server
+from statsplus_mcp.api import StatsPlusAPI
 
 pytestmark = pytest.mark.anyio
 
@@ -40,8 +43,8 @@ async def test_a_client_without_cards_gets_the_picture_of_the_games_it_asked_abo
     assert (picture.type, picture.mime_type, base64.b64decode(picture.data)) == ("image", "image/png", PNG)
     [request] = image_requests(transport)
     params = dict(request.url.params)
-    assert params.pop("season_filter")
     assert params == {
+        "season_filter": "2025-26",
         "player_name": "Cade Cunningham",
         "location_filter": "Home",
         "line_type": "AST",
@@ -51,8 +54,22 @@ async def test_a_client_without_cards_gets_the_picture_of_the_games_it_asked_abo
 
 @pytest.mark.parametrize(
     ("arguments", "apps"),
-    [(ASKED, True), ({**ASKED, "brief": True}, False), ({**ASKED, "line": 1000}, False)],
-    ids=["renders cards", "brief", "line the picture cannot draw"],
+    [
+        (ASKED, True),
+        ({**ASKED, "brief": True}, False),
+        ({**ASKED, "line": 1000}, False),
+        ({**ASKED, "market": "POTENTIAL_AST"}, False),
+        ({**ASKED, "player": "Cade Cuningham"}, False),
+        ({**ASKED, "without": ["Jalen Durn"]}, False),
+    ],
+    ids=[
+        "renders cards",
+        "brief",
+        "undrawable line",
+        "undrawable stat",
+        "guessed player",
+        "guessed teammate",
+    ],
 )
 async def test_no_picture_is_asked_for(call, arguments: dict, apps: bool) -> None:
     transport = FixtureTransport({PATH: data_card}, provenance="fresh")
@@ -60,6 +77,25 @@ async def test_no_picture_is_asked_for(call, arguments: dict, apps: bool) -> Non
     assert [block.type for block in result.content] == ["text"]
     assert NOTE not in result.content[0].text
     assert image_requests(transport) == []
+
+
+async def test_the_picture_is_asked_for_by_the_name_the_games_were_read_by(call) -> None:
+    transport = FixtureTransport({PATH: data_card}, provenance="fresh")
+    await call("query_game_logs", {**ASKED, "player": "cade cunningham"}, apps=False, via=transport)
+    [logs] = [r for r in transport.requests if r.url.path == "/api/games/game_logs"]
+    [picture] = image_requests(transport)
+    assert logs.url.params["player_name"] == picture.url.params["player_name"] == "cade cunningham"
+
+
+async def test_an_answer_does_not_wait_long_for_its_picture(call, monkeypatch) -> None:
+    async def never(self, params):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(server, "PICTURE_SECONDS", 0.01)
+    monkeypatch.setattr(StatsPlusAPI, "game_log_image", never)
+    async with asyncio.timeout(2):
+        result = await call("query_game_logs", ASKED, apps=False, via=FixtureTransport(provenance="fresh"))
+    assert [block.type for block in result.content] == ["text"]
 
 
 async def test_no_picture_when_the_season_it_would_draw_is_unknown(call) -> None:
@@ -90,17 +126,23 @@ def unreachable(request: httpx.Request) -> httpx.Response:
     raise httpx.ConnectError("down", request=request)
 
 
+def broken(_request: httpx.Request) -> httpx.Response:
+    raise RuntimeError("a bug")
+
+
 @pytest.mark.parametrize(
     "answer",
     [
-        lambda _: httpx.Response(429, json={"error": {"code": "rate_limited"}}),
+        lambda _: httpx.Response(429, content=PNG),
         lambda _: httpx.Response(
             200, content=PNG, headers={"content-type": "image/png", "cache-control": "public, max-age=60"}
         ),
         lambda _: httpx.Response(200, html="<p>proxy</p>"),
+        lambda _: httpx.Response(200, content=b"", headers={"content-type": "image/png"}),
         unreachable,
+        broken,
     ],
-    ids=["rate limited", "brand fallback", "not a picture", "unreachable"],
+    ids=["rate limited", "brand fallback", "not a picture", "empty", "unreachable", "unexpected error"],
 )
 async def test_the_answer_goes_out_without_a_picture_it_could_not_get(call, answer) -> None:
     transport = FixtureTransport({PATH: answer}, provenance="fresh")
