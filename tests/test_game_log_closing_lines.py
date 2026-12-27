@@ -11,16 +11,18 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from fixture_api import MIXED_CLOSING_LINES, FixtureTransport, game_logs_with_closing, load
+from fixture_api import (
+    MIXED_CLOSING_LINES,
+    FixtureTransport,
+    game_logs_with_closing,
+    load,
+)
+from fixture_api import all_text_of as text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
 
 PLAYER = {"player": "Cade Cunningham"}
-
-
-def text_of(result) -> str:
-    return "\n".join(c.text for c in result.content)
 
 
 def hit_rate_sentence(result) -> str:

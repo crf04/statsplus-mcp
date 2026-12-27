@@ -13,7 +13,13 @@ import re
 import pytest
 
 from card_js import card_scripts, needs_node, render_card, run_js
-from fixture_api import MIXED_CLOSING_LINES, POSTED_LINE, REB_CLOSING_LINES, game_logs_with_closing
+from fixture_api import (
+    MIXED_CLOSING_LINES,
+    POSTED_LINE,
+    REB_CLOSING_LINES,
+    game_logs_with_closing,
+)
+from fixture_api import all_text_of as text_of
 from parity import missing_from_text
 from test_game_log_closing_lines import hit_rate_sentence
 
@@ -26,10 +32,6 @@ ONLY_NOTE = (
     "Each game is counted only against its own stored closing REB line, as asked, whether or not a line is "
     "posted; a game without one is not counted."
 )
-
-
-def text_of(result) -> str:
-    return "\n".join(c.text for c in result.content)
 
 
 def reb_closes(**kw):

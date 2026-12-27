@@ -10,6 +10,7 @@ import pytest
 
 from card_js import card_scripts, needs_node, run_js
 from fixture_api import FixtureTransport, load
+from fixture_api import all_text_of as text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -24,10 +25,6 @@ HEADER = (
     "(30 = allows the most), the number the filter's range was compared with; it ranks by position with "
     "ties broken by team code, so a tied team's filter rank can differ from its opp rank."
 )
-
-
-def text_of(result) -> str:
-    return "\n".join(c.text for c in result.content)
 
 
 def logs(ranks: list[dict | None] | None, *, captured: list | None = None) -> FixtureTransport:
