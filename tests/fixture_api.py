@@ -867,6 +867,12 @@ def strip_opening(text: str) -> str:
     return "\n".join(lines)
 
 
+def all_text_of(result) -> str:
+    """Every block of an answer that returns more than one."""
+
+    return "\n".join(block.text for block in result.content)
+
+
 def text_of(result) -> str:
     return result.content[0].text
 

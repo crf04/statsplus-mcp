@@ -6,13 +6,11 @@ from __future__ import annotations
 
 import pytest
 
+from fixture_api import all_text_of as text_of
+
 pytestmark = pytest.mark.anyio
 
 CADE = "https://courtai.app/?player_name=Cade+Cunningham&season_filter=2025-26"
-
-
-def text_of(result) -> str:
-    return "\n".join(c.text for c in result.content)
 
 
 async def link(call, arguments: dict, **kw) -> tuple[str, list[str], str]:
