@@ -1,4 +1,22 @@
-# statsplus-mcp
+# CourtAI NBA MCP server
+
+CourtAI is an NBA research site, [courtai.app](https://www.courtai.app). This is its MCP server: it
+gives Claude, ChatGPT, Codex and other AI agents NBA matchups, player game logs, posted prop
+lines, injuries, rotations and minutes.
+
+## Connect
+
+- URL: `https://mcp.courtai.app/mcp` (streamable HTTP, Google sign-in, no API key)
+- Claude Code: `claude mcp add --transport http --scope user courtai https://mcp.courtai.app/mcp`,
+  then type `/mcp` and choose courtai to sign in
+- Codex: `codex mcp add courtai --url https://mcp.courtai.app/mcp`
+- Claude, ChatGPT and Gemini apps: follow the [Connect page](https://www.courtai.app/connect)
+- Instructions an agent can follow: [courtai.app/llms.txt](https://www.courtai.app/llms.txt)
+
+Signing in with Google creates a CourtAI account if you have none. The rest of this README is for
+developers.
+
+## What it is
 
 A Python MCP server that answers CourtAI questions in Claude or ChatGPT from
 your own CourtAI account. It covers a Slate, a player's Matchup, his game logs
@@ -18,14 +36,6 @@ and a remote Streamable HTTP server with Google sign-in through Firebase
 ChatGPT and get answers from their own CourtAI account. Slate, Matchup, Game-log, injury report,
 on/off, rotation (one game, or a team's without/with split), player spot, Targets and Backtest answers render as cards (crf04/statsplus-mcp#2), and per-uid limits, a shared cache and
 structured call logs (crf04/statsplus-mcp#4) apply on both surfaces.
-
-## Use it
-
-Add CourtAI to Claude or ChatGPT with the connector URL
-`https://mcp.courtai.app/mcp` and sign in with Google.
-The [Connect page](https://www.courtai.app/connect) has the setup steps for
-each client and example questions to ask. The rest of this README is for
-developers.
 
 ## Tools
 
