@@ -356,17 +356,11 @@ async def test_both_team_readings_lead_with_the_team_result_and_keep_the_no_diff
         assert "do not compute differences, averages or percentages" in reading
 
 
-async def test_the_routing_sends_how_a_team_plays_without_someone_to_get_rotation(server_for, transport):
+async def test_the_routing_sends_team_and_opponent_splits_to_get_rotation(server_for, transport):
     async with Client(server_for(transport)) as client:
         instructions = client.instructions
         tools = {t.name: t for t in (await client.list_tools()).tools}
 
-    assert (
-        "Anyone else's absence, or how a team plays without or with a player: get_rotation with `without` or "
-        "`with`." in instructions
-    )
-    assert (
-        "With `team`, it also gives how the team did on each side: record, ratings and the box score for and "
-        "against. Lead with it when that is the question ('how do the Spurs play without Wemby?')."
-        in tools["get_rotation"].description
-    )
+    assert "how a team and its opponents do without him: get_rotation with `without`." in instructions
+    assert "how the team and its opponents did on each side" in tools["get_rotation"].description
+    assert "how do the Spurs play without Wemby?" in tools["get_rotation"].description
