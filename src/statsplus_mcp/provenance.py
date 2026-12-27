@@ -98,17 +98,25 @@ def _read_staleness(read: dict[str, Any]) -> tuple[int, float]:
 
 def least_fresh(kept: dict[str, Any], read: dict[str, Any]) -> dict[str, Any]:
     """Of two reads of one Publication, the less fresh (stale over fresh, then the older or unreported
-    age; `kept` on a tie), exactly as received: an answer never claims fresher data than it used. When
-    the two name different missing games (each Matchup names its own teams'), the merged answer covers
-    more teams than either, so its `coverage_gap` names none (`missing_games` null), as a league-wide
-    read does."""
+    age; `kept` on a tie), exactly as received: an answer never claims fresher data than it used. Each
+    names its own teams' missing games: the merged answer keeps the longer list when it holds the other
+    (one player's game logs and his Matchup), and otherwise covers more teams than either, so its
+    `coverage_gap` names none (`missing_games` null), as a league-wide read does."""
 
     chosen, other = (read, kept) if _read_staleness(read) > _read_staleness(kept) else (kept, read)
     gap, other_gap = chosen.get("coverage_gap"), other.get("coverage_gap")
-    other_games = other_gap.get("missing_games") if isinstance(other_gap, dict) else None
-    if isinstance(gap, dict) and gap.get("missing_games") != other_games:
-        return {**chosen, "coverage_gap": {**gap, "missing_games": None}}
-    return chosen
+    if not isinstance(gap, dict):
+        return chosen
+    games = gap.get("missing_games")
+    others = other_gap.get("missing_games") if isinstance(other_gap, dict) else None
+    if games == others:
+        return chosen
+    longer = None
+    if games is not None and others is not None:
+        shorter, longer = sorted((games, others), key=len)
+        if any(game not in longer for game in shorter):
+            longer = None
+    return {**chosen, "coverage_gap": {**gap, "missing_games": longer}}
 
 
 # How fresh a source's status is: a status outside these (the backend's own words) sits between.

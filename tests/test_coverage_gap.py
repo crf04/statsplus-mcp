@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import pytest
 
 from fixture_api import full_slate
-from statsplus_mcp.provenance import brief_footer_lines, footer_lines
+from statsplus_mcp.provenance import brief_footer_lines, footer_lines, merged
 
 NOW = datetime(2026, 12, 27, 17, 0, tzinfo=UTC)
 ADVICE = " State this once, in a closing line of any answer that uses them."
@@ -176,3 +176,14 @@ async def test_a_slate_whose_matchups_agree_keeps_their_games(call):
     data = await slate(call, [[one], [other]])
     assert data["data_as_of"][1] == "Stale: shot-type defense, through Dec 22." + ADVICE
     assert data["matchup_generation"] == [other]
+
+
+@pytest.mark.parametrize("matchup_first", [True, False])
+def test_one_players_logs_and_matchup_keep_both_teams_missing_games(matchup_first):
+    # get_spot reads his game logs (his team's games) and his Matchup (both teams' games).
+    logs = {"generation": [read(gap=gap([SAS_BKN]))], "sources": {}}
+    matchup = {"generation": [read(gap=gap([SAS_BKN, NOP_ORL]))], "sources": {}}
+    blocks = [matchup, logs] if matchup_first else [logs, matchup]
+    assert footer_lines(merged(blocks), NOW)[1] == (
+        "Stale: shot-type defense, through Dec 22 (missing SAS @ BKN, NOP @ ORL)." + ADVICE
+    )
