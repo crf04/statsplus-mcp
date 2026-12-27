@@ -11,7 +11,7 @@ from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.fan_out import all_or_first_failure
 from statsplus_mcp.ops.cache import SharedCache
-from statsplus_mcp.provenance import block_of, least_fresh, merged, naming_no_games, raw_block, read_identity
+from statsplus_mcp.provenance import block_of, least_fresh, merged, raw_block, read_identity
 from statsplus_mcp.resolve import game_label
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, limit_lines
 from statsplus_mcp.tools.matchup_reading import (
@@ -168,8 +168,7 @@ async def run(
     weighting = own_event_weighting("play_types", market)
     if weighting and any(b["base"] == "Play types" for e in top + bottom for b in e["bases"]):
         limits.append(f"Play types: {weighting}.")
-    # A Slate is about every team, so no stale source names one game's (crf04/statsplus#623).
-    blocks = [None if isinstance(m, APIError) else naming_no_games(block_of(m)) for m in matchups]
+    blocks = [None if isinstance(m, APIError) else block_of(m) for m in matchups]
     generation, game_reads = _matchup_reads(blocks)
     data = {
         "date": slate_date,

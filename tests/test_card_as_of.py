@@ -49,7 +49,7 @@ CASES = [
         "play-type defense, shot-zone defense and shot-type defense, and the 2026-09-15 Diets. Sources outside "
         "Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago, injuries retrieved 1 "
         "hour ago.</p>"
-        '<p class="warn">Stale: Diets (9 days old).</p>'
+        '<p class="warn">Stale: Diets (as of 9/15/2026).</p>'
         "</details>",
         id="matchup-stale",
     ),
@@ -68,7 +68,7 @@ CASES = [
         FixtureTransport(provenance="stale"),
         '<details class="as-of rule"><summary>Data as of Sep 9 <span class="stale">· stale</span></summary>'
         "<p>Data as of the 2026-09-23 Diets, the 2026-09-22 play-type defense, and the 2026-09-09 game logs.</p>"
-        '<p class="warn">Stale: game logs (15 days old).</p>'
+        '<p class="warn">Stale: game logs (as of 9/9/2026).</p>'
         "</details>",
         id="game-logs-stale",
     ),
@@ -91,7 +91,7 @@ async def test_the_card_shows_the_tool_texts_as_of_footer(call, card, tool, argu
     html = render_card(card, result.structured_content)
     assert html.count('class="as-of') == 1
     assert expected in html
-    assert "State this once" not in html
+    assert "Close any answer" not in html
 
 
 async def test_a_card_shown_an_answer_without_its_data_still_shows_the_footer(call):

@@ -78,7 +78,7 @@ needs no Slate. A Backtest, on/off splits and defense ranks cover a season, so n
 writes `save_target`, `save_filter_set`, `publish_report`, `watch_players` or `unwatch_players`) takes `brief`. With `brief: true` the text leaves out the `Reading:` line and the card line, `get_matchup`'s team
 and game context and its game line, and `query_game_logs`' Log Workspace link, and says the as-of footer in one
 line: the oldest date, each input read from another season, and every stale or unavailable group or source
-("Data as of 2026-09-15 at the oldest; stale: Diets (9 days old)."), after the chosen-season words when there are
+("Data as of 2026-09-15 at the oldest; stale: Diets (as of 9/15/2026)."), after the chosen-season words when there are
 any. Every other line stays, `Limit:` lines included; `structuredContent`, the card and its `_meta` are unchanged,
 and so are errors and `needs_choice`. A `get_board` cursor does not keep it. Without it every answer is as before.
 
@@ -93,7 +93,7 @@ Diets."), plus the schedule, player pool and injuries with their own retrieval
 age when the answer used them (a source read at a known time but given no
 status, such as a player pool one of whose providers did not answer, is stated
 with its age and "freshness not reported"). A `Stale:` line names each group the backend's
-own freshness rule calls stale, with its age; an `Unavailable:` line names
+own freshness rule calls stale, with its date (crf04/statsplus#623); an `Unavailable:` line names
 missing data. A past season is named. The MCP never computes freshness itself,
 and a backend that sends no block gets no footer. For MCP Apps clients,
 `structuredContent` carries that block exactly as received (`provenance`, the

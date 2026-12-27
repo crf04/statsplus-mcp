@@ -99,34 +99,6 @@ async def _game_logs_with(handler_body: dict[str, Any] | None, **kwargs: Any) ->
     return await game_logs.run(api, today=lambda: TODAY, **kwargs)
 
 
-GAPS = {
-    "grouped_shot_types": {
-        "through": "2026-09-22",
-        "missing_games": [
-            {"game_id": "0022600427", "date": "2026-09-23", "away": "DET", "home": "BKN"},
-            {"game_id": "0022600450", "date": "2026-09-24", "away": "CHA", "home": "DET"},
-        ],
-        "reason": "provider_data_delayed",
-    },
-}
-OTHER_GAP = {"through": "2026-09-22", "missing_games": [], "reason": None}
-
-
-class GapTransport(FixtureTransport):
-    """The stale scenario with each stale stream's `coverage_gap`: shot-type Diets with two games
-    and the data-delay cause, every other stale stream with none."""
-
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        response = await super().handle_async_request(request)
-        if request.url.path == "/api/usage/mcp-tool-calls" or response.status_code != 200:
-            return response
-        body = json.loads(response.content)
-        for read in (body.get("provenance") or {}).get("generation") or []:
-            if read.get("freshness") == "stale":
-                read["coverage_gap"] = GAPS.get(read["stream_key"], OTHER_GAP)
-        return httpx.Response(200, json=body)
-
-
 def _coherent_matchups(scenario: str) -> dict[str, Any]:
     """The fixture Matchups are a past game with no pregame injury snapshot, so their limits say
     "Injuries unavailable", while the fresh and stale provenance scenarios report a fresh injury
@@ -285,17 +257,6 @@ async def build() -> None:
             f"game-logs-as-of-{scenario}.json",
             await game_logs.run(with_block, today=lambda: TODAY, vs=FILTER, date=DATE, **common),
         )
-
-    # crf04/statsplus#623: the stale streams carry two different coverage gaps, the longest Stale line.
-    gapped = make_api(GapTransport(_coherent_matchups("stale"), provenance="stale"))
-    _write_as_served(
-        "matchup-as-of-gap.json",
-        await matchup.run(gapped, GAME, DATE, PLAYER, cache=SharedCache(), sheet_filters=False),
-    )
-    _write_as_served(
-        "game-logs-as-of-gap.json",
-        await game_logs.run(gapped, today=lambda: TODAY, vs=FILTER, date=DATE, **common),
-    )
 
     # An empty Slate's get_matchup answer: no markets, so the card draws nothing, footer included.
     empty_slate = {"slate_date": "2026-10-28", "games": []}
