@@ -240,8 +240,13 @@ class StatsPlusAuthProvider(
                 )
             for uri in client_info.redirect_uris or []:
                 if not redirect_allowed(uri):
-                    # The only record of which callback an unsupported app needs.
-                    logger.warning("registration refused: redirect_uri %r", str(uri)[:200])
+                    # The only record of which callback an unsupported app needs. Credentials, query
+                    # and fragment stay out: they can carry secrets.
+                    parts = urlsplit(str(uri))
+                    address = parts._replace(
+                        netloc=parts.netloc.rpartition("@")[2], query="", fragment=""
+                    ).geturl()
+                    logger.warning("registration refused: redirect_uri %r", address[:200])
                     raise RegistrationError(
                         error="invalid_redirect_uri",
                         error_description="Use a supported CourtAI connector callback or an HTTP loopback redirect.",

@@ -265,7 +265,7 @@ Registration accepts six fixed redirect URIs, Claude's
 `https://antigravity.google/oauth-callback`, Cursor's
 `cursor://anysphere.cursor-mcp/oauth/callback` and Muse's
 `https://agent.meta.ai/api/hatch/oauth/callback`, plus HTTP loopback on
-any port. A refused redirect URI is logged. Discovery advertises RFC 9207 issuer identification and every
+any port. A refused redirect URI is logged without its query, fragment or credentials. Discovery advertises RFC 9207 issuer identification and every
 authorization response carries `iss`, which ChatGPT requires before it uses that
 stable callback.
 

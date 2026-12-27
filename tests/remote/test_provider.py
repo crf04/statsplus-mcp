@@ -212,6 +212,29 @@ async def test_register_client_refuses_a_lookalike_of_a_listed_callback(
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("uri", "logged"),
+    [
+        (
+            "https://user:hunter2@client.example:8443/cb?token=s3cret#private",
+            "registration refused: redirect_uri 'https://client.example:8443/cb'",
+        ),
+        (
+            "https://client.example/" + "a" * 500,
+            "registration refused: redirect_uri 'https://client.example/" + "a" * 177 + "'",
+        ),
+        ("app:/cb\nforged", "registration refused: redirect_uri 'app:/cbforged'"),
+    ],
+)
+async def test_a_refused_callback_is_logged_short_and_without_its_secrets(
+    provider: StatsPlusAuthProvider, uri: str, logged: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    with pytest.raises(RegistrationError):
+        await _client(provider, redirect_uris=[uri])
+    assert [record.getMessage() for record in caplog.records] == [logged]
+
+
+@pytest.mark.anyio
 async def test_authorize_refuses_a_resource_that_is_not_this_server(provider: StatsPlusAuthProvider) -> None:
     client = await _client(provider, redirect_uris=[CLAUDE_AI_CALLBACK])
     _verifier, challenge = _pkce_pair()
