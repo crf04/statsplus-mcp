@@ -29,8 +29,8 @@ FOOTER = [
     "Diets, team defense and assist-location defense, the 2026-09-22 play-type defense, shot-zone defense and "
     "shot-type defense, and the 2026-09-09 game logs. Sources outside Publications: schedule retrieved 4 hours "
     "ago, player pool retrieved 2 hours ago, injuries retrieved 1 hour ago.",
-    "Stale: game logs (15 days old), play-type Diets (9 days old). State this once, in a closing line of any "
-    "answer that uses them.",
+    "Stale: game logs (as of 9/9/2026), play-type Diets (as of 9/23/2026). "
+    "Close any answer that uses them with one line: Data as of <oldest date or retrieved time used>.",
 ]
 
 

@@ -82,7 +82,7 @@ async def test_the_card_ends_with_one_data_age_line_and_no_definitions(call, pro
         "Matchup Score: in each Base",
         "2025-26 season",
         "low-confidence score",
-        "State this once",
+        "Close any answer",
     ):
         assert gone not in html
 

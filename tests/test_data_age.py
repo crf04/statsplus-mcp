@@ -53,7 +53,7 @@ async def test_a_card_result_carries_data_age_beside_its_footer(call):
         "query_game_logs", {"player": "Cade Cunningham"}, via=FixtureTransport(provenance="stale")
     )
     assert stale.structured_content["data_age"] == {"as_of": "2026-09-09", "state": "stale"}
-    assert stale.structured_content["data_as_of"][1].startswith("Stale: game logs (15 days old).")
+    assert stale.structured_content["data_as_of"][1].startswith("Stale: game logs (as of 9/9/2026).")
     # An older backend sends no provenance: no footer and no data age.
     older = await call("query_game_logs", {"player": "Cade Cunningham"}, via=FixtureTransport())
     assert "data_age" not in older.structured_content and "data_as_of" not in older.structured_content

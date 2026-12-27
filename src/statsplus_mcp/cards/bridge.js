@@ -113,7 +113,7 @@ window.sp = {
   },
   day: (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
   // The sentence the footer addresses to Claude (provenance.STALE_ADVICE): a card never shows it.
-  STALE_ADVICE: "State this once, in a closing line of any answer that uses them.",
+  STALE_ADVICE: "Close any answer that uses them with one line: Data as of <oldest date or retrieved time used>.",
   // The as-of footer as one line (crf04/statsplus#155): "Data as of Aug 21 · stale" from the server's
   // structured `data_age` (its oldest date and the backend's fresh/stale verdict, never read from the
   // prose). Tapping it opens the tool text's own footer lines (`data_as_of`), verbatim but for the
