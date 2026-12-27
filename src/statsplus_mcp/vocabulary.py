@@ -832,8 +832,9 @@ def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False
             else [
                 "- **As of / stale**: every answer ends with the date of the data it was read from (its"
                 " Publications' cutoff dates, US Eastern). **Stale** means CourtAI's own freshness rule says that"
-                " data is older than it should be; the line gives its age. **Unavailable** means the data is missing,"
-                " not old. Schedule, player pool and injuries are not Publications and are stated with their own"
+                " data is older than it should be; the line gives its age, or the last day it covers and the answer's"
+                " teams' games it is missing, with the cause when CourtAI knows it. **Unavailable** means the data is"
+                " missing, not old. Schedule, player pool and injuries are not Publications and are stated with their own"
                 " retrieval age; **freshness not reported** after that age means CourtAI read the source then but gave"
                 " it no fresh or stale verdict (e.g. one player-pool provider answered and another did not)."
             ]

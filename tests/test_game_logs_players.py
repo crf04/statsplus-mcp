@@ -249,3 +249,32 @@ async def test_a_sign_in_failure_fails_the_call_not_one_player(call):
 
     assert result.is_error
     assert "CourtAI is not configured: token expired" in text_of(result)
+
+
+async def test_a_stale_source_names_no_games_in_an_answer_about_several_players(call):
+    stale = {
+        "stream_key": "player_game_logs",
+        "publication_id": "logs-1",
+        "season": "2025-26",
+        "coverage_cutoff": "2026-04-10T09:45:00+00:00",
+        "freshness": "stale",
+        "age_seconds": 3 * 86400,
+        "coverage_gap": {
+            "through": "2026-04-09",
+            "missing_games": [{"game_id": "0022501151", "date": "2026-04-10", "away": "DET", "home": "CHA"}],
+            "reason": None,
+        },
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = per_player(request).json()
+        return httpx.Response(200, json={**body, "provenance": {"generation": [stale], "sources": {}}})
+
+    result = await call(
+        "query_game_logs",
+        {"players": ["Cade Cunningham", "Jalen Duren"]},
+        via=FixtureTransport({"/games/game_logs": handler}),
+    )
+
+    assert "through Apr 9. State this once" in text_of(result)
+    assert "missing DET @ CHA" not in text_of(result)
