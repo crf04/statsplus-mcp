@@ -207,6 +207,7 @@ async def _login_page(client: httpx.AsyncClient, redirect_uri: str) -> httpx.Res
             "Connect CourtAI to Antigravity",
             "Antigravity is asking",
         ),
+        ("cursor://anysphere.cursor-mcp/oauth/callback", "Connect CourtAI to Cursor", "Cursor is asking"),
         ("http://localhost:8765/callback", "Connect CourtAI", "An app on this computer is asking"),
     ],
 )
@@ -227,6 +228,9 @@ async def test_the_login_page_names_the_app_asking_for_access(
         "delete a Target. It never edits or deletes a Saved Filter Set.</li>"
     ) in page.text
     assert "never edits or deletes anything" not in page.text
+    assert (
+        "<li>New to CourtAI? Signing in creates your account. Already use it? Pick the same Google account.</li>"
+    ) in page.text
     assert "Read-only" not in page.text
     assert '<a href="https://courtai.app/privacy">Privacy</a>' in page.text
     assert '<a href="https://courtai.app/terms">Terms</a>' in page.text
@@ -327,6 +331,7 @@ async def test_dynamic_client_registration(client: httpx.AsyncClient) -> None:
         "https://claude.ai/api/mcp/auth_callback",
         "https://www.cursor.com/agents/mcp/oauth/callback",
         "https://antigravity.google/oauth-callback",
+        "cursor://anysphere.cursor-mcp/oauth/callback",
         "http://127.0.0.1:54123/callback",
     ],
 )
@@ -335,6 +340,29 @@ async def test_registration_accepts_each_supported_client_callback(
 ) -> None:
     info = await _register_client(client, redirect_uri)
     assert info["redirect_uris"] == [redirect_uri]
+
+
+@pytest.mark.anyio
+async def test_registration_accepts_cursors_three_callbacks_together(client: httpx.AsyncClient) -> None:
+    """Cursor sends all three in one request, so refusing any one of them stops its sign-in."""
+
+    callbacks = [
+        "cursor://anysphere.cursor-mcp/oauth/callback",
+        "https://www.cursor.com/agents/mcp/oauth/callback",
+        "http://localhost:8787/callback",
+    ]
+    response = await client.post(
+        "/register",
+        json={
+            "client_name": "Cursor",
+            "redirect_uris": callbacks,
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+            "token_endpoint_auth_method": "none",
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["redirect_uris"] == callbacks
 
 
 @pytest.mark.anyio
@@ -379,6 +407,7 @@ async def test_authorization_server_metadata_advertises_issuer_identification(
         "https://claude.ai/api/mcp/auth_callback",
         "https://www.cursor.com/agents/mcp/oauth/callback",
         "https://antigravity.google/oauth-callback",
+        "cursor://anysphere.cursor-mcp/oauth/callback",
         "http://127.0.0.1:54123/callback",
     ],
 )
