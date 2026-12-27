@@ -729,7 +729,8 @@ async def run(
         if unnamed:
             limits.append("The Slate could not be read, so games are named by the injured players' teams.")
         if cut is not FULL and any(sc.get("named_rows") for g in groups for sc in g["scenarios"]):
-            limits.append(f"{cut[1]}; call again with `player=` for their figures.")
+            rows = "Rows that are not flagged are left out" if "by_player" in short else cut[1]
+            limits.append(f"{rows}; call again with `player=` for their figures.")
         if slate_wide and seasonal:
             limits.append(
                 "A whole-Slate answer gives each flagged spot its flag season only; call again with `game=` for "
@@ -946,7 +947,8 @@ SIZE_CUTS: tuple[Cut, ...] = (
     ((), "Rows that are not flagged are counts only"),
 )
 # How a whole Slate over INLINE is shortened, the least first, and the words that say so: the flagged spots it
-# gives by their two shifts alone, then a teammate's increases and declines on one line too.
+# gives by their two shifts alone, then a teammate's increases and declines on one line too, then the spots under
+# the listed player they belong to and one line a team for the players with none.
 SHORT_WORDS = {
     ("down",): "its declines give only the two shifts",
     ("up", "down"): "its flagged spots give only the two shifts",
@@ -955,6 +957,12 @@ SHORT_WORDS = {
         "down",
         "together",
     ): "its flagged spots give only the two shifts, a teammate's increases and declines on one line",
+    (
+        "up",
+        "down",
+        "together",
+        "by_player",
+    ): "its flagged spots give only the two shifts, under the listed player, and the other rows only their total",
 }
 # Every row with its figures: what one named player or teammate gets while it fits.
 FULL: Cut = (tuple(UNFLAGGED_WORDS), "")
@@ -983,6 +991,9 @@ def _view(game: dict[str, Any], cut: Cut, slate: bool, short: tuple[str, ...]) -
             view = {k: v for k, v in view.items() if k not in SLATE_DROPS} | {"one_line": True}
         scenarios.append(view)
     shared = _shared_report(scenarios) if all(sc.get("one_line") for sc in scenarios) else {}
+    if "by_player" in short:
+        # The players with no flagged spot last, a team's together, as they share a line.
+        scenarios.sort(key=lambda sc: (True, sc["team"]) if _is_quiet(sc) else (False, ""))
     return {**game, **shared, "scenarios": scenarios, "short": short}
 
 
@@ -1029,11 +1040,32 @@ def _public(game: dict[str, Any]) -> dict[str, Any]:
     """The game as structured data. A per-season scenario's samples, rotation and context are in its text only,
     as get_board's tables are, so one game fits the result cap: its structured part names each flagged
     teammate's markets and the season each was flagged on. A whole-Slate answer names them in one list, in
-    its text's order."""
+    its text's order, or at its shortest under each listed player."""
 
     public = {**game, "scenarios": [_public_scenario(sc) for sc in game["scenarios"]]}
-    public.pop("short", None)
-    if one_line := _one_line_order(game):
+    if "by_player" in public.pop("short", ()):
+        # As the text: under each player his flagged spots, one entry a line, and his scored and flagged rows;
+        # for one with no flag only his Slate season.
+        if not public["spots"]:
+            del public["spots"]
+        lines = _one_line_groups(game)
+        for sc, listed in zip(game["scenarios"], public["scenarios"], strict=True):
+            if _is_quiet(sc):
+                listed["seasons"] = sc["seasons"][:1]
+                del listed["tally"]
+                continue
+            if "tally" in listed:
+                listed["tally"] = _total(sc["tally"])
+            listed["spots"] = [
+                {
+                    "teammate": spots[0][1]["teammate"],
+                    "markets": [m["market"] for _, _, m in spots],
+                    "flag_season": spots[0][2]["flag_season"],
+                }
+                for spots in lines
+                if spots[0][0] is sc
+            ]
+    elif one_line := _one_line_order(game):
         public["spots"] = [
             {
                 "teammate": t["teammate"],
@@ -1071,6 +1103,10 @@ def _short_tally(tally: dict[str, int]) -> dict[str, int]:
     """The rows and the flagged ones, then only the reasons that have rows."""
 
     return {k: n for k, n in tally.items() if n or k in ("scored_rows", "flagged_rows")}
+
+
+def _total(tally: dict[str, int]) -> dict[str, int]:
+    return {key: tally[key] for key in ("scored_rows", "flagged_rows")}
 
 
 # Room kept back for the left-out lines and the limits when a game is trimmed to whole players.
@@ -1179,7 +1215,10 @@ def _game_lines(game: dict[str, Any]) -> list[str]:
     lines = ["; ".join([head, *report, *game.get("limits", [])]) + "."]
     shared = _team_notes(game)
     lines += [f"Every {team} spot below: {'; '.join(notes)}." for team, notes in shared.items() if notes]
-    lines += [_spot_line(s) for s in game["spots"]] + _one_line_spots(game, shared)
+    lines += [_spot_line(s) for s in game["spots"]]
+    if "by_player" in game["short"]:
+        return lines + _player_blocks(game, shared) + _left_out_lines(game)
+    lines += [line for _, line in _one_line_spots(game, shared)]
     for scenario in game["scenarios"]:
         lines.append(_scenario_line(scenario))
         if "seasons" not in scenario:
@@ -1188,13 +1227,46 @@ def _game_lines(game: dict[str, Any]) -> list[str]:
         elif not scenario.get("one_line"):
             lines += _season_lines(scenario)
         lines += _named_lines(scenario)
-    for left in game.get("left_out_players", []):
-        lines.append(
-            f"Left out for size: {left['player']} ({left['status']}), "
-            f"{counted(left['flagged_spots'], 'flagged spot')}; call get_injury_scenarios again with "
-            "player= for him."
+    return lines + _left_out_lines(game)
+
+
+def _left_out_lines(game: dict[str, Any]) -> list[str]:
+    return [
+        f"Left out for size: {left['player']} ({left['status']}), "
+        f"{counted(left['flagged_spots'], 'flagged spot')}; call get_injury_scenarios again with "
+        "player= for him."
+        for left in game.get("left_out_players", [])
+    ]
+
+
+def _is_quiet(sc: dict[str, Any]) -> bool:
+    """A listed player with no flagged spot, and no limit or report time of his own to state."""
+
+    if sc["limits"] or "report_time" in sc or not (sc["branches"] and sc.get("seasons")):
+        return False
+    return not sc["tally"]["flagged_rows"]
+
+
+def _player_blocks(game: dict[str, Any], shared: dict[str, list[str]]) -> list[str]:
+    """A whole Slate's game at its shortest: each listed player with his flagged spots under him, then the
+    players with none, one line a team."""
+
+    spots = _one_line_spots(game, shared)
+    lines: list[str] = []
+    quiet: dict[tuple[str, str], list[str]] = {}
+    for sc in game["scenarios"]:
+        if not _is_quiet(sc):
+            lines.append(_scenario_line(sc, total_only=True))
+            lines += [line for owner, line in spots if owner is sc]
+            continue
+        now = sc["seasons"][0]
+        quiet.setdefault((sc["team"], now["season"]), []).append(
+            f"{sc['player']} ({sc['status']}, missed {now['missed']}, played {now['played']})"
         )
-    return lines
+    return lines + [
+        f"No flagged spots, {team}, {season}: {'; '.join(players)}."
+        for (team, season), players in quiet.items()
+    ]
 
 
 def _season_spots(game: dict[str, Any]) -> list[Spot]:
@@ -1214,8 +1286,9 @@ Spot = tuple[dict[str, Any], dict[str, Any], dict[str, Any]]
 def _one_line_groups(game: dict[str, Any]) -> list[list[Spot]]:
     """A whole-Slate answer's flagged spots in one game, increases first, then the larger sample: a teammate's
     markets that moved the same way on the same games and minutes together. At its shortest his increases and
-    declines are together too, increases first."""
+    declines are together too, increases first, and the lines follow the listed players' order."""
 
+    order = {id(sc): i for i, sc in enumerate(game["scenarios"]) if "by_player" in game["short"]}
     groups: dict[tuple[Any, ...], list[Spot]] = {}
     for spot in _season_spots(game):
         sc, t, m = spot
@@ -1232,7 +1305,7 @@ def _one_line_groups(game: dict[str, Any]) -> list[list[Spot]]:
             m["flag_season"],
         )
         groups.setdefault(key, []).append(spot)
-    return sorted(groups.values(), key=lambda spots: _spot_rank(spots[0]))
+    return sorted(groups.values(), key=lambda spots: (order.get(id(spots[0][0]), 0), _spot_rank(spots[0])))
 
 
 def _full_spots(game: dict[str, Any]) -> list[Spot]:
@@ -1279,15 +1352,19 @@ def _team_notes(game: dict[str, Any]) -> dict[str, list[str]]:
     }
 
 
-def _one_line_spots(game: dict[str, Any], shared: dict[str, list[str]]) -> list[str]:
+def _one_line_spots(game: dict[str, Any], shared: dict[str, list[str]]) -> list[tuple[dict[str, Any], str]]:
+    """Each whole-Slate line with the scenario it belongs to; under his own heading a line leaves his name and
+    the direction, which each shift's sign gives, to the heading."""
+
     lines = []
     for spots in _one_line_groups(game):
         sc, t, m = spots[0]
         sample = m["seasons"][0]
         wo, w, off = sample["without"], sample["with_him"], sample["off_floor"]
         ways = " and ".join(dict.fromkeys(_way(m) for _, _, m in spots))
+        about = f" {_condition({**sc, 'injured': sc['player']})}, {ways} on"
         head = (
-            f"{t['teammate']} {_condition({**sc, 'injured': sc['player']})}, {ways} on "
+            f"{t['teammate']}{',' if 'by_player' in game['short'] else about} "
             f"{m['flag_season']}, {wo['games']} vs {w['games']} games, "
             f"{off['off_floor_minutes']} vs {w['on_floor_minutes']} min"
         )
@@ -1297,7 +1374,7 @@ def _one_line_spots(game: dict[str, Any], shared: dict[str, list[str]]) -> list[
         if "pair_window" in t:
             window = t["pair_window"]
             parts.append(f"since {window['from']} ({window['excluded_games']} out)")
-        lines.append(f"- {head}: " + "; ".join(parts) + ".")
+        lines.append((sc, f"- {head}: " + "; ".join(parts) + "."))
     return lines
 
 
@@ -1307,6 +1384,11 @@ SPOT_LEGEND = (
     "then figures without the listed player vs with him: games, minutes (off-floor vs on-floor), and per market "
     "the average and the per-36 rate, each with its shift. 'PTS +20% / +15%' is the two shifts alone, average "
     "then per 36."
+)
+PLAYER_LEGEND = (
+    "Each listed player's flagged spots follow his line, one line per teammate on his own team: the season it was "
+    "flagged on, then figures without the listed player vs with him: games and minutes (off-floor vs on-floor), "
+    "and per market two shifts, 'PTS +20% / +15%': the average, then the per-36 rate."
 )
 WINDOW_LEGEND = (
     " 'since 2026-02-10 (45 out)' means only games from that date count, and 45 other games of his for the team, "
@@ -1364,7 +1446,8 @@ def _lines(d: dict[str, Any], games: list[dict[str, Any]]) -> list[str]:
     ]
     if any(_one_line_order(game) for game in games):
         windows = any("pair_window" in t for game in games for _, t, _ in _one_line_order(game))
-        lines.append(SPOT_LEGEND + (WINDOW_LEGEND if windows else ""))
+        legend = PLAYER_LEGEND if any("by_player" in game["short"] for game in games) else SPOT_LEGEND
+        lines.append(legend + (WINDOW_LEGEND if windows else ""))
     for game in games:
         lines += _game_lines(game)
     for left in d.get("omitted", []):
@@ -1548,13 +1631,19 @@ def _context_text(market: str, pair: dict[str, Any]) -> str:
     return f"{market} " + " vs ".join(f"{_num(pair[k])} {t}" for k, t in names if k in pair)
 
 
-def _scenario_line(s: dict[str, Any]) -> str:
+def _scenario_line(s: dict[str, Any], *, total_only: bool = False) -> str:
+    """The listed player's line; `total_only` gives his rows' total and the flagged ones, not the other counts."""
+
     head = f"{s['player']} ({s['team']}, {s['status']}"
     if "report_time" in s:
         head += f", report time {s['report_time']}" if s["report_time"] else ", report time not given"
     head += "): "
     if s.get("seasons"):
-        head += _missed_text(s) + "; "
+        head += (
+            ", ".join(f"missed {e['missed']}, played {e['played']} in {e['season']}" for e in s["seasons"])
+            if total_only
+            else _missed_text(s)
+        ) + "; "
     if not s["branches"]:
         return head + "; ".join(["no branches", *s["limits"]]) + "."
     if s["branches"] == ["sits"]:
@@ -1562,7 +1651,9 @@ def _scenario_line(s: dict[str, Any]) -> str:
     else:
         branches = "branches plays and sits (if he plays, a teammate's baseline is his with-him figure)"
     t = s["tally"]
-    if s.get("one_line"):
+    if total_only:
+        t = _total(t)
+    elif s.get("one_line"):
         t = _short_tally(t)
     parts = [
         *([] if s.get("one_line") else [branches, counted(s["teammates"], "rotation teammate")]),
