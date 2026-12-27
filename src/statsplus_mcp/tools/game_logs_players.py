@@ -5,8 +5,8 @@ turns each into the full arguments of its own single-player call; everything aft
 read exactly as that call reads it (`read`), so its summary row is the one its own call states: games, the charted
 stat's filtered and season averages, and the games over the line it counted, then each asked column's filtered
 and season averages with their play-by-play coverage. When entries ask different questions, each row also states
-its market and filters. Game rows follow, newest kept when the answer would pass the result cap, the same number
-for every entry.
+its market and filters. Game rows include the closing lines used for counting. If the result would exceed the
+cap, keep the same number of recent games for each entry.
 """
 
 from __future__ import annotations
@@ -89,7 +89,10 @@ def summary_text(chart: str, row: dict[str, Any]) -> str:
     if row["line"] is None:  # each game against its own closing line, the rest against his season average
         over = f"over each game's closing line ({row['line_source']})"
     else:
-        over = f"over the line {line_text(row['line'])} ({row['line_source']})"
+        source = ", ".join(
+            row[key] for key in ("line_source", "line_provider", "line_game_date") if row.get(key)
+        )
+        over = f"over the line {line_text(row['line'])} ({source})"
     recent = [
         f"last {n} {row[key]}" for n, key in ((5, "over_line_last5"), (10, "over_line_last10")) if key in row
     ]
@@ -169,6 +172,8 @@ async def run(entries: list[dict[str, Any]], read: Callable[..., Awaitable[ToolO
     if not own_questions:  # one question for every player, stated once
         filters = first["applied"]["summary"] if first else None
         data = {"market": first["chart_stat"] if first else None, "filters": filters, **data}
+        if first and first["applied"]["through"]:
+            data["through"] = first["applied"]["through"]
     rows = max((len(e.get("rows", [])) for e in rows_of), default=0)
     output = _output(data, answered, rows)
     while rows and answer_size(output) > MAX_RESULT_CHARS - FOOTER_ROOM:
@@ -208,7 +213,11 @@ def _entry(asked: dict[str, Any], output: ToolOutput | Exception, own_question: 
     if "identity_warning" in player:
         entry["identity_warning"] = player["identity_warning"]
     entry |= summary(d)
-    columns = d.get("columns", [])
+    if entry["line_source"] == "posted_line":
+        entry["line_provider"] = d["line"]["provider"]
+        entry["line_game_date"] = d["line"]["game_date"]
+    # A single-player result omits columns it already displays. These shorter rows need the original request.
+    columns = list(dict.fromkeys(k for k in asked.get("columns") or () if k != d["chart_stat"]))
     if columns:  # each asked column's filtered and season averages, with each sample's play-by-play coverage
         for key in ("averages", "season_averages"):
             sample = d[key] or {}
@@ -217,10 +226,12 @@ def _entry(asked: dict[str, Any], output: ToolOutput | Exception, own_question: 
                 entry[key]["pbp_coverage"] = coverage
     # The charted stat, any `columns` asked for, then minutes.
     stats = [d["chart_stat"], *columns, "MIN"]
-    entry["rows"] = [
-        {"date": g["date"], "opp": g["opp"], "home": g["home"], **{k: g[k] for k in stats}}
-        for g in d["games"]
-    ]
+    entry["rows"] = []
+    for game in d["games"]:
+        row = {k: game[k] for k in ("date", "opp", "home", *stats)}
+        if "closing_line" in game:
+            row["closing_line"] = game["closing_line"]
+        entry["rows"].append(row)
     return entry
 
 
@@ -235,7 +246,8 @@ def _output(data: dict[str, Any], answered: list[ToolOutput], rows: int) -> Tool
             f"Game logs for {count} entries, {data['season']}, each with its own market, line and filters."
         ]
     else:
-        lines = [f"{chart} game logs for {count} players, {data['season']}: {data['filters']}."]
+        cutoff = f", {answered[0].data['applied']['through_words']}" if data.get("through") else ""
+        lines = [f"{chart} game logs for {count} players, {data['season']}{cutoff}: {data['filters']}."]
     for entry in shown["players"]:
         lines += _entry_lines(entry.get("market", chart), entry)
     reading = (READING_OWN if own_questions else READING) if answered else None
@@ -279,8 +291,12 @@ def _entry_lines(chart: str | None, entry: dict[str, Any]) -> list[str]:
         lines.append(f"  His {entry['games']} games are left out to fit; ask for fewer players to see them.")
     for row in entry["rows"]:
         where = "vs" if row["home"] else "@"
-        stats = [k for k in row if k not in ("date", "opp", "home")]
-        lines.append(
-            f"  {row['date']} {where} {row['opp']}: " + ", ".join(f"{k} {cell(k, row[k])}" for k in stats)
-        )
+        stats = [k for k in row if k not in ("date", "opp", "home", "closing_line")]
+        values = [f"{k} {cell(k, row[k])}" for k in stats]
+        if close := row.get("closing_line"):
+            values.append(f"closing line {line_text(close['value'])} ({close['book']})")
+        elif "closing_line" in row:
+            reason = "not counted" if "uncounted_games" in entry else "season average"
+            values.append(f"no closing line ({reason})")
+        lines.append(f"  {row['date']} {where} {row['opp']}: " + ", ".join(values))
     return lines

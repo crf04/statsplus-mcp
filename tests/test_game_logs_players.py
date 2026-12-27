@@ -14,7 +14,15 @@ import httpx
 import pytest
 
 from card_js import needs_node, render_root
-from fixture_api import FixtureTransport, load, size_of, text_of
+from fixture_api import (
+    MIXED_CLOSING_LINES,
+    POSTED_LINE,
+    FixtureTransport,
+    game_logs_with_closing,
+    load,
+    size_of,
+    text_of,
+)
 from parity import missing_from_text
 from statsplus_mcp.tools import game_logs_players
 
@@ -128,6 +136,110 @@ async def test_asked_columns_ride_every_row(call, backend):
     assert data["players"][0]["averages"] == {"FGA": 20.55, "FG3A": 6.55}
     assert data["players"][0]["season_averages"] == {"FGA": 20.55, "FG3A": 6.55}
     assert "Asked columns, filtered averages: FGA 20.55 (season 20.55); FG3A 6.55 (season 6.55)." in text
+    assert missing_from_text(data, text) == []
+
+
+async def test_explicit_box_and_companion_stats_survive_a_player_batch(call, backend):
+    arguments = {
+        "players": PLAYERS,
+        "market": "3PM",
+        "columns": ["PTS", "AST", "REB", "3PA", "MIN", "PTS", "3PM"],
+    }
+    result = await call("query_game_logs", arguments, via=backend)
+    data, text = result.structured_content, text_of(result)
+    duren = data["players"][1]
+    assert duren["rows"][-1] == {
+        "date": "2026-04-12",
+        "opp": "UTA",
+        "home": False,
+        "3PM": 3,
+        "PTS": 21,
+        "AST": 11,
+        "REB": 5,
+        "FG3A": 7,
+        "MIN": 34,
+    }
+    assert duren["averages"] == {"PTS": 17.36, "AST": 9.55, "REB": 5.91, "FG3A": 6.55, "MIN": 35.73}
+    assert duren["season_averages"] == {"PTS": 13.8, "AST": 9.1, "REB": 6.2, "FG3A": 6.55, "MIN": 35.1}
+    assert "2026-04-12 @ UTA: 3PM 3, PTS 21, AST 11, REB 5, FG3A 7, MIN 34" in text
+    assert "PTS 17.36 (season 13.8)" in text
+    assert missing_from_text(data, text) == []
+
+
+async def test_batch_separates_the_game_cutoff_from_each_posted_line(call):
+    def quotes(request: httpx.Request) -> httpx.Response:
+        body = per_player(request).json()
+        if request.url.params["player_name"] == "Cade Cunningham":
+            body["posted_line"] = POSTED_LINE
+        elif request.url.params["player_name"] == "Jalen Duren":
+            body["posted_line"] = {
+                **POSTED_LINE,
+                "game_date": "2026-09-26",
+                "lines": {"PTS": {"value": 14.5, "provider": "draftkings"}},
+            }
+        return httpx.Response(200, json=body)
+
+    result = await call(
+        "query_game_logs",
+        {"players": PLAYERS, "to_date": "2026-04-12", "brief": True},
+        via=FixtureTransport({"/games/game_logs": quotes}),
+    )
+    data, text = result.structured_content, text_of(result)
+    cade, duren, holland = data["players"]
+    assert (cade["line"], cade["line_provider"], cade["line_game_date"]) == (27.5, "PrizePicks", "2026-09-24")
+    assert (duren["line"], duren["line_provider"], duren["line_game_date"]) == (
+        14.5,
+        "DraftKings",
+        "2026-09-26",
+    )
+    assert "line_provider" not in holland and "line_game_date" not in holland
+    assert data["through"] == "2026-04-12"
+    assert "through 2026-04-12 (inclusive)" in text.splitlines()[0]
+    assert "27.5 (posted_line, PrizePicks, 2026-09-24)" in text
+    assert "14.5 (posted_line, DraftKings, 2026-09-26)" in text
+    assert missing_from_text(data, text) == []
+
+
+@pytest.mark.parametrize(
+    ("closing", "missing"),
+    [(True, "no closing line (not counted)"), (False, "no closing line (season average)")],
+)
+async def test_batch_keeps_each_close_or_explains_what_replaced_it(call, closing, missing):
+    result = await call(
+        "query_game_logs",
+        {"players": PLAYERS, "closing": closing, "date": "2026-04-13"},
+        via=game_logs_with_closing(MIXED_CLOSING_LINES),
+        send_date_to=True,
+    )
+    data, text = result.structured_content, text_of(result)
+    rows = {g["date"]: g for g in data["players"][0]["rows"]}
+    assert rows["2026-04-12"]["closing_line"] == {"value": 30.5, "book": "DraftKings"}
+    assert rows["2026-03-18"]["closing_line"] is None
+    assert "through 2026-04-12 (inclusive), the day before the 2026-04-13 Slate" in text
+    assert "2026-04-12 @ UTA: PTS 33, MIN 34, closing line 30.5 (DraftKings)" in text
+    assert f"2026-03-18 vs WAS: PTS 31, MIN 33, {missing}" in text
+    assert missing_from_text(data, text) == []
+
+
+async def test_each_entry_keeps_only_its_own_columns_and_averages(call, backend):
+    result = await call(
+        "query_game_logs",
+        {
+            "players": [
+                "Cade Cunningham",
+                {"player": "Jalen Duren", "market": "3PM", "columns": ["PTS", "3PA"]},
+            ],
+            "columns": ["AST", "REB"],
+        },
+        via=backend,
+    )
+    data, text = result.structured_content, text_of(result)
+    cade, duren = data["players"]
+    assert cade["averages"] == {"AST": 9.55, "REB": 5.91}
+    assert duren["averages"] == {"PTS": 17.36, "FG3A": 6.55}
+    assert duren["season_averages"] == {"PTS": 13.8, "FG3A": 6.55}
+    assert "2026-04-12 @ UTA: PTS 33, AST 11, REB 5, MIN 34" in text
+    assert "2026-04-12 @ UTA: 3PM 3, PTS 21, FG3A 7, MIN 34" in text
     assert missing_from_text(data, text) == []
 
 
