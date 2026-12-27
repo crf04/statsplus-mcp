@@ -311,9 +311,17 @@ def served(body, slate=None) -> FixtureTransport:
     return FixtureTransport(
         {
             "/games/slate": lambda r: httpx.Response(200, json=slate or slate_with("OKC", "POR")),
-            "/injury_scenarios": lambda r: httpx.Response(200, json=deepcopy(body)),
+            "/injury_scenarios": lambda r: httpx.Response(200, json=for_game(body, r)),
         }
     )
+
+
+def for_game(body, request):
+    """The scenarios of the game asked for, all of them when none is or it is not one of the body's."""
+
+    game = request.url.params.get("game_id")
+    its = [entry for entry in body["scenarios"] if entry["injured"].get("game_id") == game]
+    return {**body, "scenarios": its or body["scenarios"]}
 
 
 def okc_at_por():
@@ -736,10 +744,75 @@ async def test_declines_lose_their_averages_before_increases_do_and_no_spot_is_d
     )
 
 
-async def test_at_its_shortest_a_teammates_increases_and_declines_share_a_line(call, monkeypatch):
+async def test_a_teammates_increases_and_declines_share_a_line(call, monkeypatch):
     entry = one_sample(scenario("Cason Wallace", 1000, "OKC", 2, teammates=1, flag_season=NOW))
     pts = next(r for r in entry["branches"][0]["rows"] if r["market"] == "PTS")
     pts["seasons"][0]["shift"] = {"full_game": -0.31, "on_off_per36": -0.22}
+    body = {"date": DATE, "g_league_skipped": 0, "scenarios": [entry]}
+    monkeypatch.setattr(injury_scenarios, "INLINE", 1)
+    steps = {step: words for step, words in injury_scenarios.SHORT_WORDS.items() if "by_player" not in step}
+    monkeypatch.setattr(injury_scenarios, "SHORT_WORDS", steps)
+
+    result = await call("get_injury_scenarios", {"date": DATE}, via=served(body))
+
+    assert spot_lines(result) == [
+        "- OKC Teammate 00 with Cason Wallace (OKC, Out), up and down on 2026-27, 8 vs 20 games, 400 vs 300 min: "
+        "REB +35% / +24%; PTS -31% / -22%; on/off split missing OKC @ DAL, 2026-10-28."
+    ]
+    assert "a teammate's increases and declines on one line; call again with `game=`" in text_of(result)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_at_its_shortest_each_players_spots_follow_him_and_players_without_one_share_a_line(
+    call, monkeypatch
+):
+    both = one_sample(scenario("Cason Wallace", 1000, "OKC", 2, teammates=1, flag_season=NOW))
+    pts = next(r for r in both["branches"][0]["rows"] if r["market"] == "PTS")
+    pts["seasons"][0]["shift"] = {"full_game": -0.31, "on_off_per36": -0.22}
+    down = one_sample(scenario("Isaiah Joe", 2000, "OKC", 1, teammates=1, flag_season=NOW))
+    down["branches"][0]["rows"][0]["seasons"][0]["shift"] = {"full_game": -0.31, "on_off_per36": -0.22}
+    quiet = [
+        scenario(name, pid, "OKC", 0, teammates=1, missed=missed)
+        for name, pid, missed in (("Alex Caruso", 3000, (4, 9)), ("Jalen Williams", 4000, (5, 9)))
+    ]
+    stale = scenario("Luguentz Dort", 5000, "OKC", 0, teammates=1)
+    stale["limits"] = ["stale_report"]
+    body = {"date": DATE, "g_league_skipped": 0, "scenarios": [*quiet, down, both, stale]}
+    monkeypatch.setattr(injury_scenarios, "INLINE", 1)
+
+    result = await call("get_injury_scenarios", {"date": DATE}, via=served(body))
+
+    lines = lines_of(result)
+    start = next(i for i, line in enumerate(lines) if line.startswith("OKC @ POR"))
+    assert lines[start + 1 : start + 8] == [
+        "Every OKC spot below: on/off split missing OKC @ DAL, 2026-10-28.",
+        "Isaiah Joe (OKC, Out): missed 3, played 8 in 2026-27.",
+        "- OKC Teammate 00, 2026-27, 8 vs 20 games, 400 vs 300 min: PTS -31% / -22%.",
+        "Cason Wallace (OKC, Out): missed 3, played 8 in 2026-27.",
+        "- OKC Teammate 00, 2026-27, 8 vs 20 games, 400 vs 300 min: REB +35% / +24%; PTS -31% / -22%.",
+        "Luguentz Dort (OKC, Out): missed 3, played 8 in 2026-27; "
+        "the injury report is stale (not refreshed for over 45 minutes before "
+        "tip-off); say its report time with his status.",
+        "No flagged spots, OKC, 2026-27: Alex Caruso (Out, missed 4, played 7); "
+        "Jalen Williams (Out, missed 5, played 6).",
+    ]
+    named = {sc["player"]: sc.get("spots") for sc in result.structured_content["games"][0]["scenarios"]}
+    assert named == {
+        "Isaiah Joe": [{"teammate": "OKC Teammate 00", "markets": ["PTS"], "flag_season": NOW}],
+        "Cason Wallace": [{"teammate": "OKC Teammate 00", "markets": ["REB", "PTS"], "flag_season": NOW}],
+        "Luguentz Dort": [],
+        "Alex Caruso": None,
+        "Jalen Williams": None,
+    }
+    assert (
+        "under the listed player, and the other rows and a listed player's games in a season none of his spots "
+        "is flagged on are left out; call again with `game=`"
+    ) in text_of(result)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_player_flagged_on_last_season_keeps_that_seasons_games(call, monkeypatch):
+    entry = scenario("Cason Wallace", 1000, "OKC", 1, teammates=1, flag_season=LAST)
     monkeypatch.setattr(injury_scenarios, "INLINE", 1)
 
     result = await call(
@@ -748,12 +821,71 @@ async def test_at_its_shortest_a_teammates_increases_and_declines_share_a_line(c
         via=served({"date": DATE, "g_league_skipped": 0, "scenarios": [entry]}),
     )
 
-    assert spot_lines(result) == [
-        "- OKC Teammate 00 with Cason Wallace (OKC, Out), up and down on 2026-27, 8 vs 20 games, 400 vs 300 min: "
-        "REB +35% / +24%; PTS -31% / -22%; on/off split missing OKC @ DAL, 2026-10-28."
+    assert (
+        "Cason Wallace (OKC, Out): missed 3, played 8 in 2026-27; missed 9, played 73 in 2025-26."
+        in lines_of(result)
+    )
+    listed = result.structured_content["games"][0]["scenarios"][0]
+    assert [(e["season"], e["missed"], e["played"]) for e in listed["seasons"]] == [
+        (NOW, 3, 8),
+        (LAST, 9, 73),
     ]
-    assert "a teammate's increases and declines on one line; call again with `game=`" in text_of(result)
     assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_player_sent_without_seasons_keeps_his_figures_at_the_shortest(call, monkeypatch):
+    old = load("injury-scenarios-rotation-2026-04-10.json")["scenarios"]
+    body, slate = full_night(1, 1)
+    for entry in old:
+        entry["injured"]["game_id"] = body["scenarios"][0]["injured"]["game_id"]
+    body["scenarios"] += old
+    monkeypatch.setattr(injury_scenarios, "INLINE", 1)
+
+    result = await call("get_injury_scenarios", {"date": DATE}, via=served(body, slate))
+
+    assert any(
+        line.startswith("- A00 Teammate 00 with Listed Player 00-0 (A00, Out), up on 2026-27")
+        for line in spot_lines(result)
+    )
+    for spot in ("Isaiah Stewart REB", "Tobias Harris PTS", "Tobias Harris PRA", "Ausar Thompson REB"):
+        assert any(line.startswith(f"{spot}, ") and ": avg " in line for line in lines_of(result)), spot
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+@pytest.mark.parametrize("spread", [False, True])
+async def test_a_night_of_fifteen_full_games_keeps_every_game_and_is_short_enough(call, spread):
+    """135 players and 607 spots: every team as busy as on the evening of 2026-12-27 (12 games, 101 players, 451
+    spots), with a little over two spots a line as there, or (`spread`) five lines each for 50 of the players."""
+
+    body, slate = full_night(15, 9)
+    spots, extra = 0, 67
+    for n, entry in enumerate(body["scenarios"]):
+        for row in entry["branches"][0]["rows"]:
+            sample = row["seasons"][0]
+            if row["kind"] != "scored":
+                continue
+            if spread and n < 50:
+                sample["flagged"] = row["market"] == "PTS" and row["player"][-1] in "01234"
+                extra -= sample["flagged"] and row["player"][-1] == "4"
+            elif extra > 0 and row["player"].endswith("00") and row["market"] == "AST":
+                sample["flagged"] = True
+                extra -= 1
+            if sample["flagged"]:
+                spots += 1
+                up = row["market"] == "PTS"
+                sample["shift"] = {"full_game": 0.35 if up else -0.31, "on_off_per36": 0.24 if up else -0.22}
+    assert spots == 607
+
+    result = await call("get_injury_scenarios", {"date": DATE}, via=served(body, slate))
+
+    data = result.structured_content
+    assert len(text_of(result)) < CLAUDE_CODE_SHOWS
+    assert len(spot_lines(result)) == (420 if spread else 270)
+    assert "omitted" not in data
+    assert (len(data["games"]), data["players"], data["flagged_spots"]) == (15, 135, 607)
+    spots = [spot for g in data["games"] for sc in g["scenarios"] for spot in sc["spots"]]
+    assert sum(len(spot["markets"]) for spot in spots) == 607
+    assert missing_from_text(data, text_of(result)) == []
 
 
 async def test_a_full_night_whose_markets_rarely_share_a_line_is_still_short_enough(call):
@@ -816,7 +948,10 @@ async def test_seven_games_of_separate_teammates_with_pair_windows_are_still_sho
 
     data = result.structured_content
     assert len(text_of(result)) < CLAUDE_CODE_SHOWS
-    assert (len(data["games"]), data["players"], sum(len(g["spots"]) for g in data["games"])) == (7, 30, 296)
+    spots = [spot for g in data["games"] for sc in g["scenarios"] for spot in sc["spots"]]
+    assert (len(data["games"]), data["players"], len(spots)) == (7, 30, 296)
+    assert all(spot["markets"] == ["PTS"] for spot in spots)
+    assert missing_from_text(data, text_of(result)) == []
     assert sum("; since 2026-02-10 (45 out)" in line for line in spot_lines(result)) == 150
 
 
