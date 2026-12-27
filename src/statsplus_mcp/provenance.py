@@ -56,14 +56,50 @@ REASON_WORDS = {"provider_data_delayed": "NBA.com data delayed"}
 
 
 def raw_block(body: dict[str, Any] | None) -> dict[str, Any] | None:
-    """An /api body's `provenance` object exactly as received, for the structured content; None from
-    an older backend that sends no shared block (the Matchup's older stream-keyed entries alone are
-    not one)."""
+    """An /api body's `provenance` object as received but for each read's `coverage_gap` (`_known_gap`),
+    for the structured content; None from an older backend that sends no shared block (the Matchup's
+    older stream-keyed entries alone are not one)."""
 
     raw = (body or {}).get("provenance")
     if not isinstance(raw, dict) or ("generation" not in raw and "sources" not in raw):
         return None
+    reads = raw.get("generation") or []
+    if any("coverage_gap" in read for read in reads):
+        raw = {**raw, "generation": [_known_gap(read) for read in reads]}
     return raw
+
+
+def _tricode(value: Any) -> str:
+    if not isinstance(value, str) or len(value) != 3:
+        raise ValueError(value)
+    return value
+
+
+def _known_gap(read: dict[str, Any]) -> dict[str, Any]:
+    """A read with its `coverage_gap` as the footer states it, without game ids, which stay server-side;
+    or without the gap when any of it cannot be read, so the line keeps the age."""
+
+    gap = read.get("coverage_gap")
+    rest = {key: value for key, value in read.items() if key != "coverage_gap"}
+    try:
+        games = gap["missing_games"]
+        known = {
+            "through": date.fromisoformat(gap["through"]).isoformat(),
+            "missing_games": None
+            if games is None
+            else [
+                {
+                    "date": date.fromisoformat(game["date"]).isoformat(),
+                    "away": _tricode(game["away"]),
+                    "home": _tricode(game["home"]),
+                }
+                for game in games
+            ],
+            "reason": gap.get("reason") if isinstance(gap.get("reason"), str) else None,
+        }
+    except (KeyError, TypeError, ValueError):
+        return rest
+    return {**rest, "coverage_gap": known}
 
 
 def block_of(body: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -98,25 +134,38 @@ def _read_staleness(read: dict[str, Any]) -> tuple[int, float]:
 
 def least_fresh(kept: dict[str, Any], read: dict[str, Any]) -> dict[str, Any]:
     """Of two reads of one Publication, the less fresh (stale over fresh, then the older or unreported
-    age; `kept` on a tie), exactly as received: an answer never claims fresher data than it used. Each
-    names its own teams' missing games: the merged answer keeps the longer list when it holds the other
-    (one player's game logs and his Matchup), and otherwise covers more teams than either, so its
-    `coverage_gap` names none (`missing_games` null), as a league-wide read does."""
+    age; `kept` on a tie): an answer never claims fresher data than it used. Its `coverage_gap` says
+    only what both reads support, whatever their order: every game either names, or none when either
+    names none (null); the cause both give; and no gap when one read has none."""
 
     chosen, other = (read, kept) if _read_staleness(read) > _read_staleness(kept) else (kept, read)
     gap, other_gap = chosen.get("coverage_gap"), other.get("coverage_gap")
-    if not isinstance(gap, dict):
+    if gap == other_gap:
         return chosen
-    games = gap.get("missing_games")
-    others = other_gap.get("missing_games") if isinstance(other_gap, dict) else None
-    if games == others:
-        return chosen
-    longer = None
-    if games is not None and others is not None:
-        shorter, longer = sorted((games, others), key=len)
-        if any(game not in longer for game in shorter):
-            longer = None
-    return {**chosen, "coverage_gap": {**gap, "missing_games": longer}}
+    if gap is None or other_gap is None:
+        return {key: value for key, value in chosen.items() if key != "coverage_gap"}
+    games, others = gap["missing_games"], other_gap["missing_games"]
+    if games is not None:
+        extra = [game for game in others or [] if game not in games]
+        games = None if others is None else sorted([*games, *extra], key=lambda g: (g["date"], g["away"]))
+    reason = gap["reason"] if gap["reason"] == other_gap["reason"] else None
+    return {**chosen, "coverage_gap": {**gap, "missing_games": games, "reason": reason}}
+
+
+def naming_no_games(block: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A block for an answer about many teams: each `coverage_gap` keeps its last day and cause only."""
+
+    if block is None:
+        return None
+    return {
+        **block,
+        "generation": [
+            {**read, "coverage_gap": {**read["coverage_gap"], "missing_games": None}}
+            if "coverage_gap" in read
+            else read
+            for read in block["generation"]
+        ],
+    }
 
 
 # How fresh a source's status is: a status outside these (the backend's own words) sits between.
@@ -203,13 +252,10 @@ def _age_words(seconds: Any) -> str:
     return "under 1 hour"
 
 
-def _day(value: Any) -> str:
+def _day(value: str) -> str:
     """A plain date as the backend sent it, in words ("Dec 22"): never shifted to another time zone."""
 
-    try:
-        day = date.fromisoformat(str(value))
-    except ValueError:
-        return str(value)
+    day = date.fromisoformat(value)
     return f"{day:%b} {day.day}"
 
 
@@ -219,19 +265,15 @@ def _stale_words(read: dict[str, Any]) -> str:
     (" (3 days old)")."""
 
     gap = read.get("coverage_gap")
-    if not isinstance(gap, dict) or not gap.get("through"):
+    if gap is None:
         age = _age_words(read.get("age_seconds"))
         return f" ({age if age == NO_AGE else f'{age} old'})"
     words = f"{GAP_LEAD}{_day(gap['through'])}"
-    games = [g for g in gap.get("missing_games") or [] if isinstance(g, dict)]
-    if games:
-        teams = Counter(team for g in games for team in (g.get("away"), g.get("home")))
-        dated = max(teams.values()) > 1
-        named = [
-            f"{g.get('away')} @ {g.get('home')}" + (f" {_day(g.get('date'))}" if dated else "") for g in games
-        ]
+    if games := gap["missing_games"]:
+        dated = max(Counter(team for g in games for team in (g["away"], g["home"])).values()) > 1
+        named = [f"{g['away']} @ {g['home']}" + (f" {_day(g['date'])}" if dated else "") for g in games]
         words += f" (missing {', '.join(named)})"
-    if reason := REASON_WORDS.get(gap.get("reason")):
+    if reason := REASON_WORDS.get(gap["reason"]):
         words += f", {reason}"
     return words
 

@@ -15,7 +15,7 @@ from typing import Any
 
 from statsplus_mcp.api import APIError
 from statsplus_mcp.auth_local import AuthError
-from statsplus_mcp.provenance import merged
+from statsplus_mcp.provenance import merged, naming_no_games
 from statsplus_mcp.remote.token_provider import RemoteAuthError
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, answer_size, limit_lines
 from statsplus_mcp.tools.game_logs import cell, coverage_lines
@@ -180,7 +180,7 @@ def _output(data: dict[str, Any], answered: list[ToolOutput], rows: int) -> Tool
     for entry in shown["players"]:
         lines += _entry_lines(chart, entry)
     output = ToolOutput(shown, lines + limit_lines(data["limits"]), reading=READING if answered else None)
-    output.as_of = merged(o.as_of for o in answered)
+    output.as_of = merged(naming_no_games(o.as_of) for o in answered)
     output.season_context = answered[0].season_context if answered else None
     return output
 

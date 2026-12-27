@@ -2,12 +2,14 @@
 names the last day the Publication covers, the answer's teams' games it is missing, and NBA.com
 tracking when the backend names it as the cause. Without `coverage_gap` the line keeps its age."""
 
+import json
 from datetime import UTC, datetime
+from itertools import permutations
 
 import pytest
 
 from fixture_api import full_slate
-from statsplus_mcp.provenance import brief_footer_lines, footer_lines, merged
+from statsplus_mcp.provenance import block_of, brief_footer_lines, footer_lines, merged, raw_block
 
 NOW = datetime(2026, 12, 27, 17, 0, tzinfo=UTC)
 ADVICE = " State this once, in a closing line of any answer that uses them."
@@ -36,8 +38,12 @@ def gap(missing_games, reason=None):
     return {"through": "2026-12-22", "missing_games": missing_games, "reason": reason}
 
 
+def received(block):
+    return block_of({"provenance": block})
+
+
 def stale_line(*reads):
-    lines = footer_lines({"generation": list(reads), "sources": {}}, NOW)
+    lines = footer_lines(received({"generation": list(reads), "sources": {}}), NOW)
     assert lines[0].startswith("Data as of ")
     return lines[1]
 
@@ -170,12 +176,13 @@ async def test_a_slate_lists_a_publication_once_and_names_no_one_games_teams(cal
 
 
 @pytest.mark.anyio
-async def test_a_slate_whose_matchups_agree_keeps_their_games(call):
-    one = read(gap=gap([]), age_seconds=3 * 86400)
-    other = read(gap=gap([]), age_seconds=3 * 86400 + 60)
+@pytest.mark.parametrize("others", [[], [SAS_BKN]])
+async def test_a_slate_names_no_games_when_only_one_of_its_matchups_does(call, others):
+    one = read(gap=gap([SAS_BKN]), age_seconds=3 * 86400)
+    other = read(gap=gap(others), age_seconds=3 * 86400 + 60)
     data = await slate(call, [[one], [other]])
     assert data["data_as_of"][1] == "Stale: shot-type defense, through Dec 22." + ADVICE
-    assert data["matchup_generation"] == [other]
+    assert "game_id" not in json.dumps(data)
 
 
 @pytest.mark.parametrize("matchup_first", [True, False])
@@ -184,6 +191,65 @@ def test_one_players_logs_and_matchup_keep_both_teams_missing_games(matchup_firs
     logs = {"generation": [read(gap=gap([SAS_BKN]))], "sources": {}}
     matchup = {"generation": [read(gap=gap([SAS_BKN, NOP_ORL]))], "sources": {}}
     blocks = [matchup, logs] if matchup_first else [logs, matchup]
-    assert footer_lines(merged(blocks), NOW)[1] == (
-        "Stale: shot-type defense, through Dec 22 (missing SAS @ BKN, NOP @ ORL)." + ADVICE
+    assert footer_lines(merged(map(received, blocks)), NOW)[1] == (
+        "Stale: shot-type defense, through Dec 22 (missing NOP @ ORL, SAS @ BKN)." + ADVICE
     )
+
+
+NO_GAP_LINE = "Stale: shot-type defense (3 days old)." + ADVICE
+
+
+@pytest.mark.parametrize(
+    ("gaps", "line"),
+    [
+        (
+            [gap([SAS_BKN]), gap([NOP_ORL]), gap([SAS_BKN, NOP_ORL])],
+            "Stale: shot-type defense, through Dec 22 (missing NOP @ ORL, SAS @ BKN)." + ADVICE,
+        ),
+        ([gap([SAS_BKN]), gap(None), gap([])], "Stale: shot-type defense, through Dec 22." + ADVICE),
+        ([gap([SAS_BKN]), None, gap([SAS_BKN])], NO_GAP_LINE),
+        (
+            [gap([], DATA_DELAYED), gap([]), gap([], DATA_DELAYED)],
+            "Stale: shot-type defense, through Dec 22." + ADVICE,
+        ),
+    ],
+    ids=["every game named", "one league-wide", "one without a gap", "causes disagree"],
+)
+def test_merged_reads_say_the_same_in_any_order(gaps, line):
+    blocks = [received({"generation": [read(gap=g)], "sources": {}}) for g in gaps]
+    assert {footer_lines(merged(order), NOW)[1] for order in permutations(blocks)} == {line}
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        42,
+        {},
+        {**gap([]), "through": "2026-02-31"},
+        gap(42),
+        gap([{"date": "2026-12-23", "away": "SAS"}]),
+        gap([{**SAS_BKN, "home": None}]),
+    ],
+)
+def test_a_gap_that_cannot_be_read_keeps_the_age(broken):
+    assert stale_line(read(gap=broken)) == NO_GAP_LINE
+
+
+def test_a_cause_that_is_not_text_adds_no_words():
+    assert stale_line(read(gap=gap([], {}))) == "Stale: shot-type defense, through Dec 22." + ADVICE
+
+
+def test_an_away_team_that_missed_two_games_dates_them_too():
+    nop_det = {"game_id": "0022600460", "date": "2026-12-26", "away": "NOP", "home": "DET"}
+    assert stale_line(read(gap=gap([NOP_ORL, nop_det]))) == (
+        "Stale: shot-type defense, through Dec 22 (missing NOP @ ORL Dec 23, NOP @ DET Dec 26)." + ADVICE
+    )
+
+
+def test_the_structured_block_carries_the_games_without_their_ids():
+    block = raw_block({"provenance": {"generation": [read(gap=gap([SAS_BKN]))], "sources": {}}})
+    assert block["generation"][0]["coverage_gap"] == {
+        "through": "2026-12-22",
+        "missing_games": [{"date": "2026-12-23", "away": "SAS", "home": "BKN"}],
+        "reason": None,
+    }
