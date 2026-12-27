@@ -34,7 +34,7 @@ Which tool:
 How to answer an NBA question: answer only what was asked, in under 150 words unless the user wants more, with the number first. Each result opens with a Reading line for its own shape; follow it. When a result says the user sees its card, give only the takeaway in 1-3 sentences. Add no strategy or scheme explanations.{age} End with one offered next step. Name games by teams and date ('DET @ CHA', 2026-04-10).
 
 Pass `season` only when the user names one. For many calls in a row, `brief: true` drops links and reading notes. The statsplus://vocabulary resource has the glossary and filter table."""
-_DATA_AGE = " If data you used is stale or missing, close with one italic line saying so."
+_DATA_AGE = " If data you used is stale, close with one italic line: *Data as of M/D/YYYY*, the oldest date used. Name any data that is missing."
 
 
 def instructions(hide_data_age: bool = False) -> str:

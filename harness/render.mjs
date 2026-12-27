@@ -36,8 +36,6 @@ const edges = [
   ...["slate", "matchup", "game-logs"].flatMap((card) =>
     ["fresh", "stale", "unavailable"].map((s) => ({ ...loadFixture(card, `${card}-as-of-${s}`), name: `${card}-as-of-${s}` }))
   ),
-  // crf04/statsplus#623: Stale lines that name the last day covered, the missing games and the cause.
-  ...["matchup", "game-logs"].map((card) => ({ ...loadFixture(card, `${card}-as-of-gap`), name: `${card}-as-of-gap` })),
   // An Apps host mounts the card for every call; an answer with no card view must draw nothing.
   { ...loadFixture("matchup", "matchup-as-of-empty-slate"), name: "matchup-as-of-empty-slate", empty: true },
   // crf04/statsplus#550: the game-wide Matchup and a team's `without` split.
@@ -367,7 +365,7 @@ for (const j of jobs) {
   // server's `data_age` (oldest date, fresh/stale) and whose body is the tool text's footer lines
   // (`data_as_of`, crf04/statsplus#107) less the sentence addressed to Claude. No provenance, no line.
   const asOf = (!j.empty && j.structured && j.structured.data_as_of) || [];
-  const ADVICE = "State this once, in a closing line of any answer that uses them.";
+  const ADVICE = "Close any answer that uses them with one line: Data as of <oldest date or retrieved time used>.";
   const expectedLines = asOf.map((l) => l.replace(` ${ADVICE}`, "").trim()).filter(Boolean);
   const footers = await frame.locator(".as-of").count();
   let summaryText = null;

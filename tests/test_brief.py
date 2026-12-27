@@ -173,10 +173,13 @@ async def test_brief_game_logs_leave_out_the_link_and_say_the_data_age_in_one_li
     assert "https://courtai.app/?player_name=Cade+Cunningham" in link
     assert lines_of(full)[-2:] == [
         "Data as of the 2026-09-23 Diets, the 2026-09-22 play-type defense, and the 2026-09-09 game logs.",
-        "Stale: game logs (15 days old). State this once, in a closing line of any answer that uses them.",
+        "Stale: game logs (as of 9/9/2026). Close any answer that uses them with one line: Data as of <oldest date or retrieved time used>.",
     ]
     body = [line for line in lines_of(full)[:-2] if line != link and not line.startswith(OPENING)]
-    assert lines_of(brief) == [*body, "Data as of 2026-09-09 at the oldest; stale: game logs (15 days old)."]
+    assert lines_of(brief) == [
+        *body,
+        "Data as of 2026-09-09 at the oldest; stale: game logs (as of 9/9/2026).",
+    ]
     assert "courtai.app" not in text_of(brief)
 
 
@@ -196,7 +199,7 @@ async def test_brief_keeps_tonights_lineup_on_a_team_rotation(call):
     ("provenance", "line"),
     [
         ("fresh", "Data as of 2026-09-22 at the oldest; nothing stale or unavailable."),
-        ("stale", "Data as of 2026-09-15 at the oldest; stale: Diets (9 days old)."),
+        ("stale", "Data as of 2026-09-15 at the oldest; stale: Diets (as of 9/15/2026)."),
         ("unavailable", "Data as of 2026-09-22 at the oldest; unavailable: team defense, injuries."),
     ],
 )
@@ -230,7 +233,7 @@ async def test_brief_names_a_stale_source_and_an_unavailable_one_on_the_board(ca
     )
 
     assert lines_of(full)[-2:] == [
-        "Stale: PrizePicks (retrieved 3 hours ago). State this once, in a closing line of any answer that uses them.",
+        "Stale: PrizePicks (retrieved 3 hours ago). Close any answer that uses them with one line: Data as of <oldest date or retrieved time used>.",
         "Unavailable: Kalshi.",
     ]
     assert lines_of(brief)[-1] == (

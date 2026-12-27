@@ -52,7 +52,7 @@ FOOTER = [
     "Data as of: Underdog retrieved under 1 hour ago, Dabble retrieved under 1 hour ago, Polymarket retrieved "
     "under 1 hour ago, Novig retrieved under 1 hour ago, DraftKings retrieved under 1 hour ago, FanDuel "
     "retrieved under 1 hour ago.",
-    "Stale: PrizePicks (retrieved 3 hours ago). State this once, in a closing line of any answer that uses them.",
+    "Stale: PrizePicks (retrieved 3 hours ago). Close any answer that uses them with one line: Data as of <oldest date or retrieved time used>.",
     "Unavailable: Kalshi.",
 ]
 PTS_HEAD = "| player | team | PrizePicks | Underdog | Dabble | Novig | DraftKings | FanDuel |"
@@ -222,8 +222,8 @@ async def test_a_stale_served_source_is_stated_in_the_header_and_the_footer(boar
     lines = lines_of(result)
     assert "; Dabble stale-served, 360 min old; " in lines[1]
     assert lines[-2] == (
-        "Stale: PrizePicks (retrieved 3 hours ago), Dabble (retrieved 6 hours ago). State this once, in a "
-        "closing line of any answer that uses them."
+        "Stale: PrizePicks (retrieved 3 hours ago), Dabble (retrieved 6 hours ago). "
+        "Close any answer that uses them with one line: Data as of <oldest date or retrieved time used>."
     )
 
 
@@ -573,8 +573,8 @@ async def test_the_backends_own_pts_body_renders_as_posted(call):
         *tables("7:30 PM ET"),
         "Data as of: Dabble retrieved under 1 hour ago, DraftKings retrieved under 1 hour ago, FanDuel retrieved "
         "under 1 hour ago.",
-        "Stale: PrizePicks (retrieved under 1 hour ago). State this once, in a closing line of any answer that "
-        "uses them.",
+        "Stale: PrizePicks (retrieved under 1 hour ago). "
+        "Close any answer that uses them with one line: Data as of <oldest date or retrieved time used>.",
     ]
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
@@ -1271,8 +1271,8 @@ async def test_a_source_staler_in_one_markets_read_is_stated_at_its_least_fresh(
     lines = lines_of(result)
     assert "; Dabble stale-served, 360 min old; " in lines[1]
     assert lines[-2] == (
-        "Stale: PrizePicks (retrieved 3 hours ago), Dabble (retrieved 6 hours ago). State this once, in a "
-        "closing line of any answer that uses them."
+        "Stale: PrizePicks (retrieved 3 hours ago), Dabble (retrieved 6 hours ago). "
+        "Close any answer that uses them with one line: Data as of <oldest date or retrieved time used>."
     )
 
 
