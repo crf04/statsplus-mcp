@@ -310,7 +310,20 @@ async def run(
     if not player and (lineup := body.get("lineup")):
         _add_lineup(output, subject, lineup)
         output.reading += LINEUP_READING
+    if missing := body.get("games_missing"):
+        _add_games_missing(output, missing)
     return read_from(body, output, default_season)
+
+
+def _add_games_missing(output: ToolOutput, missing: list[dict[str, Any]]) -> None:
+    """The finished games the backend has no rotation for (crf04/statsplus#615): no count includes them."""
+
+    games = [f"{game['matchup']} {game['game_date']}" for game in missing]
+    output.data["games_missing"] = games
+    output.lines.append(
+        f"Limit: every count and average here leaves out {len(games)} finished "
+        f"{'game' if len(games) == 1 else 'games'} with no stored rotation: {', '.join(games)}."
+    )
 
 
 async def _read(api: StatsPlusAPI, params: list[tuple[str, str]], grid: bool) -> dict[str, Any]:

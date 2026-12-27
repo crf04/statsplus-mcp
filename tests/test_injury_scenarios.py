@@ -75,7 +75,7 @@ async def test_flagged_spots_lead_grouped_by_game_then_each_player_is_summarised
     result = await call("get_injury_scenarios", {"date": DATE})
 
     lines = lines_of(result)
-    assert lines[:6] + lines[-4:] == [
+    assert lines[:6] + lines[-5:] == [
         "2026-04-10 Injury Scenarios: 3 players listed Questionable, Doubtful or Out, 4 flagged spots.",
         "DET @ CHA, 2026-04-10: 4 flagged spots.",
         STEWART_REB,
@@ -88,6 +88,8 @@ async def test_flagged_spots_lead_grouped_by_game_then_each_player_is_summarised
         "Limit: Off-floor minutes skew toward bench lineups, so read the on/off split beside the full-game "
         "split, never alone. A split under 3 games without him or under 150 off-floor minutes is "
         "insufficient and never flagged.",
+        "Limit: Rows that are not flagged are named without figures; call again with `player=` for their "
+        "figures.",
         "Limit: Some rows: the on/off split is a stale cached copy.",
         "Limit: Some rows: the on/off split is not fetched for a whole Slate or game; call again with "
         "`player=` for Cade Cunningham to fetch it.",
@@ -106,7 +108,7 @@ async def test_flagged_spots_lead_grouped_by_game_then_each_player_is_summarised
 
 
 async def test_every_unflagged_scored_row_keeps_its_evidence_and_limits(call):
-    result = await call("get_injury_scenarios", {"date": DATE})
+    result = await call("get_injury_scenarios", {"date": DATE, "player": "Cade Cunningham"})
 
     lines = lines_of(result)
     cade = lines.index(next(line for line in lines if line.startswith("Cade Cunningham (")))
@@ -450,25 +452,25 @@ def large_slate(players: int = 20):
 
 
 async def test_a_large_slate_keeps_whole_games_in_order_and_names_the_rest(call):
-    result = await call("get_injury_scenarios", {"date": DATE}, via=large_slate())
+    result = await call("get_injury_scenarios", {"date": DATE}, via=large_slate(players=90))
 
     assert not result.is_error
     size = len(text_of(result)) + len(json.dumps(result.structured_content))
     assert size < 150_000
     lines = lines_of(result)
     shown = [line.split(",")[0] for line in lines if ", 2026-04-10: " in line]
-    assert shown == [f"{a} @ {h}" for a, h in PAIRS[:4]]
+    assert shown == [f"{a} @ {h}" for a, h in PAIRS[:5]]
     assert [line for line in lines if line.startswith("Left out")] == [
-        f"Left out for size: {a} @ {h}, {'6 flagged spots, 2' if i < 5 else '3 flagged spots, 1'} players; call get_injury_scenarios "
+        f"Left out for size: {a} @ {h}, 18 flagged spots, 6 players; call get_injury_scenarios "
         "again with game or player for it."
         for i, (a, h) in enumerate(PAIRS)
-        if i >= 4
+        if i >= 5
     ]
-    assert result.structured_content["players"] == 20
-    assert result.structured_content["flagged_spots"] == 60
-    assert [g["game"] for g in result.structured_content["omitted"]] == [f"{a} @ {h}" for a, h in PAIRS[4:]]
+    assert result.structured_content["players"] == 90
+    assert result.structured_content["flagged_spots"] == 270
+    assert [g["game"] for g in result.structured_content["omitted"]] == [f"{a} @ {h}" for a, h in PAIRS[5:]]
     assert (
-        "Limit: 11 of 15 games are left out to keep the result within its size limit; call again with `game=` or "
+        "Limit: 10 of 15 games are left out to keep the result within its size limit; call again with `game=` or "
         "`player=` for them." in lines
     )
     assert missing_from_text(result.structured_content, text_of(result)) == []
@@ -486,8 +488,8 @@ async def test_one_game_over_the_budget_names_the_rows_it_leaves_without_figures
     assert not any(", not flagged:" in line for line in lines)
     assert any(line.startswith("Player 00 (DET, Questionable") for line in lines)
     assert (
-        "Limit: The result is too large for per-row detail on ATL @ BKN: its rows that are not flagged are named "
-        "without figures; call again with `player=` for their figures." in lines
+        "Limit: Rows that are not flagged are named without figures; call again with `player=` for their "
+        "figures." in lines
     )
     assert [line for line in lines if line.startswith("With Player 00 out")] == [
         "With Player 00 out, not flagged (full-game and per-36 did not both move 10% the same way): "
@@ -504,7 +506,7 @@ async def test_names_give_way_before_a_flagged_spot_does(call, monkeypatch):
 
     from statsplus_mcp.tools import injury_scenarios
 
-    counts = ((), "its rows that are not flagged are counts only")
+    counts = ((), "Rows that are not flagged are counts only")
     cuts = injury_scenarios.SIZE_CUTS
     seen = []
     for budget in range(12_000, 5_000, -50):
@@ -520,7 +522,7 @@ async def test_names_give_way_before_a_flagged_spot_does(call, monkeypatch):
             break
         lines = lines_of(result)
         named = [line.split(", ")[1][:12] for line in lines if line.startswith("With Player 00 out")]
-        cut = next((line for line in lines if "too large for per-row detail" in line), "")
+        cut = next((line for line in lines if line.startswith("Limit: Rows that are not flagged")), "")
         state = (named, "counts only" in cut)
         if not seen or seen[-1] != state:
             seen.append(state)
@@ -550,7 +552,7 @@ async def test_names_never_leave_out_a_later_game(call, monkeypatch):
     first = ("ATL @ BKN", ["Player 00", "Player 15"], 6)
     second = (f"{PAIRS[1][0]} @ {PAIRS[1][1]}", ["Player 01"], 3)
     states = []
-    for budget in range(20_000, 30_000, 100):
+    for budget in range(16_500, 19_500, 100):
         monkeypatch.setattr(injury_scenarios, "BUDGET", budget)
         result = await call("get_injury_scenarios", {"date": DATE}, via=large_slate(players=16))
         state = (shown(result), "With Player 00 out, not flagged" in text_of(result))
@@ -563,7 +565,7 @@ async def test_names_never_leave_out_a_later_game(call, monkeypatch):
 async def test_an_answer_with_names_that_shows_more_than_the_counts_is_kept(call, monkeypatch):
     from statsplus_mcp.tools import injury_scenarios
 
-    monkeypatch.setattr(injury_scenarios, "BUDGET", 10_800)
+    monkeypatch.setattr(injury_scenarios, "BUDGET", 11_600)
 
     result = await call("get_injury_scenarios", {"date": DATE}, via=large_slate(players=17))
 
@@ -584,7 +586,9 @@ async def test_a_null_shift_with_no_baseline_keeps_the_row_and_its_limit(call):
         row["shift"]["full_game"] = None
         row["limits"].append("no_baseline")
 
-    result = await call("get_injury_scenarios", {"date": DATE}, via=scenarios_with(mutate))
+    result = await call(
+        "get_injury_scenarios", {"date": DATE, "player": "Cade Cunningham"}, via=scenarios_with(mutate)
+    )
 
     assert not result.is_error
     assert (
@@ -727,7 +731,7 @@ async def test_a_statsplus_split_names_its_source_usage_and_missing_games(call):
             }
         )
     )
-    result = await call("get_injury_scenarios", {"date": DATE}, via=via)
+    result = await call("get_injury_scenarios", {"date": DATE, "player": "Cade Cunningham"}, via=via)
 
     lines = lines_of(result)
     assert lines[2:6] == [
@@ -867,7 +871,7 @@ def pair_window(player: str, window: dict) -> callable:
 
 async def test_games_left_out_before_the_pair_were_teammates_are_stated_beside_the_samples(call):
     via = scenarios_with(pair_window("Tobias Harris", {"from": "2026-02-10", "excluded_games": 45}))
-    result = await call("get_injury_scenarios", {"date": DATE}, via=via)
+    result = await call("get_injury_scenarios", {"date": DATE, "player": "Cade Cunningham"}, via=via)
 
     lines = lines_of(result)
     assert lines[3] == HARRIS_PTS.replace(

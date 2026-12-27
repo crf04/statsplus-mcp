@@ -547,132 +547,22 @@
         "sits"
        ],
        "limits": [],
-       "other_rows": [
+       "named_rows": [
         {
-         "limits": [],
-         "line": {
-          "beat": 3,
-          "of": 6,
-          "source": "prizepicks",
-          "value": 8.5
-         },
-         "market": "PTS",
-         "off_floor": {
-          "off_floor_minutes": 260,
-          "per36": 13.9,
-          "season_span": "2025-26"
-         },
-         "shift": {
-          "full_game": 0.0633,
-          "on_off_per36": 0.0692
-         },
-         "teammate": "Isaiah Stewart",
-         "with_him": {
-          "avg": 7.9,
-          "games": 25,
-          "on_floor_minutes": 600,
-          "on_floor_season_span": "2025-26",
-          "per36": 13.0,
-          "season_span": "2025-26"
-         },
-         "without": {
-          "avg": 8.4,
-          "games": 6,
-          "season_span": "2025-26"
-         }
-        },
-        {
-         "limits": [
-          "CourtAI has no line for this market today (it does not carry every book)"
+         "rows": [
+          {
+           "markets": [
+            "PTS",
+            "AST",
+            "PRA",
+            "3PM"
+           ],
+           "teammates": [
+            "Isaiah Stewart"
+           ]
+          }
          ],
-         "line": null,
-         "market": "AST",
-         "off_floor": {
-          "off_floor_minutes": 260,
-          "per36": 2.0,
-          "season_span": "2025-26"
-         },
-         "shift": {
-          "full_game": 0.0909,
-          "on_off_per36": 0.0526
-         },
-         "teammate": "Isaiah Stewart",
-         "with_him": {
-          "avg": 1.1,
-          "games": 25,
-          "on_floor_minutes": 600,
-          "on_floor_season_span": "2025-26",
-          "per36": 1.9,
-          "season_span": "2025-26"
-         },
-         "without": {
-          "avg": 1.2,
-          "games": 6,
-          "season_span": "2025-26"
-         }
-        },
-        {
-         "limits": [],
-         "line": {
-          "beat": 4,
-          "of": 6,
-          "source": "prizepicks",
-          "value": 15.5
-         },
-         "market": "PRA",
-         "off_floor": {
-          "off_floor_minutes": 260,
-          "per36": 26.2,
-          "season_span": "2025-26"
-         },
-         "shift": {
-          "full_game": 0.2214,
-          "on_off_per36": 0.1491
-         },
-         "teammate": "Isaiah Stewart",
-         "with_him": {
-          "avg": 13.1,
-          "games": 25,
-          "on_floor_minutes": 600,
-          "on_floor_season_span": "2025-26",
-          "per36": 22.8,
-          "season_span": "2025-26"
-         },
-         "without": {
-          "avg": 16.0,
-          "games": 6,
-          "season_span": "2025-26"
-         }
-        },
-        {
-         "limits": [
-          "CourtAI has no line for this market today (it does not carry every book)"
-         ],
-         "line": null,
-         "market": "3PM",
-         "off_floor": {
-          "off_floor_minutes": 260,
-          "per36": 0.5,
-          "season_span": "2025-26"
-         },
-         "shift": {
-          "full_game": 0.0,
-          "on_off_per36": 0.0
-         },
-         "teammate": "Isaiah Stewart",
-         "with_him": {
-          "avg": 0.3,
-          "games": 25,
-          "on_floor_minutes": 600,
-          "on_floor_season_span": "2025-26",
-          "per36": 0.5,
-          "season_span": "2025-26"
-         },
-         "without": {
-          "avg": 0.3,
-          "games": 6,
-          "season_span": "2025-26"
-         }
+         "why": "not flagged (full-game and per-36 did not both move 10% the same way)"
         }
        ],
        "player": "Jalen Duren",
@@ -694,369 +584,68 @@
         "sits"
        ],
        "limits": [],
-       "other_rows": [
+       "named_rows": [
         {
-         "limits": [],
-         "line": {
-          "beat": 2,
-          "of": 5,
-          "source": "prizepicks",
-          "value": 5.5
-         },
-         "market": "REB",
-         "off_floor": {
-          "off_floor_minutes": 420,
-          "per36": 5.5,
-          "season_span": "2025-26"
-         },
-         "shift": {
-          "full_game": 0.02,
-          "on_off_per36": -0.0179
-         },
-         "teammate": "Tobias Harris",
-         "with_him": {
-          "avg": 5.0,
-          "games": 30,
-          "on_floor_minutes": 1200,
-          "on_floor_season_span": "2025-26",
-          "per36": 5.6,
-          "season_span": "2025-26"
-         },
-         "without": {
-          "avg": 5.1,
-          "games": 5,
-          "season_span": "2025-26"
-         }
-        },
-        {
-         "limits": [
-          "insufficient (under 3 games without him or under 150 off-floor minutes, so never flagged)"
+         "rows": [
+          {
+           "markets": [
+            "REB",
+            "3PM"
+           ],
+           "teammates": [
+            "Tobias Harris"
+           ]
+          },
+          {
+           "markets": [
+            "AST",
+            "PRA",
+            "3PM"
+           ],
+           "teammates": [
+            "Ausar Thompson"
+           ]
+          }
          ],
-         "line": {
-          "beat": 1,
-          "of": 2,
-          "source": "prizepicks",
-          "value": 2.5
-         },
-         "market": "AST",
-         "off_floor": {
-          "off_floor_minutes": 420,
-          "per36": 3.9,
-          "season_span": "2025-26"
-         },
-         "shift": null,
-         "teammate": "Tobias Harris",
-         "with_him": {
-          "avg": 3.4,
-          "games": 30,
-          "on_floor_minutes": 1200,
-          "on_floor_season_span": "2025-26",
-          "per36": 3.8,
-          "season_span": "2025-26"
-         },
-         "without": {
-          "avg": 3.5,
-          "games": 2,
-          "season_span": "2025-26"
-         }
+         "why": "not flagged (full-game and per-36 did not both move 10% the same way)"
         },
         {
-         "limits": [
-          "CourtAI has no line for this market today (it does not carry every book)"
+         "rows": [
+          {
+           "markets": [
+            "AST"
+           ],
+           "teammates": [
+            "Tobias Harris"
+           ]
+          },
+          {
+           "markets": [
+            "PTS",
+            "REB",
+            "AST",
+            "PRA",
+            "3PM"
+           ],
+           "teammates": [
+            "Isaiah Stewart"
+           ]
+          }
          ],
-         "line": null,
-         "market": "3PM",
-         "off_floor": {
-          "off_floor_minutes": 420,
-          "per36": 2.1,
-          "season_span": "2025-26"
-         },
-         "shift": {
-          "full_game": 0.0556,
-          "on_off_per36": 0.05
-         },
-         "teammate": "Tobias Harris",
-         "with_him": {
-          "avg": 1.8,
-          "games": 30,
-          "on_floor_minutes": 1200,
-          "on_floor_season_span": "2025-26",
-          "per36": 2.0,
-          "season_span": "2025-26"
-         },
-         "without": {
-          "avg": 1.9,
-          "games": 5,
-          "season_span": "2025-26"
-         }
+         "why": "insufficient sample"
         },
         {
-         "limits": [
-          "CourtAI has no line for this market today (it does not carry every book)",
-          "the on/off split is not fetched for a whole Slate or game"
+         "rows": [
+          {
+           "markets": [
+            "PTS"
+           ],
+           "teammates": [
+            "Ausar Thompson"
+           ]
+          }
          ],
-         "line": null,
-         "market": "PTS",
-         "off_floor": {
-          "off_floor_minutes": 0,
-          "per36": null,
-          "season_span": null
-         },
-         "shift": null,
-         "teammate": "Ausar Thompson",
-         "with_him": {
-          "avg": 11.0,
-          "games": 28,
-          "on_floor_minutes": 900,
-          "on_floor_season_span": "2025-26",
-          "per36": 13.8,
-          "season_span": "2025-26"
-         },
-         "without": {
-          "avg": 11.4,
-          "games": 4,
-          "season_span": "2025-26"
-         }
-        },
-        {
-         "limits": [],
-         "line": {
-          "beat": 3,
-          "of": 4,
-          "source": "prizepicks",
-          "value": 2.5
-         },
-         "market": "AST",
-         "off_floor": {
-          "off_floor_minutes": 310,
-          "per36": 3.2,
-          "season_span": "2025-26"
-         },
-         "shift": {
-          "full_game": 0.0385,
-          "on_off_per36": -0.0303
-         },
-         "teammate": "Ausar Thompson",
-         "with_him": {
-          "avg": 2.6,
-          "games": 28,
-          "on_floor_minutes": 900,
-          "on_floor_season_span": "2025-26",
-          "per36": 3.3,
-          "season_span": "2025-26"
-         },
-         "without": {
-          "avg": 2.7,
-          "games": 4,
-          "season_span": "2025-26"
-         }
-        },
-        {
-         "limits": [],
-         "line": {
-          "beat": 2,
-          "of": 4,
-          "source": "prizepicks",
-          "value": 20.5
-         },
-         "market": "PRA",
-         "off_floor": {
-          "off_floor_minutes": 310,
-          "per36": 25.8,
-          "season_span": "2025-26"
-         },
-         "shift": {
-          "full_game": -0.0429,
-          "on_off_per36": -0.019
-         },
-         "teammate": "Ausar Thompson",
-         "with_him": {
-          "avg": 21.0,
-          "games": 28,
-          "on_floor_minutes": 900,
-          "on_floor_season_span": "2025-26",
-          "per36": 26.3,
-          "season_span": "2025-26"
-         },
-         "without": {
-          "avg": 20.1,
-          "games": 4,
-          "season_span": "2025-26"
-         }
-        },
-        {
-         "limits": [
-          "CourtAI has no line for this market today (it does not carry every book)"
-         ],
-         "line": null,
-         "market": "3PM",
-         "off_floor": {
-          "off_floor_minutes": 310,
-          "per36": 0.7,
-          "season_span": "2025-26"
-         },
-         "shift": {
-          "full_game": -0.1667,
-          "on_off_per36": -0.125
-         },
-         "teammate": "Ausar Thompson",
-         "with_him": {
-          "avg": 0.6,
-          "games": 28,
-          "on_floor_minutes": 900,
-          "on_floor_season_span": "2025-26",
-          "per36": 0.8,
-          "season_span": "2025-26"
-         },
-         "without": {
-          "avg": 0.5,
-          "games": 4,
-          "season_span": "2025-26"
-         }
-        },
-        {
-         "limits": [
-          "insufficient (under 3 games without him or under 150 off-floor minutes, so never flagged)"
-         ],
-         "line": {
-          "beat": 1,
-          "of": 2,
-          "source": "prizepicks",
-          "value": 8.5
-         },
-         "market": "PTS",
-         "off_floor": {
-          "off_floor_minutes": 95,
-          "per36": 12.5,
-          "season_span": "2025-26"
-         },
-         "shift": null,
-         "teammate": "Isaiah Stewart",
-         "with_him": {
-          "avg": 7.9,
-          "games": 20,
-          "on_floor_minutes": 500,
-          "on_floor_season_span": "2025-26",
-          "per36": 13.0,
-          "season_span": "2025-26"
-         },
-         "without": {
-          "avg": 8.0,
-          "games": 2,
-          "season_span": "2025-26"
-         }
-        },
-        {
-         "limits": [
-          "insufficient (under 3 games without him or under 150 off-floor minutes, so never flagged)",
-          "CourtAI has no line for this market today (it does not carry every book)"
-         ],
-         "line": null,
-         "market": "REB",
-         "off_floor": {
-          "off_floor_minutes": 95,
-          "per36": 9.0,
-          "season_span": "2025-26"
-         },
-         "shift": null,
-         "teammate": "Isaiah Stewart",
-         "with_him": {
-          "avg": 5.2,
-          "games": 20,
-          "on_floor_minutes": 500,
-          "on_floor_season_span": "2025-26",
-          "per36": 8.6,
-          "season_span": "2025-26"
-         },
-         "without": {
-          "avg": 5.5,
-          "games": 2,
-          "season_span": "2025-26"
-         }
-        },
-        {
-         "limits": [
-          "insufficient (under 3 games without him or under 150 off-floor minutes, so never flagged)",
-          "CourtAI has no line for this market today (it does not carry every book)"
-         ],
-         "line": null,
-         "market": "AST",
-         "off_floor": {
-          "off_floor_minutes": 95,
-          "per36": 1.7,
-          "season_span": "2025-26"
-         },
-         "shift": null,
-         "teammate": "Isaiah Stewart",
-         "with_him": {
-          "avg": 1.1,
-          "games": 20,
-          "on_floor_minutes": 500,
-          "on_floor_season_span": "2025-26",
-          "per36": 1.9,
-          "season_span": "2025-26"
-         },
-         "without": {
-          "avg": 1.0,
-          "games": 2,
-          "season_span": "2025-26"
-         }
-        },
-        {
-         "limits": [
-          "insufficient (under 3 games without him or under 150 off-floor minutes, so never flagged)",
-          "CourtAI has no line for this market today (it does not carry every book)"
-         ],
-         "line": null,
-         "market": "PRA",
-         "off_floor": {
-          "off_floor_minutes": 95,
-          "per36": 23.2,
-          "season_span": "2025-26"
-         },
-         "shift": null,
-         "teammate": "Isaiah Stewart",
-         "with_him": {
-          "avg": 14.2,
-          "games": 20,
-          "on_floor_minutes": 500,
-          "on_floor_season_span": "2025-26",
-          "per36": 23.5,
-          "season_span": "2025-26"
-         },
-         "without": {
-          "avg": 14.5,
-          "games": 2,
-          "season_span": "2025-26"
-         }
-        },
-        {
-         "limits": [
-          "insufficient (under 3 games without him or under 150 off-floor minutes, so never flagged)",
-          "CourtAI has no line for this market today (it does not carry every book)"
-         ],
-         "line": null,
-         "market": "3PM",
-         "off_floor": {
-          "off_floor_minutes": 95,
-          "per36": 0.4,
-          "season_span": "2025-26"
-         },
-         "shift": null,
-         "teammate": "Isaiah Stewart",
-         "with_him": {
-          "avg": 0.3,
-          "games": 20,
-          "on_floor_minutes": 500,
-          "on_floor_season_span": "2025-26",
-          "per36": 0.5,
-          "season_span": "2025-26"
-         },
-         "without": {
-          "avg": 0.2,
-          "games": 2,
-          "season_span": "2025-26"
-         }
+         "why": "without complete on/off evidence"
         }
        ],
        "player": "Cade Cunningham",
@@ -1278,13 +867,14 @@
    "limits": [
     "A flag means the full-game split and the on/off per-36 split both moved at least 10% the same way against the teammate's baseline with the injured player; it reports two past samples, not a forecast.",
     "Off-floor minutes skew toward bench lineups, so read the on/off split beside the full-game split, never alone. A split under 3 games without him or under 150 off-floor minutes is insufficient and never flagged.",
+    "Rows that are not flagged are named without figures; call again with `player=` for their figures.",
     "Some rows: the on/off split is a stale cached copy.",
     "Some rows: the on/off split is not fetched for a whole Slate or game; call again with `player=` for Cade Cunningham to fetch it."
    ],
    "players": 3
   },
   "text": [
-   "Reading: lead with the flagged spots, grouped by game ('DET @ CHA', date). For each give the teammate, the market, both shifts with their samples (games, off-floor minutes) and season spans, and 'beat X of N' against today's line when the result has one; say each limit in the same sentence as the number it qualifies (a stale report, a missing line, a stale on/off split). Report what happened in past games and minutes, never what will happen: no 'will go over' language. When a spot or scenario carries rotation figures (starts, minutes, who started in his place, minutes jumps), give them with their games and seasons and say every insufficient sample or missing stored rotation in the same sentence; use only the figures stated and never compute a difference. Summarise unflagged and insufficient rows in one line per injured player. State the player's status and report time. End by offering one next step. Under 200 words unless the user asks for more.\n2026-04-10 Injury Scenarios: 3 players listed Questionable, Doubtful or Out, 4 flagged spots.\nDET @ CHA, 2026-04-10: 4 flagged spots.\nIsaiah Stewart REB, with Jalen Duren (Out): avg 6.4 in 6 games without him (2025-26) vs 4.1 in 25 games with him (2025-26), +56%; per 36 10.2 in 260 off-floor minutes (2025-26) vs 7.9 in 600 on-floor minutes (2025-26), +29%; beat 5.5 (prizepicks) in 4 of 6 games without him; context MIN 22 with him vs 29.5 without, FGA 6.5 with him vs 7.4 without, usage 14.5% on floor vs 17.2% off floor.\nTobias Harris PTS, if Cade Cunningham (Questionable) sits: avg 19.2 in 5 games without him (2025-26) vs 15.1 in 30 games with him (2025-26), +27%; per 36 21.4 in 420 off-floor minutes (2025-26) vs 17 in 1200 on-floor minutes (2025-26), +26%; beat 17.5 (prizepicks) in 4 of 5 games without him; context MIN 27.9 with him vs 31.4 without, FGA 11.2 with him vs 13.8 without, usage 21.5% on floor vs 24.8% off floor.\nTobias Harris PRA, if Cade Cunningham (Questionable) sits: avg 29.9 in 5 games without him (2025-26) vs 24.6 in 30 games with him (2025-26), +22%; per 36 33.2 in 420 off-floor minutes (2025-26) vs 27 in 1200 on-floor minutes (2025-26), +23%; beat 28.5 (prizepicks) in 3 of 5 games without him; context MIN 27.9 with him vs 31.4 without, FGA 11.2 with him vs 13.8 without, usage 21.5% on floor vs 24.8% off floor.\nAusar Thompson REB, if Cade Cunningham (Questionable) sits: avg 5.9 in 4 games without him (2025-26) vs 7.4 in 28 games with him (2025-26), -20%; per 36 7.7 in 310 off-floor minutes (2025-26) vs 9.2 in 900 on-floor minutes (2025-26), -16%; beat 6.5 (prizepicks) in 1 of 4 games without him; context MIN 25 with him vs 25.4 without, FGA 9 with him vs 9.5 without, usage 17% on floor vs 17.4% off floor; the on/off split is a stale cached copy.\nBrandon Miller (CHA, Out, report time 2026-04-10T17:00:00-04:00): no branches; the report's name matched no player in the Athlete Catalog, so there are no rows.\nJalen Duren (DET, Out, report time 2026-04-10T17:00:00-04:00): branch sits only; 1 rotation teammate; 5 scored rows: 1 flagged, 0 insufficient, 0 without complete on/off evidence, 4 not flagged.\nIsaiah Stewart PTS, not flagged: avg 8.4 in 6 games without him (2025-26) vs 7.9 in 25 games with him (2025-26); per 36 13.9 in 260 off-floor minutes (2025-26) vs 13 in 600 on-floor minutes (2025-26); shifts: full-game +6%, on/off +7%; beat 8.5 (prizepicks) in 3 of 6 games without him.\nIsaiah Stewart AST, not flagged: avg 1.2 in 6 games without him (2025-26) vs 1.1 in 25 games with him (2025-26); per 36 2 in 260 off-floor minutes (2025-26) vs 1.9 in 600 on-floor minutes (2025-26); shifts: full-game +9%, on/off +5%; CourtAI has no line for this market today (it does not carry every book).\nIsaiah Stewart PRA, not flagged: avg 16 in 6 games without him (2025-26) vs 13.1 in 25 games with him (2025-26); per 36 26.2 in 260 off-floor minutes (2025-26) vs 22.8 in 600 on-floor minutes (2025-26); shifts: full-game +22%, on/off +15%; beat 15.5 (prizepicks) in 4 of 6 games without him.\nIsaiah Stewart 3PM, not flagged: avg 0.3 in 6 games without him (2025-26) vs 0.3 in 25 games with him (2025-26); per 36 0.5 in 260 off-floor minutes (2025-26) vs 0.5 in 600 on-floor minutes (2025-26); shifts: full-game 0%, on/off 0%; CourtAI has no line for this market today (it does not carry every book).\nCade Cunningham (DET, Questionable, report time 2026-04-10T17:00:00-04:00): branches plays and sits (if he plays, a teammate's baseline is his with-him figure); 3 rotation teammates; 15 scored rows: 3 flagged, 6 insufficient, 1 without complete on/off evidence, 5 not flagged.\nTobias Harris REB, not flagged: avg 5.1 in 5 games without him (2025-26) vs 5 in 30 games with him (2025-26); per 36 5.5 in 420 off-floor minutes (2025-26) vs 5.6 in 1200 on-floor minutes (2025-26); shifts: full-game +2%, on/off -2%; beat 5.5 (prizepicks) in 2 of 5 games without him.\nTobias Harris AST, not flagged: avg 3.5 in 2 games without him (2025-26) vs 3.4 in 30 games with him (2025-26); per 36 3.9 in 420 off-floor minutes (2025-26) vs 3.8 in 1200 on-floor minutes (2025-26); beat 2.5 (prizepicks) in 1 of 2 games without him; insufficient (under 3 games without him or under 150 off-floor minutes, so never flagged).\nTobias Harris 3PM, not flagged: avg 1.9 in 5 games without him (2025-26) vs 1.8 in 30 games with him (2025-26); per 36 2.1 in 420 off-floor minutes (2025-26) vs 2 in 1200 on-floor minutes (2025-26); shifts: full-game +6%, on/off +5%; CourtAI has no line for this market today (it does not carry every book).\nAusar Thompson PTS, not flagged: avg 11.4 in 4 games without him (2025-26) vs 11 in 28 games with him (2025-26); per 36 n/a in 0 off-floor minutes vs 13.8 in 900 on-floor minutes (2025-26); CourtAI has no line for this market today (it does not carry every book); the on/off split is not fetched for a whole Slate or game.\nAusar Thompson AST, not flagged: avg 2.7 in 4 games without him (2025-26) vs 2.6 in 28 games with him (2025-26); per 36 3.2 in 310 off-floor minutes (2025-26) vs 3.3 in 900 on-floor minutes (2025-26); shifts: full-game +4%, on/off -3%; beat 2.5 (prizepicks) in 3 of 4 games without him.\nAusar Thompson PRA, not flagged: avg 20.1 in 4 games without him (2025-26) vs 21 in 28 games with him (2025-26); per 36 25.8 in 310 off-floor minutes (2025-26) vs 26.3 in 900 on-floor minutes (2025-26); shifts: full-game -4%, on/off -2%; beat 20.5 (prizepicks) in 2 of 4 games without him.\nAusar Thompson 3PM, not flagged: avg 0.5 in 4 games without him (2025-26) vs 0.6 in 28 games with him (2025-26); per 36 0.7 in 310 off-floor minutes (2025-26) vs 0.8 in 900 on-floor minutes (2025-26); shifts: full-game -17%, on/off -12%; CourtAI has no line for this market today (it does not carry every book).\nIsaiah Stewart PTS, not flagged: avg 8 in 2 games without him (2025-26) vs 7.9 in 20 games with him (2025-26); per 36 12.5 in 95 off-floor minutes (2025-26) vs 13 in 500 on-floor minutes (2025-26); beat 8.5 (prizepicks) in 1 of 2 games without him; insufficient (under 3 games without him or under 150 off-floor minutes, so never flagged).\nIsaiah Stewart REB, not flagged: avg 5.5 in 2 games without him (2025-26) vs 5.2 in 20 games with him (2025-26); per 36 9 in 95 off-floor minutes (2025-26) vs 8.6 in 500 on-floor minutes (2025-26); insufficient (under 3 games without him or under 150 off-floor minutes, so never flagged); CourtAI has no line for this market today (it does not carry every book).\nIsaiah Stewart AST, not flagged: avg 1 in 2 games without him (2025-26) vs 1.1 in 20 games with him (2025-26); per 36 1.7 in 95 off-floor minutes (2025-26) vs 1.9 in 500 on-floor minutes (2025-26); insufficient (under 3 games without him or under 150 off-floor minutes, so never flagged); CourtAI has no line for this market today (it does not carry every book).\nIsaiah Stewart PRA, not flagged: avg 14.5 in 2 games without him (2025-26) vs 14.2 in 20 games with him (2025-26); per 36 23.2 in 95 off-floor minutes (2025-26) vs 23.5 in 500 on-floor minutes (2025-26); insufficient (under 3 games without him or under 150 off-floor minutes, so never flagged); CourtAI has no line for this market today (it does not carry every book).\nIsaiah Stewart 3PM, not flagged: avg 0.2 in 2 games without him (2025-26) vs 0.3 in 20 games with him (2025-26); per 36 0.4 in 95 off-floor minutes (2025-26) vs 0.5 in 500 on-floor minutes (2025-26); insufficient (under 3 games without him or under 150 off-floor minutes, so never flagged); CourtAI has no line for this market today (it does not carry every book).\nLimit: A flag means the full-game split and the on/off per-36 split both moved at least 10% the same way against the teammate's baseline with the injured player; it reports two past samples, not a forecast.\nLimit: Off-floor minutes skew toward bench lineups, so read the on/off split beside the full-game split, never alone. A split under 3 games without him or under 150 off-floor minutes is insufficient and never flagged.\nLimit: Some rows: the on/off split is a stale cached copy.\nLimit: Some rows: the on/off split is not fetched for a whole Slate or game; call again with `player=` for Cade Cunningham to fetch it."
+   "Reading: lead with the flagged spots, grouped by game ('DET @ CHA', date), increases before declines. For each give the teammate, the market, both shifts with their samples (games, off-floor minutes) and season spans, and 'beat X of N' against today's line when the result has one; say each limit in the same sentence as the number it qualifies (a stale report, a missing line, a stale on/off split). Report what happened in past games and minutes, never what will happen: no 'will go over' language. When a spot or scenario carries rotation figures (starts, minutes, who started in his place, minutes jumps), give them with their games and seasons and say every insufficient sample or missing stored rotation in the same sentence; use only the figures stated and never compute a difference. Summarise unflagged and insufficient rows in one line per injured player. State the player's status and report time. End by offering one next step. Under 200 words unless the user asks for more.\n2026-04-10 Injury Scenarios: 3 players listed Questionable, Doubtful or Out, 4 flagged spots.\nDET @ CHA, 2026-04-10: 4 flagged spots.\nIsaiah Stewart REB, with Jalen Duren (Out): avg 6.4 in 6 games without him (2025-26) vs 4.1 in 25 games with him (2025-26), +56%; per 36 10.2 in 260 off-floor minutes (2025-26) vs 7.9 in 600 on-floor minutes (2025-26), +29%; beat 5.5 (prizepicks) in 4 of 6 games without him; context MIN 22 with him vs 29.5 without, FGA 6.5 with him vs 7.4 without, usage 14.5% on floor vs 17.2% off floor.\nTobias Harris PTS, if Cade Cunningham (Questionable) sits: avg 19.2 in 5 games without him (2025-26) vs 15.1 in 30 games with him (2025-26), +27%; per 36 21.4 in 420 off-floor minutes (2025-26) vs 17 in 1200 on-floor minutes (2025-26), +26%; beat 17.5 (prizepicks) in 4 of 5 games without him; context MIN 27.9 with him vs 31.4 without, FGA 11.2 with him vs 13.8 without, usage 21.5% on floor vs 24.8% off floor.\nTobias Harris PRA, if Cade Cunningham (Questionable) sits: avg 29.9 in 5 games without him (2025-26) vs 24.6 in 30 games with him (2025-26), +22%; per 36 33.2 in 420 off-floor minutes (2025-26) vs 27 in 1200 on-floor minutes (2025-26), +23%; beat 28.5 (prizepicks) in 3 of 5 games without him; context MIN 27.9 with him vs 31.4 without, FGA 11.2 with him vs 13.8 without, usage 21.5% on floor vs 24.8% off floor.\nAusar Thompson REB, if Cade Cunningham (Questionable) sits: avg 5.9 in 4 games without him (2025-26) vs 7.4 in 28 games with him (2025-26), -20%; per 36 7.7 in 310 off-floor minutes (2025-26) vs 9.2 in 900 on-floor minutes (2025-26), -16%; beat 6.5 (prizepicks) in 1 of 4 games without him; context MIN 25 with him vs 25.4 without, FGA 9 with him vs 9.5 without, usage 17% on floor vs 17.4% off floor; the on/off split is a stale cached copy.\nBrandon Miller (CHA, Out, report time 2026-04-10T17:00:00-04:00): no branches; the report's name matched no player in the Athlete Catalog, so there are no rows.\nJalen Duren (DET, Out, report time 2026-04-10T17:00:00-04:00): branch sits only; 1 rotation teammate; 5 scored rows: 1 flagged, 0 insufficient, 0 without complete on/off evidence, 4 not flagged.\nWith Jalen Duren out, not flagged (full-game and per-36 did not both move 10% the same way): Isaiah Stewart: PTS, AST, PRA, 3PM.\nCade Cunningham (DET, Questionable, report time 2026-04-10T17:00:00-04:00): branches plays and sits (if he plays, a teammate's baseline is his with-him figure); 3 rotation teammates; 15 scored rows: 3 flagged, 6 insufficient, 1 without complete on/off evidence, 5 not flagged.\nWith Cade Cunningham out, not flagged (full-game and per-36 did not both move 10% the same way): Tobias Harris: REB, 3PM; Ausar Thompson: AST, PRA, 3PM.\nWith Cade Cunningham out, insufficient sample: Tobias Harris: AST; Isaiah Stewart: PTS, REB, AST, PRA, 3PM.\nWith Cade Cunningham out, without complete on/off evidence: Ausar Thompson: PTS.\nLimit: A flag means the full-game split and the on/off per-36 split both moved at least 10% the same way against the teammate's baseline with the injured player; it reports two past samples, not a forecast.\nLimit: Off-floor minutes skew toward bench lineups, so read the on/off split beside the full-game split, never alone. A split under 3 games without him or under 150 off-floor minutes is insufficient and never flagged.\nLimit: Rows that are not flagged are named without figures; call again with `player=` for their figures.\nLimit: Some rows: the on/off split is a stale cached copy.\nLimit: Some rows: the on/off split is not fetched for a whole Slate or game; call again with `player=` for Cade Cunningham to fetch it."
   ]
  },
  "mixed-pool:get_matchup": {

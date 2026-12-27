@@ -50,7 +50,7 @@ The date is today in US Eastern unless the user names one.
    following each `cursor` to the last page, and another market when a
    candidate needs it. These tables are where every line and price comes from.
 4. `get_injury_scenarios` with each `game`, one call per game (a whole-slate
-   call leaves most games out). Read its **Started in his place** and
+   call leaves out rotation and last season). Read its **Started in his place** and
    **Minutes jumps** lists: a backup under 15 minutes who starts without him is
    often the night's best spot. Its minutes count a game the teammate also
    missed as 0, so check games played before reading a drop. When an answer is
