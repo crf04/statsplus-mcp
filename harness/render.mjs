@@ -36,6 +36,8 @@ const edges = [
   ...["slate", "matchup", "game-logs"].flatMap((card) =>
     ["fresh", "stale", "unavailable"].map((s) => ({ ...loadFixture(card, `${card}-as-of-${s}`), name: `${card}-as-of-${s}` }))
   ),
+  // crf04/statsplus#623: Stale lines that name the last day covered, the missing games and the cause.
+  ...["matchup", "game-logs"].map((card) => ({ ...loadFixture(card, `${card}-as-of-gap`), name: `${card}-as-of-gap` })),
   // An Apps host mounts the card for every call; an answer with no card view must draw nothing.
   { ...loadFixture("matchup", "matchup-as-of-empty-slate"), name: "matchup-as-of-empty-slate", empty: true },
   // crf04/statsplus#550: the game-wide Matchup and a team's `without` split.

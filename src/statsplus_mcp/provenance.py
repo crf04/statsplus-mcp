@@ -4,12 +4,14 @@ The backend returns a `provenance` block (`generation`: one Publication read per
 `sources`: the non-Publication dependencies) from every route this server reads. The MCP never
 judges freshness itself: a stream's `freshness` and a source's `status` are the backend's labels.
 It only names the streams for people, groups them by cutoff date in US Eastern, and states ages
-(`age_seconds`, or the time since a source's `retrieved_at`).
+(`age_seconds`, or the time since a source's `retrieved_at`), or for a stale stream its `coverage_gap`
+(crf04/statsplus#623) as sent: the last day covered, the answer's teams' missing games, and the cause.
 """
 
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Iterable
 from datetime import date, datetime
 from typing import Any
@@ -49,6 +51,8 @@ NO_AGE = "age not reported"
 # provider answered and another did not), so its age is stated and no verdict is invented.
 NO_VERDICT = "freshness not reported"
 STALE_ADVICE = "State this once, in a closing line of any answer that uses them."
+GAP_LEAD = ", through "
+REASON_WORDS = {"provider_data_delayed": "NBA.com data delayed"}
 
 
 def raw_block(body: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -72,8 +76,9 @@ def block_of(body: dict[str, Any] | None) -> dict[str, Any] | None:
     return {"generation": raw.get("generation") or [], "sources": raw.get("sources") or {}}
 
 
-# The fields of a Publication read that depend on when it was read, not on the Publication.
-READ_TIME_FIELDS = ("age_seconds", "freshness")
+# The fields of a Publication read that depend on when (or for which answer) it was read, not on the
+# Publication: `coverage_gap` names the answer's own teams' missing games.
+READ_TIME_FIELDS = ("age_seconds", "freshness", "coverage_gap")
 
 
 def read_identity(read: dict[str, Any]) -> str:
@@ -93,9 +98,17 @@ def _read_staleness(read: dict[str, Any]) -> tuple[int, float]:
 
 def least_fresh(kept: dict[str, Any], read: dict[str, Any]) -> dict[str, Any]:
     """Of two reads of one Publication, the less fresh (stale over fresh, then the older or unreported
-    age; `kept` on a tie), exactly as received: an answer never claims fresher data than it used."""
+    age; `kept` on a tie), exactly as received: an answer never claims fresher data than it used. When
+    the two name different missing games (each Matchup names its own teams'), the merged answer covers
+    more teams than either, so its `coverage_gap` names none (`missing_games` null), as a league-wide
+    read does."""
 
-    return read if _read_staleness(read) > _read_staleness(kept) else kept
+    chosen, other = (read, kept) if _read_staleness(read) > _read_staleness(kept) else (kept, read)
+    gap, other_gap = chosen.get("coverage_gap"), other.get("coverage_gap")
+    other_games = other_gap.get("missing_games") if isinstance(other_gap, dict) else None
+    if isinstance(gap, dict) and gap.get("missing_games") != other_games:
+        return {**chosen, "coverage_gap": {**gap, "missing_games": None}}
+    return chosen
 
 
 # How fresh a source's status is: a status outside these (the backend's own words) sits between.
@@ -182,13 +195,46 @@ def _age_words(seconds: Any) -> str:
     return "under 1 hour"
 
 
+def _day(value: Any) -> str:
+    """A plain date as the backend sent it, in words ("Dec 22"): never shifted to another time zone."""
+
+    try:
+        day = date.fromisoformat(str(value))
+    except ValueError:
+        return str(value)
+    return f"{day:%b} {day.day}"
+
+
+def _stale_words(read: dict[str, Any]) -> str:
+    """What follows a stale stream's name: its `coverage_gap` (", through Dec 22 (missing SAS @ BKN),
+    NBA.com data delayed"; every game dated when one team missed more than one), else its age
+    (" (3 days old)")."""
+
+    gap = read.get("coverage_gap")
+    if not isinstance(gap, dict) or not gap.get("through"):
+        age = _age_words(read.get("age_seconds"))
+        return f" ({age if age == NO_AGE else f'{age} old'})"
+    words = f"{GAP_LEAD}{_day(gap['through'])}"
+    games = [g for g in gap.get("missing_games") or [] if isinstance(g, dict)]
+    if games:
+        teams = Counter(team for g in games for team in (g.get("away"), g.get("home")))
+        dated = max(teams.values()) > 1
+        named = [
+            f"{g.get('away')} @ {g.get('home')}" + (f" {_day(g.get('date'))}" if dated else "") for g in games
+        ]
+        words += f" (missing {', '.join(named)})"
+    if reason := REASON_WORDS.get(gap.get("reason")):
+        words += f", {reason}"
+    return words
+
+
 def _order(name: str) -> tuple[int, str]:
     base = name.removeprefix("Season ").removeprefix("Last 15 ")
     return (NAME_ORDER.index(base) if base in NAME_ORDER else len(NAME_ORDER), name)
 
 
 def _stream_groups(generation: list[dict[str, Any]], answer_season: str) -> list[dict[str, Any]]:
-    """One group per user-facing name and state (cutoff date, season, freshness, age); `season` is set
+    """One group per user-facing name and state (cutoff date, season, freshness, stale words); `season` is set
     only on a stream read from a season other than `answer_season`."""
 
     streams = []
@@ -206,12 +252,12 @@ def _stream_groups(generation: list[dict[str, Any]], answer_season: str) -> list
                 "state": state,
                 "date": None if state == "unavailable" else _cutoff_date(read.get("coverage_cutoff")),
                 "season": season if state != "unavailable" and season and season != answer_season else None,
-                "age": _age_words(read.get("age_seconds")) if state == "stale" else None,
+                "stale": _stale_words(read) if state == "stale" else None,
             }
         )
 
     def shape(s: dict[str, Any]) -> tuple[Any, ...]:
-        return (s["state"], s["date"], s["season"], s["age"])
+        return (s["state"], s["date"], s["season"], s["stale"])
 
     # The four Diet streams read as "Diets" when they share one state, else by Base.
     diets = [s for s in streams if s["diet"]]
@@ -319,8 +365,7 @@ def _footer(
             continue
         as_of.setdefault((g["date"], g["season"]), []).append(g["name"])
         if g["state"] == "stale":
-            age = g["age"] if g["age"] == NO_AGE else f"{g['age']} old"
-            stale.setdefault(age, []).append(g["name"])
+            stale.setdefault(g["stale"], []).append(g["name"])
     outside: list[str] = []
     unjudged: list[str] = []
     stale_sources: list[str] = []
@@ -353,9 +398,11 @@ def _footer(
         lead = "Sources outside Publications: " if as_of else "Data as of: "
         sentences.append(f"{lead}{', '.join(outside)}.")
     lines = [" ".join(sentences)] if sentences else []
+    # A coverage gap's words hold commas, so sources are then told apart by semicolons.
+    between = "; " if any(GAP_LEAD in words for words in stale) else ", "
     if stale or stale_sources:
-        named = [f"{and_join(names)} ({age})" for age, names in stale.items()] + stale_sources
-        lines.append(f"Stale: {', '.join(named)}. {STALE_ADVICE}")
+        named = [f"{and_join(names)}{words}" for words, names in stale.items()] + stale_sources
+        lines.append(f"Stale: {between.join(named)}. {STALE_ADVICE}")
     if unavailable:
         lines.append(f"Unavailable: {', '.join(unavailable)}.")
     if not lines:
@@ -379,7 +426,7 @@ def _footer(
             other_seasons.setdefault(season, []).extend(names)
     notes = [f"the {season} season's {and_join(names)}" for season, names in other_seasons.items()]
     if stale or stale_sources:
-        notes.append(f"stale: {', '.join(named)}")
+        notes.append(f"stale: {between.join(named)}")
     if unavailable:
         notes.append(f"unavailable: {', '.join(unavailable)}")
     notes += unjudged
