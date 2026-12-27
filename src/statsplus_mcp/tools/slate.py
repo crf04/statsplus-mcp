@@ -383,7 +383,7 @@ def _game(game: dict[str, Any], reads: dict[str, Any] | None) -> dict[str, Any]:
     return out
 
 
-def _driver(full: dict[str, Any] | None) -> dict[str, Any] | None:
+def _driver(full: dict[str, Any]) -> dict[str, Any]:
     keep = (
         "slice",
         "metric",
