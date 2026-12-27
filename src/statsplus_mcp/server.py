@@ -15,12 +15,14 @@ SDK traps from crf04/statsplus#79:
 from __future__ import annotations
 
 import asyncio
+import base64
 import functools
 import inspect
 import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from datetime import date as Date
 from pathlib import Path
@@ -31,7 +33,7 @@ from mcp.server.auth.provider import OAuthAuthorizationServerProvider
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata, func_metadata
-from mcp_types import CallToolResult, Icon, ToolAnnotations
+from mcp_types import CallToolResult, Icon, ImageContent, ToolAnnotations
 from pydantic import AfterValidator, Field, ValidationError
 
 from statsplus_mcp import season_choice, web_cards
@@ -330,6 +332,8 @@ def _owner_api_factory() -> Callable[[], StatsPlusAPI]:
 # backend Retry-After a Backtest waits out itself, once, before answering with the limit.
 PREVIEWS_IN_FLIGHT = 4
 PREVIEW_RETRY_SECONDS = 10
+# The longest an answer waits for its picture (STATSPLUS_GAME_LOG_IMAGE).
+PICTURE_SECONDS = 5.0
 
 
 def account_gate_text(error: APIError, tool: str | None = None) -> str:
@@ -356,6 +360,7 @@ def build_server(
     clock: Callable[[], float] = time.time,
     sheet_filters: bool | None = None,
     hide_data_age: bool | None = None,
+    game_log_image: bool | None = None,
     limiter: RateLimiter | None = None,
     cache: SharedCache | None = None,
     auth_server_provider: OAuthAuthorizationServerProvider | None = None,
@@ -368,6 +373,8 @@ def build_server(
 ) -> MCPServer:
     """`sheet_filters` defaults to STATSPLUS_SHEET_FILTERS; it shapes the vocabulary, so it is fixed here.
     `hide_data_age` defaults to STATSPLUS_HIDE_DATA_AGE: no as-of footer, card footer or staleness rule.
+    `game_log_image` defaults to STATSPLUS_GAME_LOG_IMAGE: a game-log answer carries its chart as a picture
+    for a client that renders no cards.
 
     `limiter` and `cache` default to one process-wide `RateLimiter`/`SharedCache` (env-configured,
     real clock); tests inject their own with a fake clock to control caps and TTLs. `clock` is "now"
@@ -392,6 +399,8 @@ def build_server(
         sheet_filters = Settings.from_env().sheet_filters
     if hide_data_age is None:
         hide_data_age = Settings.from_env().hide_data_age
+    if game_log_image is None:
+        game_log_image = Settings.from_env().game_log_image
     limiter = limiter or RateLimiter()
     cache = cache or SharedCache(clock=clock)
     api_factory = api_factory or _owner_api_factory()
@@ -442,6 +451,16 @@ def build_server(
         task = asyncio.create_task(post_usage(tool, outcome, latency_ms))
         usage_tasks.add(task)
         task.add_done_callback(usage_tasks.discard)
+
+    async def chart_image(params: list[tuple[str, str]]) -> bytes | None:
+        """A picture is an extra: no failure to get one, and no wait past the deadline, costs the answer."""
+
+        try:
+            async with asyncio.timeout(PICTURE_SECONDS):
+                return await (await api()).game_log_image(params)
+        except Exception as error:
+            logger.warning("no game-log image: %s", type(error).__name__)
+            return None
 
     async def call(
         ctx: Context,
@@ -564,6 +583,11 @@ def build_server(
             )
             if gemini and link_fallback:
                 output = game_logs.with_chart_link(output)
+            image = None
+            if game_log_image and link_fallback and not gemini and output.picture:
+                image = await chart_image(output.picture)
+            if image is not None:
+                output = replace(output, lines=[game_logs.IMAGE_LINE, *output.lines])
             result = to_result(
                 output,
                 structured=apps,
@@ -572,6 +596,11 @@ def build_server(
                 brief=brief,
                 json_card=gemini and apps,
             )
+            if image is not None:
+                picture = ImageContent(
+                    type="image", data=base64.b64encode(image).decode(), mime_type="image/png"
+                )
+                result = result.model_copy(update={"content": [*result.content, picture]})
             response_size = len(output.text) + (len(json.dumps(output.data)) if output.data else 0)
         log(
             response_size=response_size,

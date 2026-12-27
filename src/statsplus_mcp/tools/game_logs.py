@@ -863,7 +863,9 @@ async def run(
         reading = READING_POSTED_WITHOUT if "split_note" in line_data else READING_POSTED
     else:
         reading = READING_CLOSING_ONLY if closing else READING if closes is None else READING_CLOSING
-    return read_from(body, ToolOutput(data, _lines(data), reading=reading, card=True), default_season)
+    picture = _picture(data, found.query, params, season_value or _served_season(body))
+    output = ToolOutput(data, _lines(data), reading=reading, card=True, picture=picture)
+    return read_from(body, output, default_season)
 
 
 def _url_limits(chart: str, line: float | None, line_day: Date | None, closing: bool) -> list[str]:
@@ -1620,6 +1622,33 @@ def with_chart_link(output: ToolOutput) -> ToolOutput:
     return replace(
         output, lines=[*lead, *(line for line in output.lines if not isinstance(line, _WorkspaceLink))]
     )
+
+
+IMAGE_LINE = Aside("A picture of this chart is attached. Show it to the user with the answer.")
+
+
+def _picture(
+    data: dict[str, Any], sent_name: str, params: list[tuple[str, str]], season: str | None
+) -> list[tuple[str, str]] | None:
+    """The preview image's query, the answer's own request plus its stat and line, or None when the picture
+    could not match the text: no one line to count over, a stat or line it cannot draw, an unknown season,
+    or a name CourtAI only guessed at (the picture states a name without saying so)."""
+
+    applied, value = data["applied"], data["line"]["value"]
+    guessed = "identity_warning" in data["player"] or any(
+        not t["name_confirmed"] for t in applied.get("with", []) + applied.get("without", [])
+    )
+    stat, line = line_type(data["chart_stat"]), None if value is None else link_line(value)
+    if not data["games"] or guessed or stat is None or line is None or season is None:
+        return None
+    named = [(key, text) for key, text in params if key != "season_filter"]
+    return [
+        ("player_name", sent_name),
+        *named,
+        ("season_filter", season),
+        ("line_type", stat),
+        ("line", line),
+    ]
 
 
 def _lines(d: dict[str, Any]) -> list[str]:

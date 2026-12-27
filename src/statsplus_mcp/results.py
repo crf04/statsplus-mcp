@@ -71,6 +71,8 @@ class ToolOutput:
     meta: dict[str, Any] | None = None
     # What a tool that composes this answer reads (get_spot, from the board's rows); never sent.
     parts: Any = None
+    # The query for a picture of this answer's chart (query_game_logs, one player); never sent.
+    picture: list[tuple[str, str]] | None = None
     # The caller asked for `meta` (get_rotation `game_logs`): sent to every client, Apps or not.
     meta_requested: bool = False
 
