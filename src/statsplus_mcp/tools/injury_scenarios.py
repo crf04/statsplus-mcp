@@ -1296,10 +1296,7 @@ def _one_line_spots(game: dict[str, Any], shared: dict[str, list[str]]) -> list[
         parts += [note for note in notes if note not in shared[sc["team"]]]
         if "pair_window" in t:
             window = t["pair_window"]
-            other = counted(window["excluded_games"], f"other {window['team']} game")
-            parts.append(
-                f"games from {window['from']} only ({other} of his, when they were not teammates, left out)"
-            )
+            parts.append(f"since {window['from']} ({window['excluded_games']} out)")
         lines.append(f"- {head}: " + "; ".join(parts) + ".")
     return lines
 
@@ -1310,6 +1307,10 @@ SPOT_LEGEND = (
     "then figures without the listed player vs with him: games, minutes (off-floor vs on-floor), and per market "
     "the average and the per-36 rate, each with its shift. 'PTS +20% / +15%' is the two shifts alone, average "
     "then per 36."
+)
+WINDOW_LEGEND = (
+    " 'since 2026-02-10 (45 out)' means only games from that date count, and 45 other games of his for the team, "
+    "when the two were not teammates, are left out."
 )
 
 
@@ -1362,7 +1363,8 @@ def _lines(d: dict[str, Any], games: list[dict[str, Any]]) -> list[str]:
         f"{counted(d['flagged_spots'], 'flagged spot')}."
     ]
     if any(_one_line_order(game) for game in games):
-        lines.append(SPOT_LEGEND)
+        windows = any("pair_window" in t for game in games for _, t, _ in _one_line_order(game))
+        lines.append(SPOT_LEGEND + (WINDOW_LEGEND if windows else ""))
     for game in games:
         lines += _game_lines(game)
     for left in d.get("omitted", []):

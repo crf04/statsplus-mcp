@@ -495,10 +495,11 @@ async def test_a_whole_slate_line_keeps_what_its_samples_leave_out(call):
     assert len(spots) == 2
     assert "Every OKC spot below: on/off split missing OKC @ DAL, 2026-10-28." in lines
     for line in spots:
-        assert line.endswith(
-            "; games from 2026-02-10 only (45 other OKC games of his, "
-            "when they were not teammates, left out)."
-        )
+        assert line.endswith("; since 2026-02-10 (45 out).")
+    assert lines[1].endswith(
+        " 'since 2026-02-10 (45 out)' means only games from that date count, and 45 other games of his for the "
+        "team, when the two were not teammates, are left out."
+    )
 
 
 async def test_one_game_lists_the_teammate_with_the_larger_sample_first(call):
@@ -789,12 +790,42 @@ async def test_a_full_night_whose_markets_rarely_share_a_line_is_still_short_eno
     assert missing_from_text(data, text_of(result)) == []
 
 
+async def test_seven_games_of_separate_teammates_with_pair_windows_are_still_short_enough(call):
+    """30 players and 296 spots, one flagged market a teammate so no line is shared, half of them with games
+    left out from before the two were teammates."""
+
+    body, slate = full_night(7, 5)
+    del body["scenarios"][::7]
+    left, windows = 296, 150
+    for n, entry in enumerate(body["scenarios"]):
+        rows = scenario(f"P{n}", 9000 + n, entry["injured"]["team"], 0, teammates=10, flag_season=NOW)[
+            "branches"
+        ][0]["rows"]
+        entry["branches"][0]["rows"] = rows
+        for row in rows:
+            if row["kind"] == "scored" and row["market"] == "PTS" and left:
+                left -= 1
+                row["flagged"] = row["seasons"][0]["flagged"] = True
+                row["seasons"][0]["shift"] = {"full_game": 0.35, "on_off_per36": 0.24}
+                if windows:
+                    windows -= 1
+                    row["pair_window"] = {"from": "2026-02-10", "excluded_games": 45}
+    assert (left, windows) == (0, 0)
+
+    result = await call("get_injury_scenarios", {"date": DATE}, via=served(body, slate))
+
+    data = result.structured_content
+    assert len(text_of(result)) < CLAUDE_CODE_SHOWS
+    assert (len(data["games"]), data["players"], sum(len(g["spots"]) for g in data["games"])) == (7, 30, 296)
+    assert sum("; since 2026-02-10 (45 out)" in line for line in spot_lines(result)) == 150
+
+
 async def test_a_note_every_spot_of_a_team_carries_is_said_once_for_the_team(call):
     """OKC's on/off splits all miss one game; only one of the two teammates' is stale."""
 
     entry = one_sample(scenario("Cason Wallace", 1000, "OKC", 4, teammates=2, flag_season=NOW))
     for row in entry["branches"][0]["rows"]:
-        if row["kind"] == "scored" and row["player"] == "OKC Teammate 01":
+        if row["kind"] == "scored" and row["player"] == "OKC Teammate 00":
             row["seasons"][0]["limits"] = ["on_off_stale"]
 
     result = await call(
@@ -808,7 +839,7 @@ async def test_a_note_every_spot_of_a_team_carries_is_said_once_for_the_team(cal
     assert [
         (line.split(" with ")[0], line.count("the on/off split is a stale cached copy"))
         for line in spot_lines(result)
-    ] == [("- OKC Teammate 00", 0), ("- OKC Teammate 01", 1)]
+    ] == [("- OKC Teammate 00", 1), ("- OKC Teammate 01", 0)]
 
 
 async def test_markets_with_different_on_floor_minutes_do_not_share_a_line(call):
