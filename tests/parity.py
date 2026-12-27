@@ -25,6 +25,7 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "opponent_rank": (r"\branks? {v}(?![\d.\-–])",),
     "opp_rank": (r"\bopp rank {v}(?![\d.\-–])",),
     "rank_in_base": (r"\(#{v} in ",),
+    "id": (r"\bID {v}: ",),
     "game_count": (r"\b{v} games\b",),
     "games": (r"(?<![\d.]){v} (?:team )?games?\b",),
     "periods": (r"(?<![\d.]){v} periods\b",),

@@ -163,9 +163,20 @@ async def test_an_empty_backtest_shows_the_web_apps_sentence(call):
     assert '<li class="sample"><b>0</b> <small>player-games</small></li>' in opened
 
 
-async def test_an_error_result_renders_no_broken_targets_card():
-    (html,) = drive("targets", None)
-    assert html == "No Targets data."
+async def test_an_error_result_draws_nothing():
+    assert drive("targets", None) == [""]
+
+
+async def test_a_list_only_answer_draws_nothing(call):
+    result = await call("get_targets", {"list_only": True})
+    assert result.structured_content["saved_targets"]
+    assert drive("targets", result.structured_content, result.meta) == [""]
+
+
+async def test_an_opponent_with_no_targets_is_named_on_the_card(call):
+    result = await call("get_targets", {"date": DATE, "opponent": "BOS"})
+    (html,) = drive("targets", result.structured_content, result.meta)
+    assert '<p class="none">You have no Targets against BOS.</p>' in html
 
 
 # --- backtest_draft_target: B1 ---------------------------------------------------------------------

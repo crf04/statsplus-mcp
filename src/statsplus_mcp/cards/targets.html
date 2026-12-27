@@ -76,11 +76,13 @@
   }
   function draw() {
     const { esc, day } = window.rec, d = state.d, root = document.getElementById("root");
-    if (!d || !Array.isArray(d.targets)) { root.className = "empty"; root.innerHTML = "No Targets data."; return; }
+    // An answer with no Target rows (`list_only`, a team not found) draws nothing: with the root empty, a
+    // zero-height document.
+    if (!d || !Array.isArray(d.targets)) { root.className = ""; root.innerHTML = ""; return; }
     root.className = "card";
     const fits = d.targets.reduce((n, t) => n + t.fits.length, 0);
     const head = `<div class="chead"><div><div class="eyebrow">Targets</div><div class="ctitle">${esc(day(d.date))} · ${d.live_count} of ${d.targets.length} playing · ${fits} ${fits === 1 ? "player fits" : "players fit"}</div></div><div class="brand">CourtAI</div></div>`;
-    if (!d.targets.length) { root.innerHTML = `${head}<p class="none">You have no Targets.</p>${window.sp.asOf(d)}`; return; }
+    if (!d.targets.length) { root.innerHTML = `${head}<p class="none">You have no Targets${d.opponent ? ` against ${esc(d.opponent)}` : ""}.</p>${window.sp.asOf(d)}`; return; }
     // Targets with players who fit come first, most fits first, as the prototype's T2.
     const order = d.targets.map((t, i) => [t, i]).sort((a, b) => b[0].fits.length - a[0].fits.length);
     const rows = order.map(([t, i]) => {
