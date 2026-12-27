@@ -14,8 +14,9 @@ import httpx
 import pytest
 
 from card_js import needs_node, render_root
-from fixture_api import FixtureTransport, load, text_of
+from fixture_api import FixtureTransport, load, size_of, text_of
 from parity import missing_from_text
+from statsplus_mcp.results import MAX_RESULT_CHARS
 from statsplus_mcp.tools import game_logs_players
 
 pytestmark = pytest.mark.anyio
@@ -249,3 +250,165 @@ async def test_a_sign_in_failure_fails_the_call_not_one_player(call):
 
     assert result.is_error
     assert "CourtAI is not configured: token expired" in text_of(result)
+
+
+# Per-player entries (crf04/statsplus#634): each entry is a name or an object with that player's own arguments.
+
+
+def summary_of(data: dict) -> dict:
+    """A several-player entry's row without its game rows."""
+
+    return {k: v for k, v in data.items() if k != "rows"}
+
+
+async def test_each_entry_gives_the_numbers_its_own_single_call_gives(call, backend):
+    entries = [
+        {"player": "Cade Cunningham", "market": "AST", "line": 7.5, "without": ["Jalen Duren"]},
+        {"player": "Jalen Duren", "market": "PTS", "line": 15.5},
+        "Ron Holland II",
+    ]
+    result = await call("query_game_logs", {"players": entries, "last_n": 5}, via=backend)
+    data, text = result.structured_content, text_of(result)
+
+    assert not result.is_error, text
+    singles = [
+        (await call("query_game_logs", {**single, "last_n": 5}, via=backend)).structured_content
+        for single in (
+            {"player": "Cade Cunningham", "market": "AST", "line": 7.5, "without": ["Jalen Duren"]},
+            {"player": "Jalen Duren", "market": "PTS", "line": 15.5},
+            {"player": "Ron Holland II"},
+        )
+    ]
+    for entry, single in zip(data["players"], singles, strict=True):
+        own = single_summary(single)
+        assert {k: entry[k] for k in own} == own
+    assert [
+        (e["player"], e["market"], e["line"], e["line_source"], e["over_line"]) for e in data["players"]
+    ] == [
+        ("Cade Cunningham", "AST", 7.5, "user", "5/5"),
+        ("Jalen Duren", "PTS", 15.5, "user", "4/5"),
+        ("Ron Holland II", "PTS", 10.8, "season_average", "4/5"),
+    ]
+    assert [e["filters"] for e in data["players"]] == [
+        "without Jalen Duren; last 5 games",
+        "all games; last 5 games",
+        "all games; last 5 games",
+    ]
+    assert "Cade Cunningham (DET), AST, without Jalen Duren; last 5 games: 5 games;" in text
+    assert missing_from_text(data, text) == []
+    # Only Cade's read leaves Jalen Duren out; every read keeps the shared last 5.
+    params = backend.game_log_params()[:3]
+    assert [("players_off[]", "Jalen Duren") in p for p in params] == [True, False, False]
+    assert [dict(p)["game_filter"] for p in params] == ["5", "5", "5"]
+
+
+async def test_the_same_player_in_two_markets_gets_two_answers_each_labelled(call, backend):
+    entries = [{"player": "Cade Cunningham", "market": "PTS"}, {"player": "Cade Cunningham", "market": "AST"}]
+    result = await call("query_game_logs", {"players": entries}, via=backend)
+    data, text = result.structured_content, text_of(result)
+
+    assert [(e["player"], e["market"], e["average"]) for e in data["players"]] == [
+        ("Cade Cunningham", "PTS", 29.36),
+        ("Cade Cunningham", "AST", 9.55),
+    ]
+    assert data["players"][1]["rows"][-1] == {
+        "date": "2026-04-12",
+        "opp": "UTA",
+        "home": False,
+        "AST": 11,
+        "MIN": 34,
+    }
+    assert "Cade Cunningham (DET), PTS, " in text and "Cade Cunningham (DET), AST, " in text
+    assert missing_from_text(data, text) == []
+    assert len(backend.game_log_params()) == 2
+
+
+async def test_an_entry_with_its_own_market_never_counts_over_the_top_level_line(call, backend):
+    arguments = {"players": [{"player": "Cade Cunningham", "market": "AST"}, "Jalen Duren"], "line": 25.5}
+    result = await call("query_game_logs", arguments, via=backend)
+    cade, duren = result.structured_content["players"]
+
+    assert (cade["market"], cade["line"], cade["line_source"]) == ("AST", 9.1, "season_average")
+    assert (duren["market"], duren["line"], duren["line_source"]) == ("PTS", 25.5, "user")
+    alone = await call("query_game_logs", {"player": "Cade Cunningham", "market": "AST"}, via=backend)
+    assert cade["over_line"] == alone.structured_content["display"]["over_line"]
+
+
+async def test_an_entry_in_the_top_level_market_keeps_the_top_level_line(call, backend):
+    arguments = {
+        "players": [{"player": "Cade Cunningham", "market": "PTS", "last_n": 5}, "Jalen Duren"],
+        "line": 25.5,
+    }
+    result = await call("query_game_logs", arguments, via=backend)
+
+    assert [(e["line"], e["line_source"]) for e in result.structured_content["players"]] == [
+        (25.5, "user"),
+        (25.5, "user"),
+    ]
+
+
+async def test_entries_identical_after_defaults_are_answered_once(call, backend):
+    entries = ["Cade Cunningham", {"player": "Cade Cunningham", "market": "PTS"}, "Jalen Duren"]
+    result = await call("query_game_logs", {"players": entries}, via=backend)
+
+    assert [e["player"] for e in result.structured_content["players"]] == ["Cade Cunningham", "Jalen Duren"]
+    assert len(backend.game_log_params()) == 2
+
+
+async def test_one_refused_entry_does_not_stop_the_others(call, backend):
+    entries = [{"player": "Cade Cunningham", "line": 20}, "Jalen Duren"]
+    result = await call("query_game_logs", {"players": entries, "closing": True}, via=backend)
+    data, text = result.structured_content, text_of(result)
+
+    assert not result.is_error, text
+    refused, duren = data["players"]
+    assert refused == {
+        "asked": "Cade Cunningham",
+        "market": "PTS",
+        "answer": "refused: `closing` counts each game against its own closing line, so it cannot take `line` as "
+        "well; pass one or the other.",
+    }
+    assert duren["player"] == "Jalen Duren" and duren["line_source"] == "closing"
+    assert '"Cade Cunningham" (PTS): refused: ' in text
+    assert missing_from_text(data, text) == []
+    assert len(backend.game_log_params()) == 1
+
+
+async def test_every_entry_refused_is_an_error(call, backend):
+    entries = [{"player": "Cade Cunningham", "line": 20}, {"player": "Jalen Duren", "line": 10}]
+    result = await call("query_game_logs", {"players": entries, "closing": True}, via=backend)
+
+    assert result.is_error
+    assert backend.game_log_params() == []
+
+
+async def test_an_entry_takes_with(call, backend):
+    entries = [{"player": "Cade Cunningham", "with": ["Jalen Duren"]}, "Jalen Duren"]
+    result = await call("query_game_logs", {"players": entries}, via=backend)
+
+    assert not result.is_error, text_of(result)
+    assert result.structured_content["players"][0]["filters"] == "with Jalen Duren"
+    params = backend.game_log_params()
+    assert [("players_on[]", "Jalen Duren") in p for p in params] == [True, False]
+
+
+@pytest.mark.parametrize("entry", [{"player": "Cade Cunningham", "season": "2025-26"}, {"market": "AST"}])
+async def test_an_entry_with_an_unknown_or_missing_key_is_refused(call, backend, entry):
+    result = await call("query_game_logs", {"players": [entry, "Jalen Duren"]}, via=backend)
+
+    assert result.is_error
+    assert backend.game_log_params() == []
+
+
+async def test_fifteen_mixed_entries_stay_under_the_result_cap(call, backend):
+    markets = ["PTS", "REB", "AST", "FG3M", "PRA"]
+    entries = [
+        {"player": p, "market": m, "columns": ["FGA", "FG3A", "FTA"]} for p in PLAYERS for m in markets
+    ]
+    result = await call("query_game_logs", {"players": entries}, via=backend)
+    data = result.structured_content
+
+    assert not result.is_error, text_of(result)
+    assert len(data["players"]) == 15
+    assert size_of(result) < MAX_RESULT_CHARS
+    assert missing_from_text(data, text_of(result)) == []

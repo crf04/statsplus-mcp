@@ -83,6 +83,27 @@ def test_arguments_containing_a_pydantic_model_still_serialize():
     assert record["arguments"]["vs"] == [{"filter": "Play type: PnR ball handler", "ranks": [1, 8]}]
 
 
+def test_log_call_records_a_players_entry_as_it_was_asked():
+    from statsplus_mcp.server import LogEntry
+
+    entry = LogEntry.model_validate({"player": "Cade Cunningham", "market": "AST", "with": ["Jalen Duren"]})
+    lines: list[str] = []
+    log_call(
+        tool="query_game_logs",
+        uid=RAW_UID,
+        arguments={"players": [entry, "Jalen Duren"]},
+        latency_ms=1.0,
+        response_size=10,
+        cache_hit=False,
+        outcome="ok",
+        sink=lines.append,
+    )
+    assert json.loads(lines[0])["arguments"]["players"] == [
+        {"player": "Cade Cunningham", "market": "AST", "with": ["Jalen Duren"]},
+        "Jalen Duren",
+    ]
+
+
 # --- backend-call counter -----------------------------------------------------
 
 
