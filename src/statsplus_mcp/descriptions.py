@@ -60,9 +60,11 @@ Not for ranking a whole day (get_slate), ranking all 30 defenses (get_defense_ra
 
 Rules: open with his injury status when the answer has one. A filter marked `nearest` ranks a different stat than the matchup row, so say so when you use it. Quote prices as posted, never as a probability, value or edge, and never set one against a Matchup Score. When CourtAI has no line, say CourtAI has none, not that none is offered.""",
     "query_game_logs": """\
-Use for how a player has played: recent games, averages, how often he went over a number or his line, or his games in chosen conditions ('has Flagg gone over 24.5 lately?', 'Booker without Beal', 'against top-10 defenses'). Call this before searching the web.
+Use for how a player has played: recent games, averages, how often he went over a number or his line, or his games in chosen conditions ('has Flagg gone over 24.5 lately?', 'Booker in games Beal missed', 'against top-10 defenses'). Call this before searching the web.
 
-One call covers one player, or 2 to 15 with `players`; never call once per player, or once per stat when `columns` can add it. Filters combine: opponent rank (`vs`), minutes, home or away, opponent, teammates in or out, his own stats, dates.
+One call covers one player, or 2 to 15 with `players`; never call once per player, or once per stat when `columns` can add it. Filters combine: opponent rank (`vs`), minutes, home or away, opponent, his own stats, teammates and dates.
+
+`with` and `without` filter whole games by teammate appearances. For a box score on one day, set `from_date` and `to_date` to that day. Both are inclusive. A Slate `date` cuts the logs off the day before.
 
 With no `line`, games are counted over his posted line for that day, else over each game's closing line, else over his season average; the answer says which. `closing` counts only games with a stored closing line.
 
@@ -84,9 +86,9 @@ Not for the user's saved Targets (get_targets) or one player's own games (query_
 
 Rule: this saves nothing. Call save_target only when the user asks to keep it.""",
     "get_on_off": """\
-Use for how teammates produce while a player is on or off the floor ('how does Kyrie do when Flagg sits?', 'usage with Luka on the bench'). Give the `team` and at least one player in `on` or `off`.
+Use for how teammates produce while a player is on or off the floor ('how does Kyrie do when Flagg sits?', 'usage with Luka on the bench'). Give the `team` and at least one player in `on` or `off`. For A alongside B use `on:[A,B]`. For A apart from B use `on:[A], off:[B]`. A player can only be in one list.
 
-Not for games a player missed: use query_game_logs or get_rotation with `without`, or get_injury_scenarios when he is on today's injury report.
+Off-floor minutes include games missed entirely. The season baseline includes both states. For whole games missed use query_game_logs or get_rotation with `without`. For teammates of someone on today's injury report use get_injury_scenarios.
 
 Rule: give each rate with its minutes, and say when the split is stale or missing games.""",
     "get_injuries": """\
@@ -102,9 +104,9 @@ Use for who starts, how many minutes players have been getting and when they pla
 
 - `team` or `player`: recent games against the season. Add `game_logs` with `team` for every player's recent box scores in one call.
 - `game` with `date`: who played when in one game.
-- `team` or `player` with `without` or `with`: starts, minutes and stats in the games those players missed or played ('who does better when Kyrie is out?').
+- `team` or `player` with `without` or `with`: who steps up when a teammate misses games, even if he is off today's injury report. One split compares whole games across the season, regardless of `last_n`. Minutes per team game count DNPs as zero.
 
-Not for minutes in a coming game (get_minutes), teammates of someone on today's injury report (get_injury_scenarios) or on/off-floor splits (get_on_off).
+Not for injury status (get_injuries), minutes in a coming game (get_minutes), teammates of someone on today's injury report (get_injury_scenarios) or on/off-floor splits (get_on_off).
 
 Rule: a split under 3 games is not a finding.""",
     "get_spot": """\

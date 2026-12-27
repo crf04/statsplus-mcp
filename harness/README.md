@@ -49,3 +49,36 @@ Decide what passes before you run it, and never edit `src/` while it runs: the
 answers come from this checkout. Claude runs on your own plan, about 50,000
 tokens a question. A new wording must not lose a question the old one always
 passes, and must never delete or save unasked.
+
+## Research answers
+
+Run this second panel alongside the routing check when changing how assistants
+choose evidence. Its seven questions cover lineup comparisons, roles, individual
+games and an open question. Each has required facts in `routing/research.py`.
+A question can pass by several paths. The existing restrictions on account
+changes still apply.
+
+```sh
+.venv/bin/python harness/routing/run.py /tmp/routing /tmp/old.json /tmp/new.json --research
+```
+
+The first run saves anonymous worksheets in `/tmp/routing/review/`. Keep this
+directory private. It contains the actual replies, which may include account
+data. Review the files in shuffled order before looking at the named runs.
+
+- For each requested fact, set its check to `true` or `false`. Check the
+  answer against the recorded tool replies. Verify disputed game stats against
+  NBA box scores and prices against the stored book and date.
+- Mark `grounded` false for invented claims, wrong dates, or a misleading
+  comparison. An off-floor rate can include whole games missed. The full-season
+  rate includes the minutes apart and cannot stand in for minutes together.
+- Mark `limits` true if the answer flags relevant sample or coverage limits,
+  or none apply. An honest limitation can answer an unavailable split.
+- Put the one-based numbers of avoidable calls in `avoidable` (`[]` for none).
+  Count a conflicting filter or redundant read once. Allow a useful cross-check,
+  extra context or a justified recovery. Explain disputed calls in `notes`.
+
+Repeat the command to score the saved trials. Incomplete reviews stay pending.
+Compare complete answers first, then avoidable work. Rejected calls and
+successful repeats with identical arguments are reported separately. Neither
+automatically fails an answer. Keep the routing results separate.
