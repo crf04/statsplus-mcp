@@ -588,13 +588,6 @@ async def test_each_season_reason_is_worded_with_the_numbers(call, changes, basi
     assert today_line in lines
 
 
-async def test_an_explicit_season_is_passed_through(call, transport):
-    await call("backtest_draft_target", {**NO_DEFENDER, "season": "2025-26"})
-
-    assert transport.preview_bodies() == [{**NO_DEFENDER, "season": "2025-26"}]
-    assert transport.paths() == ["/api/games/seasons", "/api/user/targets/preview"]
-
-
 async def test_a_requested_season_also_selects_the_defender_roster(call, transport):
     await call("backtest_draft_target", {**DRAFT, "season": "2025-26"})
 

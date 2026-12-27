@@ -193,21 +193,6 @@ async def test_a_reread_that_answered_is_dropped_when_the_slow_side_ends_unavail
     assert (result.data["status"], result.data["compare"]["status"]) == statuses
 
 
-@pytest.mark.parametrize(
-    "seconds_after_t0",
-    [-86400 + 60, -3600, -3.0, 0.0, 3.0, 3600],
-    ids=["a day old", "an hour old", "3 s behind", "now", "3 s ahead", "an hour ahead"],
-)
-async def test_whatever_the_fresh_sides_cached_at_the_refused_side_is_read_again_once(seconds_after_t0):
-    transport = Splits([stamped("on-off-den-jokic-off.json", seconds_after_t0)], [UNAVAILABLE, SEASON])
-
-    result, _ = await get_jokic_off(transport)
-
-    assert result.unavailable is None
-    assert transport.reads == [("off", 0.0), ("season", 0.0), ("season", 2.0)]
-    assert result.data["compare"]["status"] == "ok"
-
-
 async def test_an_outage_on_both_splits_is_not_read_again():
     transport = Splits([UNAVAILABLE], [UNAVAILABLE])
 

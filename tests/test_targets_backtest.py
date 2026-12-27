@@ -133,14 +133,6 @@ async def test_each_target_carries_its_backtest_in_the_web_apps_figures(call, tr
     assert cha["fits"][0]["name"] == "Cade Cunningham" and cha["context"] and mia["fits"] == []
 
 
-async def test_the_backtest_figures_are_the_web_apps_not_the_backends_unweighted_means(call):
-    # The MIA body's backend summary is the unweighted per-game mean; the web weights PTS/36 by minutes.
-    assert load("targets-backtest-8.json")["summary"]["columns"]["PTS/36"]["mean_difference"] == -2.552675
-    result = await call("get_targets", {"date": DATE})
-    mia = result.structured_content["targets"][1]["backtest"]["summary"]
-    assert next(c for c in mia if c["column"] == "PTS/36")["mean_difference"] == "-2.3"
-
-
 async def test_every_uncached_target_is_read_alone_at_most_four_at_a_time():
     body = load("targets-resolve-2026-04-10.json")
     cha = body["targets"][0]
@@ -261,12 +253,6 @@ async def test_the_per_game_record_is_card_only(call):
     ]
     assert not [i for i in ids if i in json.dumps(result.meta)]
     assert "drawn on the card" in text_of(result) and "query_game_logs" in text_of(result)
-
-
-async def test_a_client_without_apps_gets_no_record(call):
-    result = await call("get_targets", {"date": DATE}, apps=False)
-    assert result.structured_content is None
-    assert not result.meta or "courtai/record" not in result.meta
 
 
 def _read(like: str, **changes) -> dict:

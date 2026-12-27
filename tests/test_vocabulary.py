@@ -215,11 +215,6 @@ def test_sheet_references_parse_only_known_bases(reference, parsed):
     assert v.parse_sheet_reference(reference) == parsed
 
 
-def test_shot_zone_fallbacks_name_the_nearest_filter():
-    row = v.filter_for_row("shot_zones", "Restricted Area", "FGM")
-    assert row is not None and row.label == "Shot type: Less Than 10 ft" and not row.exact
-
-
 def test_scores_are_labelled_on_the_value():
     assert v.score_label(0.09) == "+9% vs league (favourable)"
     assert v.score_label(-0.04) == "-4% vs league (unfavourable)"

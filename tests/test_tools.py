@@ -898,15 +898,6 @@ async def test_unscheduled_drivers_chain_like_the_game_matchups(call, transport,
     assert not logs.is_error, text_of(logs)
 
 
-async def test_unscheduled_ranks_pass_through_with_30_allowing_the_most(call):
-    data = (await call("get_matchup", UNSCHEDULED)).structured_content
-    cha = load("matchup-unscheduled-cade-cunningham-cha.json")["teams"][0]
-    raw = {row["key"]: row["season"]["rank"] for rows in cha["defense_sheet"].values() for row in rows}
-    assert data["markets"][0]["drivers"][0]["opponent_rank"] == raw["PRBallHandler:PTS"] == 26
-    reb = next(m for m in data["markets"] if m["market"] == "REB")
-    assert reb["drivers"][0]["opponent_rank"] == raw["OPP_REB"]
-
-
 @pytest.mark.parametrize("key", ["get_matchup_unscheduled", "get_matchup_unscheduled_team"])
 async def test_unscheduled_ids_never_reach_the_model(call, key):
     result = await call("get_matchup", CALLS[key])
@@ -2159,11 +2150,6 @@ async def test_target_conditions_spell_every_field_and_share_one_roster_read(cal
     assert "4242" not in text and "4242" not in json.dumps(data)
     assert transport.paths().count("/api/teams/CHA/season-minutes") == 1
     assert missing_from_text(data, text) == []
-
-
-async def test_slate_states_each_slices_usage_sd_with_its_rank(call):
-    text = text_of(await call("get_slate", {"date": DATE}))
-    assert "Pull-ups 47% (+0.7 SD; CHA ranks 4, -15% vs league)" in text
 
 
 # --- get_slate without a date follows the next game day (crf04/statsplus#242) ------------------

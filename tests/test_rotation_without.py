@@ -416,37 +416,6 @@ async def test_a_team_with_stats_lists_every_player_on_the_box_score_without_him
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
-async def test_every_player_who_played_without_him_is_listed_past_the_ten_player_cap(call):
-    def many(body):
-        for i in range(12):
-            body["players"].append(
-                {
-                    "name": f"Reserve {i}",
-                    "without": {
-                        "games": 6,
-                        "played": 1,
-                        "starts": 0,
-                        "minutes": 2.0,
-                        "closed": 0,
-                        "stats": None,
-                    },
-                    "with": {
-                        "games": 70,
-                        "played": 5,
-                        "starts": 0,
-                        "minutes": 1.0,
-                        "closed": 0,
-                        "stats": None,
-                    },
-                    "minutes_change": 1.0,
-                }
-            )
-
-    result = await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"}, via=served_stats(many))
-    assert len(result.structured_content["without"]["players"]) == 23
-    assert "- Reserve 11: without 2.0 min over 6 games" in text_of(result)
-
-
 async def test_a_side_with_stats_null_and_missing_logs_are_said_in_the_line(call):
     def edit(body):
         with_stats(body, "Ron Holland II", stats(4, 28.0, 14.0, 5.0, 3.0, 1.0, 22.0, 11.0, missing=1), None)

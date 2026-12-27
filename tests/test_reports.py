@@ -160,6 +160,7 @@ async def test_optional_report_fields_left_out_are_not_posted(call, transport):
             "listed": False,
         }
     ]
+    assert "it is not listed anywhere" in text_of(result)
 
 
 @pytest.mark.parametrize("tool", list(CALLS))
@@ -610,21 +611,6 @@ async def test_a_rerun_refused_as_waitlisted_names_the_call_posts_nothing_and_en
 
 
 # --- listing in the Research feed (crf04/statsplus#372) -----------------------------------
-
-
-async def test_a_report_is_posted_unlisted_unless_listed_is_asked_for(call, transport):
-    result = await call("publish_report", publish_args("get_injuries"))
-
-    [body] = transport.report_bodies()
-    assert body["listed"] is False
-    assert body["show_author"] is False
-    assert result.structured_content == {
-        "published": True,
-        "id": "k3x9q2mtzr",
-        "url": URL,
-        "listed": False,
-    }
-    assert "it is not listed anywhere" in text_of(result)
 
 
 async def test_a_listed_report_is_posted_listed_with_its_author_shown(call, transport):

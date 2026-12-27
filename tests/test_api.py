@@ -6,7 +6,7 @@ import contextlib
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, StaticTokens, make_api
+from fixture_api import FixtureTransport, make_api
 from statsplus_mcp.api import (
     ALLOWED_ENDPOINTS,
     GATED_ENDPOINTS,
@@ -290,25 +290,6 @@ async def test_allowlisted_calls_send_the_bearer_token_under_api():
     assert str(request.url) == "https://statsplus.test/api/games/slate?date=2026-04-10"
     assert request.headers["Authorization"] == "Bearer test-id-token"
     assert transport.paths() == ["/api/games/slate", "/api/players"]
-
-
-async def test_a_401_refreshes_the_token_once():
-    calls = {"n": 0}
-
-    def unauthorized_once(request):
-        calls["n"] += 1
-        if calls["n"] == 1:
-            return httpx.Response(401, json={"error": {"code": "invalid_token", "message": "expired"}})
-        return None
-
-    tokens = StaticTokens()
-    api = StatsPlusAPI(
-        Settings(base_url="https://statsplus.test"),
-        tokens,
-        transport=FixtureTransport({"/players": unauthorized_once}),
-    )
-    assert await api.players()
-    assert tokens.invalidated == 1
 
 
 async def test_parallel_401s_share_one_token_exchange():

@@ -4,7 +4,6 @@ the structured content and card are the same."""
 
 from __future__ import annotations
 
-import httpx
 import pytest
 from mcp import Client
 
@@ -277,10 +276,6 @@ async def test_brief_with_the_data_age_hidden_has_no_data_age_line(call):
 
 
 # --- answers that are not the answer -----------------------------------------------
-
-
-def _not_found(request: httpx.Request) -> httpx.Response:
-    return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": "No player."}})
 
 
 STALE = lambda: FixtureTransport(provenance="stale")  # noqa: E731

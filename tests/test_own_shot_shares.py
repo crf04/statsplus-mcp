@@ -45,11 +45,6 @@ def _transport(
     return transport
 
 
-def _shot_types(result, market):
-    entry = next(m for m in result.structured_content["markets"] if m["market"] == market)
-    return next(b for b in entry["bases"] if b["base"] == "Shot types")
-
-
 def _cade(result):
     return next(e for e in result.structured_content["top"] if e["player"] == "Cade Cunningham")
 

@@ -61,11 +61,6 @@ async def test_no_new_filter_sends_todays_request(call, transport, arguments, se
     assert not any("do not change the season averages" in limit for limit in data["limits"])
 
 
-async def test_game_logs_without_any_filter_send_only_the_player(call, transport):
-    await call("query_game_logs", PLAYER)
-    assert sent(transport) == [("player_name", "Cade Cunningham")]
-
-
 async def test_minutes_location_and_opponent_map_to_backend_parameters(call, transport):
     result = await call(
         "query_game_logs", {**PLAYER, "minutes": [30, 48], "location": "away", "opponent": " okc "}

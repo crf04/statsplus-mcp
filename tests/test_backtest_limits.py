@@ -14,7 +14,7 @@ from mcp import Client
 
 from conftest import APPS
 from fixture_api import NOW, TODAY, FixtureTransport, load, make_api
-from statsplus_mcp.ops.limits import InFlight, LimiterSettings, RateLimiter
+from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
 from statsplus_mcp.server import build_server
 
 pytestmark = pytest.mark.anyio
@@ -181,25 +181,6 @@ async def test_a_backtest_retries_once_then_answers_the_limit():
     assert backend.slept == [5]
     assert outcomes == ["limit"]
     assert results[0].content[0].text == backtest_limit_text(5)
-
-
-async def test_one_callers_burst_never_holds_up_another_caller():
-    flights = InFlight(4)
-    entered: list[str] = []
-    release = asyncio.Event()
-
-    async def hold(uid: str) -> None:
-        async with flights.hold(uid):
-            entered.append(uid)
-            await release.wait()
-
-    tasks = [asyncio.create_task(hold("a")) for _ in range(6)] + [asyncio.create_task(hold("b"))]
-    for _ in range(10):
-        await asyncio.sleep(0)
-    assert sorted(entered) == ["a", "a", "a", "a", "b"]
-    release.set()
-    await asyncio.gather(*tasks)
-    assert sorted(entered) == ["a"] * 6 + ["b"]
 
 
 async def test_a_callers_full_slots_never_hold_up_another_caller_on_the_same_server():

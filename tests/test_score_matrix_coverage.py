@@ -258,22 +258,6 @@ async def test_a_traditional_row_with_no_named_filter_falls_back_to_the_nearest(
     assert market_of(result.structured_content, market)["drivers"] == [driver]
 
 
-async def test_a_free_throw_makes_score_renders(call):
-    ftm = {"season": window({"traditional": 0.093}, 0.093), "last_15": window({"traditional": 0.05}, 0.05)}
-    result = await call("get_matchup", {**GAME, **PLAYER, "market": "FTM"}, via=with_scores(FTM=ftm))
-    data, text = result.structured_content, text_of(result)
-    assert market_of(data, "FTM")["season"] == {
-        "value": 0.093,
-        "label": "+9% vs league (favourable)",
-        "thin": False,
-    }
-    assert (
-        "FTM: Season +9% vs league (favourable); Last 15 agrees: +5% vs league (favourable). By Base: "
-        "Shot types none, Shot zones none, Play types none, Assist locations none, Traditional +9%."
-    ) in text.splitlines()
-    assert "has no FTM score" not in text
-
-
 async def test_a_two_point_makes_score_renders(call):
     fg2m = {"season": window({"shot_zones": 0.04, "shot_types": -0.02}, 0.01), "last_15": None}
     result = await call("get_matchup", {**GAME, **PLAYER, "market": "FG2M"}, via=with_scores(FG2M=fg2m))

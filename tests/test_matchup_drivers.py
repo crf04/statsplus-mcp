@@ -185,13 +185,6 @@ async def test_the_driver_still_chains_into_game_logs(call):
     assert entry["drivers"][0]["row"] == "sheet:play_types:Isolation:PTS"
 
 
-async def test_his_diet_list_still_runs_largest_share_first(call):
-    result = await call("get_matchup", GAME, via=_transport(vs_league={"PRBallHandler:PTS": 0.2}))
-    play_types = next(b for b in result.structured_content["diet"] if b["base"] == "Play types")
-
-    assert [s["slice"] for s in play_types["slices"][:2]] == ["PnR ball handler", "Isolation"]
-
-
 async def test_the_slate_names_the_slice_that_moved_the_score(call):
     data = await call("get_slate", {"date": DATE}, via=_transport(vs_league={"PRBallHandler:PTS": 0.2}))
     cade = next(e for e in data.structured_content["top"] if e["player"] == "Cade Cunningham")

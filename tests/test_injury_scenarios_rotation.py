@@ -16,8 +16,6 @@ from parity import missing_from_text
 pytestmark = pytest.mark.anyio
 
 DATE = "2026-04-10"
-CADE = "Cade Cunningham (DET, Questionable, report time 2026-04-10T17:00:00-04:00)"
-DUREN = "Jalen Duren (DET, Out, report time 2026-04-10T17:00:00-04:00)"
 
 
 def served(mutate=None) -> FixtureTransport:

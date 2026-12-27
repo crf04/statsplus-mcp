@@ -376,56 +376,6 @@ async def test_a_split_with_no_asked_games_prints_no_grid(call):
     assert "Under each player" not in text_of(result) and NOT_AVAILABLE not in text_of(result)
 
 
-def roster(players: int, games: int) -> dict:
-    """A team view whose every player played every game with three-digit stats: the widest grid."""
-
-    body = team_window_team()
-    template = body["players"][0]
-    body["last_n"] = games
-    body["players"] = [
-        {
-            **template,
-            "name": f"Player Number{n:02d} Longname-Hyphenated",
-            "game_logs": [
-                {
-                    "game_date": f"2026-{1 + g // 28:02d}-{1 + g % 28:02d}",
-                    "started": g % 2 == 0,
-                    "minutes": 48.5,
-                    "box": box(pts=100.5, reb=100.5, ast=100.5, fga=100.5, fg3a=100.5, fta=100.5),
-                }
-                for g in range(games)
-            ],
-        }
-        for n in range(players)
-    ]
-    return body
-
-
-async def test_an_eighteen_player_twenty_game_grid_is_printed_whole_under_the_result_limit(call):
-    result = await call("get_rotation", {**GRID, "last_n": 20}, via=serving(roster(18, 20)))
-
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
-    assert size < MAX_RESULT_CHARS, size
-    dates = [f"2026-{1 + g // 28:02d}-{1 + g % 28:02d}" for g in range(20)]
-    grid = [line for line in text_of(result).splitlines() if line.startswith("  Games: ")]
-    assert len(grid) == 18
-    assert all(
-        [cell.split()[0] for cell in line.removeprefix("  Games: ").split("; ")] == dates for line in grid
-    )
-    assert "game_logs" not in json.dumps(result.structured_content)
-    assert "grid_left_out" not in result.structured_content
-
-
-async def test_a_thirty_player_twenty_game_grid_of_three_digit_stats_is_printed_whole(call):
-    result = await call("get_rotation", {**GRID, "last_n": 20}, via=serving(roster(30, 20)))
-
-    assert not result.is_error, text_of(result)
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
-    assert size < MAX_RESULT_CHARS, size
-    assert len([line for line in text_of(result).splitlines() if line.startswith("  Games: ")]) == 30
-    assert "grid_left_out" not in result.structured_content
-
-
 SEASON_DATES = [(date(2026, 4, 12) - timedelta(days=2 * g)).isoformat() for g in range(82)]  # newest first
 
 

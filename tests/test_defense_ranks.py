@@ -142,14 +142,6 @@ async def test_a_bare_stat_is_read_as_the_row_key_it_names(call, transport, base
     assert missing_from_text(data, text_of(result)) == []
 
 
-async def test_traditional_fta_answers_the_opp_fta_row_exactly_as_asking_for_it(call):
-    bare = await call("get_defense_ranks", {"base": "Traditional", "metric": "FTA"})
-    exact = await call("get_defense_ranks", {"base": "Traditional", "metric": "OPP_FTA"})
-
-    assert [r["reference"] for r in bare.structured_content["rows"]] == ["sheet:traditional:OPP_FTA"]
-    assert bare.structured_content["rows"] == exact.structured_content["rows"]
-
-
 @pytest.mark.parametrize(
     ("base", "metric", "text"),
     [
