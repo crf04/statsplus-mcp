@@ -64,7 +64,8 @@ VIEW = "courtai/targets"  # every Target in full, in the result's `_meta`: what 
 SHORT_LINES = [
     "A Backtest here is its Target's main stat: the change from each player's own season average, over the "
     "games its Conditions keep.",
-    "For a Target's Conditions, opponent ranks and other stats, call again with its `opponent`.",
+    "For a Target's Conditions, opponent ranks, other stats, and each fit's Diet shares and posted markets, call again with its "
+    "`opponent`. [no line] marks a fit with no line in CourtAI's books.",
 ]
 
 
@@ -463,10 +464,7 @@ def _short(targets: list[dict[str, Any]]) -> dict[str, Any]:
                 else t["unavailable_reason"] or "CourtAI gave no reason",
                 "backtest": b,
                 "note": t["note"],
-                "fits": [
-                    {**p, "shares": [{"slice": s["slice"], "share": s["share"]} for s in p["shares"]]}
-                    for p in t["fits"]
-                ],
+                "fits": [_short_fit(p) for p in t["fits"]],
             }
         )
     return {
@@ -497,10 +495,16 @@ def _short_lines(d: dict[str, Any]) -> list[str]:
         elif g is not None and not t["fits"]:
             line += " Nobody fits."
         lines.append(line + (f" Note: {t['note']}" if t["note"] else ""))
-        for p in t["fits"]:
-            shares = "".join(f"{s['slice']} {s['share']}; " for s in p["shares"])
-            lines.append(_fit_line(p, shares))
+        if t["fits"]:
+            lines.append(f"  Fits: {'; '.join(t['fits'])}.")
     return lines + limit_lines(d["limits"])
+
+
+def _short_fit(p: dict[str, Any]) -> str:
+    """One fit in words: his team, and whether he is low confidence or has no posted line."""
+
+    marks = (" [low confidence]" if p["thin"] else "") + ("" if p["posted_markets"] else " [no line]")
+    return f"{p['name']} ({p['team']}{position_suffix(p)}){marks}"
 
 
 def _short_backtest(b: dict[str, Any]) -> str:

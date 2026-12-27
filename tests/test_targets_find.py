@@ -16,8 +16,8 @@ CHA = "CHA vs P&R ball handler ≥ 30%"
 MIA = "MIA vs Transition ≥ 20%"
 CHA_LINE = f"ID 7: {CHA} (https://courtai.app/targets/7)"
 MIA_LINE = f"ID 8: {MIA} (https://courtai.app/targets/8)"
-# Claude Code cut a 50,414-character answer to its start; this stays well under that.
-CLAUDE_CODE_SHOWS = 30_000
+# Claude Code showed an answer of 48,197 characters whole, and replaced one of 50,414 with a file.
+CLAUDE_CODE_SHOWS = 50_000
 
 
 def text_of(result) -> str:
@@ -109,7 +109,7 @@ async def test_the_default_answer_is_a_line_a_target_with_its_note_and_fits(call
     assert lines == [
         f"Target '{CHA}' (https://courtai.app/targets/7): live, DET @ CHA (final). Backtest PTS/36 +6.5 (+26.5%), "
         "hit rate 87%, 15 player-games. Note: Leaks PnR",
-        "  Fit: Cade Cunningham (DET): PnR ball handler 37%; no line in CourtAI's books.",
+        "  Fits: Cade Cunningham (DET) [no line].",
         f"Target '{MIA}' (https://courtai.app/targets/8): idle. Backtest PTS -2.4 (-18.8%), hit rate 33%, "
         "12 player-games.",
     ]
@@ -169,11 +169,31 @@ async def test_backtests_from_two_seasons_each_name_their_own(call):
     assert missing_from_text(result.structured_content, text) == []
 
 
-async def test_fifty_targets_with_notes_fit_what_claude_code_shows(call):
+async def test_a_fit_with_a_posted_line_has_no_mark_and_a_thin_one_says_so(call):
     cha, _ = load("targets-resolve-2026-04-10.json")["targets"]
-    many = [{**cha, "target": {**cha["target"], "note": f"{i} " + "x" * 277}} for i in range(50)]
+    cade = cha["players"][0]
+    fits = [
+        {**cade, "posted_markets": ["PTS"]},
+        {**cade, "name": "Marcus Sasser", "thin": True, "posted_markets": ["PTS"]},
+    ]
 
-    text = text_of(await call("get_targets", {"date": DATE}, via=resolving(*many)))
+    text = text_of(await call("get_targets", {"date": DATE}, via=resolving({**cha, "players": fits})))
 
-    assert "Note: 49 xxx" in text
-    assert len(text) < CLAUDE_CODE_SHOWS
+    assert ("  Fits: Cade Cunningham (DET); Marcus Sasser (DET) [low confidence].") in text.splitlines()
+
+
+async def test_fifty_broad_targets_with_the_longest_notes_fit_what_claude_code_shows(call):
+    # Ten players fit each, more than any real Target; an Apps client's text and data fit the result cap too.
+    cha, _ = load("targets-resolve-2026-04-10.json")["targets"]
+    fits = [
+        {**cha["players"][0], "name": f"Shai Gilgeous-Alexander {n}", "position": "Guard"} for n in range(10)
+    ]
+    many = [
+        {**cha, "players": fits, "target": {**cha["target"], "note": f"{i} " + "x" * 277}} for i in range(50)
+    ]
+
+    result = await call("get_targets", {"date": DATE}, via=resolving(*many))
+
+    assert not result.is_error
+    assert "Note: 49 xxx" in text_of(result)
+    assert len(text_of(result)) < CLAUDE_CODE_SHOWS

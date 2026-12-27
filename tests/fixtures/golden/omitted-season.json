@@ -8916,18 +8916,7 @@
       "relative_difference": "+26.5%"
      },
      "fits": [
-      {
-       "name": "Cade Cunningham",
-       "posted_markets": [],
-       "shares": [
-        {
-         "share": "37%",
-         "slice": "PnR ball handler"
-        }
-       ],
-       "team": "DET",
-       "thin": false
-      }
+      "Cade Cunningham (DET) [no line]"
      ],
      "fits_unavailable": null,
      "game": {
@@ -8958,7 +8947,7 @@
    ]
   },
   "text": [
-   "2026-04-10 Slate: 2 Targets, 1 live.\nA Backtest here is its Target's main stat: the change from each player's own season average, over the games its Conditions keep.\nFor a Target's Conditions, opponent ranks and other stats, call again with its `opponent`.\nBacktest season: 2025-26. Outcomes are box-score proxies for the Qualifier slices, not slice-level results. Base columns are whole-game box-score stats, and /36 columns are derived from minutes. A Corner 3 Qualifier therefore reads as points and three-point attempts rather than as corner threes.\nTarget 'CHA vs P&R ball handler ≥ 30%' (https://courtai.app/targets/7): live, DET @ CHA (final). Backtest PTS/36 +6.5 (+26.5%), hit rate 87%, 15 player-games. Note: Leaks PnR\n  Fit: Cade Cunningham (DET): PnR ball handler 37%; no line in CourtAI's books.\nTarget 'MIA vs Transition ≥ 20%' (https://courtai.app/targets/8): idle. Backtest PTS -2.4 (-18.8%), hit rate 33%, 12 player-games.\nLimit: Fits use each player's Season Diet share; low-confidence players are flagged, never removed.\nLimit: Backtest hit rate = the share of player-games above his own season average.\nData as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the 2026-09-22 play-type defense, shot-zone defense and shot-type defense. Sources outside Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago (freshness not reported), injuries retrieved 1 hour ago."
+   "2026-04-10 Slate: 2 Targets, 1 live.\nA Backtest here is its Target's main stat: the change from each player's own season average, over the games its Conditions keep.\nFor a Target's Conditions, opponent ranks, other stats, and each fit's Diet shares and posted markets, call again with its `opponent`. [no line] marks a fit with no line in CourtAI's books.\nBacktest season: 2025-26. Outcomes are box-score proxies for the Qualifier slices, not slice-level results. Base columns are whole-game box-score stats, and /36 columns are derived from minutes. A Corner 3 Qualifier therefore reads as points and three-point attempts rather than as corner threes.\nTarget 'CHA vs P&R ball handler ≥ 30%' (https://courtai.app/targets/7): live, DET @ CHA (final). Backtest PTS/36 +6.5 (+26.5%), hit rate 87%, 15 player-games. Note: Leaks PnR\n  Fits: Cade Cunningham (DET) [no line].\nTarget 'MIA vs Transition ≥ 20%' (https://courtai.app/targets/8): idle. Backtest PTS -2.4 (-18.8%), hit rate 33%, 12 player-games.\nLimit: Fits use each player's Season Diet share; low-confidence players are flagged, never removed.\nLimit: Backtest hit rate = the share of player-games above his own season average.\nData as of the 2026-09-23 per-36 rates, Diets, team defense and assist-location defense, and the 2026-09-22 play-type defense, shot-zone defense and shot-type defense. Sources outside Publications: schedule retrieved 4 hours ago, player pool retrieved 2 hours ago (freshness not reported), injuries retrieved 1 hour ago."
   ]
  },
  "mixed-pool:query_game_logs": {
