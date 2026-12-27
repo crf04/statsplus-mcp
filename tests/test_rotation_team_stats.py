@@ -279,6 +279,18 @@ async def test_a_missing_ledger_game_that_leaves_two_makes_the_team_line_insuffi
     assert "without record 1-1 over 2 games (1 missing from the ledger)" in team_line
 
 
+async def test_a_with_split_counts_its_sample_by_ledger_games(call):
+    stats = team_stats("asked", "other")
+    stats["asked"].update(games=2, games_missing=1, wins=1, losses=1, possession_games=2)
+    body = team_split(asked=3)
+    body["split"]["team_stats"] = stats
+
+    lines = lines_of(await call("get_rotation", {"team": "DET", "with": "Jalen Duren"}, via=serving(body)))
+
+    team_line = next(line for line in lines if line.startswith("Team results"))
+    assert "(insufficient sample: 2 asked games, under the 3 needed; not a finding)" in team_line
+
+
 def roster_with_grid(players: int, games: int) -> dict:
     """A team without split whose every player has `games` games without, each a full grid cell, and the team
     block with one result per game: big enough that the grid cannot all fit under the cap."""
