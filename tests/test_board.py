@@ -1683,16 +1683,6 @@ async def test_a_full_page_with_no_vig_on_stays_well_under_the_result_cap(board)
     assert size < MAX_RESULT_CHARS * 0.4
 
 
-async def test_the_description_allows_a_no_vig_percent_and_still_forbids_saying_which_side_is_better(call):
-    from statsplus_mcp.tools import board as board_tool
-
-    for text in (board_tool.DESCRIPTION, board_tool.READING):
-        assert "implied probability" not in text.replace("each side's implied probability", "")
-        assert "which side or price is better" in text
-        assert "edge" in text and "a value" in text and "Matchup Score" in text
-    assert "`no_vig: true`" in board_tool.DESCRIPTION
-
-
 async def test_an_empty_market_answer_still_carries_an_empty_no_vig(board):
     empty_slate = {**load(BODIES["PTS"]), "games": []}
     no_slate = await board({"date": DATE, "market": "PTS"}, via=board_api({"PTS": empty_slate}))
@@ -1703,3 +1693,10 @@ async def test_an_empty_market_answer_still_carries_an_empty_no_vig(board):
 
     assert no_slate.structured_content["no_vig"] == no_vig([])
     assert no_players.structured_content["no_vig"] == no_vig([])
+
+
+def test_the_reading_forbids_saying_which_side_is_better():
+    from statsplus_mcp.tools import board as board_tool
+
+    assert "which side or price is better" in board_tool.READING
+    assert "edge" in board_tool.READING and "a value" in board_tool.READING

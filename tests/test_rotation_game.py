@@ -268,10 +268,8 @@ async def test_the_rotation_tool_carries_the_card_and_the_routing_for_one_game(s
 
     async with Client(server_for(transport), extensions=[APPS]) as c:
         tools = {t.name: t for t in (await c.list_tools()).tools}
-        told = c.instructions
 
     assert tools["get_rotation"].meta["ui"]["resourceUri"] == "ui://statsplus/rotation.html"
-    assert "call get_rotation with `game` and `date`" in told
     assert set(tools["get_rotation"].input_schema["properties"]) >= {"game", "date"}
 
 

@@ -263,24 +263,6 @@ async def test_the_historical_fixtures_unavailable_report_is_unchanged(call):
 # --- 6. descriptions -------------------------------------------------------------
 
 
-async def test_descriptions_stop_calling_injuries_unanswerable(server_for, transport):
-    tool = next(t for t in await server_for(transport).list_tools() if t.name == "get_matchup")
-    assert "injuries or lines the backend lacks" not in tool.description
-    assert (
-        "A scheduled game's Matchup carries each player's status on the official NBA injury report (the "
-        "Slate carries only each game's counts by status): when one is given, state it in your opening sentence."
-        in tool.description
-    )
-    from statsplus_mcp.server import instructions
-
-    text = instructions(False)
-    assert (
-        "get_matchup carries each player's status on the official NBA injury report for a scheduled game "
-        "(the Slate carries only each game's counts by status); when a player has one, state it in your opening sentence."
-        in text
-    )
-
-
 # --- review round 1 --------------------------------------------------------------
 
 

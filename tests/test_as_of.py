@@ -611,17 +611,6 @@ STALENESS_RULE = (
 
 
 @pytest.mark.parametrize("sheet_filters", [False, True])
-async def test_the_server_instructions_carry_the_closing_line_staleness_rule(
-    server_for, transport, sheet_filters
-):
-    from mcp import Client
-
-    async with Client(server_for(transport, sheet_filters=sheet_filters)) as client:
-        told = client.instructions
-    assert STALENESS_RULE in told
-
-
-@pytest.mark.parametrize("sheet_filters", [False, True])
 async def test_the_vocabulary_resource_explains_the_as_of_line(server_for, transport, sheet_filters):
     from mcp import Client
 

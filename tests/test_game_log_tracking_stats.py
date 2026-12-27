@@ -75,15 +75,6 @@ async def test_tracking_ranges_reach_the_backend_as_self_filters(call, stat, bou
     assert transport.game_log_params()[0][1:] == [(f"self_filters[{stat}]", expected)]
 
 
-async def test_tool_text_describes_tracking_stats_and_null(server_for, transport):
-    server = server_for(transport)
-    tool = next(t for t in await server.list_tools() if t.name == "query_game_logs")
-    assert "NBA.com player-tracking" in tool.description
-    assert "null, meaning not tracked yet, never 0" in tool.description
-    assert "REB_CONV_PCT = REB / REB_CHANCES" in tool.description
-    assert "0-1 scale like FG_PCT" in tool.description
-
-
 def with_conversion() -> FixtureTransport:
     body = load("game-logs-cade-cunningham.json")
     # Newest first, 11 games. Index 4 is 8 REB / 10 AST (15 chances 0.533, 13 potential 0.769); index 2 is a

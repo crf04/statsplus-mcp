@@ -29,3 +29,23 @@ changes.
 
 `tests/card_js.py` runs a served card's scripts under Node with a stubbed browser
 for the card tests (`test_card_format.py`, `test_card_as_of.py`).
+
+# Routing eval
+
+Asks Claude 60 questions a user would type under two or more wordings of the
+tool descriptions, and checks the first tool, its arguments, what must never be
+called and what must not be said. It reads the live API as the caller, through a
+cache every wording shares. Tools that write are stubbed.
+
+```sh
+# Set the API credentials as for local stdio (README.md), then, from the repository root:
+git worktree add /tmp/before origin/main
+PYTHONPATH=/tmp/before/src .venv/bin/python harness/routing/wording.py > /tmp/old.json
+.venv/bin/python harness/routing/wording.py > /tmp/new.json
+.venv/bin/python harness/routing/run.py /tmp/routing /tmp/old.json /tmp/new.json
+```
+
+Decide what passes before you run it, and never edit `src/` while it runs: the
+answers come from this checkout. Claude runs on your own plan, about 50,000
+tokens a question. A new wording must not lose a question the old one always
+passes, and must never delete or save unasked.

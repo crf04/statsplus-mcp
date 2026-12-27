@@ -98,16 +98,6 @@ def _lines(result):
     return result.content[0].text.splitlines()
 
 
-@pytest.mark.parametrize("hide_data_age", [False, True])
-@pytest.mark.parametrize("sheet_filters", [False, True])
-async def test_the_server_instructions_carry_the_answer_shape(
-    server_for, transport, sheet_filters, hide_data_age
-):
-    async with Client(server_for(transport, sheet_filters=sheet_filters, hide_data_age=hide_data_age)) as c:
-        told = c.instructions
-    assert ANSWER_SHAPE in told
-
-
 @pytest.mark.parametrize(
     ("tool", "reading"),
     [
