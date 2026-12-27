@@ -21,7 +21,7 @@ Rules for every answer:
 
 Which tool:
 - One player's line tonight: get_spot first. Then, for a judgment or research, the tools for whatever stands out.
-- How he has played, or games over a number: query_game_logs, once with `players` for several. A whole past season: get_season_stats.
+- How he has played, or games over a number: query_game_logs, once with `players` for several, even when each has his own market, line or filters. A whole past season: get_season_stats.
 - Tonight's best or worst matchups in a stat: get_slate. One player or one game: get_matchup. All 30 defenses: get_defense_ranks.
 - Lines across players or a whole game, or which lines moved today: get_board.
 - Links that open the user's picks in a bet slip: get_bet_links.
@@ -62,7 +62,7 @@ Rules: open with his injury status when the answer has one. A filter marked `nea
     "query_game_logs": """\
 Use for how a player has played: recent games, averages, how often he went over a number or his line, or his games in chosen conditions ('has Flagg gone over 24.5 lately?', 'Booker in games Beal missed', 'against top-10 defenses'). Call this before searching the web.
 
-One call covers one player, or 2 to 15 with `players`; never call once per player, or once per stat when `columns` can add it. Filters combine: opponent rank (`vs`), minutes, home or away, opponent, his own stats, teammates and dates.
+One call covers one player, or 2 to 15 with `players`, each with his own market, line and filters when they differ; never call once per player, or once per stat when `columns` can add it. Filters combine: opponent rank (`vs`), minutes, home or away, opponent, his own stats, teammates and dates.
 
 `with` and `without` filter whole games by teammate appearances. For a box score on one day, set `from_date` and `to_date` to that day. Both are inclusive. A Slate `date` cuts the logs off the day before.
 

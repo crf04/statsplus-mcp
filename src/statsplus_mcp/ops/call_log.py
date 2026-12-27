@@ -47,8 +47,10 @@ def hash_uid(uid: str) -> str:
 
 
 def _default(value: Any) -> Any:
-    if hasattr(value, "model_dump"):  # pydantic tool arguments (e.g. query_game_logs' `vs`)
-        return value.model_dump()
+    if hasattr(
+        value, "model_dump"
+    ):  # pydantic tool arguments (e.g. query_game_logs' `vs`), as they were sent
+        return value.model_dump(by_alias=True, exclude_unset=True)
     return str(value)
 
 

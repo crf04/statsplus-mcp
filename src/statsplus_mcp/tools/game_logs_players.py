@@ -1,17 +1,24 @@
-"""query_game_logs with `players` (crf04/statsplus#557): the same filters for 2-15 players in one call.
+"""query_game_logs with `players` (crf04/statsplus#557, #634): 2-15 entries in one call.
 
-Each player is read exactly as a single-player call reads him (`read`), so his summary row is the one his own
-call states: games, the charted stat's filtered and season averages, and the games over the line it counted,
-then each asked column's filtered and season averages with their play-by-play coverage.
-His game rows follow, newest kept when the answer would pass the result cap, the same number for every player.
+An entry is a name, read with the top-level arguments, or an object with that player's own arguments. `resolve`
+turns each into the full arguments of its own single-player call; everything after works on those. Each entry is
+read exactly as that call reads it (`read`), so its summary row is the one its own call states: games, the charted
+stat's filtered and season averages, and the games over the line it counted, then each asked column's filtered
+and season averages with their play-by-play coverage. When entries ask different questions, each row also states
+its market and filters. Game rows follow, newest kept when the answer would pass the result cap, the same number
+for every entry.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
+
+from pydantic import BaseModel
+from pydantic_core import to_jsonable_python
 
 from statsplus_mcp.api import APIError
 from statsplus_mcp.auth_local import AuthError
@@ -34,6 +41,12 @@ READING = (
     "player's line (overall, last 5 and last 10), naming each line and its source, then the filtered vs season "
     "averages; fewer than 8 games is thin. A player listed with a question or as unavailable gets no row: say "
     "so. The game rows are reference. Facts only. Under 150 words."
+)
+READING_OWN = (
+    "Reading: one row per entry, each its own question (market, line and filters): state each entry's games "
+    "over its line (overall, last 5 and last 10), naming the line and its source, then the filtered vs season "
+    "averages; fewer than 8 games is thin. An entry listed with a question, as refused or as unavailable gets "
+    "no row: say so. The game rows are reference. Facts only. Under 150 words."
 )
 
 
@@ -83,47 +96,80 @@ def summary_text(chart: str, row: dict[str, Any]) -> str:
     return f"{row['games']} games; {averages}; {over} in {', '.join([row['over_line'], *recent])}{closes}."
 
 
-async def run(players: list[str], read: Callable[[str], Awaitable[ToolOutput]]) -> ToolOutput:
-    names = list(dict.fromkeys(name.strip() for name in players if name.strip()))
-    if not MIN_PLAYERS <= len(names) <= MAX_PLAYERS:
-        message = f"`players` takes {MIN_PLAYERS} to {MAX_PLAYERS} different names, got {len(names)}."
-        return ToolOutput({}, [message], error=True)
+def resolve(players: Sequence[str | BaseModel], shared: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each entry's full single-player arguments: the top-level ones, each replaced by the entry's own. A
+    top-level `line` is for the top-level `market`, so an entry in another market without its own line takes
+    the usual default."""
+
+    resolved = []
+    for entry in players:
+        own = (
+            {"player": entry}
+            if isinstance(entry, str)
+            else {k: v for k, v in entry if v is not None}  # field names, so `with` is `with_`
+        )
+        arguments = {**shared, **own, "player": own["player"].strip()}
+        if arguments["market"] != shared["market"] and "line" not in own:
+            arguments["line"] = None
+        resolved.append(arguments)
+    return resolved
+
+
+def _question(entry: dict[str, Any]) -> str:
+    """An entry's arguments other than the player, comparable across entries."""
+
+    return json.dumps(to_jsonable_python({k: v for k, v in entry.items() if k != "player"}), sort_keys=True)
+
+
+async def run(entries: list[dict[str, Any]], read: Callable[..., Awaitable[ToolOutput]]) -> ToolOutput:
+    """`entries` from `resolve`; `read(**entry)` answers one as its own single-player call."""
+
+    entries = list({_question(e) + e["player"]: e for e in entries}.values())  # identical entries once
+    own_questions = len({_question(e) for e in entries}) > 1
     gate = asyncio.Semaphore(IN_FLIGHT)
 
-    async def one(name: str) -> ToolOutput | Exception:
-        """One player's failure (a backend error, an answer this server cannot parse) is his alone; cancellation
+    async def one(entry: dict[str, Any]) -> ToolOutput | Exception:
+        """One entry's failure (a backend error, an answer this server cannot parse) is its alone; cancellation
         propagates."""
+        if not entry["player"]:
+            return ToolOutput({}, ["The entry names no player."], error=True)
         async with gate:
             try:
-                return await read(name)
+                return await read(**entry)
             except APIError as error:
                 return error
             except (AuthError, RemoteAuthError):
-                raise  # a sign-in failure is every player's: the dispatch words it
+                raise  # a sign-in failure is every entry's: the dispatch words it
             except (
                 Exception
             ) as error:  # the log names the type only: a message or chain can carry credentials
-                logger.warning("query_game_logs players: one player's read failed (%s)", type(error).__name__)
+                logger.warning("query_game_logs players: one entry's read failed (%s)", type(error).__name__)
                 return error
 
-    outputs = await asyncio.gather(*(one(name) for name in names))
+    outputs = await asyncio.gather(*(one(e) for e in entries))
     if all(isinstance(o, APIError) for o in outputs):
-        raise outputs[0]  # type: ignore[misc]  # one cause for every player: the dispatch words it
-    # An argument the filters refuse is refused for every player alike.
-    if refused := next((o for o in outputs if isinstance(o, ToolOutput) and o.error), None):
-        return refused
+        raise outputs[0]  # type: ignore[misc]  # one cause for every entry: the dispatch words it
+    refused = [o for o in outputs if isinstance(o, ToolOutput) and o.error]
+    if len(refused) == len(outputs):
+        return ToolOutput({}, list(dict.fromkeys(line for o in refused for line in o.lines)), error=True)
     answered = [o for o in outputs if isinstance(o, ToolOutput) and "games" in o.data]
     first = answered[0].data if answered else None
-    entries = [_entry(name, output) for name, output in zip(names, outputs, strict=True)]
+    rows_of = [_entry(e, o, own_questions) for e, o in zip(entries, outputs, strict=True)]
     limits = list(dict.fromkeys(limit for o in answered for limit in o.data["limits"]))
+    if own_questions:  # a limit of some entries only is stated under each of them
+        limits = [limit for limit in limits if all(limit in o.data["limits"] for o in answered)]
+        for row, o in zip(rows_of, outputs, strict=True):
+            if "rows" in row and (own := [x for x in o.data["limits"] if x not in limits]):
+                row["limits"] = own
     data: dict[str, Any] = {
-        "market": first["chart_stat"] if first else None,
         "season": first["applied"]["season"] if first else None,
-        "filters": first["applied"]["summary"] if first else None,
-        "players": entries,
+        "players": rows_of,
         "limits": limits,
     }
-    rows = max((len(e.get("rows", [])) for e in entries), default=0)
+    if not own_questions:  # one question for every player, stated once
+        filters = first["applied"]["summary"] if first else None
+        data = {"market": first["chart_stat"] if first else None, "filters": filters, **data}
+    rows = max((len(e.get("rows", [])) for e in rows_of), default=0)
     output = _output(data, answered, rows)
     while rows and answer_size(output) > MAX_RESULT_CHARS - FOOTER_ROOM:
         rows = rows * 3 // 4
@@ -131,18 +177,20 @@ async def run(players: list[str], read: Callable[[str], Awaitable[ToolOutput]]) 
     return output
 
 
-def _entry(asked: str, output: ToolOutput | Exception) -> dict[str, Any]:
+def _entry(asked: dict[str, Any], output: ToolOutput | Exception, own_question: bool) -> dict[str, Any]:
+    entry: dict[str, Any] = {"asked": asked["player"]}
+    if own_question:
+        entry["market"] = asked["market"]
     if isinstance(output, Exception) and not isinstance(output, APIError):
-        return {"asked": asked, "answer": "unavailable: CourtAI's answer could not be read."}
+        return entry | {"answer": "unavailable: CourtAI's answer could not be read."}
     if isinstance(output, APIError):
-        return {
-            "asked": asked,
-            "answer": f"unavailable: CourtAI returned an error ({output.status} {output.code}).",
-        }
+        return entry | {"answer": f"unavailable: CourtAI returned an error ({output.status} {output.code})."}
+    if output.error:
+        return entry | {"answer": "refused: " + " ".join(output.lines)}
     if (
         "games" not in output.data
     ):  # a needs_choice or a player CourtAI has no logs for, in his own call's words
-        entry: dict[str, Any] = {"asked": asked, "answer": " ".join(output.lines)}
+        entry["answer"] = " ".join(output.lines)
         if "needs_choice" in output.data:
             entry["needs_choice"] = True
         return entry
@@ -150,6 +198,13 @@ def _entry(asked: str, output: ToolOutput | Exception) -> dict[str, Any]:
     player = d["player"]
     entry = {"player": player["name"]} if player["name"] else {"closest_match_to": player["closest_match_to"]}
     entry["team"] = player["team"]
+    if own_question:
+        applied = d["applied"]
+        entry |= {
+            "market": d["chart_stat"],
+            "through": applied["through_words"],
+            "filters": applied["summary"],
+        }
     if "identity_warning" in player:
         entry["identity_warning"] = player["identity_warning"]
     entry |= summary(d)
@@ -171,15 +226,20 @@ def _entry(asked: str, output: ToolOutput | Exception) -> dict[str, Any]:
 
 def _output(data: dict[str, Any], answered: list[ToolOutput], rows: int) -> ToolOutput:
     shown = {**data, "players": [_trimmed(e, rows) for e in data["players"]]}
-    chart = data["market"]
-    lines = (
-        [f"{chart} game logs for {len(data['players'])} players, {data['season']}: {data['filters']}."]
-        if chart
-        else [f"Game logs for {len(data['players'])} players: none answered."]
-    )
+    count, own_questions = len(data["players"]), "market" not in data
+    chart = data.get("market")
+    if not answered:
+        lines = [f"Game logs for {count} {'entries' if own_questions else 'players'}: none answered."]
+    elif own_questions:
+        lines = [
+            f"Game logs for {count} entries, {data['season']}, each with its own market, line and filters."
+        ]
+    else:
+        lines = [f"{chart} game logs for {count} players, {data['season']}: {data['filters']}."]
     for entry in shown["players"]:
-        lines += _entry_lines(chart, entry)
-    output = ToolOutput(shown, lines + limit_lines(data["limits"]), reading=READING if answered else None)
+        lines += _entry_lines(entry.get("market", chart), entry)
+    reading = (READING_OWN if own_questions else READING) if answered else None
+    output = ToolOutput(shown, lines + limit_lines(data["limits"]), reading=reading)
     output.as_of = merged(o.as_of for o in answered)
     output.season_context = answered[0].season_context if answered else None
     return output
@@ -193,7 +253,8 @@ def _trimmed(entry: dict[str, Any], rows: int) -> dict[str, Any]:
 
 def _entry_lines(chart: str | None, entry: dict[str, Any]) -> list[str]:
     if "answer" in entry:
-        return [f'"{entry["asked"]}": {entry["answer"]}']
+        market = f" ({entry['market']})" if "market" in entry else ""
+        return [f'"{entry["asked"]}"{market}: {entry["answer"]}']
     assert chart is not None
     who = entry.get("player") or f'the closest match to "{entry["closest_match_to"]}"'
     warning = f" {entry['identity_warning']}." if "identity_warning" in entry else ""
@@ -202,7 +263,9 @@ def _entry_lines(chart: str | None, entry: dict[str, Any]) -> list[str]:
         f"{k} {cell(k, avg[k])} (season {cell(k, season[k])})" for k in avg if k != "pbp_coverage"
     )
     asked = f" Asked columns, filtered averages: {columns}." if columns else ""
-    lines = [f"{who} ({entry['team'] or 'team n/a'}): {summary_text(chart, entry)}{asked}{warning}"]
+    question = f", {chart}, {entry['through']}, {entry['filters']}" if "filters" in entry else ""
+    lines = [f"{who} ({entry['team'] or 'team n/a'}){question}: {summary_text(chart, entry)}{asked}{warning}"]
+    lines += [f"  {line}" for line in limit_lines(entry.get("limits", []))]
     lines += coverage_lines(avg.get("pbp_coverage"), "  Play-by-play coverage, filtered games: ")
     lines += coverage_lines(season.get("pbp_coverage"), "  Play-by-play coverage, season games: ")
     if entry["rows"]:

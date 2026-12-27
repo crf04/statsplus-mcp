@@ -34,7 +34,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata, func_metadata
 from mcp_types import CallToolResult, Icon, ImageContent, ToolAnnotations
-from pydantic import AfterValidator, Field, ValidationError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
 from statsplus_mcp import season_choice, web_cards
 from statsplus_mcp.api import (
@@ -283,6 +283,66 @@ LogToDate = Annotated[
     str | None,
     Field(description="Keep only his games on or before YYYY-MM-DD; the season averages stop there too."),
 ]
+
+LogMarket = Annotated[
+    game_logs.MarketArg, Field(description="The stat the question is about (charted). Default PTS.")
+]
+LogMinutes = game_logs.MinutesRange | None
+LogLine = Annotated[
+    float | None,
+    Field(
+        ge=0,
+        le=game_logs.MAX_LINE,
+        allow_inf_nan=False,
+        description="The line to count games over for `market`, 0 to 1000 (a game exactly on it is not over); "
+        "omit it and the line day's line for `market` is used when there is one, else a game "
+        "with a stored sportsbook closing line for `market` is counted against that line, every other game against his season average rounded to 1 decimal.",
+    ),
+]
+LogColumns = Annotated[
+    list[game_logs.ColumnArg] | None,
+    Field(
+        description="More of his stats on every game row and in both averages, beside `market`, PTS, REB, "
+        "AST and MIN, e.g. ['FGA', 'FG3A', 'FTA', 'POTENTIAL_AST']: any `market` value, MIN or a play-by-play "
+        "metric (PBP_*, units as in `stats`). A tracking stat not collected for a game reads n/a, and a "
+        "play-by-play metric without play-by-play reads no play-by-play, never 0."
+    ),
+]
+
+
+def _compact_entry(schema: dict[str, Any]) -> None:
+    """Each key as its bare type: the top-level argument states its description and values (the server still
+    checks them), and an entry leaves a key out rather than sending null."""
+
+    def bare(prop: dict[str, Any]) -> dict[str, Any]:
+        prop = next(t for t in prop.get("anyOf", [prop]) if t.get("type") != "null")
+        kept = {k: v for k, v in prop.items() if k not in ("description", "title", "default", "enum")}
+        return kept | ({"items": bare(prop["items"])} if "items" in prop else {})
+
+    schema["properties"] = {key: bare(prop) for key, prop in schema["properties"].items()}
+
+
+class LogEntry(BaseModel):
+    """One player's own arguments, each as the top-level one, for this entry only."""
+
+    # Each key is described once, at the top level, since a schema's tokens are paid on every chat.
+    model_config = ConfigDict(extra="forbid", title="LogEntry", json_schema_extra=_compact_entry)
+
+    player: LogPlayer
+    market: LogMarket | None = None
+    line: LogLine = None
+    vs: LogVs = None
+    last_n: LogLastN = None
+    minutes: LogMinutes = None
+    location: LogLocation = None
+    opponent: LogOpponent = None
+    with_: LogWith = None
+    without: LogWithout = None
+    stats: LogStats = None
+    from_date: LogFromDate = None
+    to_date: LogToDate = None
+    columns: LogColumns = None
+
 
 CARDS_DIR = Path(__file__).parent / "cards"
 # The Targets and Backtest cards set their tricodes in Barlow Condensed, the web app's display face,
@@ -826,10 +886,9 @@ def build_server(
             message = "Pass `player` for one player's game logs, or `players` (2 to 15 names) for several; not both."
             return ToolOutput({}, [message], error=True)
         if players is not None:
-            # Each player is read as his own call reads him (crf04/statsplus#557).
-            return await game_logs_players.run(
-                players, lambda name: one_player_logs(player=name, **arguments)
-            )
+            # Each entry is read as its own single-player call reads it (crf04/statsplus#557, #634).
+            entries = game_logs_players.resolve(players, arguments)
+            return await game_logs_players.run(entries, one_player_logs)
         return await one_player_logs(player=player, **arguments)
 
     async def one_player_logs(**arguments: Any) -> ToolOutput:
@@ -854,25 +913,25 @@ def build_server(
             Field(description="Player name, e.g. 'Cade Cunningham'. Omit it when passing `players`."),
         ] = None,
         players: Annotated[
-            list[str] | None,
+            list[str | LogEntry] | None,
             Field(
                 min_length=game_logs_players.MIN_PLAYERS,
                 max_length=game_logs_players.MAX_PLAYERS,
-                description="2 to 15 player names instead of `player`, e.g. to compare several players' last 10: "
-                "every filter applies to each, and the answer gives one summary row per player (games, the "
-                "`market` average, games over his line) and his game rows, the newest kept when they would not "
-                "fit. A name that needs a choice is listed as such; the others still answer. Never one call per "
-                "player for that.",
+                description="2 to 15 players instead of `player`: each a name, or an object with that player's own "
+                'arguments, e.g. {"player": "Stephon Castle", "market": "AST", "line": 7.5, "without": ["De\'Aaron Fox"]}. '
+                "A top-level argument applies to each entry that does not set its own; a top-level `line` only to "
+                "entries in the top-level `market`. Repeat a player to ask two things about him. The answer gives one "
+                "summary row per entry (games, the market average, games over its line) and its game rows, the newest "
+                "kept when they would not fit; an entry that is refused or needs a choice says so, the others still "
+                "answer. Never one call per player.",
             ),
         ] = None,
         vs: LogVs = None,
         last_n: LogLastN = None,
         season: LogSeason = None,
         date: DateArg = None,
-        market: Annotated[
-            game_logs.MarketArg, Field(description="The stat the question is about (charted). Default PTS.")
-        ] = "PTS",
-        minutes: game_logs.MinutesRange | None = None,
+        market: LogMarket = "PTS",
+        minutes: LogMinutes = None,
         location: LogLocation = None,
         opponent: LogOpponent = None,
         with_: LogWith = None,
@@ -880,17 +939,7 @@ def build_server(
         stats: LogStats = None,
         from_date: LogFromDate = None,
         to_date: LogToDate = None,
-        line: Annotated[
-            float | None,
-            Field(
-                ge=0,
-                le=game_logs.MAX_LINE,
-                allow_inf_nan=False,
-                description="The line to count games over for `market`, 0 to 1000 (a game exactly on it is not over); "
-                "omit it and the line day's line for `market` is used when there is one, else a game "
-                "with a stored sportsbook closing line for `market` is counted against that line, every other game against his season average rounded to 1 decimal.",
-            ),
-        ] = None,
+        line: LogLine = None,
         line_date: Annotated[
             str | None,
             Field(
@@ -906,15 +955,7 @@ def build_server(
                 "counted. Not with `line` or `line_date`."
             ),
         ] = False,
-        columns: Annotated[
-            list[game_logs.ColumnArg] | None,
-            Field(
-                description="More of his stats on every game row and in both averages, beside `market`, PTS, REB, "
-                "AST and MIN, e.g. ['FGA', 'FG3A', 'FTA', 'POTENTIAL_AST']: any `market` value, MIN or a play-by-play "
-                "metric (PBP_*, units as in `stats`). A tracking stat not collected for a game reads n/a, and a "
-                "play-by-play metric without play-by-play reads no play-by-play, never 0."
-            ),
-        ] = None,
+        columns: LogColumns = None,
         brief: Brief = False,
     ) -> CallToolResult:
         # Per-user (game_logs.run resolves the player itself); never put in the shared cache.

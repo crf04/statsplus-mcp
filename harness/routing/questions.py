@@ -49,6 +49,16 @@ def every(*checks: Callable[[dict[str, Any]], Any]) -> Callable[[dict[str, Any]]
     return lambda a: all(check(a) for check in checks)
 
 
+def each(*checks: Callable[[dict[str, Any]], Any]) -> Callable[[dict[str, Any]], bool]:
+    """`every`, on the call or on one of its `players` entries with the call's arguments as defaults."""
+
+    def one(a: dict[str, Any]) -> bool:
+        entries = [p if isinstance(p, dict) else {"player": p} for p in a.get("players") or []]
+        return any(every(*checks)({**a, **entry}) for entry in entries or [a])
+
+    return one
+
+
 def thirty_points(a: dict[str, Any]) -> bool:
     """30 or more points, as a range on his own stat line or as games over 29.5."""
 
@@ -156,10 +166,29 @@ QUESTIONS = [
         None,
     ),
     Question(
+        "gl_own",
+        "checking a card: over his last 10, how often has Brunson gone over 6.5 assists, Towns over 11.5 rebounds, "
+        "Anunoby over 2.5 threes and Hart over 20.5 PRA?",
+        ["query_game_logs"],
+        lambda a: len(a.get("players") or []) == 4,
+        [],
+        None,
+        None,
+    ),
+    Question(
+        "gl_own_without",
+        "how has Towns scored in games Brunson missed, and Harper's assists in games Fox missed?",
+        ["query_game_logs"],
+        lambda a: len(a.get("players") or []) == 2,
+        [],
+        None,
+        None,
+    ),
+    Question(
         "gl_vs",
         "how does Karl-Anthony Towns do against teams that give up the most rebounds?",
         ["query_game_logs"],
-        every(has("player", "Towns"), has("vs")),
+        each(has("player", "Towns"), has("vs")),
         [],
         None,
         None,
@@ -497,7 +526,7 @@ QUESTIONS = [
         "h_home",
         "Towns rebounds at home vs on the road this season",
         ["query_game_logs"],
-        every(has("player", "Towns"), has("market", "REB")),
+        each(has("player", "Towns"), has("market", "REB")),
         [],
         None,
         None,
