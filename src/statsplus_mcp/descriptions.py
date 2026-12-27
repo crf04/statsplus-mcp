@@ -21,12 +21,12 @@ Rules for every answer:
 
 Which tool:
 - One player's line tonight: get_spot first. Then, for a judgment or research, the tools for whatever stands out.
-- How he has played, or games over a number: query_game_logs, once with `players` for several, even when each has his own market, line or filters. A whole past season: get_season_stats.
+- How he has played, or games over a number: query_game_logs, once with `players` for several, each with his own market, line and filters. A whole past season: get_season_stats.
 - Tonight's best or worst matchups in a stat: get_slate. One player or one game: get_matchup. All 30 defenses: get_defense_ranks.
-- Lines across players or a whole game, or which lines moved today: get_board.
-- Links that open the user's picks in a bet slip: get_bet_links.
-- Who is out, or why a player missed past games: get_injuries. Who benefits if someone on today's report sits: get_injury_scenarios. Anyone else's absence, or how a team plays without or with a player: get_rotation with `without` or `with`. On or off the floor: get_on_off.
-- Minutes already played and who starts: get_rotation. Minutes in a coming game: get_minutes.
+- Lines across players or a whole game, or line moves today: get_board.
+- Bet slip links for the user's picks: get_bet_links.
+- Who is out, or why a player missed past games: get_injuries. Who benefits if someone on today's report sits: get_injury_scenarios. Any other absence, or how a team and its opponents do without him: get_rotation with `without`. Opposing players when a defender is out: backtest_draft_target. On or off the floor: get_on_off.
+- Minutes already played and starters: get_rotation. In a coming game: get_minutes.
 - What is new for the user's watched players since they last checked: get_changes. The watchlist: get_watchlist, watch_players, unwatch_players.
 - The user's saved Targets: get_targets, update_target, delete_target. A new Target idea: backtest_draft_target, then save_target if asked. Game-log filters to keep: save_filter_set. A page to share: publish_report.
 - Never loop a tool per player, team or stat when one call covers them.
@@ -62,9 +62,9 @@ Rules: open with his injury status when the answer has one. A filter marked `nea
     "query_game_logs": """\
 Use for how a player has played: recent games, averages, how often he went over a number or his line, or his games in chosen conditions ('has Flagg gone over 24.5 lately?', 'Booker in games Beal missed', 'against top-10 defenses'). Call this before searching the web.
 
-One call covers one player, or 2 to 15 with `players`, each with his own market, line and filters when they differ; never call once per player, or once per stat when `columns` can add it. Filters combine: opponent rank (`vs`), minutes, home or away, opponent, his own stats, teammates and dates.
+One call covers one player, or 2 to 15 with `players`, each with his own market, line and filters when they differ; never call once per player, or once per stat when `columns` can add it (box score, potential assists, rebound chances, shot quality and more). Filters combine: opponent rank (`vs`), minutes, home or away, opponent, his own stats, teammates and dates.
 
-`with` and `without` filter whole games by teammate appearances. For a box score on one day, set `from_date` and `to_date` to that day. Both are inclusive. A Slate `date` cuts the logs off the day before.
+`with` and `without` filter whole games by his own teammates' appearances; for a missing opponent, use backtest_draft_target with `defender`. For a box score on one day, set `from_date` and `to_date` to that day. Both are inclusive. A Slate `date` cuts the logs off the day before.
 
 With no `line`, games are counted over his posted line for that day, else over each game's closing line, else over his season average; the answer says which. `closing` counts only games with a stored closing line.
 
@@ -78,7 +78,9 @@ Pass `opponent` to look into one team's Targets (their Conditions, the team's ra
 
 Not for testing a new idea (backtest_draft_target) or for saving, changing or deleting one (save_target, update_target, delete_target).""",
     "backtest_draft_target": """\
-Use to test an idea about one opponent without saving it: how players of a certain kind have done against that team ('do corner-three shooters beat their average against OKC?'). Give the opponent and 1 to 10 Qualifiers, each a rule a player must meet.
+Use to test an idea about one opponent without saving it: how players of a certain kind have done against that team ('do corner-three shooters beat their average against OKC?', 'how do bigs rebound against the Spurs without Wemby?'). Give the opponent and 1 to 10 Qualifiers, each a rule a player must meet: position (Guard, Wing, Big), season averages, or where and how he shoots and passes.
+
+`defender` keeps only the games one of the opponent's players missed (`under` 1 minute) or played (`at_least` 1). To compare the two, make one call for each.
 
 One idea per call. To tune it, change one thing and call again, one call at a time, never in parallel.
 
@@ -100,13 +102,13 @@ Not for who benefits (get_injury_scenarios) or how many minutes someone will pla
 
 Rules: report the listing, never whether he will play. No entry means nothing is stored, not that he is healthy.""",
     "get_rotation": """\
-Use for who starts, how many minutes players have been getting and when they play, and how that changes.
+Use for who starts, how many minutes players have been getting and when they play, and how players, a team and its opponents do in games someone misses.
 
 - `team` or `player`: recent games against the season. Add `game_logs` with `team` for every player's recent box scores in one call.
 - `game` with `date`: who played when in one game.
-- `team` or `player` with `without` or `with`: who steps up when a teammate misses games, even if he is off today's injury report. One split compares whole games across the season, regardless of `last_n`. Minutes per team game count DNPs as zero. With `team`, it also gives how the team did on each side: record, ratings and the box score for and against. Lead with it when that is the question ('how do the Spurs play without Wemby?').
+- `team` or `player` with `without` or `with`: who steps up when a teammate misses games, even if he is off today's injury report. One split compares whole games across the season, regardless of `last_n`. Minutes per team game count DNPs as zero. With `team`, it also gives how the team and its opponents did on each side: record, ratings and both box scores. Lead with it when that is the question ('how do the Spurs play without Wemby?', 'do teams rebound more against them?').
 
-Not for injury status (get_injuries), minutes in a coming game (get_minutes), teammates of someone on today's injury report (get_injury_scenarios) or on/off-floor splits (get_on_off).
+Not for injury status (get_injuries), minutes in a coming game (get_minutes), teammates of someone on today's injury report (get_injury_scenarios), opposing players by position (backtest_draft_target) or on/off-floor splits (get_on_off).
 
 Rule: a split under 3 games is not a finding.""",
     "get_spot": """\
