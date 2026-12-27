@@ -229,6 +229,7 @@ def test_merged_reads_say_the_same_in_any_order(gaps, line):
         gap(42),
         gap([{"date": "2026-12-23", "away": "SAS"}]),
         gap([{**SAS_BKN, "home": None}]),
+        gap([{**SAS_BKN, "home": "XYZ"}]),
     ],
 )
 def test_a_gap_that_cannot_be_read_keeps_the_age(broken):
@@ -253,3 +254,13 @@ def test_the_structured_block_carries_the_games_without_their_ids():
         "missing_games": [{"date": "2026-12-23", "away": "SAS", "home": "BKN"}],
         "reason": None,
     }
+
+
+def test_season_and_last_15_reads_with_different_gaps_are_told_apart():
+    assert stale_line(
+        read(gap=gap([SAS_BKN])),
+        read("grouped_shot_types_opponent_l15", gap=gap([SAS_BKN], DATA_DELAYED)),
+    ) == (
+        "Stale: Last 15 shot-type defense, through Dec 22 (missing SAS @ BKN), NBA.com data delayed; "
+        "Season shot-type defense, through Dec 22 (missing SAS @ BKN)." + ADVICE
+    )

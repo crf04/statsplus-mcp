@@ -17,6 +17,7 @@ from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from statsplus_mcp.resolve import TEAM_NAMES
 from statsplus_mcp.vocabulary import and_join
 
 EASTERN = ZoneInfo("America/New_York")  # the user's timezone: the Slate date convention
@@ -70,7 +71,7 @@ def raw_block(body: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def _tricode(value: Any) -> str:
-    if not isinstance(value, str) or len(value) != 3:
+    if value not in TEAM_NAMES:
         raise ValueError(value)
     return value
 
