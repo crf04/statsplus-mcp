@@ -19,6 +19,7 @@ from itertools import product
 from pathlib import Path
 
 from questions import QUESTIONS, Question, faults
+from research import CASES, repeated_reads, review
 
 HERE = Path(__file__).parent
 SYSTEM = "You are a helpful assistant. Today is Sunday, December 27, 2026 (US Eastern), 11:00 AM."
@@ -56,6 +57,8 @@ def ask(out: Path, wording: Path, model: str, attempt: int, question: Question) 
         "STATSPLUS_LIMIT_PER_MINUTE": "1000",
         "STATSPLUS_LIMIT_PER_DAY": "10000",
     }
+    if question.id in CASES:
+        env["RECORD_EVIDENCE"] = "1"
     # Claude Code hands the server its own environment too, which carries the API credentials.
     server = {"command": sys.executable, "args": [str(HERE / "server.py")], "env": env}
     config = home / "mcp.json"
@@ -90,10 +93,20 @@ def main() -> None:
     parser.add_argument("--tries", type=int, default=2)
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--only", default="")
+    parser.add_argument(
+        "--research", action="store_true", help="Review evidence instead of grading a first tool"
+    )
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    questions = [q for q in QUESTIONS if not args.only or q.id in args.only.split(",")]
+    questions = QUESTIONS
+    if args.research:
+        questions = [
+            Question(key, prompt, [], None, ["get_changes"], None, None)
+            for key, (prompt, *_) in CASES.items()
+        ]
+    if args.only:
+        questions = [q for q in questions if q.id in args.only.split(",")]
     models = args.models.split(",")
     cells = [
         (out, w.resolve(), m, k, q)
@@ -105,16 +118,35 @@ def main() -> None:
 
     for wording, model in product(args.wordings, models):
         passed = asked = words = 0
+        pending = calls = rejected = repeated = avoidable = 0
         for attempt, question in product(range(args.tries), questions):
             kept = result_of(out, wording, model, attempt, question)
             if not kept.exists():
+                pending += 1
                 continue
             run = json.loads(kept.read_text())
             found = faults(question, run["calls"], run["answer"])
+            if args.research:
+                grade = review(kept, question.id, run)
+                if grade is None:
+                    pending += 1
+                    if found:
+                        print(f"{kept.stem}: {'; '.join(found)}")
+                    continue
+                misses, wasted = grade
+                found.extend(misses)
+                calls += len(run["calls"])
+                rejected += sum(c["failed"] for c in run["calls"])
+                repeated += repeated_reads(run["calls"])
+                avoidable += wasted
             asked, passed, words = asked + 1, passed + (not found), words + len(run["answer"].split())
             if found:
                 print(f"{kept.stem}: {'; '.join(found)}")
         print(f"{wording.stem} {model}: {passed}/{asked} passed, {words // max(asked, 1)} words an answer")
+        if args.research:
+            print(
+                f"  {pending} pending. Reviewed calls: {calls} total, {rejected} rejected, {repeated} repeated, {avoidable} avoidable."
+            )
 
 
 if __name__ == "__main__":

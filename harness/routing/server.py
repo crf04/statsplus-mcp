@@ -65,7 +65,10 @@ async def respond(client: Client, method: str, params: dict[str, Any]) -> dict[s
         body = await answer(client, name, arguments)
         with open(os.environ["CALLS"], "a") as calls:
             failed = body.get("isError", False)
-            calls.write(json.dumps({"tool": name, "arguments": arguments, "failed": failed}) + "\n")
+            call = {"tool": name, "arguments": arguments, "failed": failed}
+            if os.environ.get("RECORD_EVIDENCE") == "1":
+                call["result"] = body["content"][0]["text"]
+            calls.write(json.dumps(call) + "\n")
         return body
     return {}
 
