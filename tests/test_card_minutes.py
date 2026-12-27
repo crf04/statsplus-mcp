@@ -354,15 +354,15 @@ async def test_a_game_opens_on_both_lineups(call):
 
 
 @needs_node
-async def test_the_track_record_opens_on_the_average_miss(call, transport):
+async def test_the_track_record_is_told_and_draws_no_card(call, transport):
     result = await call("get_minutes", {"track_record": True})
 
-    assert asked_rows(render(result)) == ["CourtAI’s read 2.48 min", "Last-five average 3.65 min"]
+    assert render(result) == ""
     assert "missed by 2.48 min on average (their last-five average missed by 3.65)" in result.content[0].text
     assert not any(r.url.path.startswith("/api/minutes/slates/") for r in transport.requests)
 
     dated = await call("get_minutes", {"track_record": True, "date": "2026-12-13"})
-    assert asked_rows(render(dated))[:2] == ["CourtAI’s read 2.1 min", "Last-five average 3.4 min"]
+    assert render(dated) == ""
     assert "This date's score: 7 players" in dated.content[0].text
 
 

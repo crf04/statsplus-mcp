@@ -11,7 +11,7 @@
      encodings: a bar out of 48 minutes, a tick at the last-five average, green or red 4+ minutes off it, amber
      for minutes gained while a teammate sits. It opens on what was asked: a Slate on its biggest changes with a
      chip per game, a game or team on its lineup, one player on his minutes in each case, several players side by
-     side, a sit case on who gains, and the track record on its average miss. */
+     side, and a sit case on who gains. */
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
   button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 3px; }
   .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; margin: 12px 0 4px; }
@@ -76,11 +76,6 @@
   .cmp .v { text-align: right; font-weight: 600; }
   .cmp .r { text-align: right; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
   .cmp .sub { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
-  .miss { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr) 76px; column-gap: 12px; align-items: center; padding: 6px 0; }
-  .miss .track { height: 8px; border-radius: 3px; background: var(--tint); }
-  .miss .track i { display: block; height: 100%; border-radius: 3px; background: var(--muted); }
-  .miss.ours .track i { background: var(--amber); }
-  .miss .v { text-align: right; font-weight: 600; white-space: nowrap; }
   .change.moves { cursor: default; }
   .change.moves .who { white-space: normal; }
   .change.moves .track { color: var(--amber); }
@@ -270,21 +265,11 @@
     }).join("")}</div>`;
   }
 
-  // Average miss of the read against the last-five average, for one score.
-  function missed(label, s) {
-    const most = Math.max(s.read ?? 0, s.l5 ?? 0) || 1;
-    const bar = (name, v, ours) => (v == null ? "" : `<div class="miss${ours ? " ours" : ""}"><span>${name}</span><span class="track"><i style="width:${pct(v, most)}"></i></span><span class="v num">${num(v)} min</span></div>`);
-    return `<h3>${label}</h3>${bar("CourtAI’s read", s.read, true)}${bar("Last-five average", s.l5)}<p class="more">Average miss over ${s.players.toLocaleString("en-US")} reads. ${s.flag_hits.toLocaleString("en-US")} of ${s.flags.toLocaleString("en-US")} flags (4+ minutes off the last five) hit.</p>`;
-  }
-
   const dayOf = (date) => new Date(`${date}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
   const frame = (title, sub, body, foot) => `<div class="head"><div><div class="title">${window.sp.esc(title)}</div><div class="sub">${window.sp.esc(sub.filter(Boolean).join(" · "))}</div></div><div class="brand">CourtAI · Minutes</div></div>${body}${foot ? `<div class="foot rule"><p>${foot}</p></div>` : ""}`;
 
   // The view for what was asked, or null for the Slate and lineup views.
   function askedView() {
-    if (view.track_record) {
-      return frame("How accurate are the minutes reads", [view.date && dayOf(view.date)], `${view.score ? missed("This date", view.score) : ""}${view.record ? missed("All finished dates", view.record) : ""}`, "");
-    }
     if (state.full || !(view.players || view.sitting)) return null;
     const game = view.games[0], when = [dayOf(view.date), view.finished ? "Final" : game && game.tip, `read ${view.read_at}`];
     const open = game ? `<button class="full-view" data-full="1">Full lineup</button>` : "";

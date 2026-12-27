@@ -330,7 +330,6 @@ async def _minutes() -> None:
         ("compare", FixtureTransport(), {"players": ["Coby White", "Hawkins", "Scottie Barnes", "Dosunmu"]}),
         ("without", FixtureTransport(), {"without": "Norman Powell"}),
         ("game", FixtureTransport(), {"game": "CHI @ TOR"}),
-        ("record", FixtureTransport(), {"date": "2026-12-13", "track_record": True}),
         ("final", FixtureTransport(), {"date": "2026-12-13"}),
         ("needs-choice", FixtureTransport(), {"player": "Jordan"}),
     ):

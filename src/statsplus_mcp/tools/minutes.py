@@ -871,7 +871,8 @@ def _player_row(slate: Slate, found: PlayerProjection) -> dict[str, Any]:
 
 
 def _track_record(index: Index, slate: Slate | None) -> ToolOutput:
-    """How accurate the reads have been: every finished date, and `slate`'s own score when a date was asked for."""
+    """How accurate the reads have been: every finished date, and `slate`'s own score when a date was asked for. Text
+    only: it draws no card."""
 
     if slate is not None:
         data, lines = _opening(slate, index)
@@ -882,21 +883,7 @@ def _track_record(index: Index, slate: Slate | None) -> ToolOutput:
         lines = [f"CourtAI's track record over finished dates: {_score_words(data['record'])}."]
     else:
         data, lines = {"record": None}, ["CourtAI's track record: no finished date is scored yet."]
-    scored = bool(index.record.players or (slate and slate.score))
-    view = {
-        "date": slate.date if slate else None,
-        "track_record": True,
-        "record": _score_entry(index.record) if index.record.players else None,
-        "score": _score_entry(slate.score) if slate and slate.score else None,
-    }
-    return ToolOutput(
-        data,
-        lines,
-        reading=READING,
-        card=scored,
-        card_line=CARD_LINE,
-        meta={VIEW: view} if scored else None,
-    )
+    return ToolOutput(data, lines, reading=READING)
 
 
 def _team_view(slate: Slate, team: Team, cases: int | None, asked: int | None, led: bool) -> dict[str, Any]:
