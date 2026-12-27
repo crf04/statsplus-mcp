@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from card_js import needs_node, render_root
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, text_of
 from parity import missing_from_text
 from statsplus_mcp.tools import game_logs_players
 
@@ -50,10 +50,6 @@ def per_player(request: httpx.Request) -> httpx.Response:
 @pytest.fixture
 def backend() -> FixtureTransport:
     return FixtureTransport({"/games/game_logs": per_player})
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def single_summary(data: dict) -> dict:

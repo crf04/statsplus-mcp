@@ -6,17 +6,13 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, load, strip_opening, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
 
 PLAYER = {"player": "Cade Cunningham"}
 VOLUME = ["FGA", "FG3A", "FTA", "POTENTIAL_AST"]
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def tracked() -> FixtureTransport:

@@ -13,7 +13,7 @@ from copy import deepcopy
 import pytest
 from mcp import Client
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -33,10 +33,6 @@ FTM_WEIGHTING = (
     "the score weights each play type by his own free-throw trips (Synergy has no play-type free-throw "
     "makes) there, which the backend does not send; his Diet shares count possessions"
 )
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def market_of(data: dict, market: str) -> dict:

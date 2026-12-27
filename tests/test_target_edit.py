@@ -8,7 +8,7 @@ import json
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -31,10 +31,6 @@ BACKTEST_LINE = (
     "The Qualifiers or Conditions changed, so earlier Backtest results, and any numbers in the note, "
     "describe the old rule; get_targets gives the new Backtest."
 )
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def sent(transport: FixtureTransport) -> list[tuple[str, str]]:

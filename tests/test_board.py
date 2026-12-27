@@ -16,7 +16,7 @@ from typing import Any, get_args
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, board_params, lines_of, load, strip_opening, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
@@ -54,14 +54,6 @@ WILLIAMS = "| ≠ Robert Williams III (Out) | BOS | — | — | — | — | 6.5 
 DONCIC = "| ≠ Luka Dončić | LAL | 32.5 | — | 33.5 -122/-122 | — | 32.5 -114/-112 | — |"
 
 
-def text_of(result) -> str:
-    return result.content[0].text
-
-
-def lines_of(result) -> list[str]:
-    return strip_opening(text_of(result)).splitlines()
-
-
 def board_api(bodies: dict[str | None, Any] | None = None) -> FixtureTransport:
     """`/games/board` by its `market` parameter, as the backend answers it; any other market is its 400."""
 
@@ -75,10 +67,6 @@ def board_api(bodies: dict[str | None, Any] | None = None) -> FixtureTransport:
         return httpx.Response(200, json=served[market])
 
     return FixtureTransport({"/games/board": handle})
-
-
-def board_params(transport: FixtureTransport) -> list[dict[str, str]]:
-    return [dict(r.url.params) for r in transport.requests if r.url.path == "/api/games/board"]
 
 
 @pytest.fixture

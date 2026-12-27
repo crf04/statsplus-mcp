@@ -8,17 +8,12 @@ today's wording, in both views.
 
 from __future__ import annotations
 
-import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import load, serving, strip_opening, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def team_window_player() -> dict:
@@ -51,10 +46,6 @@ def team_window_team() -> dict:
         }
     )
     return body
-
-
-def serving(body: dict) -> FixtureTransport:
-    return FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
 
 
 async def test_a_player_reads_team_games_and_played_and_each_missed_game_at_zero_minutes(call):

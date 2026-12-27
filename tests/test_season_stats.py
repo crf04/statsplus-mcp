@@ -12,7 +12,7 @@ import json
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, strip_opening
+from fixture_api import FixtureTransport, strip_opening, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -31,10 +31,6 @@ JOKIC_TEXT = "\n".join(
         "team he played for that season.",
     ]
 )
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 async def test_resolves_the_player_and_leads_with_per_game_averages(call, transport):

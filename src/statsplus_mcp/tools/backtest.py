@@ -36,6 +36,7 @@ from statsplus_mcp.vocabulary import (
     ShotTypeSlice,
     ShotZoneSlice,
     StatColumn,
+    counted,
     threshold_text,
     tip_text,
 )
@@ -402,11 +403,6 @@ async def _defender(
     return ToolOutput(data, lines)
 
 
-# ---------------------------------------------------------------------------
-# Data and text
-# ---------------------------------------------------------------------------
-
-
 def _condition_words(
     conditions: dict[str, Any] | None, defender_name: str | None, opponent: str
 ) -> list[str]:
@@ -639,7 +635,7 @@ def _limits(
     previous = earlier_season_pointer(season)
     thin = previous is not None and (played or 0) < THIN_SEASON_GAMES
     if thin and played:
-        limits.append(f"{opponent} has played {_count(played, 'game')} in {season}; {previous}")
+        limits.append(f"{opponent} has played {counted(played, 'game')} in {season}; {previous}")
     if not played:
         limits.append(
             f"{opponent} has played no Regular Season games in {season} yet, so the Backtest is empty"
@@ -668,7 +664,7 @@ def _limits(
 
 def no_position_text(n: int) -> str:
     verb = "was" if n == 1 else "were"
-    return f"{_count(n, 'player')} {verb} left out because NBA.com lists no Position for them"
+    return f"{counted(n, 'player')} {verb} left out because NBA.com lists no Position for them"
 
 
 def minutes_text(minutes: dict[str, Any]) -> str:
@@ -677,10 +673,6 @@ def minutes_text(minutes: dict[str, Any]) -> str:
     if minutes["total"] is None:
         return f"minutes not reported ({own})"
     return f"{minutes['total']} minutes ({minutes['per_game']} a game; {own})"
-
-
-def _count(n: Any, noun: str) -> str:
-    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
 def _lines(d: dict[str, Any]) -> list[str]:
@@ -695,7 +687,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         f"{season} Backtest of the Draft Target '{draft['title']}' (opponent {opponent}; Qualifiers: {rules}; "
         f"Conditions: {conditions}). Nothing was saved.",
         *([d["season_fallback"]] if "season_fallback" in d else []),
-        f"{d['season_basis']}: {_count(summary['players'], 'player')} fit, over {_count(summary['games'], 'game')} against "
+        f"{d['season_basis']}: {counted(summary['players'], 'player')} fit, over {counted(summary['games'], 'game')} against "
         f"{opponent}"
         + (
             f" ({no_position_text(summary['players_without_position'])})"
@@ -724,7 +716,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
             f"{m['column']} {m['change']} {m['mean_difference'] or 'no value'}" for m in p["vs_own_average"]
         )
         lines.append(
-            f"  {p['name']} ({p['team']}{position_suffix(p)}): {_count(p['games'], 'game')}, "
+            f"  {p['name']} ({p['team']}{position_suffix(p)}): {counted(p['games'], 'game')}, "
             f"{minutes_text(p['minutes'])} vs {opponent} in {season}; {shares}"
             f"change vs his own {season} season: {margins}."
         )
@@ -735,7 +727,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         tip = f", {today['tip']}" if today["tip"] else ""
         lines.append(
             f"Today: {opponent} plays in {today['game']} ({today['state']}{tip}); "
-            f"{_count(today['fit_count'], 'opposing player')} fitting every Qualifier."
+            f"{counted(today['fit_count'], 'opposing player')} fitting every Qualifier."
         )
     lines.append(f"Proxy: {d['proxy']}")
     lines.append(record.RECORD_LINE)

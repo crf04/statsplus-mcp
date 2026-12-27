@@ -15,7 +15,7 @@ import pytest
 from mcp import Client
 
 from conftest import APPS
-from fixture_api import NOW, FixtureTransport, load
+from fixture_api import NOW, FixtureTransport, load, size_of, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.results import MAX_RESULT_CHARS
@@ -40,10 +40,6 @@ HOLLAND = (
     "  - Ron Holland II: PTS +14% vs league (favourable) [low confidence] | "
     "REB +11% vs league (favourable) [low confidence]."
 )
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def matchup_with_last_15() -> dict:
@@ -261,10 +257,6 @@ async def test_a_far_larger_payload_still_fits_and_counts_whom_it_cannot_name(ca
     assert grid["left_out"][0] == {"player": "Cade Cunningham", "team": "DET"}
     assert grid["left_out_unnamed"][-1] == {"team": "CHA", "players_unnamed": 2}
     assert "more DET players, and 2 more CHA players; call get_matchup with `player`" in text_of(result)
-
-
-def size_of(result) -> int:
-    return len(text_of(result)) + len(json.dumps(result.structured_content))
 
 
 async def test_a_large_provenance_block_shrinks_the_grid_to_counts_and_still_fits(call):

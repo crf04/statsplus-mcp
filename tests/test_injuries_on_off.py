@@ -14,7 +14,14 @@ from copy import deepcopy
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, full_season, load, strip_opening, with_two_season_minutes
+from fixture_api import (
+    FixtureTransport,
+    full_season,
+    lines_of,
+    load,
+    text_of,
+    with_two_season_minutes,
+)
 from parity import missing_from_text
 from test_default_season import IN_OCTOBER, offering
 
@@ -24,14 +31,6 @@ DATE = "2026-04-10"
 CAIN = "1641000"  # Jamal Cain's NBA person id in the DEN roster fixture
 NOMIN = "; no regular-season minutes on record"
 REPORT = "report time 2026-04-10T17:00:00-04:00, retrieved 2026-04-10T21:30:00+00:00"
-
-
-def text_of(result) -> str:
-    return result.content[0].text
-
-
-def lines_of(result) -> list[str]:
-    return strip_opening(text_of(result)).splitlines()
 
 
 def error(code: str, status: int = 503) -> FixtureTransport:

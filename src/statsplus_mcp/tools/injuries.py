@@ -22,6 +22,7 @@ from statsplus_mcp.resolve import (
 )
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.matchup_reading import injury_words
+from statsplus_mcp.vocabulary import and_join
 
 DESCRIPTION = (
     "List the official NBA injury report as stored for one Slate date (YYYY-MM-DD, US Eastern; omit for today), "
@@ -279,7 +280,7 @@ def _not_read(asked: dict[str, str | None]) -> str:
 
 def _refused(asked: dict[str, str | None], parameters: list[str], message: str) -> ToolOutput:
     quoted = [f"`{p}`" for p in parameters]
-    names = quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} and {quoted[-1]}"
+    names = and_join(quoted)
     limit = f"CourtAI refused {names}: {message.rstrip('.')}."
     data = {**_asked(asked), "refused": parameters, "limits": [limit]}
     return ToolOutput(data, [_not_read(asked), *limit_lines([limit])])

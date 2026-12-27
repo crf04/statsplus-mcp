@@ -6,15 +6,11 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, load, strip_opening, text_of
 from test_default_season import IN_OCTOBER, offering
 from test_rotation_without import served_stats, stats, with_stats
 
 pytestmark = pytest.mark.anyio
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def echoing_season(transport: FixtureTransport) -> FixtureTransport:

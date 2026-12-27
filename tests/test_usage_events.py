@@ -21,11 +21,6 @@ DATE = "2026-04-10"
 USAGE = "/api/usage/mcp-tool-calls"
 
 
-@pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"
-
-
 class UsageBackend(FixtureTransport):
     """The fixture /api plus a usage endpoint that records its events and answers `mode`:
     `ok` (204), `fail` (500), `unauthorized` (401) or `hang` (never answers)."""

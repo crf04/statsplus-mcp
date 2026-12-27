@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import base64
-import hashlib
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -14,6 +12,7 @@ from mcp.server.auth.provider import AuthorizationParams, AuthorizeError, Regist
 from mcp.shared.auth import OAuthClientInformationFull
 from pydantic import AnyUrl
 
+from remote.test_app_http import _pkce_pair
 from remote.test_firebase import PROJECT_ID, _jwk, _token, keypair  # noqa: F401  (fixture + helpers)
 from statsplus_mcp.remote import provider as provider_module
 from statsplus_mcp.remote.clients import InMemoryClientStore
@@ -141,13 +140,6 @@ async def _client(provider: StatsPlusAuthProvider, *, redirect_uris: list[str]) 
     )
     await provider.register_client(info)
     return info
-
-
-def _pkce_pair() -> tuple[str, str]:
-    verifier = "a" * 64
-    digest = hashlib.sha256(verifier.encode()).digest()
-    challenge = base64.urlsafe_b64encode(digest).decode().rstrip("=")
-    return verifier, challenge
 
 
 @pytest.mark.anyio

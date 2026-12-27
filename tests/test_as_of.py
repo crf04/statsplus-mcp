@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from fixture_api import NOW, FixtureTransport, full_slate, load, strip_opening
+from fixture_api import NOW, FixtureTransport, full_slate, load, strip_opening, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import CacheSettings, SharedCache
 
@@ -22,10 +22,6 @@ pytestmark = pytest.mark.anyio
 
 DATE = "2026-04-10"
 LOGS = {"player": "Cade Cunningham", "date": DATE}
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def footer(result) -> list[str]:

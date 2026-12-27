@@ -9,7 +9,6 @@ His game rows follow, newest kept when the answer would pass the result cap, the
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -18,8 +17,10 @@ from statsplus_mcp.api import APIError
 from statsplus_mcp.auth_local import AuthError
 from statsplus_mcp.provenance import merged
 from statsplus_mcp.remote.token_provider import RemoteAuthError
-from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, limit_lines
-from statsplus_mcp.tools.game_logs import _fmt, _line_text, _words, cell, coverage_lines
+from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, answer_size, limit_lines
+from statsplus_mcp.tools.game_logs import cell, coverage_lines
+from statsplus_mcp.tools.line_prices import line_text
+from statsplus_mcp.vocabulary import and_join, figure
 
 logger = logging.getLogger(__name__)
 
@@ -60,22 +61,22 @@ def summary(data: dict[str, Any]) -> dict[str, Any]:
 def summary_text(chart: str, row: dict[str, Any]) -> str:
     """`row` (a `summary`, or one without its recent counts) in words, every value on one line."""
 
-    averages = f"{chart} average {_fmt(row['average'])} (season {_fmt(row['season_average'])})"
+    averages = f"{chart} average {figure(row['average'])} (season {figure(row['season_average'])})"
     closes = ""
     if "closing_games" in row:
-        had, books = row["closing_games"], f"; books: {_words(row['books'])}" if row["books"] else ""
+        had, books = row["closing_games"], f"; books: {and_join(row['books'])}" if row["books"] else ""
         if "uncounted_games" in row:
             none, rest = row["uncounted_games"], ", which are not counted"
         else:
             none, average = row["season_average_games"], row["season_average_value"]
-            rest = f", counted against his {_line_text(average)} season average" if none else ""
+            rest = f", counted against his {line_text(average)} season average" if none else ""
         closes = f"; {had} of the {had + none} games had a closing line and {none} had none{rest}{books}"
     if row["over_line"] is None:
         return f"{row['games']} games; {averages}; no line counted ({row['line_source']}){closes}."
     if row["line"] is None:  # each game against its own closing line, the rest against his season average
         over = f"over each game's closing line ({row['line_source']})"
     else:
-        over = f"over the line {_line_text(row['line'])} ({row['line_source']})"
+        over = f"over the line {line_text(row['line'])} ({row['line_source']})"
     recent = [
         f"last {n} {row[key]}" for n, key in ((5, "over_line_last5"), (10, "over_line_last10")) if key in row
     ]
@@ -124,7 +125,7 @@ async def run(players: list[str], read: Callable[[str], Awaitable[ToolOutput]]) 
     }
     rows = max((len(e.get("rows", [])) for e in entries), default=0)
     output = _output(data, answered, rows)
-    while rows and _size(output) > MAX_RESULT_CHARS - FOOTER_ROOM:
+    while rows and answer_size(output) > MAX_RESULT_CHARS - FOOTER_ROOM:
         rows = rows * 3 // 4
         output = _output(data, answered, rows)
     return output
@@ -220,7 +221,3 @@ def _entry_lines(chart: str | None, entry: dict[str, Any]) -> list[str]:
             f"  {row['date']} {where} {row['opp']}: " + ", ".join(f"{k} {cell(k, row[k])}" for k in stats)
         )
     return lines
-
-
-def _size(output: ToolOutput) -> int:
-    return len(output.text) + len(json.dumps(output.data))

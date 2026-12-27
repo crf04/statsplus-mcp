@@ -94,11 +94,6 @@ def _refused(error: APIError, conflicts: dict[str, str], **words: str) -> ToolOu
     raise error
 
 
-# ---------------------------------------------------------------------------
-# save_target
-# ---------------------------------------------------------------------------
-
-
 async def save_target(
     api: StatsPlusAPI,
     *,
@@ -172,11 +167,6 @@ def _target_lines(data: dict[str, Any]) -> list[str]:
         lines.append(f"Note: {target['note']}")
     lines.append(f"Open it in the web app: {data['url']}")
     return lines
-
-
-# ---------------------------------------------------------------------------
-# save_filter_set
-# ---------------------------------------------------------------------------
 
 
 async def save_filter_set(

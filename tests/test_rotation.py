@@ -7,7 +7,7 @@ import json
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, load, strip_opening, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -16,10 +16,6 @@ DET_PLAYERS = {
     "recent": {"games": 5, "played": 5, "starts": 5, "minutes": 31.2, "closed": 4},
     "season_summary": {"games": 82, "played": 76, "starts": 60, "minutes": 27.9, "closed": 41},
 }
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 async def test_a_player_reads_starts_and_minutes_recent_vs_season_then_when_he_plays(call):

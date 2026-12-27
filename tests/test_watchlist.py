@@ -10,15 +10,11 @@ import json
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, text_of
 
 pytestmark = pytest.mark.anyio
 
 DAY = "2026-12-17"
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def answering(path: str, body) -> FixtureTransport:

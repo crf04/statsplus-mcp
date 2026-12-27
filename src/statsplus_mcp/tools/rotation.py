@@ -30,7 +30,7 @@ from statsplus_mcp.resolve import (
 )
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, read_from
 from statsplus_mcp.tools.matchup import _team_not_found
-from statsplus_mcp.vocabulary import EMPTY_SLATE
+from statsplus_mcp.vocabulary import EMPTY_SLATE, and_join, figure
 
 DESCRIPTION = (
     "Who starts, how many minutes a player has played and when he plays, and what changed recently, from the "
@@ -449,12 +449,6 @@ def _name_rejected(error: APIError, parameter: str) -> ToolOutput:
     )
 
 
-def _names(names: list[str]) -> str:
-    if len(names) <= 2:
-        return " and ".join(names)
-    return ", ".join(names[:-1]) + f" and {names[-1]}"
-
-
 def _split_text(split: dict[str, Any]) -> str:
     # A side with no games has no per-game minutes (the backend sends null): say so rather than a figure.
     minutes = (
@@ -556,7 +550,7 @@ def _without_player_output(body: dict[str, Any]) -> ToolOutput:
     who = body["player"]
     n_without, n_with = split["without"]["games"], split["with"]["games"]
     note = _insufficient(split["insufficient"], n_without)
-    names = _names(absent)
+    names = and_join(absent)
     lines = [
         f"{who['name']} ({who['team']}), {body['season']} regular season rotation without {names}.",
         DEFINITION,
@@ -584,7 +578,7 @@ def _without_team_output(body: dict[str, Any], grid: bool = False) -> ToolOutput
     absent = split["absent"]
     n_without, n_with = split["games_without"], split["games_with"]
     note = _insufficient(split["insufficient"], n_without)
-    names = _names(absent)
+    names = and_join(absent)
     # A starter's denominators are his own games on each side (his `players` entry), not the team's: he may
     # have missed some of the team's games. Looked up in the whole list, before it is trimmed to the largest
     # changes; the team's counts stand in only if the backend sends no entry for him.
@@ -686,25 +680,25 @@ def _counted(count: int, kind: str) -> str:
 
 
 def _asked_label(split: dict[str, Any]) -> str:
-    label = f"with {_names(split['with'])}"
-    return f"{label} and without {_names(split['without'])}" if split["without"] else label
+    label = f"with {and_join(split['with'])}"
+    return f"{label} and without {and_join(split['without'])}" if split["without"] else label
 
 
 def _other_label(split: dict[str, Any]) -> str:
-    return "every other game" if split["without"] else f"without {_names(split['with'])}"
+    return "every other game" if split["without"] else f"without {and_join(split['with'])}"
 
 
 def _with_definition(split: dict[str, Any]) -> str:
     if split["without"]:
         sides = (
-            f"Asked games = games where {_names(split['with'])} played (more than 0 minutes on the team's box "
-            f"score) and {_names(split['without'])} missed (0 minutes, DNP or inactive); other games = every "
+            f"Asked games = games where {and_join(split['with'])} played (more than 0 minutes on the team's box "
+            f"score) and {and_join(split['without'])} missed (0 minutes, DNP or inactive); other games = every "
             "other game."
         )
     else:
         sides = (
-            f"Asked games = games where {_names(split['with'])} played (more than 0 minutes on the team's box "
-            f"score); other games = games {_names(split['with'])} missed (0 minutes, DNP or inactive). A mixed "
+            f"Asked games = games where {and_join(split['with'])} played (more than 0 minutes on the team's box "
+            f"score); other games = games {and_join(split['with'])} missed (0 minutes, DNP or inactive). A mixed "
             "game, where some named players played and others missed, is on neither side."
         )
     return (
@@ -881,7 +875,7 @@ def _with_rejected(error: APIError, present: list[str]) -> ToolOutput | None:
 def _with_unavailable(present: list[str]) -> ToolOutput:
     """A backend that cannot split by `with`: no other answer stands in for one."""
 
-    names = _names(present)
+    names = and_join(present)
     return ToolOutput(
         {"with_unavailable": present},
         [
@@ -1016,22 +1010,16 @@ def _grid_games(games: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def _figure(value: Any) -> str:
-    if value is None:
-        return "n/a"
-    return f"{value:g}" if isinstance(value, float) else str(value)
-
-
 def _grid_cell(game: dict[str, Any]) -> str:
     box = game["box"]
     if box is None and not game["minutes"]:
         return f"{game['game_date']} DNP"
-    head = f"{game['game_date']} {'S' if game['started'] else 'B'} {_figure(game['minutes'])}m"
+    head = f"{game['game_date']} {'S' if game['started'] else 'B'} {figure(game['minutes'])}m"
     if box is None:
         return f"{head}, no box score"
     return (
-        f"{head} {_figure(box['PTS'])}/{_figure(box['REB'])}/{_figure(box['AST'])} FGA {_figure(box['FGA'])} "
-        f"FG3A {_figure(box['FG3A'])} FTA {_figure(box['FTA'])}"
+        f"{head} {figure(box['PTS'])}/{figure(box['REB'])}/{figure(box['AST'])} FGA {figure(box['FGA'])} "
+        f"FG3A {figure(box['FG3A'])} FTA {figure(box['FTA'])}"
     )
 
 

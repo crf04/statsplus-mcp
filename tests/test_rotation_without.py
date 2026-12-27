@@ -6,7 +6,7 @@ import httpx
 import pytest
 from mcp import Client
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, load, strip_opening, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -18,10 +18,6 @@ DEFINITION = (
     "box-score starter; closed = on court at the end of the fourth quarter. The whole season is split, not "
     "the last games."
 )
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 async def test_a_player_reads_without_vs_with_side_by_side_then_the_games_without(call, transport):

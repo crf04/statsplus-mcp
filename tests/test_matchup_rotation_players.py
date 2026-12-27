@@ -15,9 +15,10 @@ from copy import deepcopy
 import pytest
 
 from card_js import needs_node, render_card
-from fixture_api import FixtureTransport, full_slate, load
+from fixture_api import FixtureTransport, full_slate, load, size_of, text_of
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
+from test_matchup_all_players import served
 
 pytestmark = pytest.mark.anyio
 
@@ -27,10 +28,6 @@ BOOKS_ONLY = "no provider line in CourtAI's books (sportsbook quotes only), list
 LAMELO_CELLS = (
     "PTS +1% vs league (favourable) | AST +3% vs league (favourable) | 3PM +3% vs league (favourable)."
 )
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def player(matchup: dict, name: str) -> dict:
@@ -80,12 +77,6 @@ def with_rotation() -> dict:
     matchup["players"][2:2] = [sasser]
     matchup["players"].append(diabate)
     return matchup
-
-
-def served(matchup: dict) -> FixtureTransport:
-    transport = FixtureTransport()
-    transport.matchups["0022501151"] = deepcopy(matchup)
-    return transport
 
 
 async def read(call, matchup: dict, tool: str = "get_matchup", **arguments):
@@ -241,10 +232,6 @@ def full_game(pool: int, rotation_rows: int, provenance: int = 27_000) -> dict:
     block["padding"] = "x" * (provenance - len(json.dumps(block)))
     matchup["provenance"] = block
     return matchup
-
-
-def size_of(result) -> int:
-    return len(text_of(result)) + len(json.dumps(result.structured_content))
 
 
 async def test_a_grid_over_budget_drops_rotation_rows_before_any_pool_row_and_names_them(call):

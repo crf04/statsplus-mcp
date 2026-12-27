@@ -13,7 +13,7 @@ from typing import get_args
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, load, strip_opening, text_of
 from parity import missing_from_text
 from statsplus_mcp.filter_set import query_game_logs_args
 from statsplus_mcp.tools.game_logs import PbpMetric
@@ -29,10 +29,6 @@ BACKEND_KEYS = {
     "PBP_2PT_FOULS_DRAWN", "PBP_3PT_FOULS_DRAWN", "PBP_PENALTY_PTS", "PBP_BAD_PASS_STL", "PBP_LOST_BALL_STL",
     "PBP_RECOVERED_BLK", "PBP_AVG_2PT_DISTANCE", "PBP_AVG_3PT_DISTANCE", "PBP_SELF_FG_PCT", "PBP_AND_ONE_PCT",
 }  # fmt: skip
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def pbp() -> FixtureTransport:

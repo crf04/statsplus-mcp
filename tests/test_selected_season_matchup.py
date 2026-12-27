@@ -15,7 +15,7 @@ import httpx
 import pytest
 
 from card_js import needs_node, render_card
-from fixture_api import FixtureTransport, selection_api, strip_opening
+from fixture_api import FixtureTransport, selection_api, strip_opening, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 
@@ -46,10 +46,6 @@ def sent(transport: FixtureTransport) -> list[tuple[str, dict[str, str]]]:
     return [
         (r.url.path.removeprefix("/api"), dict(parse_qsl(r.url.query.decode()))) for r in transport.requests
     ]
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def season_lines(html: str) -> list[str]:

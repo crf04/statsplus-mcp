@@ -14,7 +14,7 @@ from copy import deepcopy
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, lines_of, load, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -317,14 +317,6 @@ def okc_at_por():
         for i, (player, team, flagged) in enumerate(OKC_AT_POR)
     ]
     return {"date": DATE, "g_league_skipped": 0, "scenarios": scenarios}
-
-
-def text_of(result) -> str:
-    return result.content[0].text
-
-
-def lines_of(result) -> list[str]:
-    return strip_opening(text_of(result)).splitlines()
 
 
 # --- one game at production's scale ----------------------------------------------

@@ -12,7 +12,7 @@ from copy import deepcopy
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, lines_of, load
 
 pytestmark = pytest.mark.anyio
 
@@ -101,10 +101,6 @@ class SlateBackend(FixtureTransport):
             return httpx.Response(200, json=body)
         finally:
             self.in_flight -= 1
-
-
-def lines_of(result) -> list[str]:
-    return strip_opening(result.content[0].text).splitlines()
 
 
 async def test_a_whole_slate_is_read_game_by_game_and_merged_in_tip_order(call):

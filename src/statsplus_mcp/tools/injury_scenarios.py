@@ -45,7 +45,7 @@ from statsplus_mcp.resolve import (
 )
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.on_off import missing_game
-from statsplus_mcp.vocabulary import percent_text
+from statsplus_mcp.vocabulary import counted, percent_text
 
 DESCRIPTION = (
     "Injury Scenarios for one Slate date (YYYY-MM-DD, US Eastern; omit for today), optionally for one `game` "
@@ -486,11 +486,11 @@ def _short_text(entry: dict[str, Any]) -> str:
 
     without, with_him = entry["without"]["games"], entry["baseline"]["games"]
     if with_him >= FLAG_SEASON_GAMES:
-        short = f"{_plural(without, 'game')} without him"
+        short = f"{counted(without, 'game')} without him"
     elif without >= FLAG_SEASON_GAMES:
-        short = f"{_plural(with_him, 'game')} with him"
+        short = f"{counted(with_him, 'game')} with him"
     else:
-        short = f"{_plural(without, 'game')} without him and {with_him} with him"
+        short = f"{counted(without, 'game')} without him and {with_him} with him"
     return f"{entry['season']} has only {short}"
 
 
@@ -717,7 +717,7 @@ async def run(
             limits.append(SEASON_ROTATION_RULE if seasonal else ROTATION_RULE)
         if skipped := body.get("g_league_skipped"):
             limits.append(
-                f"{_plural(skipped, 'G League or two-way assignment')} on the report "
+                f"{counted(skipped, 'G League or two-way assignment')} on the report "
                 f"{'opens' if skipped == 1 else 'open'} no scenario; call again with `player=` to see one."
             )
         if unnamed:
@@ -1090,7 +1090,7 @@ def _cut(
 
 
 def _game_lines(game: dict[str, Any]) -> list[str]:
-    lines = [f"{game['game']}, {game['date']}: {_plural(game['flagged_spots'], 'flagged spot')}."]
+    lines = [f"{game['game']}, {game['date']}: {counted(game['flagged_spots'], 'flagged spot')}."]
     lines += [_spot_line(s) for s in game["spots"]]
     for scenario in game["scenarios"]:
         lines.append(_scenario_line(scenario))
@@ -1103,7 +1103,7 @@ def _game_lines(game: dict[str, Any]) -> list[str]:
     for left in game.get("left_out_players", []):
         lines.append(
             f"Left out for size: {left['player']} ({left['status']}), "
-            f"{_plural(left['flagged_spots'], 'flagged spot')}; call get_injury_scenarios again with "
+            f"{counted(left['flagged_spots'], 'flagged spot')}; call get_injury_scenarios again with "
             "player= for him."
         )
     return lines
@@ -1127,13 +1127,13 @@ def _lines(d: dict[str, Any], games: list[dict[str, Any]]) -> list[str]:
         return [f"{d['date']} Injury Scenarios{scope}: no scenarios."]
     lines = [
         f"{d['date']} Injury Scenarios{scope}: {d['players']} players listed Questionable, Doubtful or Out, "
-        f"{_plural(d['flagged_spots'], 'flagged spot')}."
+        f"{counted(d['flagged_spots'], 'flagged spot')}."
     ]
     for game in games:
         lines += _game_lines(game)
     for left in d.get("omitted", []):
         lines.append(
-            f"Left out for size: {left['game']}, {_plural(left['flagged_spots'], 'flagged spot')}, "
+            f"Left out for size: {left['game']}, {counted(left['flagged_spots'], 'flagged spot')}, "
             f"{left['players']} players; call get_injury_scenarios again with game or player for it."
         )
     return lines
@@ -1181,7 +1181,7 @@ def _window_text(r: dict[str, Any]) -> str:
 
 def _window_words(w: dict[str, Any]) -> str:
     return (
-        f"games from {w['from']} only ({_plural(w['excluded_games'], 'other ' + w['team'] + ' game')} of his "
+        f"games from {w['from']} only ({counted(w['excluded_games'], 'other ' + w['team'] + ' game')} of his "
         "in these seasons came when the two were not teammates and are left out)"
     )
 
@@ -1224,14 +1224,14 @@ def _rotation_text(label: str, rotation: dict[str, Any]) -> str:
     change = rotation["minutes_change"]
     shift = ", no minutes change to state" if change is None else f", {change:+.1f} min"
     text = (
-        f"{label}{note}: starts {wo['starts']} in {_plural(wo['games'], 'game')} without him vs "
-        f"starts {w['starts']} in {_plural(w['games'], 'game')} with him; {left} without vs {right} with"
+        f"{label}{note}: starts {wo['starts']} in {counted(wo['games'], 'game')} without him vs "
+        f"starts {w['starts']} in {counted(w['games'], 'game')} with him; {left} without vs {right} with"
         f"{shift} ({rotation['seasons']})"
     )
     missing = rotation.get("missing_games")
     if missing:
         has = "has" if missing == 1 else "have"
-        text += f"; {_plural(missing, 'game')} without him {has} no stored rotation"
+        text += f"; {counted(missing, 'game')} without him {has} no stored rotation"
     return text
 
 
@@ -1239,16 +1239,16 @@ def _rotation_lines(s: dict[str, Any]) -> list[str]:
     lines: list[str] = []
     if "rotation_starts" in s:
         own = s["rotation_starts"]
-        regular = f"{s['player']} starts {own['starts']} of his {_plural(own['games'], 'game')} played"
-        played = f"he starts {own['starts']} of his {_plural(own['games'], 'game')} played"
+        regular = f"{s['player']} starts {own['starts']} of his {counted(own['games'], 'game')} played"
+        played = f"he starts {own['starts']} of his {counted(own['games'], 'game')} played"
         if s["replacement_starters"]:
             lines.append(
                 f"Started in his place ({played}), teammates who started more often without him, most "
                 "starts without him first:"
             )
             lines += [
-                f"- {r['name']}: started {r['starts_without']} of {_plural(r['games_without'], 'game')} without "
-                f"him vs {r['starts_with']} of {_plural(r['games_with'], 'game')} with him"
+                f"- {r['name']}: started {r['starts_without']} of {counted(r['games_without'], 'game')} without "
+                f"him vs {r['starts_with']} of {counted(r['games_with'], 'game')} with him"
                 for r in s["replacement_starters"]
             ]
         else:
@@ -1269,10 +1269,6 @@ def _condition(s: dict[str, Any]) -> str:
     if s["status"] == "Out":
         return f"with {s['injured']} (Out)"
     return f"if {s['injured']} ({s['status']}) sits"
-
-
-def _plural(count: int, noun: str) -> str:
-    return f"{count} {noun}" + ("" if count == 1 else "s")
 
 
 def _spot_line(s: dict[str, Any]) -> str:
@@ -1328,7 +1324,7 @@ def _scenario_line(s: dict[str, Any]) -> str:
     t = s["tally"]
     parts = [
         branches,
-        _plural(s["teammates"], "rotation teammate"),
+        counted(s["teammates"], "rotation teammate"),
         f"{t['scored_rows']} scored rows: {t['flagged_rows']} flagged, {t['insufficient_rows']} insufficient, "
         f"{t['incomplete_rows']} without complete on/off evidence, {t['unflagged_rows']} not flagged",
     ]
@@ -1336,15 +1332,15 @@ def _scenario_line(s: dict[str, Any]) -> str:
         own = s["rotation_starts"]
         parts.append(
             ", ".join(
-                f"he starts {o['starts']} of his {_plural(o['games'], 'game')} played in {o['season']}"
+                f"he starts {o['starts']} of his {counted(o['games'], 'game')} played in {o['season']}"
                 for o in own
             )
             if "seasons" in s
-            else f"he starts {own['starts']} of his {_plural(own['games'], 'game')} played"
+            else f"he starts {own['starts']} of his {counted(own['games'], 'game')} played"
         )
     if s.get("spots_left_out"):
         parts.append(
-            f"{_plural(s['spots_left_out'], 'flagged spot')} left out for size; call again with player= for them"
+            f"{counted(s['spots_left_out'], 'flagged spot')} left out for size; call again with player= for them"
         )
     return head + "; ".join(parts + s["limits"]) + "."
 
@@ -1381,8 +1377,8 @@ def _season_lines(s: dict[str, Any]) -> list[str]:
         lines += [
             f"- {r['name']}: "
             + "; ".join(
-                f"{e['season']} started {e['starts_without']} of {_plural(e['games_without'], 'game')} without him "
-                f"vs {e['starts_with']} of {_plural(e['games_with'], 'game')} with him"
+                f"{e['season']} started {e['starts_without']} of {counted(e['games_without'], 'game')} without him "
+                f"vs {e['starts_with']} of {counted(e['games_with'], 'game')} with him"
                 for e in r["seasons"]
             )
             for r in s["replacement_starters"]
@@ -1430,7 +1426,7 @@ def _teammate_line(t: dict[str, Any], s: dict[str, Any]) -> str:
         parts.append(_window_words(t["pair_window"]))
     head = (
         f"{t['teammate']}, {_condition({'status': s['status'], 'injured': s['player']})}, "
-        f"{_plural(len(t['markets']), 'flagged market')}"
+        f"{counted(len(t['markets']), 'flagged market')}"
     )
     return head + (": " + "; ".join(parts) if parts else "") + "."
 
@@ -1443,7 +1439,7 @@ def _season_rotation_text(r: dict[str, Any]) -> str:
         per_game = split["minutes_per_game_played"]
         minutes = "" if per_game is None else f", {_num(per_game)} min a game played"
         return (
-            f"starts {split['starts']} in {_plural(split['games'], 'game')} {him} (played {split['played']}"
+            f"starts {split['starts']} in {counted(split['games'], 'game')} {him} (played {split['played']}"
             f"{minutes})"
         )
 
@@ -1457,7 +1453,7 @@ def _season_rotation_text(r: dict[str, Any]) -> str:
     )
     if missing := r.get("missing_games"):
         has = "has" if missing == 1 else "have"
-        text += f", {_plural(missing, 'game')} without him {has} no stored rotation"
+        text += f", {counted(missing, 'game')} without him {has} no stored rotation"
     return text
 
 
@@ -1482,8 +1478,8 @@ def _sample_text(s: dict[str, Any], line: str | None) -> str:
     full_game = f", {_pct(shift['full_game'])}" if shift else ""
     on_off = f", {_pct(shift['on_off_per36'])}" if shift else ""
     text = (
-        f"avg {_avg(wo['avg'])} in {_plural(wo['games'], 'game')} without him vs {_avg(w['avg'])} in "
-        f"{_plural(w['games'], 'game')} with him{full_game}; per 36 {_avg(off['per36'])} in "
+        f"avg {_avg(wo['avg'])} in {counted(wo['games'], 'game')} without him vs {_avg(w['avg'])} in "
+        f"{counted(w['games'], 'game')} with him{full_game}; per 36 {_avg(off['per36'])} in "
         f"{off['off_floor_minutes']} off-floor minutes vs {_avg(w['per36'])} in {w['on_floor_minutes']} on-floor "
         f"minutes{on_off}"
     )

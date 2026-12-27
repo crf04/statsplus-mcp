@@ -13,7 +13,7 @@ from copy import deepcopy
 import httpx
 import pytest
 
-from fixture_api import TODAY, FixtureTransport, load, strip_opening
+from fixture_api import TODAY, FixtureTransport, lines_of, load, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -47,14 +47,6 @@ STEWART_REB = (
     "(2025-26), +29%; beat 5.5 (prizepicks) in 4 of 6 games without him; context MIN 22 with him vs 29.5 "
     "without, FGA 6.5 with him vs 7.4 without, usage 14.5% on floor vs 17.2% off floor."
 )
-
-
-def text_of(result) -> str:
-    return result.content[0].text
-
-
-def lines_of(result) -> list[str]:
-    return strip_opening(text_of(result)).splitlines()
 
 
 def scenarios_with(mutate, *, slate=None) -> FixtureTransport:

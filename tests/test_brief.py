@@ -8,7 +8,7 @@ import httpx
 import pytest
 from mcp import Client
 
-from fixture_api import FixtureTransport
+from fixture_api import FixtureTransport, text_of
 from statsplus_mcp.server import BRIEF_SENTENCE
 from test_board import NOW as BOARD_NOW
 from test_board import board_api
@@ -42,10 +42,6 @@ READ_TOOLS = [
 GAME = {"game": "DET @ CHA", "date": "2026-04-10"}
 GAME_LINE = "Game line: DET -6.5, total 224.5; implied DET 115.5, CHA 109.0; DraftKings via ESPN, read 2026-04-10 17:00 ET."
 OPENING = ("Reading: ", "The user sees this answer's card")
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def lines_of(result) -> list[str]:

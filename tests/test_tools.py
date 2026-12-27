@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, load, strip_opening, text_of
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
 from statsplus_mcp.tools import defense_ranks, matchup
@@ -55,10 +55,6 @@ CALLS = {
 
 def tool_name(key: str) -> str:
     return "get_matchup" if key.startswith("get_matchup") else key
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 # --- every tool -------------------------------------------------------------

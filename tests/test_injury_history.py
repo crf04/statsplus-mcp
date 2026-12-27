@@ -15,7 +15,7 @@ import httpx
 import pytest
 
 from card_js import needs_node, render_card
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, lines_of, load, serving, strip_opening, text_of
 from parity import missing_from_text
 from test_rotation_team_games import team_window_player
 
@@ -28,14 +28,6 @@ NO_ROW = (
     "and it does not mean he was healthy."
 )
 WORDS = "Limit: Statuses are the official NBA report's own words, not a prediction of who plays."
-
-
-def text_of(result) -> str:
-    return result.content[0].text
-
-
-def lines_of(result) -> list[str]:
-    return strip_opening(text_of(result)).splitlines()
 
 
 def history(mutate=None) -> FixtureTransport:
@@ -323,10 +315,6 @@ async def test_the_injury_card_draws_nothing_for_a_player_history(call):
 # --- get_rotation: each missed game's report status ------------------------------------------------------
 
 MISSED = "- 2026-04-12 DET @ CHA: missed, not on the box score (0.0 min)"
-
-
-def serving(body: dict) -> FixtureTransport:
-    return FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
 
 
 async def test_a_missed_game_carries_the_reports_status_and_reason(call):

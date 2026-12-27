@@ -35,6 +35,7 @@ from statsplus_mcp.tools.line_prices import (
     NO_PRICES,
     PROVIDER_NAMES,
     book_entries,
+    line_text,
     price_header,
     price_lines,
     provider_entries,
@@ -47,10 +48,12 @@ from statsplus_mcp.vocabulary import (
     SHEET_LABEL_FILTERS,
     SHEET_LABEL_WORDS,
     FilterLabel,
+    and_join,
     describe_ranks,
     describe_row_ranks,
     either_spelling,
     encode_rank_range,
+    figure,
     filter_for_row,
     parse_sheet_reference,
     row_metric,
@@ -785,7 +788,7 @@ async def run(
         used += ["teammate"] if "teammate_basis" in extra else []
         used += ["stat"] if stat_filters else []
         used += ["from_date"] if start else []
-        named = used[0] if len(used) == 1 else f"{', '.join(used[:-1])} and {used[-1]}"
+        named = and_join(used)
         limits.append(
             f"The {named} filter{'s do' if len(used) > 1 else ' does'} not change the season averages."
         )
@@ -815,7 +818,7 @@ async def run(
         line_data = {
             "source": "user",
             "value": line_value,
-            "note": f"The chart line is the line you asked for, {_line_text(line_value)}; games are counted over it.",
+            "note": f"The chart line is the line you asked for, {line_text(line_value)}; games are counted over it.",
         }
     elif closing:
         # Asked for (crf04/statsplus#429): only each game's own close counts, even over a posted line.
@@ -846,7 +849,7 @@ async def run(
             **posted,
             **posting,
             "note": f"No line was named, so every game is counted over his {chart} line. {label} "
-            f"{_line_text(line_value)} ({posted['provider']}, "
+            f"{line_text(line_value)} ({posted['provider']}, "
             + " on ".join(x for x in (posted["matchup"], posted["game_date"]) if x)
             + ")"
             + (
@@ -958,7 +961,7 @@ def _url_limits(chart: str, line: float | None, line_day: Date | None, closing: 
     if line is not None:
         if link_line(line) is None:
             return [
-                f"The link cannot carry the line {_line_text(line)} (it takes above 0, up to 999.99 with 2 "
+                f"The link cannot carry the line {line_text(line)} (it takes above 0, up to 999.99 with 2 "
                 "decimals), so it opens on the web app's default line."
             ]
         return []
@@ -1331,14 +1334,7 @@ def _display(
     `closing_line` is counted against that instead, `line` is the season average the others use, and
     `display.line` is null: there is no single line.
 
-    Amendment to "never compute" on crf04/statsplus#91: the card shows these,
-    matching the web app's own formulas (MetricsDashboardRow, PerformanceAverages)
-    exactly, so the text can state the same values the card does. The web app
-    computes `getChange`/`getComparisonIcon` from the unrounded per-36 value
-    (ChartComponent's getPer36Value, PerformanceAverages' calculatePer36) and
-    only rounds for display; `per36_change_pct` and `others[*].direction` here
-    do the same — computed from the unrounded per-36 values, not from the
-    1-dp values returned in `per36`/`season_per36`.
+    The formulas are the web app's own (crf04/statsplus#91), from the unrounded per-36 values.
     """
 
     if line is None and not closing and not (averages and season):
@@ -1614,12 +1610,6 @@ def _closing_line_data(
     }
 
 
-def _line_text(value: float) -> str:
-    """The line exactly as counted: `:g` would print 26.999999 as 27, a different threshold."""
-
-    return repr(float(value)).removesuffix(".0")
-
-
 def _closing_sentence(d: dict[str, Any]) -> str:
     """The hit rate against each game's own closing line: the book and how many games had a real line."""
 
@@ -1638,11 +1628,11 @@ def _closing_sentence(d: dict[str, Any]) -> str:
         none = line["season_average_games"]
         coverage = f"{had} of the {had + none} games had a closing line and {none} had none"
         after = (
-            f", counted against his {_line_text(line['season_average_value'])} season average" if none else ""
+            f", counted against his {line_text(line['season_average_value'])} season average" if none else ""
         )
     return (
-        f"{lead}{stat} over his {_words(books)} closing line{'s' if len(books) > 1 else ''} in {disp['over_line']} "
-        f"games ({_fmt(disp['over_line_pct'])}%), last 5 {disp['over_line_last5']}, "
+        f"{lead}{stat} over his {and_join(books)} closing line{'s' if len(books) > 1 else ''} in {disp['over_line']} "
+        f"games ({figure(disp['over_line_pct'])}%), last 5 {disp['over_line_last5']}, "
         f"last 10 {disp['over_line_last10']}; {coverage}{after} "
         f"(strictly greater: a game exactly on its line is not over; "
         f"a game with no reported {stat} counts as under its line and still counts as a game, "
@@ -1659,12 +1649,6 @@ def _untracked_words(chart_stat: str) -> str:
     return f"a game with no reported {chart_stat} counts as under the line and still counts as a game, matching the web app"
 
 
-def _fmt(value: Any) -> str:
-    if value is None:
-        return "n/a"
-    return f"{value:g}" if isinstance(value, float) else str(value)
-
-
 def pbp_percent(fraction: float) -> str:
     """A play-by-play fraction as a percent to 1 decimal: 0.5535 -> "55.4%", 0.5 -> "50%"."""
 
@@ -1675,23 +1659,19 @@ def cell(stat: str, value: Any) -> str:
     """One stat's value in words: a play-by-play metric in its unit, and a null as no play-by-play."""
 
     if stat not in PBP_METRICS:
-        return _fmt(value)
+        return figure(value)
     if value is None:
         return NO_PBP
     if stat in PBP_FRACTIONS:
         return pbp_percent(value)
-    return f"{_fmt(value)} ft" if stat in PBP_FEET else _fmt(value)
-
-
-def _words(items: list[str]) -> str:
-    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+    return f"{figure(value)} ft" if stat in PBP_FEET else figure(value)
 
 
 def coverage_lines(entries: list[dict[str, Any]] | None, lead: str) -> list[str]:
     """Each `pbp_coverage` entry as "K of N games have play-by-play for ...", after `lead`."""
 
     return [
-        f"{lead}{e['games_covered']} of {e['games_total']} games have play-by-play for {_words(e['metrics'])}."
+        f"{lead}{e['games_covered']} of {e['games_total']} games have play-by-play for {and_join(e['metrics'])}."
         for e in entries or ()
     ]
 
@@ -1806,19 +1786,19 @@ def _lines(d: dict[str, Any]) -> list[str]:
         lines.append(
             "Per 36 (display arithmetic, as the web app shows): "
             + "; ".join(
-                f"{m} {_fmt(disp['per36'][m])} vs season {_fmt(disp['season_per36'][m])}"
+                f"{m} {figure(disp['per36'][m])} vs season {figure(disp['season_per36'][m])}"
                 for m in d["markets"]
             )
             + "."
         )
         lines.append(
-            f"{d['chart_stat']} raw change vs season: {_fmt(disp['raw_change_pct'])}%; "
-            f"per 36 change vs season: {_fmt(disp['per36_change_pct'])}%."
+            f"{d['chart_stat']} raw change vs season: {figure(disp['raw_change_pct'])}%; "
+            f"per 36 change vs season: {figure(disp['per36_change_pct'])}%."
         )
         lines.append(
             "Other stats vs season (display arithmetic; per 36 except MIN; direction of the ratio): "
             + "; ".join(
-                f"{k} {_fmt(v['current'])} vs {_fmt(v['season'])} ({v['direction'] or 'n/a'})"
+                f"{k} {figure(v['current'])} vs {figure(v['season'])} ({v['direction'] or 'n/a'})"
                 for k, v in disp["others"].items()
             )
             + "."
@@ -1829,8 +1809,8 @@ def _lines(d: dict[str, Any]) -> list[str]:
         chart_stat, source = d["chart_stat"], d["line"]["source"]
         lines.append(
             f"Chart stat {chart_stat}; line source {source}: {d['line']['note']} "
-            f"{chart_stat} over the line {_line_text(disp['line'])} ({source}) in {disp['over_line']} games "
-            f"({_fmt(disp['over_line_pct'])}%), last 5 {disp['over_line_last5']}, "
+            f"{chart_stat} over the line {line_text(disp['line'])} ({source}) in {disp['over_line']} games "
+            f"({figure(disp['over_line_pct'])}%), last 5 {disp['over_line_last5']}, "
             f"last 10 {disp['over_line_last10']} (strictly greater: a game exactly on the line is not over; "
             f"{_untracked_words(chart_stat)})."
         )
@@ -1842,11 +1822,11 @@ def _lines(d: dict[str, Any]) -> list[str]:
     for g in games:
         where = "vs" if g["home"] else "@"
         ranks = [f"opp rank {g['opp_rank']}"] if g["opp_rank"] is not None else []
-        ranks += [f"{r['metric']} rank {_fmt(r['rank'])}" for r in g.get("vs_ranks", [])]
+        ranks += [f"{r['metric']} rank {figure(r['rank'])}" for r in g.get("vs_ranks", [])]
         rank = f" ({'; '.join(ranks)})" if ranks else ""
         game = f"{g['date']} {where} {g['opp']}{rank}: " + ", ".join(f"{k} {cell(k, g[k])}" for k in stats)
         if g.get("closing_line"):
-            game += f", closing line {_line_text(g['closing_line']['value'])} ({g['closing_line']['book']})"
+            game += f", closing line {line_text(g['closing_line']['value'])} ({g['closing_line']['book']})"
         elif "uncounted_games" in d["line"]:
             game += ", no closing line (not counted)"
         lines.append(game)

@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import json
 
-import httpx
 import pytest
 
-from fixture_api import FixtureTransport, strip_opening
+from fixture_api import FixtureTransport, rotation_queries, serving, strip_opening, text_of
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
 
@@ -18,10 +17,6 @@ TAIL = (
     "as 0; started = box-score starter; closed = on court at the end of the fourth quarter. The whole season is "
     "split, not the last games."
 )
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def side(games, played, starts, minutes, closed, stats=None):
@@ -100,14 +95,6 @@ def player_split():
             ],
         },
     }  # fmt: skip
-
-
-def rotation_queries(via: FixtureTransport) -> list[list[tuple[str, str]]]:
-    return [list(r.url.params.multi_items()) for r in via.requests if r.url.path == "/api/games/rotation"]
-
-
-def serving(body: dict, status: int = 200) -> FixtureTransport:
-    return FixtureTransport({"/games/rotation": lambda request: httpx.Response(status, json=body)})
 
 
 def refusal(message: str, details: dict) -> FixtureTransport:

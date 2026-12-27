@@ -10,7 +10,7 @@ import json
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -24,10 +24,6 @@ PBP_CODES = [
 SFD = {"base": "season_average", "stat": "SFD", "comparator": "at_or_above", "threshold": 5}
 UAST = {"base": "season_average", "stat": "UAST_FG%", "comparator": "at_or_above", "threshold": 50}
 SHOT_QUALITY = {"base": "season_average", "stat": "xEFG%", "comparator": "at_or_below", "threshold": 1000}
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def _preview(qualifiers: list[dict]) -> FixtureTransport:

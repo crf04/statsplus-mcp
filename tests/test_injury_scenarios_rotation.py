@@ -10,7 +10,7 @@ from copy import deepcopy
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, lines_of, load
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -25,10 +25,6 @@ def served(mutate=None) -> FixtureTransport:
     if mutate:
         mutate(body)
     return FixtureTransport({"/injury_scenarios": lambda r: httpx.Response(200, json=deepcopy(body))})
-
-
-def lines_of(result) -> list[str]:
-    return strip_opening(result.content[0].text).splitlines()
 
 
 def scenario(body, player):

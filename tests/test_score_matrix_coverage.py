@@ -10,21 +10,14 @@ from copy import deepcopy
 
 import pytest
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, text_of
 from parity import missing_from_text
+from test_play_type_turnovers import market_of
 
 pytestmark = pytest.mark.anyio
 
 GAME = {"game": "DET @ CHA", "date": "2026-04-10"}
 PLAYER = {"player": "Cade Cunningham"}
-
-
-def text_of(result) -> str:
-    return result.content[0].text
-
-
-def market_of(data: dict, market: str) -> dict:
-    return next(m for m in data["markets"] if m["market"] == market)
 
 
 def row(key: str, markets: list[str], per_48: float, vs_league: float, rank: int) -> dict:

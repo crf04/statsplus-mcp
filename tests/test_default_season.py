@@ -17,7 +17,7 @@ import httpx
 import pytest
 
 import test_omitted_season_golden as golden
-from fixture_api import FixtureTransport, load, selection_api, strip_opening
+from fixture_api import FixtureTransport, load, selection_api, strip_opening, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.season_choice import page_default
@@ -107,10 +107,6 @@ def seasons_sent(transport: FixtureTransport) -> list[tuple[str, str | None]]:
         )
         for r in transport.requests
     ]
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 # --- the rule -------------------------------------------------------------------------------------------

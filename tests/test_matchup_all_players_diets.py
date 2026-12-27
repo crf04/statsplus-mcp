@@ -14,11 +14,12 @@ import pytest
 from mcp import Client
 
 from conftest import APPS
-from fixture_api import NOW, FixtureTransport, load
+from fixture_api import NOW, load, size_of, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.results import MAX_RESULT_CHARS
 from statsplus_mcp.vocabulary import SLICE_LABELS
+from test_matchup_all_players import served
 
 pytestmark = pytest.mark.anyio
 
@@ -43,16 +44,6 @@ HOLLAND = [
     "  - Ron Holland II: last-10 minutes average 35.3.",
     "    Play types (thin): Transition 40% (league 34%, above); Spot up 20% (league 18%, above); Cut 20% (league 18%, above); Misc 20% (league 18%, above); Isolation 0% (league 2%, below); PnR ball handler 0% (league 2%, below); PnR roll man 0% (league 2%, below); Putback 0% (league 2%, below); Handoff 0% (league 2%, below); Off screen 0% (league 2%, below); Post up 0% (league 2%, below).",
 ]  # fmt: skip
-
-
-def text_of(result) -> str:
-    return result.content[0].text
-
-
-def served(matchup: dict) -> FixtureTransport:
-    transport = FixtureTransport()
-    transport.matchups["0022501151"] = deepcopy(matchup)
-    return transport
 
 
 def injuries_fixture() -> dict:
@@ -367,10 +358,6 @@ def dense(per_team: int) -> dict:
             rows.append(clone)
     matchup["players"] = rows
     return matchup
-
-
-def size_of(result) -> int:
-    return len(text_of(result)) + len(json.dumps(result.structured_content))
 
 
 async def test_twenty_six_players_with_full_diets_fit_with_production_provenance(call):

@@ -11,7 +11,7 @@ from datetime import date, timedelta
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, strip_opening
+from fixture_api import FixtureTransport, rotation_queries, serving, strip_opening, text_of
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
 from test_rotation_team_games import team_window_team
@@ -68,18 +68,6 @@ def grid_body() -> dict:
         DATES[0], True, 31.2, pts=12.0, reb=13.0, ast=2.0, fga=8.0, fg3a=0.0, fta=None
     )
     return body
-
-
-def serving(body: dict) -> FixtureTransport:
-    return FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
-
-
-def rotation_queries(via: FixtureTransport) -> list[list[tuple[str, str]]]:
-    return [list(r.url.params.multi_items()) for r in via.requests if r.url.path == "/api/games/rotation"]
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 GRID = {"team": "DET", "game_logs": True}

@@ -16,16 +16,13 @@ from fixture_api import (
     game_logs_with_closing,
     load,
     strip_opening,
+    text_of,
 )
 
 pytestmark = pytest.mark.anyio
 
 DATE = "2026-10-29"
 NOW = datetime(2026, 10, 29, 23, 0, tzinfo=UTC)
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def book(key: str, line: float, over: int, under: int, **flags) -> dict:

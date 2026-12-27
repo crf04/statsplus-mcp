@@ -7,10 +7,9 @@ crf04/statsplus-backend#783 adds `lineup` to the team view, and to `details.line
 
 from __future__ import annotations
 
-import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import load, serving, strip_opening, text_of
 from parity import missing_from_text
 from test_rotation_with import team_split
 
@@ -49,19 +48,11 @@ def posted(*statuses: str) -> dict:
     }
 
 
-def text_of(result) -> str:
-    return result.content[0].text
-
-
 def team_view(lineup: dict | None) -> dict:
     body = load("rotation-team-det.json")
     if lineup is not None:
         body["lineup"] = lineup
     return body
-
-
-def serving(body: dict, status: int = 200) -> FixtureTransport:
-    return FixtureTransport({"/games/rotation": lambda request: httpx.Response(status, json=body)})
 
 
 async def test_a_posted_lineup_reads_before_the_past_starters_with_the_feed_and_its_time(call):

@@ -10,7 +10,7 @@ import pytest
 from mcp import Client
 
 from conftest import APPS
-from fixture_api import NOW, FixtureTransport, full_season, load, make_api
+from fixture_api import NOW, FixtureTransport, full_season, load, make_api, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.ops.limits import LimitDecision, LimiterSettings, RateLimiter
@@ -43,10 +43,6 @@ CARD = {
     "get_rotation": "rotation",
     "get_injuries": "injuries",
 }
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def report(*cards: str, **item) -> dict:

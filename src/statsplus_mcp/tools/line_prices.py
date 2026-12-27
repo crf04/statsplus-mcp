@@ -54,7 +54,7 @@ def _price(value: Any) -> int | None:
 
 
 def line_text(value: float) -> str:
-    """The line as posted: 27.5, 27 (never 27.0)."""
+    """The line exactly as posted or counted: 27.5, 27 (never 27.0). `:g` would print 26.999999 as 27."""
 
     return repr(float(value)).removesuffix(".0")
 

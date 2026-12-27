@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from card_js import needs_node, render_card
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, load, strip_opening, text_of
 from parity import missing_from_text
 from test_omitted_season_golden import OMITTED, name_of
 from test_save import saved_response
@@ -66,10 +66,6 @@ def serving(
         body["trailing"] = trailing
     respond = lambda request: httpx.Response(200, json=body)  # noqa: E731
     return FixtureTransport({"/games/game_logs": respond, "/user/saved-filter-sets": saved_response()})
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def game_log_requests(transport: FixtureTransport) -> list[dict[str, str]]:

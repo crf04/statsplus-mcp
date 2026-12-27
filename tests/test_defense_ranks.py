@@ -8,7 +8,7 @@ import json
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, load, strip_opening, text_of
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
 from statsplus_mcp.server import instructions
@@ -17,10 +17,6 @@ pytestmark = pytest.mark.anyio
 
 SHOT_ZONES = {"base": "Shot zones"}
 RA_FGM = "sheet:shot_zones:Restricted Area:FGM"
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def ranks_params(transport: FixtureTransport) -> list[dict[str, str]]:

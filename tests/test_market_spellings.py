@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, text_of
 from parity import missing_from_text
 from test_board import DATE, board_api, full_slate, lines_of
 from test_board import board as board
@@ -25,10 +25,6 @@ DRAFT = {
     ],
 }
 CURSOR = re.compile(r'Next page: cursor "([A-Za-z0-9_-]+)"\.$')
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 async def _same_answer(call, tool: str, arguments: dict[str, Any], alias: str, spelled: str):

@@ -17,7 +17,7 @@ from typing import Any
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, board_params, lines_of, load, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.results import MAX_RESULT_CHARS
@@ -129,18 +129,6 @@ def moves_api(plain: dict[str, Any], moving: dict[str, Any] | None) -> FixtureTr
         return httpx.Response(200, json=moving)
 
     return FixtureTransport({"/games/board": handle})
-
-
-def board_params(transport: FixtureTransport) -> list[dict[str, str]]:
-    return [dict(r.url.params) for r in transport.requests if r.url.path == "/api/games/board"]
-
-
-def text_of(result) -> str:
-    return result.content[0].text
-
-
-def lines_of(result) -> list[str]:
-    return strip_opening(text_of(result)).splitlines()
 
 
 @pytest.fixture

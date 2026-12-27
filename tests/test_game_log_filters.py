@@ -7,7 +7,7 @@ from datetime import date
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, text_of
 from parity import missing_from_text
 from statsplus_mcp.tools import game_logs
 
@@ -15,10 +15,6 @@ pytestmark = pytest.mark.anyio
 
 PLAYER = {"player": "Cade Cunningham"}
 BASIS = "A teammate counts when he appeared in the game for his team (game-level, not on-court lineups)."
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def sent(transport: FixtureTransport) -> list[tuple[str, str]]:

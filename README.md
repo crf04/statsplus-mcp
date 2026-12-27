@@ -186,8 +186,8 @@ All of it is in-process state, correct for one Railway replica:
 - **Limits.** A per-minute and a daily tool-call cap, keyed by the caller (Firebase
   uid remotely, `owner` on stdio). A capped call returns `{"limit_reached": {...}}`
   as ordinary tool-result data, with text Claude can relay; it is never a transport
-  error. `STATSPLUS_LIMIT_PER_MINUTE`/`STATSPLUS_LIMIT_PER_DAY` default to `20`/`300`
-  pending the demo rehearsal's measured call counts (crf04/statsplus#90/#91).
+  error. `STATSPLUS_LIMIT_PER_MINUTE`/`STATSPLUS_LIMIT_PER_DAY` default to `20`/`300`,
+  estimates rather than measured call counts (crf04/statsplus#90).
 - **Cache.** Trimmed `get_slate` and `get_matchup` results are shared across every
   viewer, keyed by date and season (and game, and player, and `get_slate`'s market; `date=None` resolves to the current
   US Eastern date before it becomes a key, and a `get_matchup` game/player key

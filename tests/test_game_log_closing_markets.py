@@ -15,6 +15,7 @@ import pytest
 from card_js import card_scripts, needs_node, render_card, run_js
 from fixture_api import MIXED_CLOSING_LINES, POSTED_LINE, REB_CLOSING_LINES, game_logs_with_closing
 from parity import missing_from_text
+from test_game_log_closing_lines import hit_rate_sentence
 
 pytestmark = pytest.mark.anyio
 
@@ -29,10 +30,6 @@ ONLY_NOTE = (
 
 def text_of(result) -> str:
     return "\n".join(c.text for c in result.content)
-
-
-def hit_rate_sentence(result) -> str:
-    return next(s for s in text_of(result).split("\n") if s.startswith("Chart stat"))
 
 
 def reb_closes(**kw):

@@ -7,7 +7,7 @@ import json
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, text_of
 from parity import missing_from_text
 from statsplus_mcp.web_app import canonical_query_string
 
@@ -86,10 +86,6 @@ SET_QUERY = (
     "&teams_against%5B%5D=OPP_REB&teams_against%5B%5D=OPP_PTS&rank_filter%5B%5D=1%2C8"
     "&rank_filter%5B%5D=5%2C12&self_filters%5BFG3M%5D=3%2C999&self_filters%5BPTS%5D=20%2C60"
 )
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def creates(transport: FixtureTransport, path: str) -> list[dict]:

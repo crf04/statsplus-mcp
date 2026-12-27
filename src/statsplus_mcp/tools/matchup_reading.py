@@ -17,6 +17,7 @@ from statsplus_mcp.vocabulary import (
     FORCED_PLAY_TYPE_STATS,
     OPTIONAL_BASES,
     SLICE_LABELS,
+    and_join,
     chain_filter,
     matchup_rank,
     percent_text,
@@ -90,10 +91,6 @@ def active_bases(
         if sent:
             out.append((key, label))
     return tuple(out)
-
-
-def team_by_tricode(matchup: dict[str, Any], tricode: str) -> dict[str, Any] | None:
-    return next((t for t in matchup.get("teams", []) if t.get("tricode") == tricode), None)
 
 
 def opponent_of(matchup: dict[str, Any], tricode: str) -> dict[str, Any] | None:
@@ -714,20 +711,6 @@ def answer_season(matchup: dict[str, Any]) -> str | None:
     return selected or (matchup.get("as_of") or {}).get("season")
 
 
-def merge_trailing(lists: list[list[dict[str, str]]]) -> list[dict[str, str]]:
-    """One list from several Matchups': each family's first entry, in the backend's order."""
-
-    first: dict[str, dict[str, str]] = {}
-    for entries in lists:
-        for e in entries:
-            first.setdefault(e["family"], e)
-    return [first[family] for family in TRAILING_FAMILIES if family in first]
-
-
-def _and(words: list[str]) -> str:
-    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
-
-
 def trailing_note(trailing: list[dict[str, str]], published: str | None) -> str | None:
     """The web app's Slate note (statsplus-frontend `servingSeason.trailingNote`), families sharing a
     season and a rule named together, then the season of every other input: "Scores use 2025-26 Diets
@@ -739,7 +722,7 @@ def trailing_note(trailing: list[dict[str, str]], published: str | None) -> str 
         groups.setdefault((e["serving_season"], e["rule"]), []).append(TRAILING_FAMILIES[e["family"]])
     if not groups:
         return None
-    clauses = [f"{season} {_and(words)} until {rule}" for (season, rule), words in groups.items()]
+    clauses = [f"{season} {and_join(words)} until {rule}" for (season, rule), words in groups.items()]
     rest = f"; every other input is {published}" if published else ""
     return f"Scores use {', and '.join(clauses)}{rest}."
 
@@ -750,7 +733,7 @@ def trailing_words(trailing: list[dict[str, str]]) -> str:
     groups: dict[str, list[str]] = {}
     for e in trailing:
         groups.setdefault(e["serving_season"], []).append(TRAILING_FAMILIES[e["family"]])
-    return _and([f"{season} {_and(words)}" for season, words in groups.items()])
+    return and_join([f"{season} {and_join(words)}" for season, words in groups.items()])
 
 
 def base_season(matchup: dict[str, Any], trailing: list[dict[str, str]], base: str) -> str | None:
