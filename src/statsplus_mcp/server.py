@@ -284,6 +284,31 @@ LogToDate = Annotated[
     Field(description="Keep only his games on or before YYYY-MM-DD; the season averages stop there too."),
 ]
 
+LogMarket = Annotated[
+    game_logs.MarketArg, Field(description="The stat the question is about (charted). Default PTS.")
+]
+LogMinutes = game_logs.MinutesRange | None
+LogLine = Annotated[
+    float | None,
+    Field(
+        ge=0,
+        le=game_logs.MAX_LINE,
+        allow_inf_nan=False,
+        description="The line to count games over for `market`, 0 to 1000 (a game exactly on it is not over); "
+        "omit it and the line day's line for `market` is used when there is one, else a game "
+        "with a stored sportsbook closing line for `market` is counted against that line, every other game against his season average rounded to 1 decimal.",
+    ),
+]
+LogColumns = Annotated[
+    list[game_logs.ColumnArg] | None,
+    Field(
+        description="More of his stats on every game row and in both averages, beside `market`, PTS, REB, "
+        "AST and MIN, e.g. ['FGA', 'FG3A', 'FTA', 'POTENTIAL_AST']: any `market` value, MIN or a play-by-play "
+        "metric (PBP_*, units as in `stats`). A tracking stat not collected for a game reads n/a, and a "
+        "play-by-play metric without play-by-play reads no play-by-play, never 0."
+    ),
+]
+
 CARDS_DIR = Path(__file__).parent / "cards"
 # The Targets and Backtest cards set their tricodes in Barlow Condensed, the web app's display face,
 # and the Game-log card its text in Barlow and Barlow Condensed (crf04/statsplus#384), from Google Fonts:
@@ -869,10 +894,8 @@ def build_server(
         last_n: LogLastN = None,
         season: LogSeason = None,
         date: DateArg = None,
-        market: Annotated[
-            game_logs.MarketArg, Field(description="The stat the question is about (charted). Default PTS.")
-        ] = "PTS",
-        minutes: game_logs.MinutesRange | None = None,
+        market: LogMarket = "PTS",
+        minutes: LogMinutes = None,
         location: LogLocation = None,
         opponent: LogOpponent = None,
         with_: LogWith = None,
@@ -880,17 +903,7 @@ def build_server(
         stats: LogStats = None,
         from_date: LogFromDate = None,
         to_date: LogToDate = None,
-        line: Annotated[
-            float | None,
-            Field(
-                ge=0,
-                le=game_logs.MAX_LINE,
-                allow_inf_nan=False,
-                description="The line to count games over for `market`, 0 to 1000 (a game exactly on it is not over); "
-                "omit it and the line day's line for `market` is used when there is one, else a game "
-                "with a stored sportsbook closing line for `market` is counted against that line, every other game against his season average rounded to 1 decimal.",
-            ),
-        ] = None,
+        line: LogLine = None,
         line_date: Annotated[
             str | None,
             Field(
@@ -906,15 +919,7 @@ def build_server(
                 "counted. Not with `line` or `line_date`."
             ),
         ] = False,
-        columns: Annotated[
-            list[game_logs.ColumnArg] | None,
-            Field(
-                description="More of his stats on every game row and in both averages, beside `market`, PTS, REB, "
-                "AST and MIN, e.g. ['FGA', 'FG3A', 'FTA', 'POTENTIAL_AST']: any `market` value, MIN or a play-by-play "
-                "metric (PBP_*, units as in `stats`). A tracking stat not collected for a game reads n/a, and a "
-                "play-by-play metric without play-by-play reads no play-by-play, never 0."
-            ),
-        ] = None,
+        columns: LogColumns = None,
         brief: Brief = False,
     ) -> CallToolResult:
         # Per-user (game_logs.run resolves the player itself); never put in the shared cache.
