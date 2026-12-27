@@ -3,8 +3,8 @@
 
 An Injury Scenario exists for each player the stored report lists as Questionable, Doubtful or Out. Its rows
 come from the backend (`/api/injury_scenarios`); this module only relabels them: flagged spots lead, grouped
-by game, and every other row keeps its figures, or in a game over the size budget is named with why it was
-not flagged. A spot is flagged by the backend when the full-game
+by game, increases first, and every other row is named with why it was not flagged; one named player or teammate
+gets those rows' figures too. A spot is flagged by the backend when the full-game
 split and the on/off per-36 split both move at least 10% the same way against the teammate's baseline with the
 injured player; the server never computes a shift, a flag or a rate. Limits come back as data and are stated
 in the same line as the number they qualify. Game and player ids never reach a result, except the ids that tell
@@ -68,6 +68,8 @@ DESCRIPTION = (
     "this season's roster, less anyone listed Out. A G League or two-way assignment opens no scenario unless "
     "`player` names him; the answer counts those skipped. `teammate` (a full name; namesakes come back as "
     "needs_choice) keeps only his rows. "
+    "A whole-Slate answer gives one line per flagged spot, increases first; `game` adds rotation and the other "
+    "season, and `player` or `teammate` adds the figures of rows that are not flagged. "
     "A whole-Slate or game answer uses on/off splits already fetched; one `player` fetches his. "
     "Cannot answer: picks, predictions or probabilities; whether the player will play or a teammate will go "
     "over a line; combinations of several absent players (use get_rotation `without` for the rotation, and "
@@ -75,7 +77,7 @@ DESCRIPTION = (
     "teammates will play tonight (CourtAI's minutes read: get_minutes)."
 )
 READING = (
-    "Reading: lead with the flagged spots, grouped by game ('DET @ CHA', date). For each give the teammate, the "
+    "Reading: lead with the flagged spots, grouped by game ('DET @ CHA', date), increases before declines. For each give the teammate, the "
     "market, both shifts with their samples (games, off-floor minutes) and season spans, and 'beat X of N' "
     "against today's line when the result has one; say each limit in the same sentence as the number it "
     "qualifies (a stale report, a missing line, a stale on/off split). Report what happened in past games and "
@@ -378,9 +380,15 @@ def _scenario(entry: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any
             team = injured["team"]
             flagged = sorted(
                 _by_teammate(r for r in scored if _verdict(r)["flagged"]),
-                key=lambda rows: rows[0]["flag_season"] != rows[0]["seasons"][0]["season"],
+                key=lambda rows: (
+                    rows[0]["flag_season"] != rows[0]["seasons"][0]["season"],
+                    not any(_is_up(r) for r in rows),
+                    -_verdict(rows[0])["without"]["games"],
+                ),
             )
-            summary["flagged_teammates"] = [_teammate_spots(rows, sits, team) for rows in flagged]
+            summary["flagged_teammates"] = [
+                _teammate_spots(sorted(rows, key=lambda r: not _is_up(r)), sits, team) for rows in flagged
+            ]
             stated = {rows[0]["player_id"] for rows in flagged}
             summary["other_teammates"] = [
                 _teammate_rows(rows, team, facts=rows[0]["player_id"] not in stated)
@@ -414,6 +422,12 @@ def _verdict(row: dict[str, Any]) -> dict[str, Any]:
     if "flag_season" not in row:
         return row
     return next(s for s in row["seasons"] if s["season"] == row["flag_season"])
+
+
+def _is_up(row: dict[str, Any]) -> bool:
+    """Whether a flagged per-season row moved up; its two shifts have one sign, or it would not be flagged."""
+
+    return _verdict(row)["shift"]["full_game"] > 0
 
 
 def _row_limits(row: dict[str, Any]) -> list[str]:
@@ -705,15 +719,19 @@ async def run(
     flagged = sum(g["flagged_spots"] for g in groups)
     scenarios = sum(len(g["scenarios"]) for g in groups)
 
-    def answer(budget: int, cuts: Cuts) -> ToolOutput:
-        games, omitted, size_cut, trimmed = _fit(groups, budget, cuts)
-        seasonal = any("seasons" in entry["injured"] for entry in body.get("scenarios") or [])
+    seasonal = any("seasons" in entry["injured"] for entry in body.get("scenarios") or [])
+    # One named player or teammate gets every row's figures; a game or a Slate leads with what is flagged.
+    detail = bool(player or teammate)
+    slate_wide = not (detail or game)
+
+    def answer(budget: int, cut: Cut) -> ToolOutput:
+        games, omitted, trimmed = _fit(groups, budget, cut, slate_wide)
         limits = list(RULES)
         if seasonal:
             limits.append(SEASON_RULE)
         if _ours(body):
             limits.append(STATSPLUS_RULE)
-        if _has_rotation(body):
+        if _has_rotation(body) and not (slate_wide and seasonal):
             limits.append(SEASON_ROTATION_RULE if seasonal else ROTATION_RULE)
         if skipped := body.get("g_league_skipped"):
             limits.append(
@@ -722,10 +740,12 @@ async def run(
             )
         if unnamed:
             limits.append("The Slate could not be read, so games are named by the injured players' teams.")
-        if size_cut:
+        if cut is not FULL and any(sc.get("named_rows") for g in groups for sc in g["scenarios"]):
+            limits.append(f"{cut[1]}; call again with `player=` for their figures.")
+        if slate_wide and seasonal:
             limits.append(
-                f"The result is too large for per-row detail on {size_cut}; call again with `player=` for their "
-                "figures."
+                "A whole-Slate answer gives each flagged spot its flag season only; call again with `game=` for "
+                "the other season, rotation, who started in his place and minutes jumps."
             )
         if trimmed:
             limits.append(
@@ -792,18 +812,18 @@ async def run(
         data = {key: value for key, value in data.items() if value is not None}
         return read_from(body, ToolOutput(data, _lines(data, games) + limit_lines(limits), reading=READING))
 
-    def fitted(cuts: Cuts) -> ToolOutput:
+    def fitted(cut: Cut) -> ToolOutput:
         # The fit counts whole games; the notices and limits it adds are counted here, by fitting again with
         # less room until the whole answer is within the budget.
-        output = answer(BUDGET, cuts)
+        output = answer(BUDGET, cut)
         room = BUDGET
         while (over := _built(output) - BUDGET) > 0 and room > 0:
             room -= over
-            output = answer(room, cuts)
+            output = answer(room, cut)
         return output
 
     # The answer that shows the most; on a tie the first, which names the most rows.
-    return max((fitted(SIZE_CUTS[first:]) for first in range(len(SIZE_CUTS))), key=_shown)
+    return max((fitted(cut) for cut in ((FULL,) if detail else ()) + SIZE_CUTS), key=_shown)
 
 
 def _slate_games(slate: dict[str, Any] | None, date: str) -> list[str]:
@@ -911,18 +931,20 @@ def _no_such_game(game: str, date: str, slate: dict[str, Any], candidates: list[
     return read_from(slate, ToolOutput(data, lines))
 
 
-# What a game over the budget says of its rows that are not flagged, the most first: the reasons whose rows it
-# names (the rest are in the tallies), and the limit that says so.
-Cuts = tuple[tuple[tuple[str, ...], str], ...]
-SIZE_CUTS: Cuts = (
-    (tuple(UNFLAGGED_WORDS), "its rows that are not flagged are named without figures"),
+# What an answer shows of its rows that are not flagged, the most first: the reasons whose rows it names (the
+# rest are in the tallies), and the limit that says so.
+Cut = tuple[tuple[str, ...], str]
+SIZE_CUTS: tuple[Cut, ...] = (
+    (tuple(UNFLAGGED_WORDS), "Rows that are not flagged are named without figures"),
     (
         ("unflagged_rows",),
-        "its rows that are not flagged are named without figures, and its rows with an insufficient sample or "
-        "without complete on/off evidence are counts only",
+        "Rows that are not flagged are named without figures, and rows with an insufficient sample or without "
+        "complete on/off evidence are counts only",
     ),
-    ((), "its rows that are not flagged are counts only"),
+    ((), "Rows that are not flagged are counts only"),
 )
+# Every row with its figures: what one named player or teammate gets while it fits.
+FULL: Cut = (tuple(UNFLAGGED_WORDS), "")
 
 
 def _shown(output: ToolOutput) -> tuple[int, int, int]:
@@ -932,17 +954,20 @@ def _shown(output: ToolOutput) -> tuple[int, int, int]:
     return sum(g["flagged_spots"] for g in games), sum(len(g["scenarios"]) for g in games), len(games)
 
 
-def _view(game: dict[str, Any], named: tuple[str, ...] | None = None) -> dict[str, Any]:
-    """The game as returned: with every unflagged row's figures, or (`named`) only the names of those not
-    flagged for one of these reasons."""
+def _view(game: dict[str, Any], cut: Cut, slate: bool) -> dict[str, Any]:
+    """The game as returned under `cut`. In a whole-Slate answer (`slate`) a per-season scenario keeps one
+    line per flagged spot; its rotation, context and other season are in the `game` answer."""
 
+    named, _ = cut
+    dropped = ("named_rows",) if cut is FULL else ("named_rows", "other_rows", "other_teammates")
+    words = [] if cut is FULL else [UNFLAGGED_WORDS[key] for key in named]
     scenarios = []
     for sc in game["scenarios"]:
-        dropped = ("named_rows",) if named is None else ("named_rows", "other_rows", "other_teammates")
         view = {k: v for k, v in sc.items() if k not in dropped}
-        words = [UNFLAGGED_WORDS[key] for key in named or ()]
         if rows := [group for group in sc.get("named_rows") or [] if group["why"] in words]:
             view["named_rows"] = rows
+        if slate and "seasons" in sc:
+            view = {k: v for k, v in view.items() if k not in SLATE_DROPS} | {"one_line": True}
         scenarios.append(view)
     return {**game, "scenarios": scenarios}
 
@@ -958,22 +983,44 @@ def _size(game: dict[str, Any]) -> int:
 
 
 # What a per-season scenario states in its text only.
-TEXT_ONLY = ("named_rows", "other_teammates", "rotation_starts", "replacement_starters", "minutes_jumps")
+TEXT_ONLY = (
+    "named_rows",
+    "other_teammates",
+    "rotation_starts",
+    "replacement_starters",
+    "minutes_jumps",
+    "one_line",
+)
+SLATE_DROPS = ("rotation_starts", "replacement_starters", "minutes_jumps")
 
 
 def _public(game: dict[str, Any]) -> dict[str, Any]:
     """The game as structured data. A per-season scenario's samples, rotation and context are in its text only,
     as get_board's tables are, so one game fits the result cap: its structured part names each flagged
-    teammate's markets and the season each was flagged on."""
+    teammate's markets and the season each was flagged on. A whole-Slate answer names them in one list, in
+    its text's order."""
 
-    return {**game, "scenarios": [_public_scenario(sc) for sc in game["scenarios"]]}
+    public = {**game, "scenarios": [_public_scenario(sc) for sc in game["scenarios"]]}
+    if one_line := _one_line_order(game):
+        public["spots"] = [
+            {
+                "teammate": t["teammate"],
+                "injured": sc["player"],
+                "market": m["market"],
+                "flag_season": m["flag_season"],
+            }
+            for sc, t, m in one_line
+        ]
+    return public
 
 
 def _public_scenario(sc: dict[str, Any]) -> dict[str, Any]:
     if "seasons" not in sc:
         return sc
     public = {k: v for k, v in sc.items() if k not in TEXT_ONLY}
-    if "flagged_teammates" in sc:
+    if sc.get("one_line"):
+        public.pop("flagged_teammates", None)
+    elif "flagged_teammates" in sc:
         public["flagged_teammates"] = [
             {
                 "teammate": t["teammate"],
@@ -989,40 +1036,32 @@ TRIM_RESERVE = 3_000
 
 
 def _fit(
-    groups: list[dict[str, Any]], budget: int, cuts: Cuts
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str, str]:
+    groups: list[dict[str, Any]], budget: int, cut: Cut, slate: bool
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
     """Whole games, flagged first, until the next would pass the budget; the rest are named, not rendered.
 
-    The first game is always answered. If its rows do not fit, those not flagged give way one step of
-    `cuts` at a time; if it is still over budget it keeps whole players in order, and a single player over
-    budget keeps only the flagged spots that fit. Everything left out is named, so the result always stays under the cap.
-    Returns the games, the omitted games, the first game's size cut in words and the games trimmed.
+    The first game is always answered: if it is over budget it keeps whole players in order, and a single
+    player over budget keeps only the flagged spots that fit. Everything left out is named, so the result
+    always stays under the cap. Returns the games, the omitted games and the game trimmed.
     """
 
     shown: list[dict[str, Any]] = []
     used = 0
-    size_cut = ""
-    trimmed: list[str] = []
+    trimmed = ""
     for index, group in enumerate(groups):
-        view = _view(group)
+        view = _view(group, cut, slate)
         if not shown and _size(view) > budget:
-            for named, words in cuts:
-                view = _view(group, named)
-                size_cut = f"{group['game']}: {words}"
-                if _size(view) <= budget:
-                    break
-            if _size(view) > budget:
-                view = _trim(view, budget - TRIM_RESERVE)
-                trimmed.append(group["game"])
+            view = _trim(view, budget - TRIM_RESERVE)
+            trimmed = group["game"]
         if shown and used + _size(view) > budget:
             omitted = [
                 {"game": g["game"], "flagged_spots": g["flagged_spots"], "players": len(g["scenarios"])}
                 for g in groups[index:]
             ]
-            return shown, omitted, size_cut, ", ".join(trimmed)
+            return shown, omitted, trimmed
         used += _size(view)
         shown.append(view)
-    return shown, [], size_cut, ", ".join(trimmed)
+    return shown, [], trimmed
 
 
 def _assemble(
@@ -1090,16 +1129,18 @@ def _cut(
 
 
 def _game_lines(game: dict[str, Any]) -> list[str]:
-    lines = [f"{game['game']}, {game['date']}: {_plural(game['flagged_spots'], 'flagged spot')}."]
-    lines += [_spot_line(s) for s in game["spots"]]
+    head = f"{game['game']}, {game['date']}: {_plural(game['flagged_spots'], 'flagged spot')}"
+    ups = [m["seasons"][0]["shift"]["full_game"] > 0 for _, _, m in _season_spots(game)]
+    lines = [f"{head} ({sum(ups)} up, {len(ups) - sum(ups)} down)." if ups else f"{head}."]
+    lines += [_spot_line(s) for s in game["spots"]] + _one_line_spots(game)
     for scenario in game["scenarios"]:
         lines.append(_scenario_line(scenario))
-        lines += _named_lines(scenario)
-        if "seasons" in scenario:
+        if "seasons" not in scenario:
+            lines += _rotation_lines(scenario)
+            lines += [_row_line(r) for r in scenario.get("other_rows") or []]
+        elif not scenario.get("one_line"):
             lines += _season_lines(scenario)
-            continue
-        lines += _rotation_lines(scenario)
-        lines += [_row_line(r) for r in scenario.get("other_rows") or []]
+        lines += _named_lines(scenario)
     for left in game.get("left_out_players", []):
         lines.append(
             f"Left out for size: {left['player']} ({left['status']}), "
@@ -1107,6 +1148,39 @@ def _game_lines(game: dict[str, Any]) -> list[str]:
             "player= for him."
         )
     return lines
+
+
+def _season_spots(game: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
+    """Each per-season flagged spot as its scenario, its teammate and its market."""
+
+    return [
+        (sc, t, m)
+        for sc in game["scenarios"]
+        for t in sc.get("flagged_teammates") or []
+        for m in t["markets"]
+    ]
+
+
+def _one_line_order(game: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
+    """A whole-Slate answer's flagged spots in one game: increases first, then the larger sample."""
+
+    def key(spot: tuple[dict[str, Any], dict[str, Any], dict[str, Any]]) -> tuple[bool, int]:
+        sample = spot[2]["seasons"][0]
+        return sample["shift"]["full_game"] < 0, -sample["without"]["games"]
+
+    return sorted((s for s in _season_spots(game) if s[0].get("one_line")), key=key)
+
+
+def _one_line_spots(game: dict[str, Any]) -> list[str]:
+    return [
+        f"- {t['teammate']} {_condition({'status': sc['status'], 'injured': sc['player']})}, "
+        f"{_market_text({**m, 'seasons': m['seasons'][:1]}, _flag_word(m))}."
+        for sc, t, m in _one_line_order(game)
+    ]
+
+
+def _flag_word(m: dict[str, Any]) -> str:
+    return "flagged up" if m["seasons"][0]["shift"]["full_game"] > 0 else "flagged down"
 
 
 def _named_lines(s: dict[str, Any]) -> list[str]:
@@ -1372,7 +1446,7 @@ def _season_lines(s: dict[str, Any]) -> list[str]:
     lines: list[str] = []
     for t in s.get("flagged_teammates") or []:
         lines.append(_teammate_line(t, s))
-        lines += [f"- {_market_text(m, 'flagged')}." for m in t["markets"]]
+        lines += [f"- {_market_text(m, _flag_word(m))}." for m in t["markets"]]
     own = s.get("rotation_starts")
     if own is not None and s["replacement_starters"]:
         lines.append(

@@ -20,6 +20,9 @@ from parity import missing_from_text
 pytestmark = pytest.mark.anyio
 
 DATE = "2026-11-10"
+ONE_GAME = {"date": DATE, "game": "OKC @ POR"}
+# One named teammate keeps the figures of his rows that are not flagged.
+ONE_TEAMMATE = {"date": DATE, "teammate": "OKC Teammate 00"}
 NOW, LAST = "2026-27", "2025-26"
 POOLED = f"{LAST} to {NOW}"
 SCORED = ("PTS", "REB", "AST", "PRA", "3PM")
@@ -342,7 +345,7 @@ async def test_okc_at_por_shows_every_players_flagged_spots_within_the_budget(ca
     assert "Left out" not in text
     assert "too large to show every player or flagged spot" not in text
     # A game this size drops the figures of its rows that are not flagged, never their names.
-    assert "its rows that are not flagged are named without figures; call again" in text
+    assert "Rows that are not flagged are named without figures; call again" in text
     assert "OKC Teammate 04: REB, AST, PRA, 3PM" in next(
         line for line in lines_of(result) if line.startswith("With Cason Wallace out, not flagged (")
     )
@@ -351,9 +354,9 @@ async def test_okc_at_por_shows_every_players_flagged_spots_within_the_budget(ca
         (s["player"], sum(len(t["markets"]) for t in s["flagged_teammates"])) for s in game["scenarios"]
     ] == [(player, flagged) for player, _, flagged in OKC_AT_POR]
     expected = flagged_samples(okc_at_por())
-    shown = [line for line in lines_of(result) if ", flagged on " in line]
+    shown = [line for line in lines_of(result) if ", flagged up on " in line]
     assert len(expected) == len(shown) == 106
-    assert [line[: len(e)] for line, e in zip(shown, expected, strict=True)] == expected
+    assert all(any(line.startswith(e) for line in shown) for e in expected)
     assert missing_from_text(result.structured_content, text) == []
 
 
@@ -408,7 +411,7 @@ def flagged_samples(body):
             wo, w, off = flag["without"], flag["baseline"], flag["off_floor"]
             because = "" if row["flag_season"] == NOW else f" because {NOW} has only 2 games without him"
             expected.append(
-                f"- {row['market']}, flagged on {row['flag_season']}{because}: avg {wo['avg']:g} in {wo['games']} "
+                f"- {row['market']}, flagged up on {row['flag_season']}{because}: avg {wo['avg']:g} in {wo['games']} "
                 f"games without him vs {w['avg']:g} in {w['games']} games with him, +35%; per 36 "
                 f"{off['per36']:g} in {off['minutes']} off-floor minutes vs {w['per36']:g} in {w['minutes']} "
                 "on-floor minutes, +24%"
@@ -421,6 +424,79 @@ async def test_no_line_spans_two_seasons(call):
 
     assert POOLED not in text_of(result)
     assert POOLED not in json.dumps(result.structured_content)
+
+
+# --- a whole Slate ----------------------------------------------------------------
+
+
+def whole_slate():
+    """Two listed OKC players with one teammate each: Cason Wallace's 8 games without him this season against
+    Chet Holmgren's 3, each flagged in PTS and REB, with Wallace's REB down."""
+
+    entries = [
+        scenario("Chet Holmgren", 1001, "OKC", 2, teammates=1, flag_season=NOW),
+        scenario("Cason Wallace", 1000, "OKC", 2, teammates=1, flag_season=NOW),
+    ]
+    for entry, games in zip(entries, (3, 8), strict=True):
+        for row in entry["branches"][0]["rows"]:
+            if row["kind"] == "scored":
+                row["seasons"][0]["without"]["games"] = games
+    reb = next(r for r in entries[1]["branches"][0]["rows"] if r["market"] == "REB")
+    reb["seasons"][0]["shift"] = {"full_game": -0.31, "on_off_per36": -0.22}
+    return {"date": DATE, "g_league_skipped": 0, "scenarios": entries}
+
+
+async def test_a_whole_slate_lists_increases_then_declines_with_the_larger_sample_first(call):
+    result = await call("get_injury_scenarios", {"date": DATE}, via=served(whole_slate()))
+
+    lines = lines_of(result)
+    assert lines[1] == "OKC @ POR, 2026-11-10: 4 flagged spots (3 up, 1 down)."
+    assert [line.split(" on 2026-27: ")[0] for line in lines[2:6]] == [
+        "- OKC Teammate 00 with Cason Wallace (Out), PTS, flagged up",
+        "- OKC Teammate 00 with Chet Holmgren (Out), PTS, flagged up",
+        "- OKC Teammate 00 with Chet Holmgren (Out), REB, flagged up",
+        "- OKC Teammate 00 with Cason Wallace (Out), REB, flagged down",
+    ]
+    assert "in 8 games without him" in lines[2] and "+35%" in lines[2]
+    assert "-31%" in lines[5] and "-22%" in lines[5]
+    # The other season, rotation and minutes jumps wait for the `game` answer, and the answer says so.
+    assert not any("2025-26 as context" in line or line.startswith("Minutes jumps") for line in lines)
+    assert (
+        "Limit: A whole-Slate answer gives each flagged spot its flag season only; call again with `game=` for "
+        "the other season, rotation, who started in his place and minutes jumps." in lines
+    )
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_one_games_teammate_leads_with_his_increases(call):
+    lines = lines_of(await call("get_injury_scenarios", ONE_GAME, via=served(whole_slate())))
+
+    assert [line.split(" on 2026-27")[0] for line in lines if ", flagged " in line and line[0] == "-"] == [
+        "- PTS, flagged up",
+        "- REB, flagged up",
+        "- PTS, flagged up",
+        "- REB, flagged down",
+    ]
+
+
+async def test_a_whole_slate_shows_every_flagged_spot_its_games_do(call):
+    body = okc_at_por()
+    slate = await call("get_injury_scenarios", {"date": DATE}, via=served(body))
+    game = await call("get_injury_scenarios", ONE_GAME, via=served(body))
+
+    one_line = {
+        (s["injured"], s["teammate"], s["market"], s["flag_season"])
+        for s in slate.structured_content["games"][0]["spots"]
+    }
+    detailed = {
+        (sc["player"], t["teammate"], m["market"], m["flag_season"])
+        for sc in game.structured_content["games"][0]["scenarios"]
+        for t in sc["flagged_teammates"]
+        for m in t["markets"]
+    }
+    assert len(one_line) == 106
+    assert one_line == detailed
+    assert sum(line.startswith("- ") for line in lines_of(slate)) == 106
 
 
 # --- one scenario, read line by line ------------------------------------------------
@@ -438,7 +514,7 @@ TEAMMATE = (
     "games of his in these seasons came when the two were not teammates and are left out)."
 )
 PTS_LAST = (
-    "- PTS, flagged on 2025-26 because 2026-27 has only 2 games without him: avg 9.48 in 6 games without him vs 7.47 in 11 games with him, +35%; per 36 17.22 "
+    "- PTS, flagged up on 2025-26 because 2026-27 has only 2 games without him: avg 9.48 in 6 games without him vs 7.47 in 11 games with him, +35%; per 36 17.22 "
     "in 256 off-floor minutes vs 14.19 in 430 on-floor minutes, +24%; beat 6.5 (dabble) in 4 of 6 games without "
     "him; 2026-27 as context: avg 8.61 in 2 games without him vs 6.36 in 8 games with him; per 36 16.83 in 241 "
     "off-floor minutes vs 13.56 in 409 on-floor minutes; beat it in 1 of 2 games without him; insufficient."
@@ -458,11 +534,11 @@ def wallace(*, missed=(2, 9), flag_season=LAST, g_league_skipped=0):
 
 
 async def test_a_flag_names_its_season_and_the_other_season_follows_as_context(call):
-    result = await call("get_injury_scenarios", {"date": DATE}, via=served(wallace()))
+    result = await call("get_injury_scenarios", ONE_GAME, via=served(wallace()))
 
     lines = lines_of(result)
     assert lines[1:5] == [
-        "OKC @ POR, 2026-11-10: 2 flagged spots.",
+        "OKC @ POR, 2026-11-10: 2 flagged spots (2 up, 0 down).",
         f"{WALLACE}: missed 2 and played 9 of OKC's games in 2026-27, missed 9 and played 73 in 2025-26; branch "
         "sits only; 1 rotation teammate; 5 scored rows: 2 flagged, 0 insufficient, 0 without complete on/off "
         "evidence, 3 not flagged; he starts 8 of his 8 games played in 2026-27, he starts 53 of his 72 games "
@@ -489,7 +565,7 @@ async def test_the_pooled_row_fields_are_never_read(call):
     """The row's own `flagged`, `limits`, `shift` and samples are pooled (and the builder makes them disagree):
     the flags, tallies, limits and figures all come from the flag season's entry."""
 
-    result = await call("get_injury_scenarios", {"date": DATE}, via=served(wallace()))
+    result = await call("get_injury_scenarios", ONE_GAME, via=served(wallace()))
 
     text = text_of(result)
     assert "+1%" not in text and "+2%" not in text
@@ -499,7 +575,7 @@ async def test_the_pooled_row_fields_are_never_read(call):
 
 
 async def test_teammate_facts_are_stated_once_for_all_his_markets(call):
-    lines = lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(wallace())))
+    lines = lines_of(await call("get_injury_scenarios", ONE_TEAMMATE, via=served(wallace())))
 
     markets = [line for line in lines if line.startswith("- ")]
     assert [line.split(",")[0] for line in markets] == ["- PTS", "- REB", "- AST", "- PRA", "- 3PM"]
@@ -511,7 +587,7 @@ async def test_teammate_facts_are_stated_once_for_all_his_markets(call):
 
 
 async def test_a_player_who_has_missed_none_this_season_says_so_first(call):
-    result = await call("get_injury_scenarios", {"date": DATE}, via=served(wallace(missed=(0, 9))))
+    result = await call("get_injury_scenarios", ONE_GAME, via=served(wallace(missed=(0, 9))))
 
     assert lines_of(result)[2].startswith(
         f"{WALLACE}: missed 0 and played 11 of OKC's games in 2026-27 (he has missed none this season, so every "
@@ -520,13 +596,13 @@ async def test_a_player_who_has_missed_none_this_season_says_so_first(call):
 
 
 async def test_g_league_assignments_skipped_are_counted(call):
-    result = await call("get_injury_scenarios", {"date": DATE}, via=served(wallace(g_league_skipped=2)))
+    result = await call("get_injury_scenarios", ONE_GAME, via=served(wallace(g_league_skipped=2)))
 
     assert (
         "Limit: 2 G League or two-way assignments on the report open no scenario; call again with `player=` to "
         "see one." in lines_of(result)
     )
-    none_skipped = text_of(await call("get_injury_scenarios", {"date": DATE}, via=served(wallace())))
+    none_skipped = text_of(await call("get_injury_scenarios", ONE_GAME, via=served(wallace())))
     assert "G League" not in none_skipped
 
 
@@ -538,7 +614,7 @@ async def test_an_insufficient_baseline_is_counted_insufficient_and_said(call):
         flag["shift"] = None
         return body
 
-    result = await call("get_injury_scenarios", {"date": DATE}, via=served(thin(wallace())))
+    result = await call("get_injury_scenarios", ONE_TEAMMATE, via=served(thin(wallace())))
 
     lines = lines_of(result)
     assert (
@@ -568,10 +644,10 @@ async def test_a_fallback_flag_says_which_side_of_this_season_fell_short(call, w
             now = row["seasons"][0]
             now["without"]["games"], now["baseline"]["games"] = without, with_him
 
-    lines = lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(body)))
+    lines = lines_of(await call("get_injury_scenarios", ONE_TEAMMATE, via=served(body)))
 
     assert next(line for line in lines if line.startswith("- PTS")).startswith(
-        f"- PTS, flagged on 2025-26 because 2026-27 has {short}: avg 9.48 in 6 games without him"
+        f"- PTS, flagged up on 2025-26 because 2026-27 has {short}: avg 9.48 in 6 games without him"
     )
     assert next(line for line in lines if line.startswith("- AST")).startswith(
         "- AST, not flagged on 2025-26: "
@@ -585,13 +661,13 @@ async def test_this_seasons_flags_are_listed_before_last_seasons(call):
         row["player"] = "Current-season teammate"
     body["scenarios"][0]["branches"][0]["rows"] += current
 
-    result = await call("get_injury_scenarios", {"date": DATE}, via=served(body))
+    result = await call("get_injury_scenarios", ONE_GAME, via=served(body))
 
-    assert [line.split(":")[0] for line in lines_of(result) if ", flagged on " in line] == [
-        "- PTS, flagged on 2026-27",
-        "- REB, flagged on 2026-27",
-        "- PTS, flagged on 2025-26 because 2026-27 has only 2 games without him",
-        "- REB, flagged on 2025-26 because 2026-27 has only 2 games without him",
+    assert [line.split(":")[0] for line in lines_of(result) if ", flagged up on " in line] == [
+        "- PTS, flagged up on 2026-27",
+        "- REB, flagged up on 2026-27",
+        "- PTS, flagged up on 2025-26 because 2026-27 has only 2 games without him",
+        "- REB, flagged up on 2025-26 because 2026-27 has only 2 games without him",
     ]
     assert [
         t["teammate"] for t in result.structured_content["games"][0]["scenarios"][0]["flagged_teammates"]
@@ -626,7 +702,7 @@ def starts(now, last):
 async def test_started_in_his_place_is_claimed_only_for_a_season_he_was_a_regular_starter(
     call, now, last, shown
 ):
-    lines = lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(starts(now, last))))
+    lines = lines_of(await call("get_injury_scenarios", ONE_GAME, via=served(starts(now, last))))
 
     at = lines.index(
         "Started in his place, teammates who started more often without him, most starts without him first:"
@@ -639,7 +715,7 @@ async def test_a_replacement_with_no_season_he_was_a_regular_starter_in_is_not_l
     starter = body["scenarios"][0]["replacement_starters"][0]
     starter["by_season"] = starter["by_season"][:1]
 
-    lines = lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(body)))
+    lines = lines_of(await call("get_injury_scenarios", ONE_GAME, via=served(body)))
 
     assert not any(line.startswith("Started in his place") for line in lines)
     assert (
@@ -675,7 +751,7 @@ async def test_started_in_his_place_lists_only_seasons_the_teammate_started_more
         {"season": LAST, "starts_without": 7, "games_without": 9, "starts_with": 0, "games_with": 72},
     ]
 
-    lines = lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(body)))
+    lines = lines_of(await call("get_injury_scenarios", ONE_GAME, via=served(body)))
 
     assert not any(f"2026-27 started {starts_without} of 3 games without him" in line for line in lines)
     if shown is None:
@@ -692,7 +768,7 @@ async def test_started_in_his_place_lists_only_seasons_the_teammate_started_more
 
 
 async def test_no_replacement_is_claimed_when_he_was_a_regular_starter_in_no_season(call):
-    lines = lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(starts((4, 8), (36, 72)))))
+    lines = lines_of(await call("get_injury_scenarios", ONE_TEAMMATE, via=served(starts((4, 8), (36, 72)))))
 
     assert lines[2] == (
         f"{WALLACE}: missed 2 and played 9 of OKC's games in 2026-27, missed 9 and played 73 in 2025-26; branch "
