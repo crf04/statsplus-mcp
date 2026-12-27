@@ -394,8 +394,10 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
         return _no_history(board)
     games = body.get("games") or []
     if not games:
-        if board.team and (played := (await read([("date", day)])).get("games")):
-            return _team_off(body, day, board, [g["label"] for g in played])
+        if board.team:
+            slate = [g["label"] for g in (await read([("date", day)])).get("games") or []]
+            if slate:
+                return _team_without_lines(body, day, board, slate)
         return _no_games(body, day, market=board.market)
     columns = _source_rows(body, now)
     board = replace(board, order=_order(board.order, games))
@@ -691,10 +693,13 @@ def _no_such_game(game: str, day: str, candidates: list[str], index: dict[str, A
     return read_from(index, ToolOutput(data, lines))
 
 
-def _team_off(body: dict[str, Any], day: str, board: Board, games: list[str]) -> ToolOutput:
-    data = {"date": day, "market": board.market, "team_off": board.team, "slate_games": games}
+def _team_without_lines(body: dict[str, Any], day: str, board: Board, slate: list[str]) -> ToolOutput:
+    """An empty board on a day with games: the team is off, or plays in a game the `game` filter left out."""
+
+    where = f"is not in {board.game}" if any(board.team in g.split(" @ ") for g in slate) else "has no game"
+    data = {"date": day, "market": board.market, "team": board.team, "slate_games": slate}
     lines = [
-        f"{board.team} has no game on the {day} slate, so no {board.market} lines. Games: {', '.join(games)}."
+        f"{board.team} {where} on the {day} slate, so no {board.market} lines. Games: {', '.join(slate)}."
     ]
     return read_from(body, ToolOutput(data, lines))
 

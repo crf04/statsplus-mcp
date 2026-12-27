@@ -516,6 +516,16 @@ async def test_a_team_off_the_slate_is_not_an_empty_slate(board):
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
+async def test_a_team_outside_the_named_game_is_not_said_to_be_off(board):
+    none = {"date": DATE, "season": "2026-27", "games": [], "sources": [], "markets": [], "players_total": 0}
+    via = board_api({None: load(BODIES[None]), "PTS": none})
+    result = await board({"date": DATE, "market": "PTS", "team": "BOS", "game": "GSW @ LAL"}, via=via)
+
+    assert lines_of(result)[0].startswith(
+        "BOS is not in GSW @ LAL on the 2026-10-29 slate, so no PTS lines. Games: "
+    )
+
+
 async def test_an_unknown_market_returns_the_backends_400(board):
     result = await board({"date": DATE, "market": "XYZ"})
 
