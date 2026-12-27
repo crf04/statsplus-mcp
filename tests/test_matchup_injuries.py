@@ -237,6 +237,16 @@ async def test_an_unavailable_report_emits_no_injury_fields_and_keeps_the_limit(
     assert "Injuries unavailable (injury collection is disabled)." in data["limits"]
 
 
+async def test_a_report_too_old_for_the_matchup_points_to_the_stored_one(call):
+    def aged(body):
+        disabled(body)
+        body["experience"]["sections"]["injuries"]["unavailable_reason"] = "fetch_failed"
+
+    assert (
+        "Limit: Injuries unavailable (no report from the last two hours; get_injuries lists the latest stored one)."
+    ) in text_of(await read(call, served(aged)))
+
+
 async def test_a_player_the_disabled_report_would_have_removed_is_simply_not_found(call):
     result = await read(call, served(disabled), player="Jalen Duren", parity=False)
     assert result.structured_content["player_not_found"] == "Jalen Duren"

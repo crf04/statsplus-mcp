@@ -120,7 +120,7 @@ async def run(
         data["season_choice"] = choice
     if fallbacks:
         data["season_fallback"] = fallbacks
-    output = read_from(body, ToolOutput(data, _lines(data), card=True))
+    output = read_from(body, ToolOutput(data, _lines(data), card=True), default_season)
     # The footer covers every read the answer used: Resolve and each Backtest it read (one stale
     # Backtest stream must not hide behind a fresh Resolve), merged as get_slate merges its Matchups.
     output.as_of = merged([block_of(body), *(block_of(b) for b in backtests.values() if isinstance(b, dict))])

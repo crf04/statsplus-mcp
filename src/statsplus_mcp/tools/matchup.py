@@ -179,7 +179,7 @@ async def run(
     now: Callable[[], float] = time.time,
 ) -> ToolOutput:
     """With no `season` named, a Slate game reads CourtAI's default season for its day (`defaults`,
-    crf04/statsplus#348). An Unscheduled Matchup reads the Published Season, as the web app's does."""
+    crf04/statsplus#348). An Unscheduled Matchup reads today's default season, as the web app's does."""
 
     if all_players_diets and (refusal := diets_refusal(player, all_players, market)):
         return ToolOutput({}, [refusal], error=True)
@@ -196,6 +196,7 @@ async def run(
             all_players=all_players,
             all_players_diets=all_players_diets,
             now=datetime.fromtimestamp(now(), tz=UTC),
+            defaults=defaults,
         )
     if game is None:
         game = " vs ".join(t for t in (team, opponent) if t)
@@ -324,6 +325,12 @@ NOT_APPLICABLE = (
 )
 
 
+async def _read_unscheduled(
+    api: StatsPlusAPI, params: list[tuple[str, str]], season: str | None
+) -> dict[str, Any]:
+    return await api.unscheduled_matchup([*params, ("season", season)] if season else params)
+
+
 async def _unscheduled(
     api: StatsPlusAPI,
     cache: SharedCache,
@@ -337,6 +344,7 @@ async def _unscheduled(
     all_players: bool = False,
     all_players_diets: bool = False,
     now: datetime,
+    defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
 ) -> ToolOutput:
     """A player, or a team's players, against one opponent's latest Defense Sheet, with no Slate game."""
 
@@ -377,10 +385,16 @@ async def _unscheduled(
             {}, [f"Name a player or a team to see against {opp} in an Unscheduled Matchup."], error=True
         )
 
-    if season:
-        params.append(("season", season))
+    default_season = await defaults.for_date(None)
     try:
-        matchup = await api.unscheduled_matchup(params)
+        try:
+            matchup = await _read_unscheduled(api, params, season or default_season)
+        except APIError as error:
+            if season or not season_choice.refuses_default(error, default_season):
+                raise
+            published = "CourtAI's published season"
+            extra_limits.append(season_choice.fallback_words(default_season, published, error))
+            matchup = await _read_unscheduled(api, params, None)
     except APIError as error:
         if season and (refused := season_choice.unscheduled_text(error, season)) is not None:
             return ToolOutput({}, [refused], error=True)
@@ -424,7 +438,7 @@ async def _unscheduled(
             "player_diets": diets,
         }
         context["input_seasons"] = {k: v for k, v in served.items() if v and v != answer}
-    season_note = season_choice.departing(matchup) is None
+    season_note = season_choice.departing(matchup, default_season) is None
     limits = [*extra_limits, *matchup_limits(matchup, season_note=season_note), NOT_APPLICABLE]
     if not player:
         basis = (matchup.get("experience") or {}).get("participants_basis")
@@ -436,7 +450,7 @@ async def _unscheduled(
             output = _for_game(
                 matchup, context, limits, sheet_filters, only=subject, all_players=all_players, market=market
             )
-        return read_from(matchup, output)
+        return read_from(matchup, output, default_season)
 
     players = matchup.get("players") or []
     row = next((p for p in players if normalize(p["name"]) == normalize(found)), None)
@@ -444,10 +458,11 @@ async def _unscheduled(
         row = players[0]
     if row is None:
         output = ToolOutput({"player_not_found": found}, [f"CourtAI returned no Matchup row for {found}."])
-        return read_from(matchup, output)
+        return read_from(matchup, output, default_season)
     return read_from(
         matchup,
         _player_output(matchup, row, context, limits, sheet_filters, now, closest_to, only_market=market),
+        default_season,
     )
 
 

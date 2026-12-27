@@ -667,6 +667,8 @@ _REASON_WORDS = {
     "no_game_log_rows": "no game-log rows",
     "player_pool_unavailable": "no player pool is stored",
     "disabled": "injury collection is disabled",
+    # The backend's word for no stored report under two hours old (statsplus-backend `_stored_result`).
+    "fetch_failed": "no report from the last two hours; get_injuries lists the latest stored one",
 }
 
 

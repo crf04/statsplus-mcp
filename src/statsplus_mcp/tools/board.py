@@ -394,6 +394,8 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
         return _no_history(board)
     games = body.get("games") or []
     if not games:
+        if board.team and (played := (await read([("date", day)])).get("games")):
+            return _team_off(body, day, board, [g["label"] for g in played])
         return _no_games(body, day, market=board.market)
     columns = _source_rows(body, now)
     board = replace(board, order=_order(board.order, games))
@@ -687,6 +689,14 @@ def _no_such_game(game: str, day: str, candidates: list[str], index: dict[str, A
     data = {"game": game, "date": day, "game_candidates": candidates}
     lines = [f'"{game}" does not name exactly one game on the {day} slate. Games: {", ".join(candidates)}.']
     return read_from(index, ToolOutput(data, lines))
+
+
+def _team_off(body: dict[str, Any], day: str, board: Board, games: list[str]) -> ToolOutput:
+    data = {"date": day, "market": board.market, "team_off": board.team, "slate_games": games}
+    lines = [
+        f"{board.team} has no game on the {day} slate, so no {board.market} lines. Games: {', '.join(games)}."
+    ]
+    return read_from(body, ToolOutput(data, lines))
 
 
 def _no_games(body: dict[str, Any], day: str, market: str | None) -> ToolOutput:

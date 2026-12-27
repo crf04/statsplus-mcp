@@ -67,7 +67,7 @@ def season_lines(html: str) -> list[str]:
             {"game": "DET @ CHA", "date": DATE},
             ["/games/seasons", "/games/slate", "/games/matchup"],
         ),
-        ("get_matchup", UNSCHEDULED, ["/players", "/matchups/unscheduled"]),
+        ("get_matchup", UNSCHEDULED, ["/players", "/games/seasons", "/matchups/unscheduled"]),
     ],
 )
 async def test_the_chosen_season_reaches_every_request_and_an_omitted_one_none(call, tool, args, paths):
@@ -256,7 +256,7 @@ async def test_an_unscheduled_matchup_that_cannot_take_a_season_yet_is_refused_i
         "from another season in its place. Ask again without `season` for CourtAI's default season, or name a "
         "scheduled game to read it with 2026-27 evidence."
     )
-    assert [p for p, _ in sent(via)] == ["/players", "/matchups/unscheduled"]
+    assert [p for p, _ in sent(via)] == ["/players", "/games/seasons", "/matchups/unscheduled"]
 
 
 def unscheduled_invalid_input(details: dict | None) -> FixtureTransport:

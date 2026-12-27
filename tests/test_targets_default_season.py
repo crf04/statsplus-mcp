@@ -97,6 +97,8 @@ async def test_get_targets_reads_the_default_season_for_fits_and_backtests(call)
     assert len(backtests) == 2
     assert all("2026-27 Backtest (season reason: default)" in line for line in backtests)
     assert "2025-26 Backtest" not in text_of(result)
+    # The footer names the same default season as the opening.
+    assert "was chosen" not in text_of(result)
 
 
 async def test_get_targets_names_the_published_season_on_backtests_while_2026_27_is_not_offered(
