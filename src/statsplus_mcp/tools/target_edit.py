@@ -30,6 +30,7 @@ from statsplus_mcp.tools.targets import (
     _defender_rosters,
     qualifier_display,
     qualifier_text,
+    stored_targets,
     target_url,
 )
 
@@ -79,20 +80,10 @@ def _invalid(sentence: str) -> ToolOutput:
     return ToolOutput({"error": "input", "limits": [sentence]}, [sentence], error=True)
 
 
-async def _read(api: StatsPlusAPI) -> list[dict[str, Any]]:
-    """The caller's stored Targets. A reply without a list of Targets is an error, never "no Targets"."""
-
-    body = await api.targets()
-    targets = body.get("targets") if isinstance(body, dict) else None
-    if not isinstance(targets, list) or not all(isinstance(t, dict) for t in targets):
-        raise APIError(200, "invalid_response", "CourtAI returned a Target list that could not be read.")
-    return targets
-
-
 async def _stored(api: StatsPlusAPI, target_id: int, title: str) -> dict[str, Any] | ToolOutput:
     """The caller's stored Target with this id, when its title is the one named; else what to say."""
 
-    target = next((t for t in await _read(api) if t.get("id") == target_id), None)
+    target = next((t for t in await stored_targets(api) if t.get("id") == target_id), None)
     if target is None:
         return _missing(target_id)
     if not same_title(title, target.get("title")):
@@ -116,7 +107,7 @@ async def _read_again(api: StatsPlusAPI, target_id: int) -> tuple[bool, dict[str
     """After an unconfirmed write: whether the Targets could be read, and this one when it is there."""
 
     try:
-        targets = await _read(api)
+        targets = await stored_targets(api)
     except APIError:
         return False, None
     return True, next((t for t in targets if t.get("id") == target_id), None)

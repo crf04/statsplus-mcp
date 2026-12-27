@@ -72,6 +72,8 @@ Rules: name the line you counted against and its source. Fewer than 8 games is a
     "get_targets": """\
 Use for the user's own saved CourtAI Targets: which are live on a date, which players fit them, and each one's backtest ('any of my Targets live tonight?').
 
+A full answer for many Targets is cut off before you see it all. Pass `opponent` when the user names a team, and `list_only` to find a Target by name.
+
 Not for testing a new idea (backtest_draft_target) or for saving, changing or deleting one (save_target, update_target, delete_target).""",
     "backtest_draft_target": """\
 Use to test an idea about one opponent without saving it: how players of a certain kind have done against that team ('do corner-three shooters beat their average against OKC?'). Give the opponent and 1 to 10 Qualifiers, each a rule a player must meet.
@@ -180,13 +182,15 @@ Before you publish, confirm the list of cards with the user and ask whether they
 
 Rules: `notes` is the user's own words, exactly as written; never draft or change them, and leave it out when they give none. Set `listed` or `show_author` only when the user asks. Anyone with the link can view the page.""",
     "update_target": """\
-Change one saved Target's note, stat columns, Qualifiers or Conditions. Call it only when the user asks; one Target per call. Get its id and exact title from get_targets first.
+Change one saved Target's note, stat columns, Qualifiers or Conditions. Call it only when the user asks; one Target per call. Get its id and exact title from get_targets with `list_only` first, and `opponent` when the user names a team.
 
 Pass only what the user asked to change. `qualifiers` and `columns` replace the whole list, so include the ones to keep. The opponent cannot change: that is a new Target (save_target).
 
-Rule: when Qualifiers or Conditions change, say that earlier backtest numbers describe the old rule.""",
+Rules:
+- When more than one Target fits what the user said, list every one with its link and ask which before calling this ('change my MIL Target').
+- When Qualifiers or Conditions change, say that earlier backtest numbers describe the old rule.""",
     "delete_target": """\
-Delete one saved Target. Call it only when the user asks to delete it; one per call. Get its id and exact title from get_targets first.
+Delete one saved Target. Call it only when the user asks to delete it; one per call. Get its id and exact title from get_targets with `list_only` first, and `opponent` when the user names a team.
 
-Rule: there is no undo. Unless the user named one exact Target, list the ones they could mean with their links and ask which before calling this ('delete my MIL Targets', 'the old one'). Ask even when you can see only one match, because the list may be cut off.""",
+Rule: there is no undo. Unless the user named one exact Target, list every one they could mean with its link and ask which before calling this ('delete my MIL Targets', 'the old one'). Ask even when there is only one match.""",
 }
