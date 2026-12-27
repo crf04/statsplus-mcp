@@ -825,6 +825,11 @@ async def test_a_player_flagged_on_last_season_keeps_that_seasons_games(call, mo
         "Cason Wallace (OKC, Out): missed 3, played 8 in 2026-27; missed 9, played 73 in 2025-26."
         in lines_of(result)
     )
+    listed = result.structured_content["games"][0]["scenarios"][0]
+    assert [(e["season"], e["missed"], e["played"]) for e in listed["seasons"]] == [
+        (NOW, 3, 8),
+        (LAST, 9, 73),
+    ]
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
@@ -842,6 +847,8 @@ async def test_a_player_sent_without_seasons_keeps_his_figures_at_the_shortest(c
         line.startswith("- A00 Teammate 00 with Listed Player 00-0 (A00, Out), up on 2026-27")
         for line in spot_lines(result)
     )
+    for spot in ("Isaiah Stewart REB", "Tobias Harris PTS", "Tobias Harris PRA", "Ausar Thompson REB"):
+        assert any(line.startswith(f"{spot}, ") and ": avg " in line for line in lines_of(result)), spot
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
