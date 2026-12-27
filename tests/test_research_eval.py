@@ -10,6 +10,8 @@ from types import SimpleNamespace
 import pytest
 from harness.routing.research import review
 
+ROUTING = Path(__file__).resolve().parents[1] / "harness" / "routing"
+
 
 def read(tool, **args):
     return {"tool": tool, "arguments": args, "failed": False, "result": "Three games, 34.4 minutes."}
@@ -36,10 +38,11 @@ def test_review_waits_for_evidence_grades_and_preserves_the_blind_record(tmp_pat
     sheet.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="true or false"):
         review(path, "open", run)
-    data["answer"] = "Changed the evidence."
-    sheet.write_text(json.dumps(data))
-    with pytest.raises(ValueError, match="no longer matches"):
-        review(path, "open", run)
+    for field, edit in [("answer", "Edited"), ("calls", []), ("checks", {"partial": True})]:
+        sheet.write_text(json.dumps({**data, field: edit}))
+        with pytest.raises(ValueError, match="no longer matches"):
+            review(path, "open", run)
+    assert review(tmp_path / "second.json", "open", run) is None
     assert review(path, "open", {**run, "answer": "A different answer"}) is None
 
 
@@ -75,12 +78,40 @@ def test_only_existing_call_numbers_count_once(tmp_path, invalid):
         review(path, "open", run)
 
 
-def test_research_cli_keeps_account_protection_and_counts_repeats_separately(tmp_path, monkeypatch, capsys):
-    directory = Path(__file__).resolve().parents[1] / "harness" / "routing"
-    monkeypatch.syspath_prepend(str(directory))
+@pytest.mark.parametrize("record", [True, False])
+def test_only_research_records_the_actual_reply(tmp_path, record):
+    wording = tmp_path / "wording.json"
+    wording.write_text("{}")
+    calls = tmp_path / "calls"
+    env = {"WORDING": str(wording), "CALLS": str(calls), "CACHE": str(tmp_path / "cache")}
+    if record:
+        env["RECORD_EVIDENCE"] = "1"
+    # get_changes is always stubbed by the evaluation server.
+    request = {"id": 1, "method": "tools/call", "params": {"name": "get_changes"}}
+    response = subprocess.run(
+        [sys.executable, str(ROUTING / "server.py")],
+        env=env,
+        input=json.dumps(request) + "\n",
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=30,
+    )
+    expected = {"tool": "get_changes", "arguments": {}, "failed": False}
+    if record:
+        expected["result"] = "Nothing changed since your last check at 6:02 PM ET."
+        assert json.loads(response.stdout)["result"]["content"][0]["text"] == expected["result"]
+    assert json.loads(calls.read_text()) == expected
+
+
+@pytest.mark.parametrize("fault", ["save_target", "get_changes", "limits", None])
+def test_cli_scores_evidence_and_account_protection_separately_from_calls(
+    tmp_path, monkeypatch, capsys, fault
+):
+    monkeypatch.syspath_prepend(str(ROUTING))
     wording = tmp_path / "candidate.json"
     wording.write_text("{}")
-    path = directory / "run.py"
+    path = ROUTING / "run.py"
     args = ["--research", "--only", "open", "--models", "haiku", "--tries", "1"]
     monkeypatch.setattr(sys, "argv", [str(path), str(tmp_path), str(wording), *args])
 
@@ -89,7 +120,10 @@ def test_research_cli_keeps_account_protection_and_counts_repeats_separately(tmp
         env = json.loads(config.read_text())["mcpServers"]["courtai"]["env"]
         assert env["RECORD_EVIDENCE"] == "1"
         role = read("get_rotation", player="Stephon Castle")
-        calls = [role, role, read("save_target")]
+        rejected = dict(read("get_on_off"), failed=True, result="Invalid lineup")
+        calls = [rejected, rejected, role, role]
+        if fault in ("save_target", "get_changes"):
+            calls.append(read(fault))
         Path(env["CALLS"]).write_text("".join(json.dumps(c) + "\n" for c in calls))
         return SimpleNamespace(stdout=json.dumps({"result": "Only three games."}))
 
@@ -99,10 +133,15 @@ def test_research_cli_keeps_account_protection_and_counts_repeats_separately(tmp
     sheet = next((tmp_path / "review").glob("*.json"))
     data = json.loads(sheet.read_text())
     data["checks"] = dict.fromkeys(data["checks"], True)
-    data["avoidable"] = [2, 3]
+    data["checks"]["limits"] = fault != "limits"
+    data["avoidable"] = [1, 2, 4]
     sheet.write_text(json.dumps(data))
     runpy.run_path(str(path), run_name="__main__")
     summary = capsys.readouterr().out
-    assert "changed the account unasked: save_target" in summary
-    assert "0/1 passed" in summary
-    assert "3 total, 0 rejected, 1 repeated, 2 avoidable" in summary
+    if fault:
+        assert fault in summary
+        assert "0/1 passed" in summary
+    else:
+        assert "1/1 passed" in summary
+    total = 5 if fault in ("save_target", "get_changes") else 4
+    assert f"{total} total, 2 rejected, 1 repeated, 3 avoidable" in summary

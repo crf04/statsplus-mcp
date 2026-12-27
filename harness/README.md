@@ -64,7 +64,9 @@ changes still apply.
 
 The first run saves anonymous worksheets in `/tmp/routing/review/`. Keep this
 directory private. It contains the actual replies, which may include account
-data. Review the files in shuffled order before looking at the named runs.
+data. Generate all wordings before grading any. Review the files in shuffled
+order before looking at the named runs. When adding a wording later, regrade
+both sets together in a fresh review directory or disclose the unblinded run.
 
 - For each requested fact, set its check to `true` or `false`. Check the
   answer against the recorded tool replies. Verify disputed game stats against
@@ -79,6 +81,7 @@ data. Review the files in shuffled order before looking at the named runs.
   extra context or a justified recovery. Explain disputed calls in `notes`.
 
 Repeat the command to score the saved trials. Incomplete reviews stay pending.
-Compare complete answers first, then avoidable work. Rejected calls and
+Compare complete answers first, then avoidable work. Report a failure on
+“Only the requested count” separately from a wrong number. Rejected calls and
 successful repeats with identical arguments are reported separately. Neither
 automatically fails an answer. Keep the routing results separate.
