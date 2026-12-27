@@ -258,6 +258,15 @@ QUESTIONS = [
         None,
     ),
     Question(
+        "rot_team_without",
+        "how do the Spurs play without Wemby?",
+        ["get_rotation"],
+        every(has("team"), has("without", "Wemb")),
+        ["get_injury_scenarios"],
+        None,
+        None,
+    ),
+    Question(
         "rot_starts",
         "who's been starting for the Knicks lately",
         ["get_rotation"],

@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 
 import pytest
+from mcp import Client
 
 from fixture_api import lines_of, load, serving, size_of, text_of
 from parity import missing_from_text
@@ -300,3 +301,36 @@ async def test_a_full_roster_with_game_logs_drops_grid_rows_before_the_team_bloc
     assert "Team results, without vs with Cade Cunningham, from CourtAI's game ledger: " in text
     assert DET_WITHOUT_LINE in text and OPP_WITH_LINE in text
     assert text.count("also out: Teammate Number 01 and Teammate Number 02") == 82
+
+
+TEAM_READING = (
+    "when team results are stated and the user asked how the team plays without or with someone, lead with its "
+    "record and net rating on each side, each with its games, and say games missing from the ledger when any are"
+)
+
+
+async def test_both_team_readings_lead_with_the_team_result_and_keep_the_no_differences_rule(call):
+    body = team_split()
+    body["split"]["team_stats"] = team_stats("asked", "other")
+    for arguments, via in (
+        ({"team": "DET", "without": "Cade Cunningham"}, serving(det_without(team_stats()))),
+        ({"team": "DET", "with": "Jalen Duren"}, serving(body)),
+    ):
+        reading = text_of(await call("get_rotation", arguments, via=via)).splitlines()[0]
+        assert TEAM_READING in reading
+        assert "do not compute differences, averages or percentages" in reading
+
+
+async def test_the_routing_sends_how_a_team_plays_without_someone_to_get_rotation(server_for, transport):
+    async with Client(server_for(transport)) as client:
+        instructions = client.instructions
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+
+    assert (
+        "Anyone else's absence, or how a team plays without or with a player: get_rotation with `without` or "
+        "`with`." in instructions
+    )
+    assert (
+        "With `team`, it also gives how the team did on each side: record, ratings and the box score for and "
+        "against ('how do the Spurs play without Wemby?')." in tools["get_rotation"].description
+    )

@@ -39,10 +39,17 @@ READING = (
     "biggest minute changes in the order given. Use only the figures stated; do not compute differences, "
     "averages or percentages. End by offering one next step. Under 120 words, no extra sections."
 )
+#: Both team split readings (crf04/statsplus#635): the team block answers "how do they play without him?".
+TEAM_RESULTS_READING = (
+    "when team results are stated and the user asked how the team plays without or with someone, lead with its "
+    "record and net rating on each side, each with its games, and say games missing from the ledger when any are; "
+)
 WITHOUT_READING = (
     "Reading: for a player, give his starts, minutes and closing games without vs with side by side, each with "
     "its games, and the minutes change as stated; for a team, say who started in the games without and the "
-    "biggest minute changes in the order given; when stats are stated, name the players whose production for the "
+    "biggest minute changes in the order given; "
+    + TEAM_RESULTS_READING
+    + "when stats are stated, name the players whose production for the "
     "stat the user asked about moved most, each with his without and with figures and games played, and say "
     "missing logs when stated. An insufficient split is said to be insufficient in the same "
     "sentence as its numbers and never presented as a finding. Use only the figures stated; do not compute "
@@ -710,7 +717,9 @@ WITH_READING = (
     "Reading: name the `with` and `without` players and give the asked and other game counts, and any mixed "
     "games left out, as stated; for a player, give his starts, minutes and closing games in the asked vs the "
     "other games side by side, each with its games, and the minutes change as stated; for a team, say who "
-    "started in the asked games and the biggest minute changes in the order given; when stats are stated, name "
+    "started in the asked games and the biggest minute changes in the order given; "
+    + TEAM_RESULTS_READING
+    + "when stats are stated, name "
     "the players whose production for the stat the user asked about moved most, each with his asked and other "
     "figures and games played. An insufficient split is said to be insufficient in the same sentence as its "
     "numbers and never presented as a finding. Use only the figures stated; do not compute differences, "
