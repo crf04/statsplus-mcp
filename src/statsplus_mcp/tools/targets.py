@@ -9,9 +9,11 @@ With no date's season named, the fits and the Backtests read CourtAI's default s
 up to the Slate date's (crf04/statsplus#446), as the Slate does. A default the backend refuses is read again
 with no season named, and the answer says so.
 
-A full answer for many Targets is longer than an assistant is shown, so `opponent` keeps only that team's
-Targets, and only their Backtests are read, and `list_only` answers each one's id, title and link from the
-stored Targets alone (`GET /user/targets`), reading no Slate and no Backtest (crf04/statsplus#619).
+An assistant is shown only the start of a long answer, so with no `opponent` each Target is one line, its note
+and its fits (`_short`, crf04/statsplus#621). `opponent` gives that team's Targets in full (Conditions,
+opponent ranks, every stat column), and only their Backtests are read. `list_only` answers each one's id,
+title and link from the stored Targets alone (`GET /user/targets`), reading no Slate and no Backtest
+(crf04/statsplus#619). The card draws every Target in full from `_meta["courtai/targets"]`.
 """
 
 from __future__ import annotations
@@ -58,8 +60,12 @@ DEFENDER_UNNAMED = "a defender (name not available)"
 PLAYER_MINUTES_NOT_RESOLVED = "(narrows Backtests only, not these Fits: a future game's minutes are unknown)"
 
 
-MANY_TARGETS = 10  # a full answer runs about 1,900 characters a Target, so more than this may be cut off
-FIND_ONE = "To find one, call again with `opponent`, or `list_only` for every title and link."
+VIEW = "courtai/targets"  # every Target in full, in the result's `_meta`: what the card draws
+SHORT_LINES = [
+    "A Backtest here is its Target's main stat: the change from each player's own season average, over the "
+    "games its Conditions keep.",
+    "For a Target's Conditions, opponent ranks and other stats, call again with its `opponent`.",
+]
 
 
 async def stored_targets(api: StatsPlusAPI) -> list[dict[str, Any]]:
@@ -111,7 +117,7 @@ async def run(
             raise
         backtests = await _backtests(api, items, None)
         fallbacks.append(
-            season_choice.fallback_words(backtest_season, "the season each Backtest line names", error)
+            season_choice.fallback_words(backtest_season, "the season named with the Backtests", error)
         )
         backtest_season = None
     targets, records = [], []
@@ -123,31 +129,33 @@ async def run(
         targets.append(target)
         records.append(rows_record)
     limits = ["Fits use each player's Season Diet share; low-confidence players are flagged, never removed."]
-    if any(DEFENDER_UNNAMED in c for t in targets for c in t["conditions"]):
+    if tricode is not None and any(DEFENDER_UNNAMED in c for t in targets for c in t["conditions"]):
         limits.append("A defender Condition's player could not be named from the opponent's roster.")
     if any("summary" in t["backtest"] for t in targets):
         limits.append(f"Backtest {record.HIT_RATE}.")
     data = {
         "date": body.get("slate_date") or date,
-        "rank_scale": RANK_SCALE,
-        **({} if tricode is None else {"opponent": tricode}),
+        **({} if tricode is None else {"rank_scale": RANK_SCALE, "opponent": tricode}),
         "live_count": sum(t["status"] == "live" for t in targets),
-        "targets": targets,
+        **({"targets": targets} if tricode is not None else _short(targets)),
         "limits": limits,
     }
     if (choice := season_choice.for_selection(body, default_season)) is not None:
         data["season_choice"] = choice
     if fallbacks:
         data["season_fallback"] = fallbacks
-    output = read_from(body, ToolOutput(data, _lines(data), card=True), default_season)
+    output = read_from(
+        body, ToolOutput(data, (_short_lines if tricode is None else _lines)(data), card=True), default_season
+    )
     # The footer covers every read the answer used: Resolve and each Backtest it read (one stale
     # Backtest stream must not hide behind a fresh Resolve), merged as get_slate merges its Matchups.
     output.as_of = merged([block_of(body), *(block_of(b) for b in backtests.values() if isinstance(b, dict))])
     # One failed Backtest is a transient backend problem, not the answer: never worth keeping.
     if any("unavailable" in t["backtest"] for t in targets):
         output.unavailable = "part"
+    output.meta = {VIEW: targets}
     if any(r is not None for r in records):
-        output.meta = {record.META_KEY: records}
+        output.meta[record.META_KEY] = records
     return output
 
 
@@ -426,15 +434,107 @@ def _target(item: dict[str, Any], rosters: dict[str, dict[int, str]]) -> dict[st
     }
 
 
+def _short(targets: list[dict[str, Any]]) -> dict[str, Any]:
+    """Every Target cut to what answers "which are live, and who fits": those with fits first, then the other
+    live ones, then the idle. What the Backtests share is said once; a Target's own season only when they differ."""
+
+    backtests = [t["backtest"] for t in targets if "summary" in t["backtest"]]
+    seasons = sorted({b["season"] for b in backtests if b["season"]})
+    short = []
+    for t in sorted(targets, key=lambda t: (t["game"] is None, not t["fits"])):
+        game, b = t["game"], t["backtest"]
+        if "summary" in b:
+            main = next((c for c in b["summary"] if c["column"] == b["graded_by"]), {})
+            shown = ("column", "mean_difference", "relative_difference", "hit_rate")
+            b = {
+                **({"season": b["season"]} if len(seasons) > 1 else {}),
+                **{key: main.get(key) for key in shown},
+                "player_games": b["player_games"],
+            }
+        short.append(
+            {
+                "title": t["title"],
+                "url": t["url"],
+                "status": t["status"],
+                "game": game and {"label": game["label"], "when": game["tip"] or game["state"]},
+                # Why a live Target's fits may be missing or partial; an idle one's reason is its status.
+                "fits_unavailable": None
+                if game is None or t["evidence"] == "available"
+                else t["unavailable_reason"] or "CourtAI gave no reason",
+                "backtest": b,
+                "note": t["note"],
+                "fits": [
+                    {**p, "shares": [{"slice": s["slice"], "share": s["share"]} for s in p["shares"]]}
+                    for p in t["fits"]
+                ],
+            }
+        )
+    return {
+        "backtest_seasons": seasons,
+        "backtest_notes": list(dict.fromkeys(b["proxy"] for b in backtests if b["proxy"])),
+        "targets": short,
+    }
+
+
+def _short_lines(d: dict[str, Any]) -> list[str]:
+    lines = [f"{d['date']} Slate: {len(d['targets'])} Targets, {d['live_count']} live."]
+    if d.get("season_choice"):
+        lines += d["season_choice"]["words"]
+    lines += d.get("season_fallback", [])
+    if not d["targets"]:
+        return [*lines, "The user has no Targets.", *limit_lines(d["limits"])]
+    lines += SHORT_LINES
+    if d["backtest_seasons"]:
+        lines.append(
+            " ".join([f"Backtest season: {', '.join(d['backtest_seasons'])}.", *d["backtest_notes"]])
+        )
+    for t in d["targets"]:
+        g, unread = t["game"], t["fits_unavailable"]
+        where = "idle" if g is None else f"live, {g['label']} ({g['when']})"
+        line = f"Target '{t['title']}' ({t['url']}): {where}. {_short_backtest(t['backtest'])}"
+        if unread:
+            line += f" Fits could not be fully read: {unread}."
+        elif g is not None and not t["fits"]:
+            line += " Nobody fits."
+        lines.append(line + (f" Note: {t['note']}" if t["note"] else ""))
+        for p in t["fits"]:
+            shares = "".join(f"{s['slice']} {s['share']}; " for s in p["shares"])
+            lines.append(_fit_line(p, shares))
+    return lines + limit_lines(d["limits"])
+
+
+def _short_backtest(b: dict[str, Any]) -> str:
+    if "unavailable" in b:
+        return f"Backtest unavailable: {b['unavailable']}"
+    season = f"{b['season']} " if b.get("season") else ""
+    if not b["player_games"]:
+        return f"{season}Backtest: 0 player-games" + (f" for {b['column']}." if b["column"] else ".")
+    change = (
+        "no games to compare"
+        if b["mean_difference"] is None
+        else b["mean_difference"] + (f" ({b['relative_difference']})" if b["relative_difference"] else "")
+    )
+    hit = f", hit rate {b['hit_rate']}" if b["hit_rate"] else ""
+    return f"{season}Backtest {b['column']} {change}{hit}, {b['player_games']} player-games."
+
+
+def _fit_line(p: dict[str, Any], shares: str) -> str:
+    markets = (
+        f"posted markets {', '.join(p['posted_markets'])}"
+        if p["posted_markets"]
+        else p.get("rotation", NO_LINE)
+    )
+    return (
+        f"  Fit: {p['name']} ({p['team']}{position_suffix(p)}){' [low confidence]' if p['thin'] else ''}: "
+        f"{shares}{markets}."
+    )
+
+
 def _lines(d: dict[str, Any]) -> list[str]:
-    opponent = d.get("opponent")
-    against = f" against {opponent}" if opponent else ""
+    against = f" against {d['opponent']}"
     lines = [
         f"{d['date']} Slate: {len(d['targets'])} Targets{against}, {d['live_count']} live. Opponent ranks: {d['rank_scale']}."
     ]
-    if not opponent and len(d["targets"]) > MANY_TARGETS:
-        # At the top, since a long answer's end may not reach the assistant.
-        lines.append(FIND_ONE)
     if d.get("season_choice"):
         lines += d["season_choice"]["words"]
     lines += d.get("season_fallback", [])
@@ -478,15 +578,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
             shares = "".join(
                 f"{s['slice']} {s['share']} (league {s['league_average']}); " for s in p["shares"]
             )
-            markets = (
-                f"posted markets {', '.join(p['posted_markets'])}"
-                if p["posted_markets"]
-                else p.get("rotation", NO_LINE)
-            )
-            lines.append(
-                f"  Fit: {p['name']} ({p['team']}{position_suffix(p)}){' [low confidence]' if p['thin'] else ''}: "
-                f"{shares}{markets}."
-            )
+            lines.append(_fit_line(p, shares))
         lines += _backtest_lines(t["backtest"])
     if any("summary" in t["backtest"] for t in d["targets"]):
         lines.append(record.RECORD_LINE)

@@ -292,9 +292,8 @@ async def test_a_fit_with_no_position_and_no_shares_shows_only_his_team(call):
     from test_targets_backtest import position_transport
 
     result = await call("get_targets", {"date": DATE}, via=position_transport())
-    data = result.structured_content
-    data["targets"][0]["fits"][0].pop("position")
-    (html,) = drive("targets", data, result.meta)
+    result.meta["courtai/targets"][0]["fits"][0].pop("position")
+    (html,) = drive("targets", result.structured_content, result.meta)
 
     assert '<span><b>Jalen Duren</b> <span class="num">DET</span></span>' in html
 

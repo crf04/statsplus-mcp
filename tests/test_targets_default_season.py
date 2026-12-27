@@ -93,10 +93,8 @@ async def test_get_targets_reads_the_default_season_for_fits_and_backtests(call)
     assert params(via, "/user/targets/8/backtest") == [{"season": "2026-27"}]
     lines = text_of(result).splitlines()
     assert lines[1] == DEFAULT
-    backtests = [line for line in lines if "Backtest (season reason" in line]
-    assert len(backtests) == 2
-    assert all("2026-27 Backtest (season reason: default)" in line for line in backtests)
-    assert "2025-26 Backtest" not in text_of(result)
+    assert result.structured_content["backtest_seasons"] == ["2026-27"]
+    assert any(line.startswith("Backtest season: 2026-27.") for line in lines)
 
 
 async def test_get_targets_footer_names_the_same_default_season_as_its_opening(call):
@@ -117,7 +115,7 @@ async def test_get_targets_names_the_published_season_on_backtests_while_2026_27
 
     assert params(transport, "/user/targets/resolve") == [{}]
     assert params(transport, "/user/targets/backtests") == [{"season": "2025-26"}]
-    assert "2025-26 Backtest (season reason: default)" in text_of(result)
+    assert "Backtest season: 2025-26." in text_of(result)
     assert "default season" not in text_of(result).splitlines()[1]
 
 
@@ -158,7 +156,7 @@ async def test_a_refused_default_resolve_reads_again_with_no_season(call, code, 
         "season instead."
     )
     assert DEFAULT not in lines
-    assert "2025-26 Backtest (season reason: default)" in text_of(result)
+    assert "Backtest season: 2025-26." in text_of(result)
 
 
 async def test_refused_default_backtests_read_again_with_no_season(call):
@@ -181,9 +179,9 @@ async def test_refused_default_backtests_read_again_with_no_season(call):
     assert lines[1:3] == [
         DEFAULT,
         "CourtAI's default season, 2026-27, could not be read (The 2026-27 season is unavailable: no retained "
-        "grouped_shot_types Publication can be read), so this reads the season each Backtest line names instead.",
+        "grouped_shot_types Publication can be read), so this reads the season named with the Backtests instead.",
     ]
-    assert "2025-26 Backtest (season reason: default)" in text_of(result)
+    assert "Backtest season: 2025-26." in text_of(result)
 
 
 # --- backtest_draft_target ------------------------------------------------------------------------
@@ -327,8 +325,8 @@ async def test_get_targets_names_the_published_2026_27_on_every_backtest(call):
     assert params(via, "/user/targets/resolve") == [{}]
     assert params(via, "/user/targets/backtests") == [{"season": "2026-27"}]
     assert params(via, "/user/targets/8/backtest") == [{"season": "2026-27"}]
-    assert "2026-27 Backtest (season reason: default)" in text_of(result)
-    assert "2025-26 Backtest" not in text_of(result)
+    assert "Backtest season: 2026-27." in text_of(result)
+    assert "2025-26" not in text_of(result)
 
 
 def published_preview(today_missing: bool) -> FixtureTransport:
