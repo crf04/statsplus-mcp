@@ -17,6 +17,7 @@ import re
 from typing import Any
 
 from statsplus_mcp.tools.game_logs import PBP_FRACTIONS, pbp_percent
+from statsplus_mcp.tools.rotation import TEAM_RATES
 from statsplus_mcp.vocabulary import percent_text
 
 # Where an integer stands in the text, by the key that holds it. `{v}` is the value.
@@ -93,6 +94,12 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "left_out": (r"(?<![\d.]){v} players? whose sources post the same line\b",),
     "players_unnamed": (r"(?<![\d.]){v} (?:more )?[A-Z]{{3}} players?\b",),
     "possession_games": (r"(?<![\d.]){v} with possessions\b",),
+    # get_rotation's team results in a split (crf04/statsplus#635)
+    "wins": (r"\brecord {v}-\d+",),
+    "losses": (r"\brecord \d+-{v}\b",),
+    "games_missing": (r"\({v} missing from the ledger\)",),
+    "points": (r"(?<![\d.]){v}-\d+, margin\b",),
+    "opponent_points": (r"\b\d+-{v}, margin\b",),
     "rest_days": (r"(?<![\d.]){v} days? of rest\b",),
     "margin": (r"\bmargin \+?{v}(?!\d)",),
     "team_games": (r"\bof {v} [A-Z]{{3}} games\b",),
@@ -113,7 +120,9 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
 
 def _float_forms(value: float, key: str | None = None) -> set[str]:
     forms = {str(value), f"{value:g}", percent_text(value)}
-    if key in PBP_FRACTIONS:  # a play-by-play fraction is stated as a percent (crf04/statsplus#562)
+    if (
+        key in PBP_FRACTIONS or key in TEAM_RATES
+    ):  # a fraction stated as a percent (crf04/statsplus#562, #635)
         forms.add(pbp_percent(value))
     if value == int(value):
         forms.add(str(int(value)))

@@ -8,13 +8,14 @@ Only the game view has a card (`ui://statsplus/rotation.html`); the player and t
 `without` (crf04/statsplus#239) reads the same rotation in games named players missed vs played; the backend
 computes every count, average and change, and this module only trims, relabels and words them. `with`
 (crf04/statsplus#499) reads it from the other side, alone or beside `without`: the backend's `split` compares the
-asked games with the other games.
+asked games with the other games. A team split's `team_stats` (crf04/statsplus#635) is the team's record,
+ratings and box score for and against on each side, from the backend's game ledger, relabelled here.
 """
 
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
@@ -28,6 +29,7 @@ from statsplus_mcp.resolve import (
     split_team_suffix,
 )
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, answer_size, read_from
+from statsplus_mcp.tools.game_logs import pbp_percent
 from statsplus_mcp.tools.matchup import _team_not_found
 from statsplus_mcp.vocabulary import EMPTY_SLATE, and_join, counted, figure
 
@@ -45,6 +47,11 @@ WITHOUT_READING = (
     "missing logs when stated. An insufficient split is said to be insufficient in the same "
     "sentence as its numbers and never presented as a finding. Use only the figures stated; do not compute "
     "differences, averages or percentages. End by offering one next step. Under 120 words, no extra sections."
+)
+#: Added to either split reading when the team block is stated (crf04/statsplus#635).
+TEAM_RESULTS_READING = (
+    " When the user asked how the team plays without or with someone, lead with its record and net rating on each "
+    "side, each with its games, and say games missing from the ledger when any are."
 )
 GAME_READING = (
     "Reading: say when each team's starters sat and how its bench was used, from the stints and minutes by "
@@ -257,6 +264,8 @@ async def run(
     if not player and (lineup := body.get("lineup")):
         _add_lineup(output, subject, lineup)
         output.reading += LINEUP_READING
+    if (body.get("split") or body.get("without") or {}).get("team_stats"):
+        output.reading += TEAM_RESULTS_READING
     if missing := body.get("games_missing"):
         _add_games_missing(output, missing)
     return read_from(body, output, default_season)
@@ -591,6 +600,17 @@ def _without_team_output(body: dict[str, Any], grid: bool = False) -> ToolOutput
         ]
     else:
         lines.append(f"No listed player started in the {counted(n_without, 'game')} without {names}{note}.")
+    if team_stats := split.get("team_stats"):
+        shown["team_stats"] = team_stats
+        sides = TeamSides(
+            ("without", "with"),
+            (f"without {names}", f"with {names}"),
+            f"without vs with {names}",
+            f"Games without {names}",
+        )
+        held = team_stats["without"]["games"]
+        team_note = _insufficient(held < MIN_WITHOUT_GAMES, held)
+        lines += _team_stats_lines(body["team"], team_stats, sides, team_note)
     lines.append(
         f"Every player on {body['team']}'s box score in a game without {names}: minutes per game, then stats "
         f"per game played, without vs with, largest minute change first (the order CourtAI gives){note}:"
@@ -618,6 +638,78 @@ def _without_team_output(body: dict[str, Any], grid: bool = False) -> ToolOutput
     if not grid:
         return output
     return _add_split_grid(output, first, split["players"], "without", f"his games without {names}")
+
+
+# --- The team's results in a split (crf04/statsplus#635) --------------------------
+
+#: `team_stats` box-score keys, per game, in the order printed.
+TEAM_BOX = (
+    "PTS", "FGM", "FGA", "FG2M", "FG2A", "FG3M", "FG3A", "FTM", "FTA", "OREB", "DREB", "REB", "AST", "TOV", "STL",
+    "BLK", "PF",
+)  # fmt: skip
+#: `team_stats` rates, 0-1 fractions from each side's totals, printed as percents under these labels.
+TEAM_RATES = {
+    "FG_PCT": "FG%", "FG2_PCT": "2P%", "FG3_PCT": "3P%", "FT_PCT": "FT%", "EFG_PCT": "eFG%", "TS_PCT": "TS%",
+    "OREB_PCT": "OREB%", "FG3A_RATE": "3PA rate", "FTA_RATE": "FTA rate", "TOV_PCT": "TOV%",
+}  # fmt: skip
+ALSO_OUT = (
+    "also out = teammates not named who average 15 or more minutes in the split's games and had 0 minutes in "
+    "that one"
+)
+
+
+class TeamSides(NamedTuple):
+    """How a split names its two sides: `team_stats` keys, the phrase for each, both compared, the asked games."""
+
+    keys: tuple[str, str]
+    words: tuple[str, str]
+    compare: str
+    games: str
+
+
+def _record_text(key: str, side: dict[str, Any]) -> str:
+    net = side["net_rating"]
+    return (
+        f"{key} record {side['wins']}-{side['losses']} over {counted(side['games'], 'game')} "
+        f"({side['games_missing']} missing from the ledger), "
+        f"{figure(side['team']['PTS'])} points for and {figure(side['opponent']['PTS'])} against, pace "
+        f"{figure(side['pace'])}, offensive rating {figure(side['offensive_rating'])}, defensive rating "
+        f"{figure(side['defensive_rating'])}, net rating {'n/a' if net is None else f'{net:+g}'} "
+        f"({side['possession_games']} with possessions)"
+    )
+
+
+def _box_text(who: str, words: str, side: dict[str, Any], box: dict[str, Any]) -> str:
+    if not side["games"]:
+        return f"{who} {words}: no games in the ledger, so no box score."
+    counts = ", ".join(f"{key} {figure(box[key])}" for key in TEAM_BOX)
+    rates = ", ".join(
+        f"{label} {'n/a' if box[key] is None else pbp_percent(box[key])}" for key, label in TEAM_RATES.items()
+    )
+    return f"{who} {words}: per game {counts}; from totals {rates}."
+
+
+def _team_stats_lines(team: str, stats: dict[str, Any], sides: TeamSides, note: str) -> list[str]:
+    """The backend's `team_stats`: both sides' record and ratings on one line, a box-score line per side for
+    the team and then its opponents, and each asked game in the ledger with who else was out."""
+
+    pair = [(stats[key], words) for key, words in zip(sides.keys, sides.words, strict=True)]
+    lines = [
+        f"Team results, {sides.compare}, from CourtAI's game ledger{note}: "
+        + "; ".join(_record_text(key, stats[key]) for key in sides.keys)
+        + ".",
+        *(_box_text(team, words, side, side["team"]) for side, words in pair),
+        *(_box_text("Opponents", words, side, side["opponent"]) for side, words in pair),
+    ]
+    if results := stats[sides.keys[0]].get("results"):
+        lines.append(f"{sides.games} in the ledger, newest first ({ALSO_OUT}):")
+        lines += [
+            f"- {g['game_date']} {team} {'vs.' if g['is_home'] else '@'} {g['opponent_tricode']}: {g['result']} "
+            f"{g['points']}-{g['opponent_points']}, margin {g['margin']:+g}; also out: "
+            f"{and_join(g['also_out']) if g['also_out'] else 'none'}"
+            for g in results
+        ]
+    return lines
 
 
 # --- `with` (crf04/statsplus#499) -------------------------------------------------
@@ -782,6 +874,17 @@ def _with_team_output(body: dict[str, Any], grid: bool = False) -> ToolOutput:
         ]
     else:
         lines.append(f"No listed player started in the {counted(n_asked, 'asked game')}{note}.")
+    if team_stats := split.get("team_stats"):
+        shown["team_stats"] = team_stats
+        sides = TeamSides(
+            ("asked", "other"),
+            ("in the asked games", "in the other games"),
+            "asked vs other games",
+            "Asked games",
+        )
+        held = team_stats["asked"]["games"]
+        team_note = _asked_insufficient(held < MIN_WITHOUT_GAMES, held)
+        lines += _team_stats_lines(body["team"], team_stats, sides, team_note)
     if players:
         lines.append(
             f"Every player on {body['team']}'s box score in an asked game: minutes per game, then stats per game "

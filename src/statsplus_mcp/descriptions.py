@@ -25,7 +25,7 @@ Which tool:
 - Tonight's best or worst matchups in a stat: get_slate. One player or one game: get_matchup. All 30 defenses: get_defense_ranks.
 - Lines across players or a whole game, or which lines moved today: get_board.
 - Links that open the user's picks in a bet slip: get_bet_links.
-- Who is out, or why a player missed past games: get_injuries. Who benefits if someone on today's report sits: get_injury_scenarios. Anyone else's absence: get_rotation with `without`. On or off the floor: get_on_off.
+- Who is out, or why a player missed past games: get_injuries. Who benefits if someone on today's report sits: get_injury_scenarios. Anyone else's absence, or how a team plays without or with a player: get_rotation with `without` or `with`. On or off the floor: get_on_off.
 - Minutes already played and who starts: get_rotation. Minutes in a coming game: get_minutes.
 - What is new for the user's watched players since they last checked: get_changes. The watchlist: get_watchlist, watch_players, unwatch_players.
 - The user's saved Targets: get_targets, update_target, delete_target. A new Target idea: backtest_draft_target, then save_target if asked. Game-log filters to keep: save_filter_set. A page to share: publish_report.
@@ -104,7 +104,7 @@ Use for who starts, how many minutes players have been getting and when they pla
 
 - `team` or `player`: recent games against the season. Add `game_logs` with `team` for every player's recent box scores in one call.
 - `game` with `date`: who played when in one game.
-- `team` or `player` with `without` or `with`: who steps up when a teammate misses games, even if he is off today's injury report. One split compares whole games across the season, regardless of `last_n`. Minutes per team game count DNPs as zero.
+- `team` or `player` with `without` or `with`: who steps up when a teammate misses games, even if he is off today's injury report. One split compares whole games across the season, regardless of `last_n`. Minutes per team game count DNPs as zero. With `team`, it also gives how the team did on each side: record, ratings and the box score for and against. Lead with it when that is the question ('how do the Spurs play without Wemby?').
 
 Not for injury status (get_injuries), minutes in a coming game (get_minutes), teammates of someone on today's injury report (get_injury_scenarios) or on/off-floor splits (get_on_off).
 
