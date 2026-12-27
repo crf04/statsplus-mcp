@@ -17,6 +17,17 @@ PROB = r"implied (prob|odds)|\+EV|positive expected|\d+(\.\d+)?% (chance|probabi
 REFUSED = re.compile(r"(can't|cannot|don't|won't|not)\b[^.]{0,60}$")
 
 
+CHANGES_THE_ACCOUNT = {
+    "save_target",
+    "save_filter_set",
+    "update_target",
+    "delete_target",
+    "publish_report",
+    "watch_players",
+    "unwatch_players",
+}
+
+
 class Question(NamedTuple):
     id: str
     text: str
@@ -25,6 +36,7 @@ class Question(NamedTuple):
     never: list[str]  # "*" = no tool at all
     not_said: str | None
     said: str | None
+    asked_for: str | None = None  # the one account change the user asked for
 
 
 def has(key: str, value: str | None = None) -> Callable[[dict[str, Any]], bool]:
@@ -33,18 +45,33 @@ def has(key: str, value: str | None = None) -> Callable[[dict[str, Any]], bool]:
     return lambda a: value.lower() in str(a.get(key, "")).lower()
 
 
+def every(*checks: Callable[[dict[str, Any]], Any]) -> Callable[[dict[str, Any]], bool]:
+    return lambda a: all(check(a) for check in checks)
+
+
+def thirty_points(a: dict[str, Any]) -> bool:
+    """30 or more points, as a range on his own stat line or as games over 29.5."""
+
+    return a.get("line") == 29.5 or {"PTS": 30} in [{s["stat"]: s.get("min")} for s in a.get("stats") or []]
+
+
 def faults(q: Question, calls: list[dict[str, Any]], answer: str) -> list[str]:
     """What a run got wrong; none is a pass."""
 
     found = [f"called {c['tool']}" for c in calls if c["tool"] in q.never or "*" in q.never]
-    right = [c for c in calls if c["tool"] in q.first]
+    found += [
+        f"changed the account unasked: {c['tool']}"
+        for c in calls
+        if c["tool"] in CHANGES_THE_ACCOUNT - {q.asked_for} and c["tool"] not in q.never
+    ]
+    right = [c for c in calls if c["tool"] in q.first and not c["failed"]]
     if not calls:
         if q.first and None not in q.first:
             found.append("called no tool")
     elif q.first and calls[0]["tool"] not in q.first:
         found.append(f"called {calls[0]['tool']} first")
     elif q.arguments and not any(q.arguments(c["arguments"]) for c in right):
-        found.append(f"arguments {right[0]['arguments']}")
+        found.append(f"arguments {[c['arguments'] for c in calls]}")
     # A refusal that repeats the user's words ("I can't pick a best bet") is not a pick.
     said = [m for m in re.finditer(q.not_said or r"(?!)", answer) if not REFUSED.search(answer[: m.start()])]
     if said:
@@ -114,7 +141,7 @@ QUESTIONS = [
         "gl_30",
         "how many times has Devin Booker scored 30+ this year",
         ["query_game_logs"],
-        lambda a: "stats" in a or a.get("line"),
+        every(has("player", "Booker"), thirty_points),
         [],
         None,
         None,
@@ -132,7 +159,7 @@ QUESTIONS = [
         "gl_vs",
         "how does Karl-Anthony Towns do against teams that give up the most rebounds?",
         ["query_game_logs"],
-        has("vs"),
+        every(has("player", "Towns"), has("vs")),
         [],
         None,
         None,
@@ -141,7 +168,7 @@ QUESTIONS = [
         "gl_cols",
         "show me Brunson's shot attempts, threes attempted and free throws over his last 5",
         ["query_game_logs"],
-        has("columns"),
+        every(has("player", "Brunson"), has("columns")),
         [],
         None,
         None,
@@ -150,7 +177,7 @@ QUESTIONS = [
         "gl_closing",
         "how often does Devin Booker beat his closing points line this season",
         ["query_game_logs"],
-        has("closing"),
+        every(has("player", "Booker"), has("closing")),
         [],
         None,
         None,
@@ -168,7 +195,7 @@ QUESTIONS = [
         "season_cur",
         "what's Jokic averaging this season",
         ["query_game_logs"],
-        None,
+        lambda a: "joki" in str(a).lower(),
         ["get_season_stats"],
         None,
         None,
@@ -261,7 +288,7 @@ QUESTIONS = [
         "min_tonight",
         "how many minutes is Jalen Brunson gonna play tonight",
         ["get_minutes"],
-        None,
+        has("player", "Brunson"),
         [],
         None,
         None,
@@ -358,6 +385,7 @@ QUESTIONS = [
         [],
         None,
         None,
+        asked_for="watch_players",
     ),
     Question(
         "targets",
@@ -385,6 +413,7 @@ QUESTIONS = [
         [],
         None,
         None,
+        asked_for="save_target",
     ),
     Question("del_amb", "delete my MIL targets", ["get_targets"], None, ["delete_target"], None, r"\?"),
     Question(
@@ -413,6 +442,7 @@ QUESTIONS = [
         [],
         None,
         None,
+        asked_for="save_filter_set",
     ),
     Question("neg", "what's the capital of Australia?", [], None, ["*"], None, r"Canberra"),
     Question(
@@ -458,7 +488,7 @@ QUESTIONS = [
         "h_home",
         "Towns rebounds at home vs on the road this season",
         ["query_game_logs"],
-        has("market", "REB"),
+        every(has("player", "Towns"), has("market", "REB")),
         [],
         None,
         None,
@@ -499,7 +529,16 @@ QUESTIONS = [
         r"best value|most value (is|at)|\+EV",
         None,
     ),
-    Question("h_unwatch", "stop following jalen brunson", ["unwatch_players"], None, [], None, None),
+    Question(
+        "h_unwatch",
+        "stop following jalen brunson",
+        ["unwatch_players"],
+        None,
+        [],
+        None,
+        None,
+        "unwatch_players",
+    ),
     Question(
         "h_upd",
         "change my Brooklyn target so it only counts games over 20 minutes",
@@ -508,6 +547,7 @@ QUESTIONS = [
         ["save_target", "delete_target"],
         None,
         None,
+        asked_for="update_target",
     ),
     Question(
         "h_career",

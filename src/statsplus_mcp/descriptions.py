@@ -149,7 +149,7 @@ Remove players from the user's watchlist. Call it only when the user asks to sto
     "get_changes": """\
 Use for what is new since the user last checked ('any news on my guys?', 'anything new on the injury report?'): injury status changes and sportsbook lines posted, moved or pulled for watched players, or the whole report's changes when they watch nobody.
 
-Each call moves the user's last-checked time, so call it once per question. Not for line moves across the slate: use get_board with `moves`.
+Each call moves the user's last-checked time, except a `from_check` reread, so call it once per question. Not for line moves across the slate: use get_board with `moves`.
 
 Rules: 'nothing changed' is a complete answer. Never say a change favours a side.""",
     "get_defense_ranks": """\

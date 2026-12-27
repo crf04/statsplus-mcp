@@ -8,6 +8,7 @@ A finished run is kept in OUT and never asked again, so a stopped eval resumes.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import random
@@ -23,9 +24,24 @@ HERE = Path(__file__).parent
 SYSTEM = "You are a helpful assistant. Today is Sunday, December 27, 2026 (US Eastern), 11:00 AM."
 
 
+def evaluated(source: Path = HERE.parent.parent / "src") -> str:
+    """This checkout's tools: their answers are part of what a run saw."""
+
+    files = sorted(source.rglob("*.py"))
+    return hashlib.sha1(b"".join(file.read_bytes() for file in files)).hexdigest()
+
+
+def result_of(out: Path, wording: Path, model: str, attempt: int, question: Question) -> Path:
+    """Where a run is kept. A changed wording, question or tool is a different run."""
+
+    seen = "\n".join([wording.read_text(), question.text, evaluated()])
+    digest = hashlib.sha1(seen.encode()).hexdigest()[:10]
+    return out / f"{wording.stem}.{model}.{attempt}.{question.id}.{digest}.json"
+
+
 def ask(out: Path, wording: Path, model: str, attempt: int, question: Question) -> None:
-    run = out / f"{wording.stem}.{model}.{attempt}.{question.id}"
-    kept = run.with_name(run.name + ".json")
+    kept = result_of(out, wording, model, attempt, question)
+    run = kept.with_suffix("")
     if kept.exists():
         return
     # Claude sees this directory's name, so it says nothing about a test.
@@ -35,7 +51,7 @@ def ask(out: Path, wording: Path, model: str, attempt: int, question: Question) 
     calls.write_text("")
     env = {
         "WORDING": str(wording),
-        "CACHE": str(out / "cache"),
+        "CACHE": str(out / "cache" / evaluated()),
         "CALLS": str(calls),
         "STATSPLUS_LIMIT_PER_MINUTE": "1000",
         "STATSPLUS_LIMIT_PER_DAY": "10000",
@@ -90,7 +106,7 @@ def main() -> None:
     for wording, model in product(args.wordings, models):
         passed = asked = words = 0
         for attempt, question in product(range(args.tries), questions):
-            kept = out / f"{wording.stem}.{model}.{attempt}.{question.id}.json"
+            kept = result_of(out, wording, model, attempt, question)
             if not kept.exists():
                 continue
             run = json.loads(kept.read_text())

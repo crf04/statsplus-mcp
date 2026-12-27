@@ -39,8 +39,8 @@ cache every wording shares. Tools that write are stubbed.
 
 ```sh
 # Set the API credentials as for local stdio (README.md), then, from the repository root:
-git worktree add /tmp/before origin/main  # with its own .venv (README.md)
-(cd /tmp/before && .venv/bin/python harness/routing/wording.py > /tmp/old.json)
+git worktree add /tmp/before origin/main
+PYTHONPATH=/tmp/before/src .venv/bin/python harness/routing/wording.py > /tmp/old.json
 .venv/bin/python harness/routing/wording.py > /tmp/new.json
 .venv/bin/python harness/routing/run.py /tmp/routing /tmp/old.json /tmp/new.json
 ```
