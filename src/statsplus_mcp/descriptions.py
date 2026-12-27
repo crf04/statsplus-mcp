@@ -24,6 +24,7 @@ Which tool:
 - How he has played, or games over a number: query_game_logs, once with `players` for several. A whole past season: get_season_stats.
 - Tonight's best or worst matchups in a stat: get_slate. One player or one game: get_matchup. All 30 defenses: get_defense_ranks.
 - Lines across players or a whole game, or which lines moved today: get_board.
+- Links that open the user's picks in a bet slip: get_bet_links.
 - Who is out, or why a player missed past games: get_injuries. Who benefits if someone on today's report sits: get_injury_scenarios. Anyone else's absence: get_rotation with `without`. On or off the floor: get_on_off.
 - Minutes already played and who starts: get_rotation. Minutes in a coming game: get_minutes.
 - What is new for the user's watched players since they last checked: get_changes. The watchlist: get_watchlist, watch_players, unwatch_players.
@@ -140,6 +141,12 @@ For one game, pass `game` with no `market`, in one call. For a slate, call once 
 Not for one player's full picture (get_spot) or his past games (query_game_logs).
 
 Rules: quote each line and price as posted, with its source. Never say which side or price is better, and never call one a value, an edge or a consensus. Give a no-vig percent only when the user asks (`no_vig`).""",
+    "get_bet_links": """\
+Use when the user asks for the link, or to open or place picks they have named ('give me the slip links for Brunson over 27.5 and Hart rebounds'). It works after any other tool. Pass every pick in one call, with the side and line the user named.
+
+Not for lines or prices alone (get_board, get_spot).
+
+Rules: call it only when the user asks for a link or to place a pick, never to suggest one. Only pass picks the user chose. When a source has another line than the one asked for, say so.""",
     "get_watchlist": """\
 Use for which players the user is watching. For what changed for them, use get_changes.""",
     "watch_players": """\

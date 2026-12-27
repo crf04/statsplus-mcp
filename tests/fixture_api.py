@@ -180,6 +180,8 @@ class FixtureTransport(httpx.AsyncBaseTransport):
                     404, json={"error": {"code": "resource_not_found", "message": "No game."}}
                 )
             return httpx.Response(200, json=load(file.name))
+        if path == "/games/board" and request.url.params.get("links") and "team" not in request.url.params:
+            return httpx.Response(200, json=load("board-2026-12-27-pts-links.json"))
         if path == "/games/game_logs":
             # Like the backend, resolve `player_name` itself, silently: an exact
             # (case-insensitive) catalog name, else the closest catalog name at

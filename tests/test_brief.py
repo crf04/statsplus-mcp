@@ -22,6 +22,7 @@ pytestmark = pytest.mark.anyio
 
 READ_TOOLS = [
     "backtest_draft_target",
+    "get_bet_links",
     "get_board",
     "get_defense_ranks",
     "get_injuries",

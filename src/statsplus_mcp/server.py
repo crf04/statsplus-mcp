@@ -1,4 +1,4 @@
-"""Builds the StatsPlus `MCPServer`: sixteen read tools, the creates `save_target` and
+"""Builds the StatsPlus `MCPServer`: seventeen read tools, the creates `save_target` and
 `save_filter_set` (crf04/statsplus#255) and `publish_report` (crf04/statsplus#342), the one-Target edit and
 delete `update_target` and `delete_target` (crf04/statsplus#600), the watchlist edits
 `watch_players` and `unwatch_players` (crf04/statsplus#558), the vocabulary
@@ -55,6 +55,7 @@ from statsplus_mcp.results import ToolOutput, error_result, to_result
 from statsplus_mcp.skills import Skills
 from statsplus_mcp.tools import (
     backtest,
+    bet_links,
     board,
     defense_ranks,
     game_logs,
@@ -1844,6 +1845,38 @@ def build_server(
             brief=brief,
         )
 
+    async def get_bet_links(
+        ctx: Context,
+        picks: Annotated[
+            list[bet_links.Pick],
+            Field(
+                min_length=1,
+                max_length=bet_links.MAX_PICKS,
+                description="1 to 10 picks the user named, all in one call.",
+            ),
+        ],
+        date: DateArg = None,
+        brief: Brief = False,
+    ) -> CallToolResult:
+        async def work() -> ToolOutput:
+            resolved_api = await api()
+            # Uncached, as get_spot reads it: a held link could outlive the tip or its hour.
+            return await bet_links.run(
+                resolved_api.board,
+                date or eastern_today(clock),
+                picks,
+                datetime.fromtimestamp(clock(), tz=UTC),
+            )
+
+        return await call(
+            ctx,
+            date,
+            tool="get_bet_links",
+            arguments={"picks": picks, "date": date},
+            work=work,
+            brief=brief,
+        )
+
     async def get_spot(
         ctx: Context,
         player: Annotated[
@@ -2096,6 +2129,13 @@ def build_server(
         description=DESCRIPTIONS["get_board"],
         annotations=READ_ONLY,
     )(get_board)
+
+    server.tool(
+        name="get_bet_links",
+        title="Bet slip links",
+        description=DESCRIPTIONS["get_bet_links"],
+        annotations=READ_ONLY,
+    )(get_bet_links)
 
     for fn, name, title, hints in (
         (get_watchlist, "get_watchlist", "Watchlist", READ_ONLY),

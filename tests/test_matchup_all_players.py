@@ -232,6 +232,8 @@ async def test_an_answer_over_budget_names_every_player_left_out_and_drops_no_pa
     assert CADE in lines  # the first player in team order is whole
     grid = check_accounting(result, matchup)
     assert grid["teams"][0]["players"][1]["player"] == "Clone 0001"
+    # One player fewer would leave room unused.
+    assert sum(len(team["players"]) for team in grid["teams"]) == 71
     # Every player left out fits by name here, so none is merely counted.
     assert "left_out_unnamed" not in grid
     assert grid["left_out"][-3:] == [
