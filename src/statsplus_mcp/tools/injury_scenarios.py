@@ -1249,7 +1249,7 @@ def _one_line_spots(game: dict[str, Any]) -> list[str]:
         sample = m["seasons"][0]
         wo, w, off = sample["without"], sample["with_him"], sample["off_floor"]
         head = (
-            f"{t['teammate']} {_condition({'status': sc['status'], 'injured': sc['player']})}, {_way(m)} on "
+            f"{t['teammate']} {_condition({**sc, 'injured': sc['player']})}, {_way(m)} on "
             f"{m['flag_season']}, {wo['games']} vs {w['games']} games, "
             f"{off['off_floor_minutes']} vs {w['on_floor_minutes']} min"
         )
@@ -1268,7 +1268,7 @@ def _one_line_spots(game: dict[str, Any]) -> list[str]:
 
 # How a whole-Slate line reads, said once above the games.
 SPOT_LEGEND = (
-    "Each spot line: the teammate, the listed player, the way his stats moved and the season it was flagged on, "
+    "Each spot line: the teammate, the listed player and their team, the way his stats moved and the season it was flagged on, "
     "then figures without the listed player vs with him: games, minutes (off-floor vs on-floor), and per market "
     "the average and the per-36 rate, each with its shift. 'PTS +20% / +15%' is the two shifts alone, average "
     "then per 36."
@@ -1461,9 +1461,12 @@ def _rotation_lines(s: dict[str, Any]) -> list[str]:
 
 
 def _condition(s: dict[str, Any]) -> str:
-    if s["status"] == "Out":
-        return f"with {s['injured']} (Out)"
-    return f"if {s['injured']} ({s['status']}) sits"
+    """The absence a line reads under, with the players' team when `s` names one."""
+
+    listed = (
+        f"{s['injured']} ({s['team']}, {s['status']})" if "team" in s else f"{s['injured']} ({s['status']})"
+    )
+    return f"with {listed}" if s["status"] == "Out" else f"if {listed} sits"
 
 
 def _spot_line(s: dict[str, Any]) -> str:

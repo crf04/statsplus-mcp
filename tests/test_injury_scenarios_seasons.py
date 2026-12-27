@@ -9,6 +9,7 @@ invented; the pooled fields span both seasons, as the backend keeps them for one
 from __future__ import annotations
 
 import json
+import re
 from copy import deepcopy
 
 import httpx
@@ -443,7 +444,7 @@ def spot_head(line):
     """A whole-Slate line's teammate and listed player, the way and season it was flagged, and its first market."""
 
     head, rest = line.removeprefix("- ").split(": ", 1)
-    who, way = head.split(", ")[:2]
+    who, way = re.split(r", (?![^(]*\))", head)[:2]
     return who, way, rest.split(" ")[0]
 
 
@@ -458,10 +459,10 @@ async def test_a_whole_slate_lists_increases_then_declines_with_the_larger_sampl
     )
     lines = lines[1:]
     assert [spot_head(line) for line in lines[2:6]] == [
-        ("OKC Teammate 00 with Cason Wallace (Out)", "up on 2026-27", "REB"),
-        ("OKC Teammate 00 with Chet Holmgren (Out)", "up on 2026-27", "PTS"),
-        ("OKC Teammate 00 with Chet Holmgren (Out)", "up on 2026-27", "REB"),
-        ("OKC Teammate 00 with Cason Wallace (Out)", "down on 2026-27", "PTS"),
+        ("OKC Teammate 00 with Cason Wallace (OKC, Out)", "up on 2026-27", "REB"),
+        ("OKC Teammate 00 with Chet Holmgren (OKC, Out)", "up on 2026-27", "PTS"),
+        ("OKC Teammate 00 with Chet Holmgren (OKC, Out)", "up on 2026-27", "REB"),
+        ("OKC Teammate 00 with Cason Wallace (OKC, Out)", "down on 2026-27", "PTS"),
     ]
     assert ", 8 vs " in lines[2] and "(+35%)" in lines[2]
     assert "-31%" in lines[5] and "-22%" in lines[5]
@@ -527,7 +528,7 @@ async def test_a_whole_slate_shows_the_spots_of_every_game(call):
         ("OKC @ POR", 4),
         ("BOS @ NYK", 2),
     ]
-    assert sum("Jayson Tatum (Out), " in line for line in lines_of(result) if line[0] == "-") == 2
+    assert sum("Jayson Tatum (BOS, Out), " in line for line in lines_of(result) if line[0] == "-") == 2
 
 
 async def test_a_whole_slate_shows_every_flagged_spot_its_games_do(call):
@@ -586,7 +587,7 @@ async def test_a_whole_slate_puts_markets_with_one_sample_on_one_line(call):
         via=served({"date": DATE, "g_league_skipped": 0, "scenarios": [entry]}),
     )
 
-    who = "- OKC Teammate 00 with Cason Wallace (Out), "
+    who = "- OKC Teammate 00 with Cason Wallace (OKC, Out), "
     tail = "; on/off split missing OKC @ DAL, 2026-10-28."
     assert spot_lines(result) == [
         who + "up on 2026-27, 8 vs 20 games, 400 vs 300 min: "
@@ -616,7 +617,7 @@ async def test_teammates_and_absences_with_the_same_sample_keep_their_own_lines(
     whos = [spot_head(line)[0] for line in spot_lines(result)]
     assert len(whos) == len(set(whos))
     assert {(s["teammate"], s["injured"]) for s in result.structured_content["games"][0]["spots"]} == {
-        tuple(who.removesuffix(" (Out)").split(" with ")) for who in whos
+        tuple(who.removesuffix(" (OKC, Out)").split(" with ")) for who in whos
     }
 
 
