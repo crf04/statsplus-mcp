@@ -14,6 +14,7 @@ from datetime import date as Date
 from decimal import ROUND_HALF_UP, Decimal
 from difflib import get_close_matches
 from typing import Annotated, Any, Literal, get_args
+from urllib.parse import parse_qsl, urlsplit
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -1620,6 +1621,24 @@ def with_chart_link(output: ToolOutput) -> ToolOutput:
     return replace(
         output, lines=[*lead, *(line for line in output.lines if not isinstance(line, _WorkspaceLink))]
     )
+
+
+IMAGE_LINE = Aside("A picture of this chart is attached. Show it to the user with the answer.")
+
+
+def image_params(output: ToolOutput) -> list[tuple[str, str]] | None:
+    """The preview image's query for this answer, or None when the picture could not match its text: no one
+    line to count over, a stat or season the link cannot carry, or a player CourtAI only guessed at."""
+
+    data = output.data
+    if not data.get("games") or "url" not in data or "identity_warning" in data["player"]:
+        return None
+    if line_type(data["chart_stat"]) is None or (value := data["line"]["value"]) is None:
+        return None
+    params = [(key, text) for key, text in parse_qsl(urlsplit(data["url"]).query) if key != "line"]
+    if (line := link_line(value)) is None or not any(key == "season_filter" for key, _ in params):
+        return None
+    return [*params, ("line", line)]
 
 
 def _lines(d: dict[str, Any]) -> list[str]:

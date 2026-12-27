@@ -33,6 +33,7 @@ ALLOWED_ENDPOINTS = frozenset(
         ("GET", "/games/slate"),
         ("GET", "/games/matchup"),
         ("GET", "/games/game_logs"),
+        ("GET", "/games/game_logs/preview.png"),
         ("GET", "/games/rotation"),
         ("GET", "/games/board"),
         ("GET", "/games/seasons"),
@@ -106,6 +107,10 @@ ACCESS_PROBE = "/user/profile"
 CLIENT_HEADER = {"X-CourtAI-Client": "mcp"}
 USAGE_PATH = "/usage/mcp-tool-calls"
 USAGE_TIMEOUT_SECONDS = 3.0
+PREVIEW_PATH = "/games/game_logs/preview.png"
+PREVIEW_TIMEOUT_SECONDS = 5.0
+# The backend's brand card, sent as a 200 when it could not draw the data (docs/contracts/game-log-preview.md).
+PREVIEW_FALLBACK_CACHE = "public, max-age=60"
 _TEMPLATES = (
     (re.compile(r"/teams/[A-Z]{3}/season-minutes"), "/teams/<tricode>/season-minutes"),
     (re.compile(r"/user/targets/[1-9][0-9]*/backtest"), "/user/targets/<id>/backtest"),
@@ -184,6 +189,9 @@ class Settings:
     hide_data_age: bool = (
         False  # STATSPLUS_HIDE_DATA_AGE: no as-of footer, e.g. for a demo (crf04/statsplus#143)
     )
+    # STATSPLUS_GAME_LOG_IMAGE: a game-log answer carries its chart as a picture where cards do not render
+    # (crf04/statsplus#632)
+    game_log_image: bool = False
     timeout_seconds: float = 20.0
 
     @classmethod
@@ -193,6 +201,7 @@ class Settings:
             send_date_to=flag("STATSPLUS_GAME_LOGS_DATE_TO"),
             sheet_filters=flag("STATSPLUS_SHEET_FILTERS"),
             hide_data_age=flag("STATSPLUS_HIDE_DATA_AGE"),
+            game_log_image=flag("STATSPLUS_GAME_LOG_IMAGE"),
         )
 
 
@@ -341,6 +350,29 @@ class StatsPlusAPI:
 
     async def game_logs(self, params: Params) -> dict[str, Any]:
         return await self.get("/games/game_logs", params)
+
+    async def game_log_image(self, params: Params) -> bytes | None:
+        """The PNG a shared game-log link unfurls to, or None when the backend has no data card for it.
+        A picture is an extra: no failure to get one is raised."""
+
+        try:
+            _, response = await asyncio.wait_for(
+                self._send("GET", PREVIEW_PATH, params, None), PREVIEW_TIMEOUT_SECONDS
+            )
+        except (APIError, TimeoutError) as error:
+            logger.warning("game-log image not attached: %s", type(error).__name__)
+            return None
+        cache_control = response.headers.get("cache-control")
+        if (
+            response.status_code != 200
+            or response.headers.get("content-type") != "image/png"
+            or cache_control == PREVIEW_FALLBACK_CACHE
+        ):
+            logger.warning(
+                "game-log image not attached: status=%s cache=%s", response.status_code, cache_control
+            )
+            return None
+        return response.content
 
     async def rotation(self, params: Params) -> dict[str, Any]:
         return await self.get("/games/rotation", params)
