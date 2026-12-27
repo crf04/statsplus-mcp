@@ -595,12 +595,18 @@ async def test_an_unscheduled_matchup_reads_the_default_season(call):
     assert "was chosen" not in text_of(result)
 
 
-async def test_an_unscheduled_matchup_the_default_season_cannot_serve_reads_the_published_one(call):
+@pytest.mark.parametrize(
+    ("status", "code", "details"),
+    [(503, "season_unavailable", {}), (400, "invalid_input", {"parameters": ["season"]})],
+)
+async def test_an_unscheduled_matchup_the_default_season_cannot_serve_reads_the_published_one(
+    call, status, code, details
+):
     via = offering(by_season())
     answered = via.overrides["/matchups/unscheduled"]
-    refusal = {"code": "season_unavailable", "message": "The 2026-27 season is unavailable.", "details": {}}
+    refusal = {"code": code, "message": "The 2026-27 season is unavailable.", "details": details}
     via.overrides["/matchups/unscheduled"] = lambda request: (
-        httpx.Response(503, json={"error": refusal})
+        httpx.Response(status, json={"error": refusal})
         if request.url.params.get("season") == "2026-27"
         else answered(request)
     )

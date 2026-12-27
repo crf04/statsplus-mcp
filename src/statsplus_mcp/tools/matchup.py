@@ -390,7 +390,11 @@ async def _unscheduled(
         try:
             matchup = await _read_unscheduled(api, params, season or default_season)
         except APIError as error:
-            if season or not season_choice.refuses_default(error, default_season):
+            refused = default_season and (
+                season_choice.refuses_default(error, default_season)
+                or season_choice.unscheduled_text(error, default_season)
+            )
+            if season or not refused:
                 raise
             published = "CourtAI's published season"
             extra_limits.append(season_choice.fallback_words(default_season, published, error))
