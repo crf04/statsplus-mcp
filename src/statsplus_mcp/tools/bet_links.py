@@ -75,13 +75,26 @@ async def run(read: Read, date: str, picks: list[Pick], now: datetime) -> ToolOu
     if not bodies:
         raise next(error for error in boards.values() if isinstance(error, APIError))
     day = bodies[0].get("date") or date
-    if not any(body.get("games") for body in bodies):
+    if len(bodies) == len(boards) and not any(body.get("games") for body in bodies):
         return _no_games(bodies[0], day, market=None)
+
+    rows = {
+        market: [
+            (game, _row(0, game, player, market, now))
+            for game in body.get("games") or []
+            for player in game.get("players") or []
+        ]
+        for market, body in boards.items()
+        if not isinstance(body, APIError)
+    }
+    # Everyone posted in any market read, so one name never means two players in one call.
+    posted = [Candidate(row.name, row.team, _player_id(row)) for found in rows.values() for _, row in found]
 
     lines = [f"Bet slip links for {day}. Prices are American odds as posted."]
     found: list[dict[str, Any]] = []
     for pick in picks:
-        entry, told = _pick(pick, boards[pick.market], day, now)
+        board = boards[pick.market]
+        entry, told = _pick(pick, board if isinstance(board, APIError) else rows[pick.market], posted, day)
         found.append(entry)
         lines += ["", *told]
     output = ToolOutput(
@@ -93,8 +106,12 @@ async def run(read: Read, date: str, picks: list[Pick], now: datetime) -> ToolOu
     return _finish({**bodies[0], "sources": _least_fresh_sources(bodies)}, output)
 
 
+def _player_id(row: Row) -> int:
+    return row.key[3]
+
+
 def _pick(
-    pick: Pick, board: dict[str, Any] | APIError, day: str, now: datetime
+    pick: Pick, board: list[tuple[dict[str, Any], Row]] | APIError, posted: list[Candidate], day: str
 ) -> tuple[dict[str, Any], list[str]]:
     """One pick's structured entry and its lines."""
 
@@ -110,27 +127,24 @@ def _pick(
 
     if isinstance(board, APIError):
         return without("unavailable", f"CourtAI returned an error ({board.status} {board.code}).")
-    rows = [
-        (game, _row(0, game, player, pick.market, now))
-        for game in board.get("games") or []
-        for player in game.get("players") or []
-    ]
-    match = resolve_player(
-        pick.player, [Candidate(row.name, row.team, index) for index, (_, row) in enumerate(rows)]
-    )
+    match = resolve_player(pick.player, posted)
     if match.needs_choice:
         return without(
             "needs_choice", *needs_choice_lines(pick.player, match), needs_choice=match.needs_choice
         )
-    if match.player is None:
+    found = next(
+        ((game, row) for game, row in board if match.player and _player_id(row) == match.player.key), None
+    )
+    if found is None:
         return without("no line", f"CourtAI has no posted {pick.market} line for that name on {day}.")
 
-    game, row = rows[match.player.key]
-    links = _links(row, pick)
-    status = "linked" if links else "no link"
+    game, row = found
+    started = game.get("status") not in (None, "scheduled")
+    links = [] if started else _links(row, pick)
+    status = "game started" if started else "linked" if links else "no link"
     entry = {"player": row.name, "team": row.team, "game": game["label"], "asked": asked, "status": status}
     told = [f"## {row.name} ({row.team}), {game['label']}, {asked}: {status}"]
-    if game.get("status") not in (None, "scheduled"):
+    if started:
         return entry, [*told, "His game has started, so CourtAI has no links for it."]
     entry["links"] = links
     told += [_link_text(link) for link in links]

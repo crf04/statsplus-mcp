@@ -163,7 +163,13 @@ async def test_picks_that_cannot_be_linked_say_why_and_the_others_still_answer(a
     text, picks = result.content[0].text, result.structured_content["picks"]
 
     assert not result.is_error
-    assert [p["status"] for p in picks] == ["needs_choice", "no line", "no link", "unavailable", "linked"]
+    assert [p["status"] for p in picks] == [
+        "needs_choice",
+        "no line",
+        "game started",
+        "unavailable",
+        "linked",
+    ]
     assert picks[0]["needs_choice"] == [
         {"name": "Seth Curry", "team": "LAL"},
         {"name": "Stephen Curry", "team": "GSW"},
@@ -172,6 +178,27 @@ async def test_picks_that_cannot_be_linked_say_why_and_the_others_still_answer(a
     assert "His game has started, so CourtAI has no links for it." in text
     assert "CourtAI returned an error (503 provider_unavailable)." in text
     assert missing_from_text(result.structured_content, text) == []
+
+
+async def test_a_name_two_posted_players_share_is_asked_about_in_every_market(ask):
+    # Stephen is posted in PTS only and Seth in REB only: "Curry" must not mean one in each.
+    body = points()
+    player(body, "Stephen Curry").update(player_id=7, name="Seth Curry", bet_links=CURRY_PTS)
+    result = await ask(
+        {"player": "Curry", "market": "PTS"}, {"player": "Curry", "market": "REB"}, via=api(REB=body)
+    )
+
+    assert [p["status"] for p in result.structured_content["picks"]] == ["needs_choice", "needs_choice"]
+
+
+async def test_a_failed_market_is_stated_even_when_the_other_has_no_games(ask):
+    result = await ask(
+        {"player": "Stephen Curry", "market": "PTS"},
+        {"player": "Luka Doncic", "market": "REB"},
+        via=api(PTS={**points(), "games": []}, REB=failed),
+    )
+
+    assert [p["status"] for p in result.structured_content["picks"]] == ["no line", "unavailable"]
 
 
 async def test_links_are_read_again_on_every_call(ask):

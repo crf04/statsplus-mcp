@@ -36,6 +36,10 @@ CALLS = {
     "get_defense_ranks": {"base": "Shot zones"},
     "get_injury_scenarios": {"date": DATE},
     "get_spot": {"player": "Cade Cunningham", "date": DATE},
+    "get_bet_links": {
+        "picks": [{"player": "Amen Thompson", "market": "PTS", "side": "over", "line": 15.5}],
+        "date": "2026-12-27",
+    },
     "get_minutes": {},
     "get_watchlist": {},
     "watch_players": {"players": ["Jayson Tatum", "Jalen Brunson", "Jalen Williams", "Nobody Atall"]},
