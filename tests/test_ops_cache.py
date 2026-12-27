@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from statsplus_mcp.ops.cache import CacheSettings, SharedCache, eastern_today
+from statsplus_mcp.ops.cache import CacheSettings, SharedCache, eastern_today, normalize_key_text
 from statsplus_mcp.results import ToolOutput
 
 
@@ -60,6 +60,23 @@ def test_an_expired_entry_is_evicted_not_just_hidden():
     assert ("get_slate", today) not in cache._entries
 
 
+def test_keys_carry_game_and_player_so_different_matchup_views_do_not_collide():
+    clock = FakeClock()
+    cache = SharedCache(clock=clock)
+    today = eastern_today(clock)
+    team_view = ToolOutput({"who": "team"}, [])
+    player_view = ToolOutput({"who": "player"}, [])
+    cache.set(("get_matchup", today, "DET @ CHA", None), team_view, date=today)
+    cache.set(("get_matchup", today, "DET @ CHA", "Cade Cunningham"), player_view, date=today)
+    assert cache.get(("get_matchup", today, "DET @ CHA", None)) is team_view
+    assert cache.get(("get_matchup", today, "DET @ CHA", "Cade Cunningham")) is player_view
+    assert cache.get(("get_matchup", today, "BOS @ WAS", None)) is None
+
+
+def test_a_miss_returns_none():
+    assert SharedCache().get(("get_slate", "2026-04-10")) is None
+
+
 # --- O2: date=None is resolved to a concrete key -------------------------------
 
 
@@ -68,7 +85,19 @@ def test_resolve_date_passes_through_a_concrete_date():
     assert cache.resolve_date("2020-01-01") == "2020-01-01"
 
 
+def test_resolve_date_resolves_none_against_the_caches_own_clock():
+    clock = FakeClock()
+    cache = SharedCache(clock=clock)
+    assert cache.resolve_date(None) == eastern_today(clock)
+
+
 # --- O3: cheap cache-key text normalisation (case/whitespace only) -------------
+
+
+def test_normalize_key_text_folds_case_and_whitespace_only():
+    assert normalize_key_text("  DET   @  CHA ") == normalize_key_text("det @ cha")
+    assert normalize_key_text(None) is None
+    assert normalize_key_text("Pistons at Hornets") != normalize_key_text("DET @ CHA")
 
 
 # --- O4: the cache caps entries and evicts least-recently-used -----------------

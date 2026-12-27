@@ -22,6 +22,7 @@ from statsplus_mcp.tools.matchup_reading import (
     drivers_for,
     fallback_note,
     matchup_limits,
+    merge_trailing,
     opponent_of,
     own_event_weighting,
     rotation_words,
@@ -112,6 +113,7 @@ async def run(
     players: list[dict[str, Any]] = []
     excluded_thin = 0
     unavailable: Literal["part"] | None = None
+    trailing: list[list[dict[str, str]]] = []
     answer = None
     for game, matchup in zip(games, matchups, strict=True):
         label = game_label(game)
@@ -119,6 +121,7 @@ async def run(
             limits.append(f"Matchup for {label} unavailable ({matchup.code}).")
             unavailable = "part"
             continue
+        trailing.append(trailing_of(matchup))
         answer = answer or answer_season(matchup)
         for limit in matchup_limits(matchup, season_note=False):
             if limit not in limits:
@@ -181,10 +184,13 @@ async def run(
         "excluded_thin": excluded_thin,
         "limits": limits,
     }
-    # One sentence for the whole Slate while any input trails (crf04/statsplus#304, decision 9). A chosen season states each trailing input with its sample in `season_choice` instead.
+    # One sentence for the whole Slate while any input trails (crf04/statsplus#304, decision 9): the
+    # Slate's own list (crf04/statsplus-backend#552), else, from a backend before it, its Matchups'.
+    listed = trailing_of(slate) if "trailing" in slate else merge_trailing(trailing)
+    # A chosen season states each trailing input with its sample in `season_choice` instead.
     if (choice := season_choice.for_selection(slate, default_season)) is not None:
         data["season_choice"] = choice
-    elif note := trailing_note(trailing_of(slate), answer):
+    elif note := trailing_note(listed, answer):
         data["season_note"] = note
     if generation is not None:
         data["matchup_generation"] = generation

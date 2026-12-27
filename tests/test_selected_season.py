@@ -154,6 +154,18 @@ async def test_choosing_the_default_season_in_october_labels_no_stream_with_its_
     assert result.structured_content["data_as_of"] == ["Data as of the 2026-04-13 game logs."]
 
 
+async def test_a_filter_set_saved_on_a_chosen_2026_27_says_the_default_is_still_2025_26(call):
+    via = serving(SELECTED, NEXT_SEASON)
+
+    result = await call("save_filter_set", {"name": "Cade next season", **LOGS}, via=via)
+
+    assert not result.is_error, text_of(result)
+    assert "Limit: Season 2026-27 was chosen; CourtAI's default season is still 2025-26." in text_of(result)
+    assert result.structured_content["limits"][0] == (
+        "Season 2026-27 was chosen; CourtAI's default season is still 2025-26."
+    )
+
+
 async def test_each_trailing_input_states_its_own_team_games_never_its_cutoff(call):
     result = await call("query_game_logs", LOGS, via=serving(SELECTED, NEXT_SEASON, trailing=TRAILING))
 

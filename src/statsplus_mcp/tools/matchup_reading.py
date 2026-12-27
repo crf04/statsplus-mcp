@@ -711,6 +711,16 @@ def answer_season(matchup: dict[str, Any]) -> str | None:
     return selected or (matchup.get("as_of") or {}).get("season")
 
 
+def merge_trailing(lists: list[list[dict[str, str]]]) -> list[dict[str, str]]:
+    """One list from several Matchups': each family's first entry, in the backend's order."""
+
+    first: dict[str, dict[str, str]] = {}
+    for entries in lists:
+        for e in entries:
+            first.setdefault(e["family"], e)
+    return [first[family] for family in TRAILING_FAMILIES if family in first]
+
+
 def trailing_note(trailing: list[dict[str, str]], published: str | None) -> str | None:
     """The web app's Slate note (statsplus-frontend `servingSeason.trailingNote`), families sharing a
     season and a rule named together, then the season of every other input: "Scores use 2025-26 Diets

@@ -610,6 +610,21 @@ async def test_a_rerun_refused_as_waitlisted_names_the_call_posts_nothing_and_en
     assert [r.url.path for r in waitlisted.requests[start:]] == ["/api/user/profile"]
 
 
+async def test_a_report_is_posted_unlisted_unless_listed_is_asked_for(call, transport):
+    result = await call("publish_report", publish_args("get_injuries"))
+
+    [body] = transport.report_bodies()
+    assert body["listed"] is False
+    assert body["show_author"] is False
+    assert result.structured_content == {
+        "published": True,
+        "id": "k3x9q2mtzr",
+        "url": URL,
+        "listed": False,
+    }
+    assert "it is not listed anywhere" in text_of(result)
+
+
 # --- listing in the Research feed (crf04/statsplus#372) -----------------------------------
 
 

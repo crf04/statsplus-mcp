@@ -203,6 +203,11 @@ async def test_with_no_day_named_his_next_games_line_is_worded_as_that_day(call)
     assert "Line on Sep 25 27.5 (PrizePicks, DET @ CHA on 2026-09-25)" in text_of(result)
 
 
+async def test_line_date_of_today_is_worded_as_todays_line(call):
+    result = await call("query_game_logs", {**PLAYER, "line_date": "2026-09-24"}, via=posted())
+    assert result.structured_content["line"]["label"] == "Today's line"
+
+
 @needs_node
 async def test_the_card_draws_one_line_and_names_todays_line_provider_and_game(call):
     structured = (await call("query_game_logs", PLAYER, via=posted())).structured_content

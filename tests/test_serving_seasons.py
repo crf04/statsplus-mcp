@@ -213,6 +213,19 @@ async def test_the_slate_states_one_note_from_its_own_trailing_list(call):
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
+async def test_a_slate_from_a_backend_before_its_trailing_list_merges_its_matchups_lists(call):
+    result = await call("get_slate", {"date": DATE}, via=served(mixed_slate_matchups()))
+
+    lines = text_of(result).splitlines()
+    ranking = next(i for i, line in enumerate(lines) if line.startswith("Ranking: "))
+    assert lines[ranking + 1] == (
+        "Scores use 2025-26 Diets and team defense until every team has played 10 games, and 2025-26 play "
+        "types until NBA has published the season and every team has played 10 games; every other input is "
+        "2026-27."
+    )
+    assert text_of(result).count("Scores use") == 1
+
+
 async def test_a_slate_with_nothing_trailing_reads_as_today(call):
     slate = {**load("slate-2026-04-10.json"), "trailing": []}
     pre = {game_id: after_cutover(load(name), published="2025-26") for game_id, name in SLATE_GAMES.items()}

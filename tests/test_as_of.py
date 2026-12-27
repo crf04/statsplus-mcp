@@ -376,6 +376,19 @@ async def test_distinct_game_publications_remain_tied_to_the_right_game(call):
     assert [entries[i] for i in data["games"][1]["matchup_provenance"]["generation"]] == second["generation"]
 
 
+async def test_the_slate_carries_its_matchups_publication_reads_once_and_each_games_sources(call):
+    sent = load("provenance-qa-full-slate.json")
+    data = (await call("get_slate", {"date": DATE}, via=full_slate(3))).structured_content
+    assert data["provenance"] == sent["slate"]
+    # Every distinct Publication read behind the games' Matchups, each exactly as received, once.
+    assert data["matchup_generation"] == sent["matchup"]["generation"]
+    for game in data["games"]:
+        reads = game["matchup_provenance"]
+        assert [data["matchup_generation"][i] for i in reads["generation"]] == sent["matchup"]["generation"]
+        assert reads["sources"] == sent["matchup"]["sources"]
+        assert "provenance" not in game
+
+
 async def test_a_slate_game_whose_matchup_failed_carries_no_block(call):
     failed = {
         "/games/matchup?game_id=0022501152": lambda request: httpx.Response(

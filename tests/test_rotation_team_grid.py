@@ -401,6 +401,21 @@ def roster(players: int, games: int) -> dict:
     return body
 
 
+async def test_an_eighteen_player_twenty_game_grid_is_printed_whole_under_the_result_limit(call):
+    result = await call("get_rotation", {**GRID, "last_n": 20}, via=serving(roster(18, 20)))
+
+    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    assert size < MAX_RESULT_CHARS, size
+    dates = [f"2026-{1 + g // 28:02d}-{1 + g % 28:02d}" for g in range(20)]
+    grid = [line for line in text_of(result).splitlines() if line.startswith("  Games: ")]
+    assert len(grid) == 18
+    assert all(
+        [cell.split()[0] for cell in line.removeprefix("  Games: ").split("; ")] == dates for line in grid
+    )
+    assert "game_logs" not in json.dumps(result.structured_content)
+    assert "grid_left_out" not in result.structured_content
+
+
 async def test_a_thirty_player_twenty_game_grid_of_three_digit_stats_is_printed_whole(call):
     result = await call("get_rotation", {**GRID, "last_n": 20}, via=serving(roster(30, 20)))
 

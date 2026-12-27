@@ -677,6 +677,18 @@ async def test_save_target_refuses_a_bad_new_qualifier_by_schema_and_saves_nothi
     assert transport.requests == []
 
 
+async def test_save_target_says_a_duplicate_position_target_was_not_saved(call, transport):
+    message = "A target for that opponent already has those qualifiers."
+    via = saving("/user/targets", 409, refusal(409, "operation_conflict", message))
+
+    result = await call("save_target", {"opponent": "OKC", "qualifiers": [POSITION]}, via=via)
+
+    assert (
+        text_of(result) == "You already have a Target for OKC with these Qualifiers; nothing new was saved."
+    )
+    assert result.structured_content["saved"] is False
+
+
 @pytest.mark.parametrize("threshold", [0, 0.004])
 async def test_save_target_posts_a_zero_or_small_average_threshold_and_shows_it_as_typed(
     call, transport, threshold

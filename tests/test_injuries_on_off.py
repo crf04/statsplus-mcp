@@ -267,6 +267,19 @@ async def test_minutes_round_to_one_decimal_and_one_game_is_singular(call):
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
+async def test_a_backend_without_the_minutes_fields_reads_as_null_and_says_so(call):
+    result = await call("get_injuries", {"date": DATE})
+
+    assert [
+        (i["average_minutes"], i["games_played"], i["minutes_season"])
+        for i in result.structured_content["injuries"]
+    ] == [(None, None, None)] * 4
+    assert "Limit: No regular-season minutes are on record for 4 of 4 entries; do not estimate them." in (
+        lines_of(result)
+    )
+    assert not any("averages, not" in line for line in lines_of(result))
+
+
 async def test_minutes_from_the_published_season_add_no_prior_season_limit(call):
     def mutate(body):
         body["minutes_published_season"] = "2025-26"
@@ -566,6 +579,18 @@ async def test_a_day_with_no_stored_report_is_an_empty_limit_not_a_clean_bill(ca
         "listed player); that does not mean no one is hurt.",
     ]
     assert result.structured_content["injuries"] == []
+
+
+async def test_a_team_with_no_entries_on_a_stored_day_is_not_called_a_missing_report(call):
+    # 2026-04-10 has a stored report (four entries) but none for BOS: the response cannot tell the two apart.
+    result = await call("get_injuries", {"date": DATE, "team": "BOS"})
+
+    assert lines_of(result)[0] == "2026-04-10 official NBA injury report for BOS: no players listed."
+    assert (
+        "Limit: No injury-report entries returned for 2026-04-10 and BOS (no games, no report stored yet, or "
+        "no listed player); that does not mean no one is hurt." in lines_of(result)
+    )
+    assert "No injury report is stored" not in text_of(result)
 
 
 @pytest.mark.parametrize("code", ["provider_unavailable", "query_timeout"])
