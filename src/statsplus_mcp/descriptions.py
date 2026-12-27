@@ -179,7 +179,9 @@ Change one saved Target's note, stat columns, Qualifiers or Conditions. Call it 
 
 Pass only what the user asked to change. `qualifiers` and `columns` replace the whole list, so include the ones to keep. The opponent cannot change: that is a new Target (save_target).
 
-Rule: when Qualifiers or Conditions change, say that earlier backtest numbers describe the old rule.""",
+Rules:
+- When more than one Target fits what the user said, list every one with its link and ask which before calling this ('change my MIL Target').
+- When Qualifiers or Conditions change, say that earlier backtest numbers describe the old rule.""",
     "delete_target": """\
 Delete one saved Target. Call it only when the user asks to delete it; one per call. Get its id and exact title from get_targets with `list_only` first, and `opponent` when the user names a team.
 

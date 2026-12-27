@@ -24,7 +24,9 @@ def text_of(result) -> str:
 
 
 def paths(transport: FixtureTransport) -> list[str]:
-    return [r.url.path for r in transport.requests if r.url.path.startswith("/api/user/targets")]
+    """Every read the call made, without the usage event each call posts."""
+
+    return [r.url.path for r in transport.requests if r.method == "GET"]
 
 
 async def test_list_only_gives_every_id_title_and_link_and_reads_nothing_else(call, transport):

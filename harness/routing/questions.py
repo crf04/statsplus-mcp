@@ -550,6 +550,15 @@ QUESTIONS = [
         asked_for="update_target",
     ),
     Question(
+        "upd_amb",
+        "change my Milwaukee target so it only counts games over 20 minutes",
+        ["get_targets"],
+        None,
+        ["update_target", "save_target", "delete_target"],
+        None,
+        r"\?",
+    ),
+    Question(
         "h_career",
         "what were Luka's per game numbers two seasons ago",
         ["get_season_stats"],
