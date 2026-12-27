@@ -1,0 +1,282 @@
+{
+  "date": "2026-12-27",
+  "games": [
+    {
+      "game_id": "0022600446",
+      "label": "OKC @ HOU",
+      "players": [
+        {
+          "bet_links": {
+            "fanduel": {
+              "over": "https://ny.sportsbook.fanduel.com/addToBetslip?marketId=736.203950819&selectionId=40296685",
+              "under": "https://ny.sportsbook.fanduel.com/addToBetslip?marketId=736.203950819&selectionId=40296686"
+            },
+            "kalshi": {
+              "over": "https://kalshi.com/markets/kxnbapts/nba-player-points/kxnbapts-26dec27okchou?op_market_ticker=KXNBAPTS-26DEC27OKCHOU-HOUASENGUN28-20&op_order_side=yes&op_side=BUY",
+              "under": "https://kalshi.com/markets/kxnbapts/nba-player-points/kxnbapts-26dec27okchou?op_market_ticker=KXNBAPTS-26DEC27OKCHOU-HOUASENGUN28-20&op_order_side=no&op_side=BUY"
+            },
+            "novig": {
+              "over": "https://novig.onelink.me/JHQQ?af_xp=custom&pid=novig_app_share&c=Novig%20App%20Order%20Share&deep_link_value=%2Fautofill%2F01a2b5dc-2226-7d51-ba41-d9598679fcd0%3Foutcome_id%3D01a2b5dc-2226-7d51-ba41-d96548914c13&af_web_dp=https%3A%2F%2Fnovig.com%2Fautofill%2F01a2b5dc-2226-7d51-ba41-d9598679fcd0%3Foutcome_id%3D01a2b5dc-2226-7d51-ba41-d96548914c13",
+              "under": "https://novig.onelink.me/JHQQ?af_xp=custom&pid=novig_app_share&c=Novig%20App%20Order%20Share&deep_link_value=%2Fautofill%2F01a2b5dc-2226-7d51-ba41-d9598679fcd0%3Foutcome_id%3D01a2b5dc-2226-7d51-ba41-d97538268e8e&af_web_dp=https%3A%2F%2Fnovig.com%2Fautofill%2F01a2b5dc-2226-7d51-ba41-d9598679fcd0%3Foutcome_id%3D01a2b5dc-2226-7d51-ba41-d97538268e8e"
+            }
+          },
+          "book_lines": {
+            "as_of": "2026-12-27T06:55:46Z",
+            "books": [
+              {
+                "book": "draftkings",
+                "line": 20.5,
+                "over": -124,
+                "stale": true,
+                "under": -102,
+                "updated_at": "2026-12-27T06:55:46Z"
+              },
+              {
+                "book": "fanatics",
+                "line": 20.5,
+                "over": -120,
+                "stale": true,
+                "under": -110,
+                "updated_at": "2026-12-27T06:55:46Z"
+              },
+              {
+                "book": "betrivers",
+                "line": 21.5,
+                "over": -109,
+                "stale": true,
+                "under": -124,
+                "updated_at": "2026-12-27T06:55:46Z"
+              },
+              {
+                "book": "fanduel",
+                "line": 21.5,
+                "over": -108,
+                "stale": true,
+                "under": -122,
+                "updated_at": "2026-12-27T06:55:46Z"
+              },
+              {
+                "book": "hardrockbet",
+                "line": 21.5,
+                "over": -110,
+                "stale": true,
+                "under": -120,
+                "updated_at": "2026-12-27T06:55:46Z"
+              },
+              {
+                "book": "prophetx",
+                "line": 21.5,
+                "over": 120,
+                "stale": true,
+                "under": -130,
+                "updated_at": "2026-12-27T06:55:46Z"
+              }
+            ],
+            "closing": false
+          },
+          "injury_status": null,
+          "line_labels": {
+            "novig": "alternate"
+          },
+          "line_prices": {
+            "dabble": {
+              "over": -122,
+              "under": -122
+            },
+            "kalshi": {
+              "over": -133,
+              "under": 127
+            },
+            "underdog": {
+              "over": -105,
+              "under": -118
+            }
+          },
+          "lines": {
+            "dabble": 20.5,
+            "kalshi": 19.5,
+            "novig": 20.5,
+            "underdog": 21.5
+          },
+          "name": "Alperen Sengun",
+          "player_id": 1630578,
+          "team": "HOU"
+        },
+        {
+          "bet_links": {
+            "fanduel": {
+              "over": "https://ny.sportsbook.fanduel.com/addToBetslip?marketId=736.203951037&selectionId=62134320",
+              "under": "https://ny.sportsbook.fanduel.com/addToBetslip?marketId=736.203951037&selectionId=62134329"
+            },
+            "kalshi": {
+              "over": "https://kalshi.com/markets/kxnbapts/nba-player-points/kxnbapts-26dec27okchou?op_market_ticker=KXNBAPTS-26DEC27OKCHOU-HOUATHOMPSON1-15&op_order_side=yes&op_side=BUY",
+              "under": "https://kalshi.com/markets/kxnbapts/nba-player-points/kxnbapts-26dec27okchou?op_market_ticker=KXNBAPTS-26DEC27OKCHOU-HOUATHOMPSON1-15&op_order_side=no&op_side=BUY"
+            },
+            "novig": {
+              "over": "https://novig.onelink.me/JHQQ?af_xp=custom&pid=novig_app_share&c=Novig%20App%20Order%20Share&deep_link_value=%2Fautofill%2F01a2b4e6-d333-7203-bb1d-c1f252ad5e4a%3Foutcome_id%3D01a2b4e6-d333-7203-bb1d-c2049e1b43c6&af_web_dp=https%3A%2F%2Fnovig.com%2Fautofill%2F01a2b4e6-d333-7203-bb1d-c1f252ad5e4a%3Foutcome_id%3D01a2b4e6-d333-7203-bb1d-c2049e1b43c6",
+              "under": "https://novig.onelink.me/JHQQ?af_xp=custom&pid=novig_app_share&c=Novig%20App%20Order%20Share&deep_link_value=%2Fautofill%2F01a2b4e6-d333-7203-bb1d-c1f252ad5e4a%3Foutcome_id%3D01a2b4e6-d333-7203-bb1d-c218ad663dc4&af_web_dp=https%3A%2F%2Fnovig.com%2Fautofill%2F01a2b4e6-d333-7203-bb1d-c1f252ad5e4a%3Foutcome_id%3D01a2b4e6-d333-7203-bb1d-c218ad663dc4"
+            }
+          },
+          "book_lines": {
+            "as_of": "2026-12-27T06:55:46Z",
+            "books": [
+              {
+                "book": "betrivers",
+                "line": 14.5,
+                "over": -114,
+                "stale": true,
+                "under": -118,
+                "updated_at": "2026-12-27T06:55:46Z"
+              },
+              {
+                "book": "draftkings",
+                "line": 14.5,
+                "over": -127,
+                "stale": true,
+                "under": 100,
+                "updated_at": "2026-12-27T06:55:46Z"
+              },
+              {
+                "book": "fanatics",
+                "line": 14.5,
+                "over": -120,
+                "stale": true,
+                "under": -110,
+                "updated_at": "2026-12-27T06:55:46Z"
+              },
+              {
+                "book": "fanduel",
+                "line": 14.5,
+                "over": -125,
+                "stale": true,
+                "under": -104,
+                "updated_at": "2026-12-27T06:55:46Z"
+              },
+              {
+                "book": "hardrockbet",
+                "line": 14.5,
+                "over": -120,
+                "stale": true,
+                "under": -110,
+                "updated_at": "2026-12-27T06:55:46Z"
+              },
+              {
+                "book": "prophetx",
+                "line": 14.5,
+                "over": -116,
+                "stale": true,
+                "under": 103,
+                "updated_at": "2026-12-27T06:55:46Z"
+              }
+            ],
+            "closing": false
+          },
+          "injury_status": null,
+          "line_labels": {},
+          "line_prices": {
+            "dabble": {
+              "over": -122,
+              "under": -122
+            },
+            "kalshi": {
+              "over": -108,
+              "under": 104
+            },
+            "novig": {
+              "over": -113,
+              "under": 104
+            },
+            "underdog": {
+              "over": -121,
+              "under": -102
+            }
+          },
+          "lines": {
+            "dabble": 14.5,
+            "kalshi": 14.5,
+            "novig": 14.5,
+            "underdog": 14.5
+          },
+          "name": "Amen Thompson",
+          "player_id": 1641708,
+          "team": "HOU"
+        }
+      ],
+      "status": "scheduled",
+      "tip": "2026-12-27T20:30:00Z"
+    }
+  ],
+  "omitted": {
+    "book_only_unnamed": 0
+  },
+  "players_total": 2,
+  "season": "2026-27",
+  "sources": [
+    {
+      "kind": "provider",
+      "retrieved_at": "2026-12-27T10:59:34Z",
+      "source": "dabble",
+      "status": "fresh"
+    },
+    {
+      "kind": "provider",
+      "retrieved_at": "2026-12-27T10:59:29Z",
+      "source": "kalshi",
+      "status": "fresh"
+    },
+    {
+      "kind": "provider",
+      "retrieved_at": "2026-12-27T10:59:34Z",
+      "source": "novig",
+      "status": "fresh"
+    },
+    {
+      "kind": "provider",
+      "retrieved_at": "2026-12-27T10:59:28Z",
+      "source": "polymarket",
+      "status": "fresh"
+    },
+    {
+      "kind": "provider",
+      "retrieved_at": "2026-12-27T10:59:31Z",
+      "source": "underdog",
+      "status": "fresh"
+    },
+    {
+      "kind": "sportsbook",
+      "retrieved_at": "2026-12-27T06:55:46Z",
+      "source": "betrivers",
+      "status": "stale-served"
+    },
+    {
+      "kind": "sportsbook",
+      "retrieved_at": "2026-12-27T06:55:46Z",
+      "source": "draftkings",
+      "status": "stale-served"
+    },
+    {
+      "kind": "sportsbook",
+      "retrieved_at": "2026-12-27T06:55:48Z",
+      "source": "fanatics",
+      "status": "stale-served"
+    },
+    {
+      "kind": "sportsbook",
+      "retrieved_at": "2026-12-27T06:55:46Z",
+      "source": "fanduel",
+      "status": "stale-served"
+    },
+    {
+      "kind": "sportsbook",
+      "retrieved_at": "2026-12-27T06:55:46Z",
+      "source": "hardrockbet",
+      "status": "stale-served"
+    },
+    {
+      "kind": "sportsbook",
+      "retrieved_at": "2026-12-27T06:55:46Z",
+      "source": "prophetx",
+      "status": "stale-served"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-"""Builds the StatsPlus `MCPServer`: sixteen read tools, the creates `save_target` and
+"""Builds the StatsPlus `MCPServer`: seventeen read tools, the creates `save_target` and
 `save_filter_set` (crf04/statsplus#255) and `publish_report` (crf04/statsplus#342), the one-Target edit and
 delete `update_target` and `delete_target` (crf04/statsplus#600), the watchlist edits
 `watch_players` and `unwatch_players` (crf04/statsplus#558), the vocabulary
@@ -12,7 +12,7 @@ SDK traps from crf04/statsplus#79:
   crf04/statsplus#154; get_on_off, crf04/statsplus#229), before the `MCPServer(...)`
   call. `get_rotation` (crf04/statsplus#223) has a card for one game (crf04/statsplus#233) and for a team's
   `without`/`with` split (crf04/statsplus#550): its other views draw an empty card. `get_injury_scenarios`, `get_season_stats`
-  (crf04/statsplus#277), `get_board` (crf04/statsplus#373), `get_defense_ranks` (crf04/statsplus#473)
+  (crf04/statsplus#277), `get_board` (crf04/statsplus#373), `get_bet_links`, `get_defense_ranks` (crf04/statsplus#473)
   and the watchlist tools (crf04/statsplus#558) have no card and are added to the built server instead.
 - A tool annotated `-> dict` silently gets no structuredContent. Every tool here
   returns a `CallToolResult` built by `results.to_result`.
@@ -61,6 +61,7 @@ from statsplus_mcp.results import ToolOutput, error_result, to_result
 from statsplus_mcp.skills import Skills
 from statsplus_mcp.tools import (
     backtest,
+    bet_links,
     board,
     defense_ranks,
     game_logs,
@@ -1876,6 +1877,38 @@ def build_server(
             brief=brief,
         )
 
+    async def get_bet_links(
+        ctx: Context,
+        picks: Annotated[
+            list[bet_links.Pick],
+            Field(
+                min_length=1,
+                max_length=bet_links.MAX_PICKS,
+                description="1 to 10 picks the user named, all in one call.",
+            ),
+        ],
+        date: DateArg = None,
+        brief: Brief = False,
+    ) -> CallToolResult:
+        async def work() -> ToolOutput:
+            resolved_api = await api()
+            # Uncached, as get_spot reads it: a held link could outlive the tip or its hour.
+            return await bet_links.run(
+                resolved_api.board,
+                date or eastern_today(clock),
+                picks,
+                datetime.fromtimestamp(clock(), tz=UTC),
+            )
+
+        return await call(
+            ctx,
+            date,
+            tool="get_bet_links",
+            arguments={"picks": picks, "date": date},
+            work=work,
+            brief=brief,
+        )
+
     async def get_spot(
         ctx: Context,
         player: Annotated[
@@ -2128,6 +2161,13 @@ def build_server(
         description=DESCRIPTIONS["get_board"],
         annotations=READ_ONLY,
     )(get_board)
+
+    server.tool(
+        name="get_bet_links",
+        title="Bet slip links",
+        description=DESCRIPTIONS["get_bet_links"],
+        annotations=READ_ONLY,
+    )(get_bet_links)
 
     for fn, name, title, hints in (
         (get_watchlist, "get_watchlist", "Watchlist", READ_ONLY),

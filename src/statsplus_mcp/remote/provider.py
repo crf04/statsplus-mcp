@@ -53,13 +53,19 @@ GROK_BOT_CALLBACK = "https://www.cursor.com/agents/mcp/oauth/callback"
 # Google Antigravity's callback, which shows the code for the user to paste back into the
 # app (antigravity.google/docs/mcp).
 ANTIGRAVITY_CALLBACK = "https://antigravity.google/oauth-callback"
-HTTPS_CALLBACKS = frozenset({CLAUDE_AI_CALLBACK, CHATGPT_CALLBACK, GROK_BOT_CALLBACK, ANTIGRAVITY_CALLBACK})
+# Cursor registers this app link with Grok Bot's callback and a loopback one in a single request,
+# so refusing it stops the whole registration (forum.cursor.com/t/167608).
+CURSOR_CALLBACK = "cursor://anysphere.cursor-mcp/oauth/callback"
+FIXED_CALLBACKS = frozenset(
+    {CLAUDE_AI_CALLBACK, CHATGPT_CALLBACK, GROK_BOT_CALLBACK, ANTIGRAVITY_CALLBACK, CURSOR_CALLBACK}
+)
 # The name `/login` shows for the app asking for access; a loopback redirect has none.
 CALLBACK_APP_NAMES = {
     CLAUDE_AI_CALLBACK: "Claude",
     CHATGPT_CALLBACK: "ChatGPT",
     GROK_BOT_CALLBACK: "Grok Bot",
     ANTIGRAVITY_CALLBACK: "Antigravity",
+    CURSOR_CALLBACK: "Cursor",
 }
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
 SCOPE = "statsplus.read"
@@ -130,10 +136,10 @@ class PendingAuthorization:
 
 
 def redirect_allowed(uri: AnyUrl) -> bool:
-    """The `HTTPS_CALLBACKS`, matched exactly, plus port-agnostic HTTP
+    """The `FIXED_CALLBACKS`, matched exactly, plus port-agnostic HTTP
     loopback (Claude Code picks a fresh local port each run)."""
 
-    if str(uri) in HTTPS_CALLBACKS:
+    if str(uri) in FIXED_CALLBACKS:
         return True
     return uri.scheme == "http" and (uri.host or "") in LOOPBACK_HOSTS
 

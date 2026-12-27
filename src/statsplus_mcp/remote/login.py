@@ -123,7 +123,7 @@ _SIGN_IN = """<h1>{heading}</h1>
 <p class="lede">{lede}</p>
 <ul>
 <li>It can read your CourtAI data. When you ask, it can save Targets and Saved Filter Sets, and edit or delete a Target. It never edits or deletes a Saved Filter Set.</li>
-<li>Use the Google account you sign in to CourtAI with.</li>
+<li>New to CourtAI? Signing in creates your account. Already use it? Pick the same Google account.</li>
 <li>You can disconnect CourtAI at any time from {host_settings}.</li>
 </ul>
 <button id="sign-in" type="button" disabled>{google_g}Continue with Google</button>
