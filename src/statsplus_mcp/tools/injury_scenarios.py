@@ -44,7 +44,7 @@ from statsplus_mcp.resolve import (
     split_team_suffix,
 )
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
-from statsplus_mcp.tools.on_off import missing_game
+from statsplus_mcp.tools.on_off import games_are, missing_game
 from statsplus_mcp.vocabulary import counted, percent_text
 
 READING = (
@@ -1250,8 +1250,7 @@ def _source_parts(r: dict[str, Any]) -> list[str]:
 
 
 def _missing_text(games: list[str], split: str) -> str:
-    count = "1 game is" if len(games) == 1 else f"{len(games)} games are"
-    return f"{count} missing from its {split} split (no StatsPlus play-by-play): {' and '.join(games)}"
+    return f"{games_are(games)} missing from its {split} split (no StatsPlus play-by-play): {' and '.join(games)}"
 
 
 def _line_text(line: dict[str, Any]) -> str:

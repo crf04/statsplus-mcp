@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from card_js import needs_node, render_card
-from fixture_api import FixtureTransport, load, strip_opening, text_of
+from fixture_api import FixtureTransport, lines_of, load, text_of
 from parity import missing_from_text
 from test_omitted_season_golden import OMITTED, name_of
 from test_save import saved_response
@@ -82,7 +82,7 @@ async def test_a_chosen_2026_27_says_so_with_its_sample_and_each_trailing_input(
 
     assert not result.is_error, text_of(result)
     assert game_log_requests(via)[0]["season_filter"] == "2026-27"
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[1:5] == [
         "Season 2026-27 was chosen; CourtAI's default season is still 2025-26.",
         "Sample: 3 2026-27 games for him, 3 matching the filters.",
@@ -169,7 +169,7 @@ async def test_a_filter_set_saved_on_a_chosen_2026_27_says_the_default_is_still_
 async def test_each_trailing_input_states_its_own_team_games_never_its_cutoff(call):
     result = await call("query_game_logs", LOGS, via=serving(SELECTED, NEXT_SEASON, trailing=TRAILING))
 
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[3:6] == [
         "Trailing input: Diets, 2025-26 season, 70–72 games per team.",
         "Trailing input: play types, 2025-26 season, 82 games per team.",
@@ -222,9 +222,7 @@ async def test_the_chosen_season_survives_hiding_the_data_age(call, key):
     result = await call(name_of(key), OMITTED[key], via=Selecting(), hide_data_age=True)
 
     assert not result.is_error, text_of(result)
-    assert strip_opening(text_of(result)).splitlines()[1] == (
-        "Season 2026-27 was chosen; CourtAI's default season is still 2025-26."
-    )
+    assert lines_of(result)[1] == ("Season 2026-27 was chosen; CourtAI's default season is still 2025-26.")
     assert result.structured_content["season_choice"] == {
         **SELECTED,
         "trailing": [],

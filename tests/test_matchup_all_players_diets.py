@@ -14,7 +14,7 @@ import pytest
 from mcp import Client
 
 from conftest import APPS
-from fixture_api import NOW, load, size_of, text_of
+from fixture_api import NOW, load, player, size_of, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.results import MAX_RESULT_CHARS
@@ -48,10 +48,6 @@ HOLLAND = [
 
 def injuries_fixture() -> dict:
     return load("matchup-injuries-0022501151.json")
-
-
-def player(matchup: dict, name: str) -> dict:
-    return next(p for p in matchup["players"] if p["name"] == name)
 
 
 def labels_sit_with_their_values(result) -> None:

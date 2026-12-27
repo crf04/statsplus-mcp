@@ -12,7 +12,7 @@ import json
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, strip_opening, text_of
+from fixture_api import FixtureTransport, lines_of, strip_opening, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -82,14 +82,12 @@ async def test_a_player_outside_the_current_pool_resolves_from_the_season_rows(c
     ingles = {"player": "Joe Ingles", "season": "2024-25"}
     result = await call("get_season_stats", ingles)
     assert not result.is_error
-    assert strip_opening(text_of(result)).splitlines()[0] == (
-        "Joe Ingles, 2024-25 Regular Season: team ORL, age 36; GP 66, W 40, L 26."
-    )
+    assert lines_of(result)[0] == ("Joe Ingles, 2024-25 Regular Season: team ORL, age 36; GP 66, W 40, L 26.")
 
 
 async def test_a_name_without_accents_or_the_full_name_still_resolves(call):
     result = await call("get_season_stats", {"player": "brunson", "season": "2023-24"})
-    assert strip_opening(text_of(result)).splitlines()[0].startswith("Jalen Brunson, 2023-24 Regular Season")
+    assert lines_of(result)[0].startswith("Jalen Brunson, 2023-24 Regular Season")
 
 
 async def test_an_ambiguous_name_asks_the_user_to_choose(call):
@@ -111,7 +109,7 @@ async def test_an_ambiguous_name_asks_the_user_to_choose(call):
 
 async def test_a_team_suffix_picks_between_namesakes(call):
     result = await call("get_season_stats", {"player": "Williams (OKC)", "season": "2023-24"})
-    assert strip_opening(text_of(result)).splitlines()[0].startswith("Jalen Williams, 2023-24 Regular Season")
+    assert lines_of(result)[0].startswith("Jalen Williams, 2023-24 Regular Season")
 
 
 async def test_a_player_with_no_attempts_has_no_percentage(call):

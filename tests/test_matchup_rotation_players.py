@@ -15,7 +15,7 @@ from copy import deepcopy
 import pytest
 
 from card_js import needs_node, render_card
-from fixture_api import FixtureTransport, full_slate, load, size_of, text_of
+from fixture_api import FixtureTransport, full_slate, load, player, size_of, text_of
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
 from test_matchup_all_players import served
@@ -28,10 +28,6 @@ BOOKS_ONLY = "no provider line in CourtAI's books (sportsbook quotes only), list
 LAMELO_CELLS = (
     "PTS +1% vs league (favourable) | AST +3% vs league (favourable) | 3PM +3% vs league (favourable)."
 )
-
-
-def player(matchup: dict, name: str) -> dict:
-    return next(p for p in matchup["players"] if p["name"] == name)
 
 
 def rotation(base: dict, name: str, canonical_id: int, *, book_lines: dict | None = None) -> dict:

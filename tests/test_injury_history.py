@@ -15,7 +15,7 @@ import httpx
 import pytest
 
 from card_js import needs_node, render_card
-from fixture_api import FixtureTransport, lines_of, load, serving, strip_opening, text_of
+from fixture_api import FixtureTransport, lines_of, load, serving, size_of, text_of
 from parity import missing_from_text
 from test_rotation_team_games import team_window_player
 
@@ -300,7 +300,7 @@ async def test_a_full_season_range_stays_well_under_the_size_limit(call):
 
     result = await call("get_injuries", ASK, via=history(season))
 
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    size = size_of(result)
     assert len(result.structured_content["statuses"]) == 82
     assert size < 30_000
 
@@ -326,7 +326,7 @@ async def test_a_missed_game_carries_the_reports_status_and_reason(call):
 
     result = await call("get_rotation", {"player": "Ron Holland II"}, via=serving(body))
 
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[5:7] == [
         "- 2026-04-12 DET @ CHA: missed: Out, Right ankle sprain; not on the box score (0.0 min)",
         "- 2026-04-10 DET vs. BOS: missed: Out; not on the box score (0.0 min)",
@@ -349,7 +349,7 @@ async def test_a_missed_game_without_a_report_status_reads_as_before(call, field
     result = await call("get_rotation", {"player": "Ron Holland II"}, via=serving(body))
     before = await call("get_rotation", {"player": "Ron Holland II"}, via=serving(team_window_player()))
 
-    assert strip_opening(text_of(result)).splitlines()[5] == MISSED
+    assert lines_of(result)[5] == MISSED
     assert text_of(result) == text_of(before)
     assert result.structured_content == before.structured_content
 

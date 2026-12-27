@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
-import json
-
 import pytest
 
-from fixture_api import FixtureTransport, rotation_queries, serving, strip_opening, text_of
+from fixture_api import (
+    FixtureTransport,
+    lines_of,
+    rotation_queries,
+    serving,
+    size_of,
+    strip_opening,
+    text_of,
+)
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
 
@@ -112,7 +118,7 @@ async def test_a_team_with_and_without_names_both_lists_and_counts_each_side(cal
 
     assert not result.is_error, text_of(result)
     assert "The user sees this answer's card" not in text_of(result)
-    assert strip_opening(text_of(result)).splitlines() == [
+    assert lines_of(result) == [
         "DET rotation with Jalen Duren and without Cade Cunningham, 2025-26 regular season: 2 asked games (with "
         "Jalen Duren and without Cade Cunningham) against 4 other games (every other game); 0 mixed games left "
         "out (insufficient sample: 2 asked games, under the 3 needed; not a finding).",
@@ -166,7 +172,7 @@ async def test_with_alone_reads_the_other_side_as_without_and_states_mixed_games
         "get_rotation", {"team": "DET", "with": ["Jalen Duren", "Tobias Harris (DET)"]}, via=via
     )
 
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[:2] == [
         "DET rotation with Jalen Duren and Tobias Harris, 2025-26 regular season: 40 asked games (with Jalen "
         "Duren and Tobias Harris) against 6 other games (without Jalen Duren and Tobias Harris); 3 mixed games "
@@ -188,7 +194,7 @@ async def test_a_player_with_a_teammate_reads_asked_vs_other_then_the_asked_game
 
     assert not result.is_error, text_of(result)
     assert "The user sees this answer's card" not in text_of(result)
-    assert strip_opening(text_of(result)).splitlines() == [
+    assert lines_of(result) == [
         "Ausar Thompson (DET), 2025-26 regular season rotation with Jalen Duren.",
         "Asked games = games where Jalen Duren played (more than 0 minutes on the team's box score); other games "
         "= games Jalen Duren missed (0 minutes, DNP or inactive). A mixed game, where some named players played "
@@ -246,7 +252,7 @@ async def test_a_backend_that_refuses_with_as_unknown_says_the_split_is_not_avai
 
     assert not result.is_error
     assert result.structured_content == {"with_unavailable": ["Jalen Duren"]}
-    assert strip_opening(text_of(result)).splitlines()[0] == (
+    assert lines_of(result)[0] == (
         "The rotation split with Jalen Duren is not available: CourtAI's rotation service does not read `with` "
         "yet, so no split was read and nothing here is a with answer. Ask for the split without a player with "
         "`without`, or for one player's games with Jalen Duren with query_game_logs and `with`."
@@ -269,7 +275,7 @@ async def test_the_same_player_in_with_and_without_is_said_as_a_limit(call):
     )
 
     assert not result.is_error
-    assert strip_opening(text_of(result)).splitlines()[0] == (
+    assert lines_of(result)[0] == (
         "The same player is named in both `with` and `without`, so there is no split to read: The same player "
         "is named in with and without. Name each player in one list."
     )
@@ -291,7 +297,7 @@ async def test_an_ambiguous_with_name_lists_the_namesakes(call):
         "needs_choice": [{"name": "Sam Same", "team": "DET"}, {"name": "Sam Same", "team": "DET"}],
         "reason": "with_ambiguous",
     }
-    assert strip_opening(text_of(result)).splitlines()[:3] == [
+    assert lines_of(result)[:3] == [
         "A `with` name matches 2 players on this team's box scores. Ask the user which one they mean:",
         "- Sam Same (DET)",
         "- Sam Same (DET)",
@@ -309,7 +315,7 @@ async def test_an_unknown_with_name_is_the_backends_words(call):
     assert result.structured_content == {
         "with_rejected": "The with player was not found on the team's box scores for the season."
     }
-    assert strip_opening(text_of(result)).splitlines()[0] == (
+    assert lines_of(result)[0] == (
         "CourtAI could not read the rotation with that player: The with player was not found on the team's box "
         "scores for the season."
     )
@@ -375,7 +381,7 @@ async def test_a_full_team_with_both_sides_stays_well_under_the_result_cap(call)
     )
 
     assert len(result.structured_content["split"]["players"]) == 20
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    size = size_of(result)
     assert size < MAX_RESULT_CHARS / 3
 
 

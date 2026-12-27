@@ -6,7 +6,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening, text_of
+from fixture_api import FixtureTransport, lines_of, load, text_of
 from test_default_season import IN_OCTOBER, offering
 from test_rotation_without import served_stats, stats, with_stats
 
@@ -40,7 +40,7 @@ async def test_no_season_reads_courtais_default_season_and_names_it(call, transp
 
     assert not result.is_error, text_of(result)
     assert [params.get("season") for params in via.rotation_params()] == ["2026-27"]
-    assert strip_opening(text_of(result)).splitlines()[0] == opening
+    assert lines_of(result)[0] == opening
 
 
 async def test_a_named_season_is_sent_as_named(call, transport):

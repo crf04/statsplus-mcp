@@ -1,4 +1,4 @@
-"""The StatsPlus /api client: allowlisted, authenticated, and create-only for writes.
+"""The StatsPlus /api client: authenticated, and held to an allowlist of endpoints.
 
 Only the endpoints the MCP needs can be called, each with its own method. Any other method or path
 raises `EndpointNotAllowed` before a request is built, so no tool can reach an admin or unrelated

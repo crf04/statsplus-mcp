@@ -15,7 +15,15 @@ import httpx
 import pytest
 
 from card_js import needs_node, render_card
-from fixture_api import FixtureTransport, after_cutover, load, strip_opening, text_of, trailing
+from fixture_api import (
+    FixtureTransport,
+    after_cutover,
+    lines_of,
+    load,
+    strip_opening,
+    text_of,
+    trailing,
+)
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -155,7 +163,7 @@ async def test_an_unscheduled_matchup_heading_dates_and_seasons_each_input(call)
     )
     result = await call("get_matchup", UNSCHEDULED, via=served(unscheduled=mixed))
 
-    assert strip_opening(text_of(result)).splitlines()[0] == (
+    assert lines_of(result)[0] == (
         "Unscheduled Matchup (no scheduled game), data as of 2026-04-14: Cade Cunningham (DET) vs CHA, "
         "2026-27 season (Season defense 2026-04-14 (2025-26 season), Last 15 defense none, player Diets "
         "2026-04-14 (2025-26 season)). In your answer, call this an Unscheduled Matchup and say its data is "

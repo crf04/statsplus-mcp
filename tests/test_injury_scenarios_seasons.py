@@ -14,7 +14,7 @@ from copy import deepcopy
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, lines_of, load, text_of
+from fixture_api import FixtureTransport, lines_of, load, size_of, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -329,7 +329,7 @@ async def test_okc_at_por_shows_every_players_flagged_spots_within_the_budget(ca
     result = await call("get_injury_scenarios", {"date": DATE, "game": "OKC @ POR"}, via=served(okc_at_por()))
 
     text = text_of(result)
-    assert len(text) + len(json.dumps(result.structured_content)) < 130_000
+    assert size_of(result) < 130_000
     assert lines_of(result)[0] == (
         "2026-11-10 Injury Scenarios for OKC @ POR: 11 players listed Questionable, Doubtful or Out, "
         "106 flagged spots."
@@ -374,7 +374,7 @@ async def test_a_game_with_more_players_than_fit_stays_within_the_budget(call):
     result = await call("get_injury_scenarios", {"date": DATE, "game": "OKC @ POR"}, via=served(body))
 
     text = text_of(result)
-    assert len(text) + len(json.dumps(result.structured_content)) <= 130_000
+    assert size_of(result) <= 130_000
     game = result.structured_content["games"][0]
     shown = [s["player"] for s in game["scenarios"]]
     left = [p["player"] for p in game["left_out_players"]]

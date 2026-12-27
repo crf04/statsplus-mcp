@@ -7,7 +7,7 @@ import json
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, _rotation, load, strip_opening, text_of
+from fixture_api import FixtureTransport, _rotation, lines_of, load, strip_opening, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -21,7 +21,7 @@ DET_PLAYERS = {
 async def test_a_player_reads_starts_and_minutes_recent_vs_season_then_when_he_plays(call):
     result = await call("get_rotation", {"player": "Ausar Thompson"})
     assert not result.is_error
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[:5] == [
         "Ausar Thompson (DET), 2025-26 regular season rotation.",
         "Recent is up to his current team's last 5 games that list him on the box score (games before a "
@@ -69,7 +69,7 @@ async def test_a_dnp_in_the_recent_games_is_a_game_at_zero_minutes(call):
 
 async def test_a_team_lists_each_games_starters_then_the_backends_biggest_minute_changes(call):
     result = await call("get_rotation", {"team": "Pistons"})
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[:4] == [
         "DET rotation, 2025-26 regular season, last 5 team games with rotation data.",
         "Starters are the team's own games: its last 5 games with rotation data, newest first:",
@@ -103,7 +103,7 @@ async def test_the_team_view_lists_every_player_in_the_backends_order(call):
     result = await call("get_rotation", {"team": "DET"}, via=via)
     names = [p["name"] for p in result.structured_content["players"]]
     assert names == [f"Player {n:02d}" for n in range(13)]
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[-1] == (
         "- Player 12: recent 31.2 min over 5 games (played 5, starts 5, closed 4); season 27.9 min over "
         "82 games (played 76, starts 60, closed 41); change +0.0 min"

@@ -83,7 +83,7 @@ def check_cade(calls, texts, answer):
         problems.append("answer does not say it is an Unscheduled Matchup")
     if "hindsight" in answer.lower():
         problems.append("answer calls it hindsight")
-    if "completed" not in answer.lower():
+    if any("completed" in t for t in texts) and "completed" not in answer.lower():
         problems.append("warn: answer does not say the data is the completed season")
     if re.search(r"(?<!not a )(?<!not )(?<!or )\b(projection|prediction)", answer.lower()):
         problems.append("warn: answer calls it a projection")

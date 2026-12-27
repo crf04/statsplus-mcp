@@ -13,7 +13,7 @@ from typing import get_args
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening, text_of
+from fixture_api import FixtureTransport, lines_of, load, text_of
 from parity import missing_from_text
 from statsplus_mcp.filter_set import query_game_logs_args
 from statsplus_mcp.tools.game_logs import PbpMetric
@@ -44,7 +44,7 @@ async def test_columns_ride_every_row_and_both_averages_with_units_and_coverage(
     result = await call("query_game_logs", {**PLAYER, "columns": ASKED}, via=pbp())
 
     assert not result.is_error, text_of(result)
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     start = lines.index(next(line for line in lines if line.startswith("Play-by-play columns")))
     assert lines[start : start + 7] == [
         "Play-by-play columns (PBPStats; a game without play-by-play for a metric reads no play-by-play, never 0): "

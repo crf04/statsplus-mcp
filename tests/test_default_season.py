@@ -17,7 +17,7 @@ import httpx
 import pytest
 
 import test_omitted_season_golden as golden
-from fixture_api import FixtureTransport, load, selection_api, strip_opening, text_of
+from fixture_api import FixtureTransport, lines_of, load, selection_api, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.season_choice import page_default
@@ -248,7 +248,7 @@ async def test_an_unseasoned_matchup_of_a_2026_27_game_reads_2026_27_as_the_defa
         ("/games/slate", "2026-27"),
         ("/games/matchup", "2026-27"),
     ]
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[1:4] == [DEFAULT, *TRAILING_LINES]
     assert "was chosen" not in text_of(result)
     assert missing_from_text(result.structured_content, text_of(result)) == []
@@ -265,7 +265,7 @@ async def test_unseasoned_game_logs_read_2026_27_as_the_default_and_link_it(call
         ("/games/game_logs", "2026-27"),
         ("/players", None),
     ]
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[1:5] == [
         DEFAULT,
         "Sample: 3 2026-27 games for him, 3 matching the filters.",
@@ -288,7 +288,7 @@ async def test_naming_the_default_2026_27_reads_as_the_default_too(call):
         "query_game_logs", {"player": "Cade Cunningham", "season": "2026-27"}, via=via, **IN_OCTOBER
     )
 
-    assert strip_opening(text_of(result)).splitlines()[1] == DEFAULT
+    assert lines_of(result)[1] == DEFAULT
 
 
 async def test_a_filter_set_finds_the_player_in_the_default_and_saves_no_season(call):
@@ -549,7 +549,7 @@ async def test_game_logs_naming_2025_26_while_the_default_is_2026_27_are_worded_
 
     assert not result.is_error, text_of(result)
     assert ("/games/game_logs", "2025-26") in seasons_sent(via)
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[1] == CHOSEN_2025_26
     assert result.structured_content["data_as_of"] == [CHOSEN_2025_26, "Data as of the 2026-04-13 game logs."]
     assert missing_from_text(result.structured_content, text_of(result)) == []

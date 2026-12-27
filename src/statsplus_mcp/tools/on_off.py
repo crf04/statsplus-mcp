@@ -291,7 +291,7 @@ def _missing(body: dict[str, Any] | None) -> list[str]:
     return [missing_game(g) for g in (body or {}).get("games_missing") or []]
 
 
-def _games(games: list[str]) -> str:
+def games_are(games: list[str]) -> str:
     return "1 game is" if len(games) == 1 else f"{len(games)} games are"
 
 
@@ -380,7 +380,7 @@ def _output(
             )
     if games_missing:
         limits.append(
-            f"{_games(games_missing)} missing from these splits (no StatsPlus play-by-play): "
+            f"{games_are(games_missing)} missing from these splits (no StatsPlus play-by-play): "
             f"{'; '.join(games_missing)}. Say so next to the numbers."
         )
     if status == "unavailable" and ours:
@@ -429,7 +429,7 @@ def _output(
     # The same team-season usually misses the same games on both sides; a game both miss is stated once.
     if alone := [g for g in against.get("games_missing") or [] if g not in games_missing]:
         limits.append(
-            f"{_games(alone)} missing from the comparison with {FULL_SEASON} (no StatsPlus "
+            f"{games_are(alone)} missing from the comparison with {FULL_SEASON} (no StatsPlus "
             f"play-by-play): {'; '.join(alone)}. Say so next to its numbers."
         )
     # Only printed rows count: a comparison player with no asked-state row never reaches the answer.

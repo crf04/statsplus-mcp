@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from fixture_api import load, serving, strip_opening, text_of
+from fixture_api import lines_of, load, serving, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -52,7 +52,7 @@ async def test_a_player_reads_team_games_and_played_and_each_missed_game_at_zero
     result = await call("get_rotation", {"player": "Ron Holland II"}, via=serving(team_window_player()))
 
     assert not result.is_error, text_of(result)
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[1:4] == [
         "Recent is his current team's last 5 games inside his time with it (games before a trade do not "
         "count), whether or not the box score lists him: a game he missed or sat out counts as a team game "
@@ -173,7 +173,7 @@ async def test_an_older_backend_without_team_games_counted_keeps_todays_player_a
     result = await call("get_rotation", {"player": "Ron Holland II"}, via=serving(body))
 
     assert not result.is_error, text_of(result)
-    assert strip_opening(text_of(result)).splitlines() == [
+    assert lines_of(result) == [
         "Ron Holland II (DET), 2025-26 regular season rotation.",
         "Recent is up to his current team's last 5 games that list him on the box score (games before a trade "
         "do not count; a listed game he missed counts as 0 minutes). Season is all his stored games. Started "
@@ -203,7 +203,7 @@ async def test_an_older_backend_without_team_games_counted_keeps_todays_team_ans
     result = await call("get_rotation", {"team": "DET"})
 
     assert not result.is_error, text_of(result)
-    assert strip_opening(text_of(result)).splitlines() == [
+    assert lines_of(result) == [
         "DET rotation, 2025-26 regular season, last 5 team games with rotation data.",
         "Starters are the team's own games: its last 5 games with rotation data, newest first:",
         "- 2026-04-12 DET @ CHA: Cade Cunningham, Ausar Thompson, Jalen Duren, Tobias Harris, Duncan Robinson",

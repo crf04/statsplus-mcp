@@ -8,7 +8,7 @@ import json
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening, text_of
+from fixture_api import FixtureTransport, lines_of, load, strip_opening, text_of
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
 
@@ -172,7 +172,7 @@ async def test_a_metric_the_base_has_no_row_for_lists_its_metrics(call, base, me
     result = await call("get_defense_ranks", {"base": base, "metric": metric})
 
     assert not result.is_error
-    assert strip_opening(text_of(result)).splitlines()[0] == text
+    assert lines_of(result)[0] == text
     metrics = text.split("Its metrics: ")[1].split(". Call")[0].split(", ")
     assert result.structured_content["metrics"] == metrics
     assert result.structured_content["metric_not_found"] == metric
@@ -214,7 +214,7 @@ async def test_the_metrics_offered_are_the_bases_published_rows(call, metrics, a
 
     assert not result.is_error
     assert result.structured_content["metrics"] == list(metrics)
-    assert strip_opening(text_of(result)).splitlines()[0] == (
+    assert lines_of(result)[0] == (
         f"Traditional has no Defense Sheet row for metric '{asked}' (2025-26 season). Its metrics: {listed}. "
         "Call again with one of them (each slice's row of it), a row reference such as "
         f"sheet:traditional:{metrics[0]}, or no `metric` for every row."
@@ -238,7 +238,7 @@ async def test_an_unpublished_league_says_so_and_ranks_no_team(call):
     assert not result.is_error
     data = result.structured_content
     assert (data["status"], data["reason"], "rows" in data) == ("unavailable", "unpublished", False)
-    assert strip_opening(text_of(result)).splitlines()[2] == (
+    assert lines_of(result)[2] == (
         "Unavailable (status unavailable): unpublished. The league is ranked only once every team is "
         "published, so no team's rank is shown."
     )

@@ -13,7 +13,7 @@ from copy import deepcopy
 import httpx
 import pytest
 
-from fixture_api import TODAY, FixtureTransport, lines_of, load, text_of
+from fixture_api import TODAY, FixtureTransport, lines_of, load, size_of, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -455,7 +455,7 @@ async def test_a_large_slate_keeps_whole_games_in_order_and_names_the_rest(call)
     result = await call("get_injury_scenarios", {"date": DATE}, via=large_slate(players=90))
 
     assert not result.is_error
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    size = size_of(result)
     assert size < 150_000
     lines = lines_of(result)
     shown = [line.split(",")[0] for line in lines if ", 2026-04-10: " in line]
@@ -515,7 +515,7 @@ async def test_names_give_way_before_a_flagged_spot_does(call, monkeypatch):
         without_names = await call("get_injury_scenarios", {"date": DATE}, via=large_slate(players=1))
         monkeypatch.setattr(injury_scenarios, "SIZE_CUTS", cuts)
         result = await call("get_injury_scenarios", {"date": DATE}, via=large_slate(players=1))
-        assert len(text_of(result)) + len(json.dumps(result.structured_content)) <= budget + 1_000
+        assert size_of(result) <= budget + 1_000
         spots = result.structured_content["games"][0]["flagged_spots"]
         assert spots >= without_names.structured_content["games"][0]["flagged_spots"], budget
         if spots < 3:
@@ -644,7 +644,7 @@ async def test_one_game_too_large_for_the_budget_keeps_whole_players_and_names_t
     result = await call("get_injury_scenarios", {"date": DATE}, via=oversized(players=4))
 
     assert not result.is_error
-    assert len(text_of(result)) + len(json.dumps(result.structured_content)) < 150_000
+    assert size_of(result) < 150_000
     lines = lines_of(result)
     assert (
         lines[0]

@@ -16,7 +16,15 @@ from typing import Any, get_args
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, board_params, lines_of, load, strip_opening, text_of
+from fixture_api import (
+    FixtureTransport,
+    board_params,
+    lines_of,
+    load,
+    size_of,
+    strip_opening,
+    text_of,
+)
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
@@ -420,7 +428,7 @@ async def test_a_ten_game_slate_pages_by_cursor_with_no_player_lost_or_repeated(
     while True:
         result = await board(arguments, via=transport, cache=cache)
         assert not result.is_error, text_of(result)
-        assert len(text_of(result)) + len(json.dumps(result.structured_content)) < 150_000
+        assert size_of(result) < 150_000
         assert missing_from_text(result.structured_content, text_of(result)) == []
         pages.append(result)
         seen += names(result)
@@ -1665,7 +1673,7 @@ async def test_a_full_page_with_no_vig_on_stays_well_under_the_result_cap(board)
     )
 
     cells = sum(len(e["cells"]) for e in result.structured_content["no_vig"]["rows"])
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    size = size_of(result)
     assert (cells, closing(result)[:28]) == (660, "Shown: 60 of 150 players (pl")
     # 660 cells at about 40 characters of structured data each, beside the text's own percents: about 53,000.
     assert size < MAX_RESULT_CHARS * 0.4

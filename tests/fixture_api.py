@@ -887,6 +887,14 @@ def size_of(result) -> int:
     return len(text_of(result)) + len(json.dumps(result.structured_content))
 
 
+def player(matchup: dict, name: str) -> dict:
+    return next(p for p in matchup["players"] if p["name"] == name)
+
+
+def board_player(board: dict, name: str) -> dict:
+    return next(p for g in board["games"] for p in g["players"] if p["name"] == name)
+
+
 PUBLISHED_SEASON = "2026-27"
 PREVIOUS_SEASON = "2025-26"
 TRAILING_RULES = {

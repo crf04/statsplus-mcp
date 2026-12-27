@@ -198,7 +198,7 @@ def check_accounting(result, matchup: dict) -> dict:
     """Every player is shown whole with every scored market, named as left out, or counted, in team order."""
 
     text = text_of(result)
-    assert len(text) + len(json.dumps(result.structured_content)) < MAX_RESULT_CHARS
+    assert size_of(result) < MAX_RESULT_CHARS
     lines = text.splitlines()
     grid = result.structured_content["all_players"]
     payload = {p["name"]: p for p in matchup["players"]}
@@ -332,5 +332,5 @@ async def test_an_unscheduled_team_matchup_carries_the_grid_for_its_team(call):
 def test_the_grid_keeps_the_most_players_that_fit():
     assert _most(lambda n: n <= 7, 0, 20) == 7
     assert _most(lambda n: True, 3, 9) == 9
-    # The low end is returned untested: the caller has already found that it fits.
+    # The low end is the least the caller will show, so it is returned untested.
     assert _most(lambda n: False, 3, 9) == 3

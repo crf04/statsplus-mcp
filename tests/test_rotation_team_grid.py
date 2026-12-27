@@ -11,7 +11,14 @@ from datetime import date, timedelta
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, rotation_queries, serving, size_of, strip_opening, text_of
+from fixture_api import (
+    FixtureTransport,
+    lines_of,
+    rotation_queries,
+    serving,
+    size_of,
+    text_of,
+)
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
 from test_rotation_team_games import team_window_team
@@ -79,7 +86,7 @@ async def test_each_player_has_one_line_of_his_games_under_his_own(call):
 
     assert not result.is_error, text_of(result)
     assert ("game_logs", "true") in rotation_queries(via)[0]
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     start = lines.index(LEGEND)
     assert lines[start - 1].startswith("Minute changes are per player")
     assert lines[start + 1].startswith("- Ausar Thompson: recent 31.2 min")
@@ -132,7 +139,7 @@ async def test_without_game_logs_the_team_view_is_unchanged_and_does_not_ask(cal
 
     assert not plain.is_error, text_of(plain)
     assert all(key != "game_logs" for key, _ in rotation_queries(via)[0])
-    lines = strip_opening(text_of(plain)).splitlines()
+    lines = lines_of(plain)
     assert len(lines) == 16
     assert lines[0] == "DET rotation, 2025-26 regular season, last 5 team games with rotation data."
     assert lines[-2:] == [
@@ -291,7 +298,7 @@ async def test_a_without_split_prints_the_games_without_under_each_players_avera
 
     assert not result.is_error, text_of(result)
     assert ("game_logs", "true") in rotation_queries(via)[0]
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     start = lines.index(
         "Under each player, his games without Cade Cunningham, newest first (the order CourtAI gives): date, S = "
         "started or B = bench, minutes, PTS/REB/AST, FGA, FG3A, FTA; DNP = he did not play (no box score)."
@@ -338,7 +345,7 @@ async def test_a_with_split_prints_the_asked_games_and_not_the_other_side(call):
     result = await call("get_rotation", {**SPLIT_GRID, "with": "Jalen Duren"}, via=serving(body))
 
     assert not result.is_error, text_of(result)
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     start = lines.index(
         "Under each player, his asked games (with Jalen Duren and without Cade Cunningham), newest first (the "
         "order CourtAI gives): date, S = started or B = bench, minutes, PTS/REB/AST, FGA, FG3A, FTA; DNP = he did "
@@ -472,7 +479,7 @@ async def test_a_whole_season_lists_every_game_newest_first_with_its_starters(ca
     result = await call("get_rotation", {**GRID, "last_n": 82}, via=serving(season_roster()))
 
     assert not result.is_error, text_of(result)
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     head = lines.index(
         "Starters are the team's own games: its last 82 games with rotation data, newest first:"
     )
