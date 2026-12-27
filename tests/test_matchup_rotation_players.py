@@ -15,9 +15,10 @@ from copy import deepcopy
 import pytest
 
 from card_js import needs_node, render_card
-from fixture_api import FixtureTransport, full_slate, load
+from fixture_api import FixtureTransport, full_slate, load, player, size_of, text_of
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
+from test_matchup_all_players import served
 
 pytestmark = pytest.mark.anyio
 
@@ -27,14 +28,6 @@ BOOKS_ONLY = "no provider line in CourtAI's books (sportsbook quotes only), list
 LAMELO_CELLS = (
     "PTS +1% vs league (favourable) | AST +3% vs league (favourable) | 3PM +3% vs league (favourable)."
 )
-
-
-def text_of(result) -> str:
-    return result.content[0].text
-
-
-def player(matchup: dict, name: str) -> dict:
-    return next(p for p in matchup["players"] if p["name"] == name)
 
 
 def rotation(base: dict, name: str, canonical_id: int, *, book_lines: dict | None = None) -> dict:
@@ -80,12 +73,6 @@ def with_rotation() -> dict:
     matchup["players"][2:2] = [sasser]
     matchup["players"].append(diabate)
     return matchup
-
-
-def served(matchup: dict) -> FixtureTransport:
-    transport = FixtureTransport()
-    transport.matchups["0022501151"] = deepcopy(matchup)
-    return transport
 
 
 async def read(call, matchup: dict, tool: str = "get_matchup", **arguments):
@@ -243,10 +230,6 @@ def full_game(pool: int, rotation_rows: int, provenance: int = 27_000) -> dict:
     return matchup
 
 
-def size_of(result) -> int:
-    return len(text_of(result)) + len(json.dumps(result.structured_content))
-
-
 async def test_a_grid_over_budget_drops_rotation_rows_before_any_pool_row_and_names_them(call):
     # Pool rows alone fill about 123,000 characters here, so only some Rotation Players fit, and a cut in team
     # order would drop CHA's last pool rows while keeping DET's Rotation Players.
@@ -311,6 +294,7 @@ async def test_a_diet_view_over_budget_returns_the_pool_and_names_the_rotation_r
     data = result.structured_content
     pool = [p["name"] for p in matchup["players"] if p["player_source"] != "rotation"]
     shown = [p["player"] for t in data["teams"] for p in t["players"]]
+    assert len(shown) == 33  # one row fewer would leave room unused
     assert [name for name in shown if "Pool" in name] == pool
     left = [(e["player"], e["team"]) for e in data["left_out"]]
     rotation_names = [

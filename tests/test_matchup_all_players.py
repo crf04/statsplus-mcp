@@ -15,10 +15,11 @@ import pytest
 from mcp import Client
 
 from conftest import APPS
-from fixture_api import NOW, FixtureTransport, load
+from fixture_api import NOW, FixtureTransport, load, size_of, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.results import MAX_RESULT_CHARS
+from statsplus_mcp.tools.matchup import _most
 
 pytestmark = pytest.mark.anyio
 
@@ -40,10 +41,6 @@ HOLLAND = (
     "  - Ron Holland II: PTS +14% vs league (favourable) [low confidence] | "
     "REB +11% vs league (favourable) [low confidence]."
 )
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def matchup_with_last_15() -> dict:
@@ -201,7 +198,7 @@ def check_accounting(result, matchup: dict) -> dict:
     """Every player is shown whole with every scored market, named as left out, or counted, in team order."""
 
     text = text_of(result)
-    assert len(text) + len(json.dumps(result.structured_content)) < MAX_RESULT_CHARS
+    assert size_of(result) < MAX_RESULT_CHARS
     lines = text.splitlines()
     grid = result.structured_content["all_players"]
     payload = {p["name"]: p for p in matchup["players"]}
@@ -235,6 +232,8 @@ async def test_an_answer_over_budget_names_every_player_left_out_and_drops_no_pa
     assert CADE in lines  # the first player in team order is whole
     grid = check_accounting(result, matchup)
     assert grid["teams"][0]["players"][1]["player"] == "Clone 0001"
+    # One player fewer would leave room unused.
+    assert sum(len(team["players"]) for team in grid["teams"]) == 71
     # Every player left out fits by name here, so none is merely counted.
     assert "left_out_unnamed" not in grid
     assert grid["left_out"][-3:] == [
@@ -259,12 +258,9 @@ async def test_a_far_larger_payload_still_fits_and_counts_whom_it_cannot_name(ca
     # the rest are counted.
     assert grid["teams"][0]["players"] == []
     assert grid["left_out"][0] == {"player": "Cade Cunningham", "team": "DET"}
+    assert len(grid["left_out"]) == 1700  # one name fewer would leave room unused
     assert grid["left_out_unnamed"][-1] == {"team": "CHA", "players_unnamed": 2}
     assert "more DET players, and 2 more CHA players; call get_matchup with `player`" in text_of(result)
-
-
-def size_of(result) -> int:
-    return len(text_of(result)) + len(json.dumps(result.structured_content))
 
 
 async def test_a_large_provenance_block_shrinks_the_grid_to_counts_and_still_fits(call):
@@ -331,3 +327,10 @@ async def test_an_unscheduled_team_matchup_carries_the_grid_for_its_team(call):
     grid = result.structured_content["all_players"]
     assert [t["team"] for t in grid["teams"]] == ["DET"]
     assert "not listed on the injury report" not in text
+
+
+def test_the_grid_keeps_the_most_players_that_fit():
+    assert _most(lambda n: n <= 7, 0, 20) == 7
+    assert _most(lambda n: True, 3, 9) == 9
+    # The low end is the least the caller will show, so it is returned untested.
+    assert _most(lambda n: False, 3, 9) == 3

@@ -7,10 +7,9 @@ crf04/statsplus-backend#783 adds `lineup` to the team view, and to `details.line
 
 from __future__ import annotations
 
-import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import lines_of, load, serving, strip_opening, text_of
 from parity import missing_from_text
 from test_rotation_with import team_split
 
@@ -49,10 +48,6 @@ def posted(*statuses: str) -> dict:
     }
 
 
-def text_of(result) -> str:
-    return result.content[0].text
-
-
 def team_view(lineup: dict | None) -> dict:
     body = load("rotation-team-det.json")
     if lineup is not None:
@@ -60,14 +55,10 @@ def team_view(lineup: dict | None) -> dict:
     return body
 
 
-def serving(body: dict, status: int = 200) -> FixtureTransport:
-    return FixtureTransport({"/games/rotation": lambda request: httpx.Response(status, json=body)})
-
-
 async def test_a_posted_lineup_reads_before_the_past_starters_with_the_feed_and_its_time(call):
     result = await call("get_rotation", {"team": "DET"}, via=serving(team_view(posted(*["Expected"] * 5))))
 
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[:5] == [
         "DET rotation, 2025-26 regular season, last 5 team games with rotation data.",
         FEED,
@@ -81,7 +72,7 @@ async def test_a_posted_lineup_reads_before_the_past_starters_with_the_feed_and_
 async def test_a_confirmed_lineup_says_confirmed_once(call):
     result = await call("get_rotation", {"team": "DET"}, via=serving(team_view(posted(*["Confirmed"] * 5))))
 
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[2] == (
         "Confirmed starters (NBA.com's word): Cade Cunningham (PG), Duncan Robinson (SG), Ausar Thompson (SF), "
         "Tobias Harris (PF), Jalen Duren (C)."
@@ -94,7 +85,7 @@ async def test_a_mixed_lineup_gives_each_starter_his_own_word(call):
 
     result = await call("get_rotation", {"team": "DET"}, via=serving(team_view(lineup)))
 
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[2] == (
         "Starters, each with NBA.com's word (Expected = not yet confirmed by the team): Cade Cunningham "
         "(PG, Confirmed), Duncan Robinson (SG, Expected), Ausar Thompson (SF, Confirmed), Tobias Harris "
@@ -115,7 +106,7 @@ async def test_a_lineup_without_five_starters_prints_them_and_says_how_many(call
 
     result = await call("get_rotation", {"team": "DET"}, via=serving(team_view(lineup)))
 
-    line = strip_opening(text_of(result)).splitlines()[2]
+    line = lines_of(result)[2]
     assert line.endswith(f"The feed lists {count} starters, not five.")
     assert [s["name"] in line for s in lineup["starters"]] == [True] * count
 
@@ -126,7 +117,7 @@ async def test_a_starter_the_feed_also_lists_inactive_is_marked(call):
 
     result = await call("get_rotation", {"team": "DET"}, via=serving(team_view(lineup)))
 
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[2].endswith("Tobias Harris (PF), Jalen Duren (C, also listed inactive).")
     assert lines[3] == "Inactive on the feed: Jaden Ivey, Isaiah Stewart, Jalen Duren."
 
@@ -137,7 +128,7 @@ async def test_no_inactive_players_says_none_listed(call):
 
     result = await call("get_rotation", {"team": "DET"}, via=serving(team_view(lineup)))
 
-    assert strip_opening(text_of(result)).splitlines()[3] == "Inactive on the feed: none listed."
+    assert lines_of(result)[3] == "Inactive on the feed: none listed."
 
 
 async def test_a_null_feed_time_falls_back_to_when_courtai_read_the_feed(call):
@@ -146,7 +137,7 @@ async def test_a_null_feed_time_falls_back_to_when_courtai_read_the_feed(call):
 
     result = await call("get_rotation", {"team": "DET"}, via=serving(team_view(lineup)))
 
-    assert strip_opening(text_of(result)).splitlines()[1] == (
+    assert lines_of(result)[1] == (
         "Lineup for DET @ CHA, 2026-11-11 (DET's game today or next), from NBA.com's daily lineups feed as "
         "CourtAI read it at 2026-11-11 6:30 PM ET (the feed gave no time)."
     )
@@ -166,7 +157,7 @@ async def test_a_lineup_not_posted_is_one_clause(call):
 
     result = await call("get_rotation", {"team": "DET"}, via=serving(team_view(lineup)))
 
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[1:3] == [
         "Lineup for DET @ CHA, 2026-11-11 (DET's game today or next): not posted yet on NBA.com's daily lineups feed.",
         "Starters are the team's own games: its last 5 games with rotation data, newest first:",
@@ -188,7 +179,7 @@ async def test_no_game_is_one_clause(call):
     result = await call("get_rotation", {"team": "DET"}, via=serving(team_view(lineup)), apps=True)
 
     assert result.structured_content["lineup"] is None
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[1:3] == [
         "No DET game today or scheduled after it, so NBA.com's daily lineups feed has no lineup for DET.",
         "Starters are the team's own games: its last 5 games with rotation data, newest first:",
@@ -235,7 +226,7 @@ async def test_a_team_without_split_prints_the_lineup_once_under_its_header(call
 
     result = await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"}, via=serving(body))
 
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[0].startswith("DET rotation without Cade Cunningham, 2025-26 regular season:")
     assert lines[1:4] == [
         FEED,
@@ -252,7 +243,7 @@ async def test_a_team_with_split_prints_the_lineup_once_under_its_header(call):
 
     result = await call("get_rotation", {"team": "DET", "with": "Jalen Duren"}, via=serving(body))
 
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[0].startswith("DET rotation with Jalen Duren and without Cade Cunningham, 2025-26")
     assert lines[1] == FEED
     assert text_of(result).count("NBA.com's daily lineups feed") == 1
@@ -264,7 +255,7 @@ async def test_the_lineup_follows_the_season_choice_words(call):
 
     result = await call("get_rotation", {"team": "DET", "season": "2025-26"}, via=serving(body))
 
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     feed_at = lines.index(FEED)
     assert feed_at > 1 and "2025-26" in lines[1]
     assert (
@@ -328,10 +319,7 @@ async def test_a_player_view_ignores_a_lineup_key(call):
     with_key = await call("get_rotation", {"player": "Ausar Thompson"}, via=serving(body), apps=True)
 
     assert not plain.is_error and not with_key.is_error
-    assert (
-        strip_opening(text_of(plain)).splitlines()[0]
-        == "Ausar Thompson (DET), 2025-26 regular season rotation."
-    )
+    assert lines_of(plain)[0] == "Ausar Thompson (DET), 2025-26 regular season rotation."
     assert text_of(with_key) == text_of(plain)
     assert with_key.structured_content == plain.structured_content
 
@@ -353,7 +341,7 @@ async def test_both_times_null_still_names_the_feed_and_says_no_time(call):
 
     result = await call("get_rotation", {"team": "DET"}, via=serving(team_view(lineup)), apps=True)
 
-    assert strip_opening(text_of(result)).splitlines()[1] == (
+    assert lines_of(result)[1] == (
         "Lineup for DET @ CHA, 2026-11-11 (DET's game today or next), from NBA.com's daily lineups feed "
         "(no time given)."
     )
@@ -366,7 +354,7 @@ async def test_a_lineup_not_posted_still_names_the_players_the_feed_lists_inacti
 
     result = await call("get_rotation", {"team": "DET"}, via=serving(team_view(lineup)), apps=True)
 
-    assert strip_opening(text_of(result)).splitlines()[1] == (
+    assert lines_of(result)[1] == (
         "Lineup for DET @ CHA, 2026-11-11 (DET's game today or next): not posted yet on NBA.com's daily "
         "lineups feed as of 2026-11-11 6:30 PM ET, which lists inactive: Jaden Ivey, Isaiah Stewart."
     )

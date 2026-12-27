@@ -17,7 +17,7 @@ from typing import Any
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, board_params, lines_of, load, size_of, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.results import MAX_RESULT_CHARS
@@ -129,18 +129,6 @@ def moves_api(plain: dict[str, Any], moving: dict[str, Any] | None) -> FixtureTr
         return httpx.Response(200, json=moving)
 
     return FixtureTransport({"/games/board": handle})
-
-
-def board_params(transport: FixtureTransport) -> list[dict[str, str]]:
-    return [dict(r.url.params) for r in transport.requests if r.url.path == "/api/games/board"]
-
-
-def text_of(result) -> str:
-    return result.content[0].text
-
-
-def lines_of(result) -> list[str]:
-    return strip_opening(text_of(result)).splitlines()
 
 
 @pytest.fixture
@@ -485,7 +473,7 @@ async def test_the_cursor_carries_moves_and_every_page_stays_under_the_result_ca
     while True:
         result = await call("get_board", arguments, via=transport, cache=cache, clock=NOW.timestamp)
         assert not result.is_error, text_of(result)
-        sizes.append(len(text_of(result)) + len(json.dumps(result.structured_content)))
+        sizes.append(size_of(result))
         assert missing_from_text(result.structured_content, text_of(result)) == []
         assert len(result.structured_content["moves"]["rows"]) == len(names(result))
         seen += names(result)
@@ -575,7 +563,7 @@ async def test_pulled_lines_past_the_size_budget_are_counted_and_named_to_read_b
     )
 
     assert not result.is_error, text_of(result)
-    assert len(text_of(result)) + len(json.dumps(result.structured_content)) < MAX_RESULT_CHARS
+    assert size_of(result) < MAX_RESULT_CHARS
     # 127 lines fit the budget: DraftKings's 50 and FanDuel's 50, then BetMGM's first 27, in the backend's order.
     assert [(e["source"], e["player"]) for e in result.structured_content["pulled"]] == [
         *((book, f"Pulled Player {n:03d}") for book in ("DraftKings", "FanDuel") for n in range(50)),

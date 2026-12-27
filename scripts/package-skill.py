@@ -36,9 +36,8 @@ def package(source: Path, out: Path) -> Path:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--source", type=Path, default=SOURCE)
     a = p.parse_args()
-    print(package(a.source, a.out))
+    print(package(SOURCE, a.out))
 
 
 if __name__ == "__main__":

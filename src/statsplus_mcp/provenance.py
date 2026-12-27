@@ -15,6 +15,8 @@ from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from statsplus_mcp.vocabulary import and_join
+
 EASTERN = ZoneInfo("America/New_York")  # the user's timezone: the Slate date convention
 
 DIET_STREAMS = {
@@ -180,10 +182,6 @@ def _age_words(seconds: Any) -> str:
     return "under 1 hour"
 
 
-def _join(names: list[str]) -> str:
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
-
-
 def _order(name: str) -> tuple[int, str]:
     base = name.removeprefix("Season ").removeprefix("Last 15 ")
     return (NAME_ORDER.index(base) if base in NAME_ORDER else len(NAME_ORDER), name)
@@ -346,7 +344,7 @@ def _footer(
     if as_of:
         dated = sorted(as_of.items(), key=lambda item: item[0][0], reverse=True)
         parts = [
-            "the " + (f"{season} season's " if season else "") + f"{date} {_join(names)}"
+            "the " + (f"{season} season's " if season else "") + f"{date} {and_join(names)}"
             for (date, season), names in dated
         ]
         listed = parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])}, and {parts[-1]}"
@@ -356,7 +354,7 @@ def _footer(
         sentences.append(f"{lead}{', '.join(outside)}.")
     lines = [" ".join(sentences)] if sentences else []
     if stale or stale_sources:
-        named = [f"{_join(names)} ({age})" for age, names in stale.items()] + stale_sources
+        named = [f"{and_join(names)} ({age})" for age, names in stale.items()] + stale_sources
         lines.append(f"Stale: {', '.join(named)}. {STALE_ADVICE}")
     if unavailable:
         lines.append(f"Unavailable: {', '.join(unavailable)}.")
@@ -379,7 +377,7 @@ def _footer(
     for (_, season), names in sorted(as_of.items(), key=lambda item: item[0][0], reverse=True):
         if season:
             other_seasons.setdefault(season, []).extend(names)
-    notes = [f"the {season} season's {_join(names)}" for season, names in other_seasons.items()]
+    notes = [f"the {season} season's {and_join(names)}" for season, names in other_seasons.items()]
     if stale or stale_sources:
         notes.append(f"stale: {', '.join(named)}")
     if unavailable:

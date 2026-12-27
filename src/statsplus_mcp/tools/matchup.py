@@ -37,6 +37,7 @@ from statsplus_mcp.tools.line_prices import (
 from statsplus_mcp.tools.matchup_reading import (
     COMBO_MARKETS,
     CORE_BASES,
+    MARKET_ORDER,
     InjuryReport,
     active_bases,
     against_text,
@@ -82,10 +83,7 @@ from statsplus_mcp.vocabulary import (
     vs_league_text,
 )
 
-Market = Literal[
-    "PTS", "REB", "AST", "3PM", "PRA", "PA", "PR", "RA", "FGA", "FGM", "FG2A", "FG2M", "FG3A", "FTA", "FTM",
-    "STL", "BLK", "STKS", "TOV",
-]  # fmt: skip
+Market = Literal[MARKET_ORDER]
 MarketArg = either_spelling(Market, MARKET_SPELLINGS)
 
 
@@ -419,11 +417,9 @@ _BASIS_WORDS = {
 }
 
 
-def _basis_words(basis: Any) -> str:
+def _basis_words(basis: dict[str, Any]) -> str:
     """How team mode chose its players, in words (`experience.participants_basis`)."""
 
-    if not isinstance(basis, dict):
-        return str(basis).replace("_", " ")
     key = (basis.get("source"), basis.get("context"))
     if key in _BASIS_WORDS:
         return _BASIS_WORDS[key]
@@ -1314,25 +1310,25 @@ def _grid(
         candidate = {**data, "all_players": grid}
         return len("\n".join(_game_lines(candidate))) + _json_size(candidate) + fixed <= GRID_BUDGET
 
-    def most(fitting: Any, high: int) -> int:
-        """The largest n in [0, high] with fitting(n), given fitting(0) (each n is measured)."""
-
-        low = 0
-        while low < high:
-            mid = (low + high + 1) // 2
-            if fitting(mid):
-                low = mid
-            else:
-                high = mid - 1
-        return low
-
     if fits(grid := build(len(rows))):
         return grid
     if fits(build(0)):
-        return build(most(lambda n: fits(build(n)), len(rows) - 1))
+        return build(_most(lambda n: fits(build(n)), 0, len(rows) - 1))
     # Not even every name fits beside the rest of the answer: name as many as fit, and count the rest. With
     # no room for any name, the counts alone stand: the smallest grid there is.
-    return build(0, most(lambda n: fits(build(0, n)), len(rows) - 1))
+    return build(0, _most(lambda n: fits(build(0, n)), 0, len(rows) - 1))
+
+
+def _most(fitting: Callable[[int], bool], low: int, high: int) -> int:
+    """The largest n in [low, high] with fitting(n); `low`, untested, when nothing above it fits."""
+
+    while low < high:
+        mid = (low + high + 1) // 2
+        if fitting(mid):
+            low = mid
+        else:
+            high = mid - 1
+    return low
 
 
 def _omission(left: list[tuple[str, dict[str, Any]]], named: int | None) -> dict[str, Any]:
@@ -1556,14 +1552,7 @@ def _for_diets(
         return ToolOutput({}, [DIETS_TOO_LARGE], error=True)
     # A Player Pool that fits is returned even when naming the players left out passes the budget: the names
     # are a few hundred characters of the headroom the budget keeps under the result cap.
-    low, high = pool, len(rows) - 1
-    while low < high:
-        mid = (low + high + 1) // 2
-        if fits(build(mid)):
-            low = mid
-        else:
-            high = mid - 1
-    return build(low)
+    return build(_most(lambda n: fits(build(n)), pool, len(rows) - 1))
 
 
 def _diet_row(

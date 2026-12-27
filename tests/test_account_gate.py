@@ -45,6 +45,28 @@ GATES = [
 ]
 
 
+#: Each read a tool makes, and a call that makes it.  A refusal of any of them is the whole answer: never a
+#: partial Slate, a blank Backtest or a "could not be checked" caveat.
+REFUSED_READS = [
+    ("/games/slate", "get_slate", {"date": DATE}),
+    ("/games/matchup?game_id=0022501151", "get_slate", {"date": DATE}),
+    ("/games/matchup", "get_matchup", {"game": "DET @ CHA", "date": DATE, "player": None}),
+    ("/user/targets/resolve", "get_targets", {"date": DATE}),
+    ("/user/targets/backtests", "get_targets", {"date": DATE}),
+    # The fixture's CHA Target has a defender Condition, so its opponent roster is read.
+    ("/teams/CHA/season-minutes", "get_targets", {"date": DATE}),
+    ("/players", "query_game_logs", {"player": "Cade Cunningham", "market": "PTS"}),
+]
+
+
+@pytest.mark.parametrize(("path", "tool", "arguments"), REFUSED_READS)
+@pytest.mark.parametrize(("gate", "text"), GATES)
+async def test_a_refused_read_is_the_whole_result(call, gate, text, path, tool, arguments):
+    result = await call(tool, arguments, via=FixtureTransport({path: gate()}))
+    assert result.is_error
+    assert result.content[0].text == text
+
+
 async def test_the_api_client_keeps_the_retry_after_seconds():
     api = make_api(FixtureTransport({"/games/slate": rate_limited("12")}))
     with pytest.raises(APIError) as caught:
@@ -71,24 +93,6 @@ async def test_a_rate_limit_without_a_retry_after_names_no_delay(call):
     )
 
 
-@pytest.mark.parametrize(("gate", "text"), GATES)
-async def test_a_refused_slate_read_is_the_whole_result(call, gate, text):
-    result = await call("get_slate", {"date": DATE}, via=FixtureTransport({"/games/slate": gate()}))
-    assert result.is_error
-    assert result.content[0].text == text
-
-
-@pytest.mark.parametrize(("gate", "text"), GATES)
-async def test_one_refused_matchup_in_the_slate_fan_out_is_the_whole_result(call, gate, text):
-    """The Slate's other Matchups answered; one game's refusal must not leave a partial Slate that
-    reads complete (previously a per-game APIError became a `limits` line)."""
-
-    transport = FixtureTransport({"/games/matchup?game_id=0022501151": gate()})
-    result = await call("get_slate", {"date": DATE}, via=transport)
-    assert result.is_error
-    assert result.content[0].text == text
-
-
 async def test_other_per_game_matchup_errors_still_degrade_the_slate(call):
     transport = FixtureTransport(
         {
@@ -99,26 +103,6 @@ async def test_other_per_game_matchup_errors_still_degrade_the_slate(call):
     )
     result = await call("get_slate", {"date": DATE}, via=transport)
     assert not result.is_error
-
-
-@pytest.mark.parametrize(("gate", "text"), GATES)
-async def test_a_refused_targets_resolve_is_the_whole_result(call, gate, text):
-    result = await call(
-        "get_targets", {"date": DATE}, via=FixtureTransport({"/user/targets/resolve": gate()})
-    )
-    assert result.is_error
-    assert result.content[0].text == text
-
-
-@pytest.mark.parametrize(("gate", "text"), GATES)
-async def test_a_refused_batch_backtest_read_is_the_whole_result(call, gate, text):
-    """Targets resolved fine; the batch read being refused must not fall back to blank Backtests."""
-
-    result = await call(
-        "get_targets", {"date": DATE}, via=FixtureTransport({"/user/targets/backtests": gate()})
-    )
-    assert result.is_error
-    assert result.content[0].text == text
 
 
 @pytest.mark.parametrize(("gate", "text"), GATES)
@@ -133,40 +117,5 @@ async def test_a_refused_single_backtest_read_is_the_whole_result(call, gate, te
         }
     )
     result = await call("get_targets", {"date": DATE}, via=transport)
-    assert result.is_error
-    assert result.content[0].text == text
-
-
-@pytest.mark.parametrize(("gate", "text"), GATES)
-async def test_the_single_call_tools_return_it_too(call, gate, text):
-    result = await call(
-        "get_matchup",
-        {"game": "DET @ CHA", "date": DATE, "player": None},
-        via=FixtureTransport({"/games/matchup": gate()}),
-    )
-    assert result.is_error
-    assert result.content[0].text == text
-
-
-@pytest.mark.parametrize(("gate", "text"), GATES)
-async def test_a_refused_defender_roster_read_is_the_whole_result(call, gate, text):
-    """The fixture's CHA Target has a defender Condition, so its opponent roster is read."""
-
-    transport = FixtureTransport({"/teams/CHA/season-minutes": gate()})
-    result = await call("get_targets", {"date": DATE}, via=transport)
-    assert result.is_error
-    assert result.content[0].text == text
-
-
-@pytest.mark.parametrize(("gate", "text"), GATES)
-async def test_a_refused_player_list_check_after_game_logs_is_the_whole_result(call, gate, text):
-    """Game logs answered, then the name check on /players is refused: not a logs answer with a
-    'could not be checked' caveat."""
-
-    result = await call(
-        "query_game_logs",
-        {"player": "Cade Cunningham", "market": "PTS"},
-        via=FixtureTransport({"/players": gate()}),
-    )
     assert result.is_error
     assert result.content[0].text == text

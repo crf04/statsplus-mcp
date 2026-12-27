@@ -202,10 +202,6 @@ FilterLabel = Literal[
     "Shot type: Inside 10 ft 2PA",
 ]
 
-# ---------------------------------------------------------------------------
-# Bases
-# ---------------------------------------------------------------------------
-
 # Display order matches the web app's Score Matrix (Shot types first, Blend last).
 BASES: tuple[tuple[str, str], ...] = (
     ("shot_types", "Shot types"),
@@ -216,7 +212,6 @@ BASES: tuple[tuple[str, str], ...] = (
     ("rebound_types", "Rebound types"),
 )
 BASE_LABELS = dict(BASES)
-BASE_ORDER = [label for _, label in BASES]
 # A Base the backend sends only once its streams ship (crf04/statsplus#234): a Matchup that carries
 # none of it is read, and worded, exactly as before (`matchup_reading.active_bases`).
 OPTIONAL_BASES = frozenset({"rebound_types"})
@@ -588,9 +583,6 @@ def chain_filter(base: str, row_key: str, *, sheet_filters: bool) -> dict[str, A
 def chain_text(chain: dict[str, Any]) -> str:
     """The words for `chain_filter`'s result, stating every field it carries."""
 
-    if "row" in chain and chain.get("filter_match") == "nearest":
-        which = f"{chain['filter']} or row {chain['row']}" if "filter" in chain else f"row {chain['row']}"
-        return f"nearest filter: {which} ({chain['nearest_reason']})"
     if "row" in chain and "filter" in chain:
         return f"exact filter: {chain['filter']} or row {chain['row']} (ranks the same Season metric)"
     if "row" in chain:
@@ -602,9 +594,24 @@ def chain_text(chain: dict[str, Any]) -> str:
     return f"nearest filter: {chain['filter']} ({chain['nearest_reason']})"
 
 
-# ---------------------------------------------------------------------------
-# Ranks
-# ---------------------------------------------------------------------------
+def and_join(words: list[str]) -> str:
+    """'a', 'a and b', 'a, b and c'."""
+
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+
+
+def counted(n: int, noun: str) -> str:
+    """'1 game', '3 games'."""
+
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
+def figure(value: Any) -> str:
+    """A number as the text states it: 27.5, 27 (never 27.0), or n/a."""
+
+    if value is None:
+        return "n/a"
+    return f"{value:g}" if isinstance(value, float) else str(value)
 
 
 def _ordinal(n: int) -> str:
@@ -671,11 +678,6 @@ def describe_row_ranks(metric: str, low: int, high: int) -> str:
     """Words for a rank range on a Defense Sheet row, named by its metric."""
 
     return _rank_words(metric, "force" if "forced" in metric else "allow", low, high)
-
-
-# ---------------------------------------------------------------------------
-# Values
-# ---------------------------------------------------------------------------
 
 
 def _percent(pct: float) -> str:
@@ -756,11 +758,6 @@ def season_for_date(iso_date: str) -> str:
     year, month = int(iso_date[:4]), int(iso_date[5:7])
     start = year if month >= 10 else year - 1
     return f"{start}-{(start + 1) % 100:02d}"
-
-
-# ---------------------------------------------------------------------------
-# The statsplus://vocabulary resource
-# ---------------------------------------------------------------------------
 
 
 def vocabulary_markdown(sheet_filters: bool = False, hide_data_age: bool = False) -> str:

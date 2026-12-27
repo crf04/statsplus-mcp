@@ -9,6 +9,7 @@ import pytest
 
 from card_js import card_scripts, needs_node, run_js
 from fixture_api import FixtureTransport, load
+from fixture_api import all_text_of as text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -26,10 +27,6 @@ OPPONENT_RANKS = {
         "ranks": {"BOS": 8, "WAS": 14, "UTA": 25, "CHA": 2, "TOR": 19, "NOP": 6, "POR": 11},
     },
 }
-
-
-def text_of(result) -> str:
-    return "\n".join(c.text for c in result.content)
 
 
 def ranked_logs(opponent_ranks=OPPONENT_RANKS) -> FixtureTransport:

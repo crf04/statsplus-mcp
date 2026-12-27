@@ -19,9 +19,10 @@ from datetime import datetime
 from typing import Any
 
 from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.provenance import EASTERN
 from statsplus_mcp.resolve import normalize, split_team_suffix
-from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput
-from statsplus_mcp.tools.board_moves import EASTERN, _value_text, _when
+from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, answer_size
+from statsplus_mcp.tools.board_moves import _value_text, _when
 from statsplus_mcp.tools.line_prices import BOOK_NAMES
 
 MAX_PLAYERS = 100
@@ -367,12 +368,6 @@ def _named(player: WatchedChanges, wanted: list[tuple[str, str | None]]) -> bool
     )
 
 
-def _size(output: ToolOutput) -> int:
-    """What `to_result` counts against the result cap: the text and the structured content."""
-
-    return len(output.text) + len(json.dumps(output.data))
-
-
 async def get_changes(
     api: StatsPlusAPI,
     day: str,
@@ -416,7 +411,7 @@ async def get_changes(
     blocks = [_player_block(player, found.date) for player in watched]
     shown = len(blocks)
     output = _changes_output(data, opening, blocks, shown, found)
-    while _size(output) > CHANGES_BUDGET:
+    while answer_size(output) > CHANGES_BUDGET:
         shown -= 1
         output = _changes_output(data, opening, blocks, shown, found)
     return output

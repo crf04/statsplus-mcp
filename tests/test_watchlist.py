@@ -10,15 +10,11 @@ import json
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, size_of, text_of
 
 pytestmark = pytest.mark.anyio
 
 DAY = "2026-12-17"
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def answering(path: str, body) -> FixtureTransport:
@@ -324,7 +320,7 @@ async def test_a_hundred_watched_players_fit_the_whole_result_cap(call):
     result = await call("get_changes", {"date": DAY}, via=via)
 
     assert not result.is_error
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    size = size_of(result)
     assert 100_000 < size <= 150_000
     shown = result.structured_content["players"]
     left_out = result.structured_content["players_left_out"]

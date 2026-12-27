@@ -10,7 +10,7 @@ import pytest
 from mcp import Client
 
 from conftest import APPS
-from fixture_api import NOW, FixtureTransport, full_season, load, make_api
+from fixture_api import NOW, FixtureTransport, full_season, load, make_api, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.ops.limits import LimitDecision, LimiterSettings, RateLimiter
@@ -43,10 +43,6 @@ CARD = {
     "get_rotation": "rotation",
     "get_injuries": "injuries",
 }
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def report(*cards: str, **item) -> dict:
@@ -164,6 +160,7 @@ async def test_optional_report_fields_left_out_are_not_posted(call, transport):
             "listed": False,
         }
     ]
+    assert "it is not listed anywhere" in text_of(result)
 
 
 @pytest.mark.parametrize("tool", list(CALLS))
@@ -613,9 +610,6 @@ async def test_a_rerun_refused_as_waitlisted_names_the_call_posts_nothing_and_en
     assert [r.url.path for r in waitlisted.requests[start:]] == ["/api/user/profile"]
 
 
-# --- listing in the Research feed (crf04/statsplus#372) -----------------------------------
-
-
 async def test_a_report_is_posted_unlisted_unless_listed_is_asked_for(call, transport):
     result = await call("publish_report", publish_args("get_injuries"))
 
@@ -629,6 +623,9 @@ async def test_a_report_is_posted_unlisted_unless_listed_is_asked_for(call, tran
         "listed": False,
     }
     assert "it is not listed anywhere" in text_of(result)
+
+
+# --- listing in the Research feed (crf04/statsplus#372) -----------------------------------
 
 
 async def test_a_listed_report_is_posted_listed_with_its_author_shown(call, transport):

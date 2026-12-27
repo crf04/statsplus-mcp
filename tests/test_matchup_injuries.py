@@ -12,7 +12,7 @@ from copy import deepcopy
 
 import pytest
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -20,10 +20,6 @@ pytestmark = pytest.mark.anyio
 DATE = "2026-04-10"
 GAME = {"game": "DET @ CHA", "date": DATE}
 IDS = ("nba_official:2026-04-10", "1630595", "1631105", "Injury-Report_2026-04-10")
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def served(mutate=None) -> FixtureTransport:

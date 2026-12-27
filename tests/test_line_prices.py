@@ -16,6 +16,7 @@ from fixture_api import (
     FixtureTransport,
     game_logs_with_closing,
     load,
+    text_of,
 )
 from parity import missing_from_text
 
@@ -23,10 +24,6 @@ pytestmark = pytest.mark.anyio
 
 GAME = {"game": "DET @ CHA", "date": "2026-04-10"}
 PLAYER = {"player": "Cade Cunningham"}
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def matchup_via(mutate=None) -> FixtureTransport:

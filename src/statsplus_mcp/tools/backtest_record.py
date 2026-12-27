@@ -358,17 +358,11 @@ def shown_columns(
     return columns, graded
 
 
-def _full(value: float | None) -> float | None:
-    """A value for the card at full precision: the card rounds only for display, as the web does
-    (rounding here first would turn 20.249999746875 into 20.25 and display 20.3 where the web says 20.2)."""
-
-    return value if _finite(value) else None
-
-
 def card_record(rows: list[Row], columns: list[str]) -> dict[str, Any]:
     """The card-only per-game record (`_meta["courtai/record"]`): each player once, with his season
     value per column, and each player-game oldest first with its values and margins. Never in the
-    text or `structuredContent`; ids stay server-side."""
+    text or `structuredContent`; ids stay server-side. Values stay at full precision: the card rounds only for
+    display, as the web does (rounding here would turn 20.249999746875 into 20.25 and show 20.3, not 20.2)."""
 
     players: list[dict[str, Any]] = []
     index: dict[int, int] = {}
@@ -382,15 +376,15 @@ def card_record(rows: list[Row], columns: list[str]) -> dict[str, Any]:
                     "name": row.player.get("name"),
                     "team": row.player.get("tricode"),
                     **({"position": row.player["position"]} if "position" in row.player else {}),
-                    "season": {c: _full(season_stat(row.player, c)) for c in columns},
+                    "season": {c: season_stat(row.player, c) for c in columns},
                 }
             )
         games.append(
             {
                 "date": row.game.get("game_date"),
                 "player": index[key],
-                "values": {c: _full(game_stat(row.game, c)) for c in columns},
-                "margins": {c: _full(row.margins[c]) for c in columns},
+                "values": {c: game_stat(row.game, c) for c in columns},
+                "margins": {c: row.margins[c] for c in columns},
             }
         )
     return {"columns": columns, "players": players, "games": games}

@@ -30,11 +30,6 @@ def valid_date(value: str | None) -> bool:
     return value is None or bool(DATE_PATTERN.match(value))
 
 
-# ---------------------------------------------------------------------------
-# Games
-# ---------------------------------------------------------------------------
-
-
 def game_label(game: dict[str, Any]) -> str:
     return f"{game['away_team']['tricode']} @ {game['home_team']['tricode']}"
 
@@ -120,11 +115,6 @@ def resolve_game(query: str, games: list[dict[str, Any]]) -> GameMatch:
     if len(matches) == 1:
         return GameMatch(matches[0], [])
     return GameMatch(None, [game_label(g) for g in (matches or games)])
-
-
-# ---------------------------------------------------------------------------
-# Players
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)

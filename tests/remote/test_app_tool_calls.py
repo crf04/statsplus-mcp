@@ -19,7 +19,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.server.transport_security import TransportSecuritySettings
 
 from fixture_api import FixtureTransport, load
-from remote.test_app_http import _pkce_pair, _register_client, gemini_redirects
+from remote.test_app_http import _firebase_handler, _pkce_pair, _register_client, gemini_redirects
 from remote.test_firebase import PROJECT_ID, _jwk, _token, keypair  # noqa: F401
 from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
 from statsplus_mcp.remote.app import build_remote_server
@@ -33,25 +33,6 @@ from statsplus_mcp.remote.provider import SCOPE
 from statsplus_mcp.remote.settings import RemoteSettings
 
 ISSUER = "https://mcp.statsplus.test"
-
-
-def _firebase_handler(request: httpx.Request) -> httpx.Response:
-    # Each grant's decrypted Firebase refresh token names the ID token it gets back,
-    # so a captured Authorization header traces straight back to whose sign-in it was.
-    # `user_id` is derived the same way, by this test module's own naming convention
-    # (`firebase-refresh-<suffix>` <-> `uid-<suffix>`, e.g. "firebase-refresh-a"/"uid-a"):
-    # `complete_login` requires it to match the signed-in `id_token`'s uid (review round 2, RR5).
-    body = request.read().decode()
-    refresh_token = dict(pair.split("=") for pair in body.split("&"))["refresh_token"]
-    return httpx.Response(
-        200,
-        json={
-            "id_token": f"id-token-for-{refresh_token}",
-            "refresh_token": refresh_token,
-            "expires_in": "3600",
-            "user_id": "uid-" + refresh_token.removeprefix("firebase-refresh-"),
-        },
-    )
 
 
 @pytest.fixture

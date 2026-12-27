@@ -5,14 +5,13 @@ sets ≠ (crf04/statsplus#495). The MCP reads `books[].stale` and `line_labels`;
 
 from __future__ import annotations
 
-import json
 from copy import deepcopy
 from typing import Any
 
 import pytest
 
 from card_js import needs_node
-from fixture_api import POSTED_LINE_SPLIT, game_logs_with_closing, load
+from fixture_api import POSTED_LINE_SPLIT, board_player, game_logs_with_closing, load, size_of
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
 from test_board import BODIES, DATE, LEGEND, board_api, lines_of
@@ -206,10 +205,6 @@ def board_with(change) -> Any:
     return board_api(bodies)
 
 
-def player(body: dict[str, Any], name: str) -> dict[str, Any]:
-    return next(p for g in body["games"] for p in g["players"] if p["name"] == name)
-
-
 def row(result, name: str) -> str:
     return next(line for line in lines_of(result) if f" {name} " in line)
 
@@ -227,7 +222,7 @@ UNPRICED_LEGEND = "(unpriced) = a line with no price that is not that source's l
 
 async def test_a_stale_board_cell_prints_its_prices_marked_stale_with_its_age(call):
     def fanduel_stale(body):
-        stale(player(body, "Stephen Curry")["book_lines"]["books"][1], BOARD_STALE_AT)
+        stale(board_player(body, "Stephen Curry")["book_lines"]["books"][1], BOARD_STALE_AT)
 
     result = await call(
         "get_board", {"date": DATE, "market": "PTS"}, via=board_with(fanduel_stale), clock=BOARD_NOW.timestamp
@@ -241,7 +236,7 @@ async def test_a_stale_board_cell_prints_its_prices_marked_stale_with_its_age(ca
 
 async def test_an_alternate_cell_shows_its_label_and_never_sets_the_disagreement_flag(call):
     def dabble_alternate(body):
-        doncic = player(body, "Luka Dončić")
+        doncic = board_player(body, "Luka Dončić")
         del doncic["line_prices"]["dabble"]
         doncic["line_labels"] = {"dabble": "alternate", "prizepicks": "line-only"}
 
@@ -271,7 +266,7 @@ async def test_the_legend_names_only_the_labels_shown(call, doncic_label, tatum_
     def label(body):
         for name, given in (("Luka Dončić", doncic_label), ("Jayson Tatum", tatum_label)):
             if given:
-                entry = player(body, name)
+                entry = board_player(body, name)
                 del entry["line_prices"]["dabble"]
                 entry["line_labels"] = {"dabble": given}
 
@@ -287,7 +282,7 @@ async def test_the_legend_names_only_the_labels_shown(call, doncic_label, tatum_
 
 async def test_only_disagreements_leaves_out_a_row_whose_only_other_line_is_unpriced(call):
     def novig_unpriced(body):
-        doncic = player(body, "Luka Dončić")
+        doncic = board_player(body, "Luka Dončić")
         del doncic["line_prices"]["dabble"]
         doncic["line_labels"] = {"dabble": "unpriced"}
 
@@ -315,7 +310,7 @@ async def test_only_disagreements_leaves_out_a_row_whose_only_other_line_is_unpr
 async def test_with_no_disagreement_left_the_answer_says_labelled_lines_were_not_compared(call):
     def only_lal(body):
         body["games"] = [g for g in body["games"] if g["label"] == "GSW @ LAL"]
-        doncic = player(body, "Luka Dončić")
+        doncic = board_player(body, "Luka Dončić")
         del doncic["line_prices"]["dabble"]
         doncic["line_labels"] = {"dabble": "unpriced"}
 
@@ -334,7 +329,7 @@ async def test_with_no_disagreement_left_the_answer_says_labelled_lines_were_not
 
 async def test_a_line_only_cell_prints_and_disagrees_exactly_as_before(call):
     def dabble_line_only(body):
-        doncic = player(body, "Luka Dončić")
+        doncic = board_player(body, "Luka Dončić")
         del doncic["line_prices"]["dabble"]
         doncic["line_labels"] = {"dabble": "line-only"}
 
@@ -366,7 +361,7 @@ async def test_the_sources_line_states_a_stale_served_book_and_a_closing_book(ca
 
 async def test_one_games_empty_disagreement_market_says_labelled_lines_were_not_compared(call):
     bodies = {market: load(name) for market, name in BODIES.items()}
-    doncic = player(bodies["PTS"], "Luka Dončić")
+    doncic = board_player(bodies["PTS"], "Luka Dončić")
     del doncic["line_prices"]["dabble"]
     doncic["line_labels"] = {"dabble": "unpriced"}
 
@@ -426,7 +421,7 @@ async def test_a_rotation_player_whose_every_quote_is_stale_still_has_sportsbook
 
 
 def tatum_stale_and_alternate(body: dict[str, Any]) -> dict[str, Any]:
-    tatum = player(body, "Jayson Tatum")
+    tatum = board_player(body, "Jayson Tatum")
     stale(tatum["book_lines"]["books"][0], MOVES_STALE_AT)
     tatum["lines"]["novig"] = 9.5
     tatum["line_labels"] = {"novig": "alternate", "prizepicks": "line-only"}
@@ -494,7 +489,7 @@ async def test_every_moves_page_with_every_book_stale_stays_under_the_result_cap
         result = await call("get_board", arguments, via=transport, clock=BOARD_NOW.timestamp)
         assert not result.is_error, text_of(result)
         assert "(stale, read 19 h ago)" in text_of(result)
-        sizes.append(len(text_of(result)) + len(json.dumps(result.structured_content)))
+        sizes.append(size_of(result))
         cursor = result.structured_content["cursor"]
         if cursor is None:
             break
@@ -507,8 +502,8 @@ async def test_every_moves_page_with_every_book_stale_stays_under_the_result_cap
 
 async def test_brief_answers_keep_the_stale_age_the_labels_and_their_legends(call):
     def both(body):
-        stale(player(body, "Stephen Curry")["book_lines"]["books"][1], BOARD_STALE_AT)
-        doncic = player(body, "Luka Dončić")
+        stale(board_player(body, "Stephen Curry")["book_lines"]["books"][1], BOARD_STALE_AT)
+        doncic = board_player(body, "Luka Dončić")
         del doncic["line_prices"]["dabble"]
         doncic["line_labels"] = {"dabble": "alternate"}
 

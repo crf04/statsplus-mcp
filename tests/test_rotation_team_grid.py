@@ -11,7 +11,14 @@ from datetime import date, timedelta
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, strip_opening
+from fixture_api import (
+    FixtureTransport,
+    lines_of,
+    rotation_queries,
+    serving,
+    size_of,
+    text_of,
+)
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
 from test_rotation_team_games import team_window_team
@@ -70,18 +77,6 @@ def grid_body() -> dict:
     return body
 
 
-def serving(body: dict) -> FixtureTransport:
-    return FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
-
-
-def rotation_queries(via: FixtureTransport) -> list[list[tuple[str, str]]]:
-    return [list(r.url.params.multi_items()) for r in via.requests if r.url.path == "/api/games/rotation"]
-
-
-def text_of(result) -> str:
-    return result.content[0].text
-
-
 GRID = {"team": "DET", "game_logs": True}
 
 
@@ -91,7 +86,7 @@ async def test_each_player_has_one_line_of_his_games_under_his_own(call):
 
     assert not result.is_error, text_of(result)
     assert ("game_logs", "true") in rotation_queries(via)[0]
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     start = lines.index(LEGEND)
     assert lines[start - 1].startswith("Minute changes are per player")
     assert lines[start + 1].startswith("- Ausar Thompson: recent 31.2 min")
@@ -144,7 +139,7 @@ async def test_without_game_logs_the_team_view_is_unchanged_and_does_not_ask(cal
 
     assert not plain.is_error, text_of(plain)
     assert all(key != "game_logs" for key, _ in rotation_queries(via)[0])
-    lines = strip_opening(text_of(plain)).splitlines()
+    lines = lines_of(plain)
     assert len(lines) == 16
     assert lines[0] == "DET rotation, 2025-26 regular season, last 5 team games with rotation data."
     assert lines[-2:] == [
@@ -303,7 +298,7 @@ async def test_a_without_split_prints_the_games_without_under_each_players_avera
 
     assert not result.is_error, text_of(result)
     assert ("game_logs", "true") in rotation_queries(via)[0]
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     start = lines.index(
         "Under each player, his games without Cade Cunningham, newest first (the order CourtAI gives): date, S = "
         "started or B = bench, minutes, PTS/REB/AST, FGA, FG3A, FTA; DNP = he did not play (no box score)."
@@ -350,7 +345,7 @@ async def test_a_with_split_prints_the_asked_games_and_not_the_other_side(call):
     result = await call("get_rotation", {**SPLIT_GRID, "with": "Jalen Duren"}, via=serving(body))
 
     assert not result.is_error, text_of(result)
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     start = lines.index(
         "Under each player, his asked games (with Jalen Duren and without Cade Cunningham), newest first (the "
         "order CourtAI gives): date, S = started or B = bench, minutes, PTS/REB/AST, FGA, FG3A, FTA; DNP = he did "
@@ -416,7 +411,7 @@ def roster(players: int, games: int) -> dict:
 async def test_an_eighteen_player_twenty_game_grid_is_printed_whole_under_the_result_limit(call):
     result = await call("get_rotation", {**GRID, "last_n": 20}, via=serving(roster(18, 20)))
 
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    size = size_of(result)
     assert size < MAX_RESULT_CHARS, size
     dates = [f"2026-{1 + g // 28:02d}-{1 + g % 28:02d}" for g in range(20)]
     grid = [line for line in text_of(result).splitlines() if line.startswith("  Games: ")]
@@ -432,7 +427,7 @@ async def test_a_thirty_player_twenty_game_grid_of_three_digit_stats_is_printed_
     result = await call("get_rotation", {**GRID, "last_n": 20}, via=serving(roster(30, 20)))
 
     assert not result.is_error, text_of(result)
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    size = size_of(result)
     assert size < MAX_RESULT_CHARS, size
     assert len([line for line in text_of(result).splitlines() if line.startswith("  Games: ")]) == 30
     assert "grid_left_out" not in result.structured_content
@@ -484,7 +479,7 @@ async def test_a_whole_season_lists_every_game_newest_first_with_its_starters(ca
     result = await call("get_rotation", {**GRID, "last_n": 82}, via=serving(season_roster()))
 
     assert not result.is_error, text_of(result)
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     head = lines.index(
         "Starters are the team's own games: its last 82 games with rotation data, newest first:"
     )
@@ -502,7 +497,7 @@ async def test_a_whole_season_grid_prints_every_players_games(call):
     result = await call("get_rotation", {**GRID, "last_n": 82}, via=serving(season_roster()))
 
     assert not result.is_error, text_of(result)
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    size = size_of(result)
     assert size < MAX_RESULT_CHARS, size
     data = result.structured_content
     assert "grid_left_out" not in data
@@ -553,7 +548,7 @@ async def test_a_grid_whose_text_alone_passes_the_cap_leaves_out_the_least_used_
     result = await call("get_rotation", {**GRID, "last_n": 82}, via=serving(oversized_season_roster()))
 
     assert not result.is_error, text_of(result)
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    size = size_of(result)
     assert size < MAX_RESULT_CHARS, size
     lines = text_of(result).splitlines()
     printed = [lines[n - 1].split(":")[0] for n, line in enumerate(lines) if line.startswith("  Games: ")]
@@ -601,7 +596,7 @@ async def test_a_long_split_grid_fits_the_result_cap_and_names_the_least_used_le
     result = await call("get_rotation", SPLIT_GRID, via=serving(big_without_split()))
 
     assert not result.is_error, text_of(result)
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    size = size_of(result)
     assert size < MAX_RESULT_CHARS, size
     data = result.structured_content
     left_out = [f"Teammate {n} Longname-Hyphenated" for n in range(29, 19, -1)]

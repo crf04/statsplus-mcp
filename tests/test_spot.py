@@ -17,7 +17,7 @@ import httpx
 import pytest
 from mcp import Client
 
-from fixture_api import GAME_CONTEXT, GAME_LINE, FixtureTransport, load, with_game_context
+from fixture_api import GAME_CONTEXT, GAME_LINE, FixtureTransport, load, text_of, with_game_context
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from test_matchup_game_context import CONTEXT_LINES
@@ -118,10 +118,6 @@ def spot_api(**overrides: Any) -> FixtureTransport:
     return FixtureTransport(
         {"/games/game_logs": game_logs, "/games/rotation": rotation, "/games/board": board, **overrides}
     )
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def section_text(text: str, title: str) -> str:
