@@ -20,16 +20,13 @@ from fixture_api import (
     game_logs_with_closing,
     load,
 )
+from fixture_api import all_text_of as text_of
 from parity import missing_from_text
 from statsplus_mcp.tools.game_logs import _display
 
 pytestmark = pytest.mark.anyio
 
 PLAYER = {"player": "Cade Cunningham"}
-
-
-def text_of(result) -> str:
-    return "\n".join(c.text for c in result.content)
 
 
 def posted(**kw):

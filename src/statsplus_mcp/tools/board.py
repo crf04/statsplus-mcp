@@ -27,24 +27,23 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal
-from zoneinfo import ZoneInfo
 
 from statsplus_mcp.api import APIError, Params
 from statsplus_mcp.fan_out import all_or_first_failure
-from statsplus_mcp.provenance import _less_fresh, merged
+from statsplus_mcp.provenance import EASTERN, _less_fresh, merged
 from statsplus_mcp.resolve import normalize, resolve_game, resolve_team, valid_date
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, read_from
 from statsplus_mcp.tools import board_moves
+from statsplus_mcp.tools.board_moves import side_text
 from statsplus_mcp.tools.line_prices import (
     BOOK_NAMES,
     PROVIDER_NAMES,
     book_entries,
     line_text,
-    price_text,
     provider_entries,
     stale_text,
 )
-from statsplus_mcp.vocabulary import MARKET_SPELLINGS
+from statsplus_mcp.vocabulary import MARKET_SPELLINGS, counted
 
 READING = (
     "Reading: quote each line and price as posted, in American odds with its source, and a no-vig percent with "
@@ -67,7 +66,6 @@ MAX_CONCURRENCY = 6
 # take. A realistic game is about a quarter of it; a market past it is named, to read with `market` and `game`.
 GAME_BUDGET = MAX_RESULT_CHARS - 20_000
 Only = Literal["all", "disagreements"]
-EASTERN = ZoneInfo("America/New_York")
 SOURCE_NAMES = {**PROVIDER_NAMES, **BOOK_NAMES}
 # A provider's `closing` status: every game read has started, so its lines are the closing set (pool semantics).
 STATUS_WORDS = {"closing": "closing lines"}
@@ -314,7 +312,7 @@ async def _index(read: Read, board: Board, *, filtered: bool, now: datetime) -> 
     ]
     showing = f", showing only {_source_names(board)}" if board.sources else ""
     lines = [
-        f"Board index for {day}: {_count(len(games), 'game')}, {_count(len(markets), 'market')} with posted "
+        f"Board index for {day}: {counted(len(games), 'game')}, {counted(len(markets), 'market')} with posted "
         f"lines{showing}. Call get_board with `market` for one market's lines and prices.",
         "Games: " + ", ".join(f"{g['label']} ({_tip(g)})" for g in games) + ".",
         _sources_line(columns),
@@ -554,7 +552,7 @@ async def _one_game(read: Read, board: Board, now: datetime, no_vig: bool) -> To
         differing = sum(row.differs for row in rows)
         section = [
             "",
-            f"## {market}: {_count(len(rows), 'player')}, ≠ on {differing}.{_unnamed_text(entry)}",
+            f"## {market}: {counted(len(rows), 'player')}, ≠ on {differing}.{_unnamed_text(entry)}",
             _head(order),
             "|" + "---|" * (len(order) + 2),
             *(_table_row(row, order, no_vig) for row in rows),
@@ -572,7 +570,7 @@ async def _one_game(read: Read, board: Board, now: datetime, no_vig: bool) -> To
         percents += section_percents
 
     lines = [
-        f"{label} board for {day} ({_tip(game)}): {_count(len(shown), 'market')} with lines shown of "
+        f"{label} board for {day} ({_tip(game)}): {counted(len(shown), 'market')} with lines shown of "
         f"{len(markets)} posted for this game. Prices are American odds as posted.",
         *_filter_lines(replace(board, game=None), agreed, labelled),
         _sources_line(columns),
@@ -785,7 +783,7 @@ def _entry_text(entry: dict[str, Any], no_vig: bool) -> str:
     stale = f" ({stale_text(entry)})" if entry.get("stale") else ""
     if entry["over"] is None and entry["under"] is None:
         return line + (f" ({entry['label']})" if "label" in entry else "") + stale
-    text = f"{line} {_side(entry['over'])}/{_side(entry['under'])}"
+    text = f"{line} {side_text(entry['over'])}/{side_text(entry['under'])}"
     percents = _no_vig(entry) if no_vig else None
     return (f"{text} ({percents[0]:.1f}%/{percents[1]:.1f}%)" if percents else text) + stale
 
@@ -841,10 +839,6 @@ def _no_vig_entries(game: str, market: str, rows: list[Row], order: list[str]) -
     return found
 
 
-def _side(price: int | None) -> str:
-    return "—" if price is None else price_text(price)
-
-
 def _tip(game: dict[str, Any]) -> str:
     try:
         tip = datetime.fromisoformat(str(game.get("tip"))).astimezone(EASTERN).strftime("%-I:%M %p ET")
@@ -893,10 +887,6 @@ def _filter_lines(board: Board, agreed: int, labelled: bool) -> list[str]:
             "players whose sources post the same line left out)"
         )
     return [f"Filters: {'; '.join(parts)}."] if parts else []
-
-
-def _count(n: int, noun: str) -> str:
-    return f"{n} {noun}{'' if n == 1 else 's'}"
 
 
 def _source_names(board: Board) -> str:

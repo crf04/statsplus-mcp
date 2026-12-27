@@ -4,10 +4,9 @@ the structured content and card are the same."""
 
 from __future__ import annotations
 
-import httpx
 import pytest
 
-from fixture_api import FixtureTransport
+from fixture_api import FixtureTransport, text_of
 from test_board import NOW as BOARD_NOW
 from test_board import board_api
 from test_matchup_game_context import CONTEXT_LINES
@@ -41,10 +40,6 @@ READ_TOOLS = [
 GAME = {"game": "DET @ CHA", "date": "2026-04-10"}
 GAME_LINE = "Game line: DET -6.5, total 224.5; implied DET 115.5, CHA 109.0; DraftKings via ESPN, read 2026-04-10 17:00 ET."
 OPENING = ("Reading: ", "The user sees this answer's card")
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def lines_of(result) -> list[str]:
@@ -268,10 +263,6 @@ async def test_brief_with_the_data_age_hidden_has_no_data_age_line(call):
 
 
 # --- answers that are not the answer -----------------------------------------------
-
-
-def _not_found(request: httpx.Request) -> httpx.Response:
-    return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": "No player."}})
 
 
 STALE = lambda: FixtureTransport(provenance="stale")  # noqa: E731

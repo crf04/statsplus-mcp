@@ -867,6 +867,34 @@ def strip_opening(text: str) -> str:
     return "\n".join(lines)
 
 
+def all_text_of(result) -> str:
+    """Every block of an answer that returns more than one."""
+
+    return "\n".join(block.text for block in result.content)
+
+
+def text_of(result) -> str:
+    return result.content[0].text
+
+
+def lines_of(result) -> list[str]:
+    """The text's lines without its answer-shape opening."""
+
+    return strip_opening(text_of(result)).splitlines()
+
+
+def size_of(result) -> int:
+    return len(text_of(result)) + len(json.dumps(result.structured_content))
+
+
+def player(matchup: dict, name: str) -> dict:
+    return next(p for p in matchup["players"] if p["name"] == name)
+
+
+def board_player(board: dict, name: str) -> dict:
+    return next(p for g in board["games"] for p in g["players"] if p["name"] == name)
+
+
 PUBLISHED_SEASON = "2026-27"
 PREVIOUS_SEASON = "2025-26"
 TRAILING_RULES = {
@@ -1182,3 +1210,17 @@ def with_two_season_minutes(report: dict[str, Any]) -> dict[str, Any]:
         if row["player"] in prior:
             row.update(average_minutes=32.8, games_played=9 if row["player"] == "Brandon Miller" else 7)
     return body
+
+
+def serving(body: dict, status: int = 200) -> FixtureTransport:
+    """`GET /api/games/rotation` answers `body`."""
+
+    return FixtureTransport({"/games/rotation": lambda request: httpx.Response(status, json=body)})
+
+
+def rotation_queries(via: FixtureTransport) -> list[list[tuple[str, str]]]:
+    return [list(r.url.params.multi_items()) for r in via.requests if r.url.path == "/api/games/rotation"]
+
+
+def board_params(transport: FixtureTransport) -> list[dict[str, str]]:
+    return [dict(r.url.params) for r in transport.requests if r.url.path == "/api/games/board"]

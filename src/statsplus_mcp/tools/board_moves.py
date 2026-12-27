@@ -14,11 +14,11 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
-from zoneinfo import ZoneInfo
 
+from statsplus_mcp.provenance import EASTERN
 from statsplus_mcp.tools.line_prices import BOOK_NAMES, line_text, price_text
+from statsplus_mcp.vocabulary import and_join
 
-EASTERN = ZoneInfo("America/New_York")
 NEEDS_MARKET = (
     "`moves` needs `market`: line history is read one market at a time. Call get_board with `market` (and `game` "
     "for one game) and `moves: true`."
@@ -87,7 +87,7 @@ def coverage(found: History) -> str:
             "Line history: no source on this board has any (CourtAI keeps it for sportsbooks only, and serves none "
             "here); the DFS and prediction-market sources have none yet."
         )
-    listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    listed = and_join(names)
     return (
         f"Line history covers the sportsbook{'s' if len(names) > 1 else ''} {listed}; the DFS and "
         "prediction-market sources have none yet."
@@ -237,10 +237,10 @@ def _cell(moves: Any, day: str) -> list[Any] | None:
 def _value_text(line: float, over: int | None, under: int | None) -> str:
     if over is None and under is None:
         return line_text(line)
-    return f"{line_text(line)} {_side(over)}/{_side(under)}"
+    return f"{line_text(line)} {side_text(over)}/{side_text(under)}"
 
 
-def _side(price: int | None) -> str:
+def side_text(price: int | None) -> str:
     return "—" if price is None else price_text(price)
 
 

@@ -14,11 +14,12 @@ import pytest
 from mcp import Client
 
 from conftest import APPS
-from fixture_api import NOW, FixtureTransport, load
+from fixture_api import NOW, load, player, size_of, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.results import MAX_RESULT_CHARS
 from statsplus_mcp.vocabulary import SLICE_LABELS
+from test_matchup_all_players import served
 
 pytestmark = pytest.mark.anyio
 
@@ -45,22 +46,8 @@ HOLLAND = [
 ]  # fmt: skip
 
 
-def text_of(result) -> str:
-    return result.content[0].text
-
-
-def served(matchup: dict) -> FixtureTransport:
-    transport = FixtureTransport()
-    transport.matchups["0022501151"] = deepcopy(matchup)
-    return transport
-
-
 def injuries_fixture() -> dict:
     return load("matchup-injuries-0022501151.json")
-
-
-def player(matchup: dict, name: str) -> dict:
-    return next(p for p in matchup["players"] if p["name"] == name)
 
 
 def labels_sit_with_their_values(result) -> None:
@@ -367,10 +354,6 @@ def dense(per_team: int) -> dict:
             rows.append(clone)
     matchup["players"] = rows
     return matchup
-
-
-def size_of(result) -> int:
-    return len(text_of(result)) + len(json.dumps(result.structured_content))
 
 
 async def test_twenty_six_players_with_full_diets_fit_with_production_provenance(call):

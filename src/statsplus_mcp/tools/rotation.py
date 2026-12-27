@@ -13,7 +13,6 @@ asked games with the other games.
 
 from __future__ import annotations
 
-import json
 from datetime import datetime
 from typing import Any
 
@@ -28,9 +27,9 @@ from statsplus_mcp.resolve import (
     resolve_team,
     split_team_suffix,
 )
-from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, read_from
+from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, answer_size, read_from
 from statsplus_mcp.tools.matchup import _team_not_found
-from statsplus_mcp.vocabulary import EMPTY_SLATE
+from statsplus_mcp.vocabulary import EMPTY_SLATE, and_join, counted, figure
 
 READING = (
     "Reading: for a player, give his starts and minutes recent vs season side by side, then when he plays "
@@ -76,26 +75,18 @@ def _periods(by_period: dict[str, Any]) -> str:
     return ", ".join(f"{period} {by_period[period]}" for period in PERIOD_CHART if period in by_period)
 
 
-def _games(count: int) -> str:
-    return f"{count} game" if count == 1 else f"{count} games"
-
-
-def _team_games(count: int) -> str:
-    return f"{count} team game" if count == 1 else f"{count} team games"
-
-
 def _summary_line(label: str, summary: dict[str, Any], team_window: bool) -> str:
     """A player's Recent or Season sentence: today's wording on a backend that predates team windows
     (crf04/statsplus-backend#767), else team games, games played and averages per game played."""
 
     if not team_window:
         return (
-            f"{label}: {_games(summary['games'])}, played {summary['played']}, starts {summary['starts']}, "
+            f"{label}: {counted(summary['games'], 'game')}, played {summary['played']}, starts {summary['starts']}, "
             f"closed {summary['closed']}; per game {summary['minutes']} min, {summary['stints']} stints; "
             f"minutes by period {_periods(summary['minutes_by_period'])}."
         )
     line = (
-        f"{label}: {_team_games(summary['games'])}, played {summary['played']}, starts {summary['starts']}, "
+        f"{label}: {counted(summary['games'], 'team game')}, played {summary['played']}, starts {summary['starts']}, "
         f"closed {summary['closed']}"
     )
     if summary["minutes"] is None:
@@ -418,19 +409,13 @@ def _name_rejected(error: APIError, parameter: str) -> ToolOutput:
     )
 
 
-def _names(names: list[str]) -> str:
-    if len(names) <= 2:
-        return " and ".join(names)
-    return ", ".join(names[:-1]) + f" and {names[-1]}"
-
-
 def _split_text(split: dict[str, Any]) -> str:
     # A side with no games has no per-game minutes (the backend sends null): say so rather than a figure.
     minutes = (
         "no per-game minutes (no games)" if split["minutes"] is None else f"per game {split['minutes']} min"
     )
     return (
-        f"{_games(split['games'])}, played {split['played']}, starts {split['starts']}, "
+        f"{counted(split['games'], 'game')}, played {split['played']}, starts {split['starts']}, "
         f"closed {split['closed']}; {minutes}"
     )
 
@@ -446,7 +431,7 @@ def _change_text(change: float | None) -> str:
 def _side_text(label: str, split: dict[str, Any]) -> str:
     minutes = "no minutes figure" if split["minutes"] is None else f"{split['minutes']} min"
     return (
-        f"{label} {minutes} over {_games(split['games'])} (played {split['played']}, "
+        f"{label} {minutes} over {counted(split['games'], 'game')} (played {split['played']}, "
         f"starts {split['starts']}, closed {split['closed']})"
     )
 
@@ -455,7 +440,7 @@ def _insufficient(insufficient: bool, games_without: int) -> str:
     if not insufficient:
         return ""
     return (
-        f" (insufficient sample: {_games(games_without)} without, under the {MIN_WITHOUT_GAMES} needed; "
+        f" (insufficient sample: {counted(games_without, 'game')} without, under the {MIN_WITHOUT_GAMES} needed; "
         "not a finding)"
     )
 
@@ -476,7 +461,7 @@ def _stats_text(label: str, split: dict[str, Any]) -> str:
         return ""
     stats = split["stats"]
     if stats is None and split["played"]:
-        return f"{label} game logs missing for the {_games(split['played'])} he played"
+        return f"{label} game logs missing for the {counted(split['played'], 'game')} he played"
     if stats is None:
         return f"{label} no games played"
     # Every average the backend sends, in its order: the server relays the box score, it does not choose from it.
@@ -484,7 +469,7 @@ def _stats_text(label: str, split: dict[str, Any]) -> str:
         f"{key} {value}" for key, value in stats.items() if key not in NOT_STATS and value is not None
     )
     missing = stats.get("missing_logs") or 0
-    note = f"; {_games(missing)} played without a game log, left out" if missing else ""
+    note = f"; {counted(missing, 'game')} played without a game log, left out" if missing else ""
     minutes = f", {stats['minutes']} min" if stats.get("minutes") is not None else ""
     return f"{label} {figures}{minutes}, per game (played {stats['played']}){note}"
 
@@ -525,7 +510,7 @@ def _without_player_output(body: dict[str, Any]) -> ToolOutput:
     who = body["player"]
     n_without, n_with = split["without"]["games"], split["with"]["games"]
     note = _insufficient(split["insufficient"], n_without)
-    names = _names(absent)
+    names = and_join(absent)
     lines = [
         f"{who['name']} ({who['team']}), {body['season']} regular season rotation without {names}.",
         DEFINITION,
@@ -533,7 +518,7 @@ def _without_player_output(body: dict[str, Any]) -> ToolOutput:
         f"With {names}: {_split_text(split['with'])}.",
         *_stats_lines(split["without"], split["with"], names, note),
         f"Minutes change, without vs with: {_change_text(split['minutes_change'])}, over "
-        f"{_games(n_without)} without and {_games(n_with)} with{note}.",
+        f"{counted(n_without, 'game')} without and {counted(n_with, 'game')} with{note}.",
         f"Games without {names}, newest first:" if games else f"No stored games without {names}.",
     ]
     for game in games:
@@ -553,7 +538,7 @@ def _without_team_output(body: dict[str, Any], grid: bool = False) -> ToolOutput
     absent = split["absent"]
     n_without, n_with = split["games_without"], split["games_with"]
     note = _insufficient(split["insufficient"], n_without)
-    names = _names(absent)
+    names = and_join(absent)
     # A starter's denominators are his own games on each side (his `players` entry), not the team's: he may
     # have missed some of the team's games. Looked up in the whole list, before it is trimmed to the largest
     # changes; the team's counts stand in only if the backend sends no entry for him.
@@ -592,20 +577,20 @@ def _without_team_output(body: dict[str, Any], grid: bool = False) -> ToolOutput
         "players": players,
     }
     lines = [
-        f"{body['team']} rotation without {names}, {body['season']} regular season: {_games(n_without)} "
-        f"without and {_games(n_with)} with{note}.",
+        f"{body['team']} rotation without {names}, {body['season']} regular season: {counted(n_without, 'game')} "
+        f"without and {counted(n_with, 'game')} with{note}.",
         DEFINITION,
     ]
     if starters:
-        lines.append(f"Started in the {_games(n_without)} without {names}{note}, most starts first:")
+        lines.append(f"Started in the {counted(n_without, 'game')} without {names}{note}, most starts first:")
         lines += [
-            f"- {s['name']}: started {s['starts_without']} of {_games(s['games_without'])} without vs "
-            f"{s['starts_with']} of {_games(s['games_with'])} with"
+            f"- {s['name']}: started {s['starts_without']} of {counted(s['games_without'], 'game')} without vs "
+            f"{s['starts_with']} of {counted(s['games_with'], 'game')} with"
             f"{_insufficient(s.get('insufficient', False), s['games_without'])}"
             for s in starters
         ]
     else:
-        lines.append(f"No listed player started in the {_games(n_without)} without {names}{note}.")
+        lines.append(f"No listed player started in the {counted(n_without, 'game')} without {names}{note}.")
     lines.append(
         f"Every player on {body['team']}'s box score in a game without {names}: minutes per game, then stats "
         f"per game played, without vs with, largest minute change first (the order CourtAI gives){note}:"
@@ -650,30 +635,26 @@ WITH_READING = (
 )
 
 
-def _counted(count: int, kind: str) -> str:
-    return f"{count} {kind} game" if count == 1 else f"{count} {kind} games"
-
-
 def _asked_label(split: dict[str, Any]) -> str:
-    label = f"with {_names(split['with'])}"
-    return f"{label} and without {_names(split['without'])}" if split["without"] else label
+    label = f"with {and_join(split['with'])}"
+    return f"{label} and without {and_join(split['without'])}" if split["without"] else label
 
 
 def _other_label(split: dict[str, Any]) -> str:
-    return "every other game" if split["without"] else f"without {_names(split['with'])}"
+    return "every other game" if split["without"] else f"without {and_join(split['with'])}"
 
 
 def _with_definition(split: dict[str, Any]) -> str:
     if split["without"]:
         sides = (
-            f"Asked games = games where {_names(split['with'])} played (more than 0 minutes on the team's box "
-            f"score) and {_names(split['without'])} missed (0 minutes, DNP or inactive); other games = every "
+            f"Asked games = games where {and_join(split['with'])} played (more than 0 minutes on the team's box "
+            f"score) and {and_join(split['without'])} missed (0 minutes, DNP or inactive); other games = every "
             "other game."
         )
     else:
         sides = (
-            f"Asked games = games where {_names(split['with'])} played (more than 0 minutes on the team's box "
-            f"score); other games = games {_names(split['with'])} missed (0 minutes, DNP or inactive). A mixed "
+            f"Asked games = games where {and_join(split['with'])} played (more than 0 minutes on the team's box "
+            f"score); other games = games {and_join(split['with'])} missed (0 minutes, DNP or inactive). A mixed "
             "game, where some named players played and others missed, is on neither side."
         )
     return (
@@ -685,9 +666,9 @@ def _with_definition(split: dict[str, Any]) -> str:
 
 def _with_counts(split: dict[str, Any]) -> str:
     return (
-        f"{_counted(split['games_asked'], 'asked')} ({_asked_label(split)}) against "
-        f"{_counted(split['games_other'], 'other')} ({_other_label(split)}); "
-        f"{_counted(split['games_mixed'], 'mixed')} left out"
+        f"{counted(split['games_asked'], 'asked game')} ({_asked_label(split)}) against "
+        f"{counted(split['games_other'], 'other game')} ({_other_label(split)}); "
+        f"{counted(split['games_mixed'], 'mixed game')} left out"
     )
 
 
@@ -695,7 +676,7 @@ def _asked_insufficient(insufficient: bool, games_asked: int) -> str:
     if not insufficient:
         return ""
     return (
-        f" (insufficient sample: {_counted(games_asked, 'asked')}, under the {MIN_WITHOUT_GAMES} needed; "
+        f" (insufficient sample: {counted(games_asked, 'asked game')}, under the {MIN_WITHOUT_GAMES} needed; "
         "not a finding)"
     )
 
@@ -741,7 +722,7 @@ def _with_player_output(body: dict[str, Any]) -> ToolOutput:
         )
     lines += [
         f"Minutes change, asked vs other: {_change_text(split['minutes_change'])}, over "
-        f"{_counted(n_asked, 'asked')} and {_counted(n_other, 'other')}{note}.",
+        f"{counted(n_asked, 'asked game')} and {counted(n_other, 'other game')}{note}.",
         "Asked games, newest first:" if games else "No stored asked games.",
     ]
     for game in games:
@@ -792,15 +773,15 @@ def _with_team_output(body: dict[str, Any], grid: bool = False) -> ToolOutput:
         _with_definition(split),
     ]
     if starters:
-        lines.append(f"Started in the {_counted(n_asked, 'asked')}{note}, most starts first:")
+        lines.append(f"Started in the {counted(n_asked, 'asked game')}{note}, most starts first:")
         lines += [
-            f"- {s['name']}: started {s['starts_asked']} of {_counted(s['games_asked'], 'asked')} vs "
-            f"{s['starts_other']} of {_counted(s['games_other'], 'other')}"
+            f"- {s['name']}: started {s['starts_asked']} of {counted(s['games_asked'], 'asked game')} vs "
+            f"{s['starts_other']} of {counted(s['games_other'], 'other game')}"
             f"{_asked_insufficient(s.get('insufficient', False), s['games_asked'])}"
             for s in starters
         ]
     else:
-        lines.append(f"No listed player started in the {_counted(n_asked, 'asked')}{note}.")
+        lines.append(f"No listed player started in the {counted(n_asked, 'asked game')}{note}.")
     if players:
         lines.append(
             f"Every player on {body['team']}'s box score in an asked game: minutes per game, then stats per game "
@@ -850,7 +831,7 @@ def _with_rejected(error: APIError, present: list[str]) -> ToolOutput | None:
 def _with_unavailable(present: list[str]) -> ToolOutput:
     """A backend that cannot split by `with`: no other answer stands in for one."""
 
-    names = _names(present)
+    names = and_join(present)
     return ToolOutput(
         {"with_unavailable": present},
         [
@@ -948,7 +929,7 @@ def _player_output(body: dict[str, Any]) -> ToolOutput:
 
 def _window_text(label: str, summary: dict[str, Any]) -> str:
     counts = (
-        f"over {_team_games(summary['games'])} (played {summary['played']}, starts {summary['starts']}, "
+        f"over {counted(summary['games'], 'team game')} (played {summary['played']}, starts {summary['starts']}, "
         f"closed {summary['closed']})"
     )
     if summary["minutes"] is None:
@@ -985,22 +966,16 @@ def _grid_games(games: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def _figure(value: Any) -> str:
-    if value is None:
-        return "n/a"
-    return f"{value:g}" if isinstance(value, float) else str(value)
-
-
 def _grid_cell(game: dict[str, Any]) -> str:
     box = game["box"]
     if box is None and not game["minutes"]:
         return f"{game['game_date']} DNP"
-    head = f"{game['game_date']} {'S' if game['started'] else 'B'} {_figure(game['minutes'])}m"
+    head = f"{game['game_date']} {'S' if game['started'] else 'B'} {figure(game['minutes'])}m"
     if box is None:
         return f"{head}, no box score"
     return (
-        f"{head} {_figure(box['PTS'])}/{_figure(box['REB'])}/{_figure(box['AST'])} FGA {_figure(box['FGA'])} "
-        f"FG3A {_figure(box['FG3A'])} FTA {_figure(box['FTA'])}"
+        f"{head} {figure(box['PTS'])}/{figure(box['REB'])}/{figure(box['AST'])} FGA {figure(box['FGA'])} "
+        f"FG3A {figure(box['FG3A'])} FTA {figure(box['FTA'])}"
     )
 
 
@@ -1041,7 +1016,7 @@ def _add_grid(
     the rest of the answer leaves under the result cap, then print the legend before those lines and each kept
     grid under its player's line. Returns the kept grids, `None` for a player left out."""
 
-    rest = len(output.text) + len(json.dumps(output.data))
+    rest = answer_size(output)
     kept = _fit_grids(grids, min(GRID_BUDGET, MAX_RESULT_CHARS - RESULT_RESERVE - rest))
     lines = output.lines
     shown = [*lines[:first], legend]
@@ -1115,9 +1090,9 @@ def _team_output(body: dict[str, Any], grid: bool = False) -> ToolOutput:
         for p in shown:
             recent, whole = p["recent"], p["season_summary"]
             lines.append(
-                f"- {p['name']}: recent {recent['minutes']} min over {_games(recent['games'])} "
+                f"- {p['name']}: recent {recent['minutes']} min over {counted(recent['games'], 'game')} "
                 f"(played {recent['played']}, starts {recent['starts']}, closed {recent['closed']}); "
-                f"season {whole['minutes']} min over {_games(whole['games'])} "
+                f"season {whole['minutes']} min over {counted(whole['games'], 'game')} "
                 f"(played {whole['played']}, starts {whole['starts']}, closed {whole['closed']}); "
                 f"change {p['minutes_change']:+.1f} min"
             )

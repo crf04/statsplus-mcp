@@ -44,6 +44,7 @@ from statsplus_mcp.resolve import (
 )
 from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.backtest import SEASONS
+from statsplus_mcp.vocabulary import counted
 
 MAX_ON = 5
 MAX_OFF = 15
@@ -290,12 +291,8 @@ def _missing(body: dict[str, Any] | None) -> list[str]:
     return [missing_game(g) for g in (body or {}).get("games_missing") or []]
 
 
-def _games(games: list[str]) -> str:
+def games_are(games: list[str]) -> str:
     return "1 game is" if len(games) == 1 else f"{len(games)} games are"
-
-
-def _plural(n: Any) -> str:
-    return f"{n} game" if n == 1 else f"{n} games"
 
 
 COVERAGE = ("team_games", "games_included", "games_through")
@@ -311,14 +308,14 @@ def _coverage(body: dict[str, Any], tricode: str) -> str:
     through = f" through {body['games_through']}" if body.get("games_through") else ""
     text = f"covers {body.get('games_included')} of {body['team_games']} {tricode} games{through}"
     if behind := [missing_game(g, " ") for g in body.get("games_missing") or []]:
-        text += f", {_plural(len(behind))} behind: {'; '.join(behind)}"
+        text += f", {counted(len(behind), 'game')} behind: {'; '.join(behind)}"
     return text
 
 
 def _last_occurred(body: dict[str, Any]) -> str:
     if last := body.get("last_split_game_date"):
-        return f"this lineup last occurred {last}, in {_plural(body.get('split_games'))}"
-    return f"this lineup occurred in {_plural(body.get('split_games'))}"
+        return f"this lineup last occurred {last}, in {counted(body.get('split_games'), 'game')}"
+    return f"this lineup occurred in {counted(body.get('split_games'), 'game')}"
 
 
 def _cached_at(body: dict[str, Any]) -> Any:
@@ -383,7 +380,7 @@ def _output(
             )
     if games_missing:
         limits.append(
-            f"{_games(games_missing)} missing from these splits (no StatsPlus play-by-play): "
+            f"{games_are(games_missing)} missing from these splits (no StatsPlus play-by-play): "
             f"{'; '.join(games_missing)}. Say so next to the numbers."
         )
     if status == "unavailable" and ours:
@@ -432,7 +429,7 @@ def _output(
     # The same team-season usually misses the same games on both sides; a game both miss is stated once.
     if alone := [g for g in against.get("games_missing") or [] if g not in games_missing]:
         limits.append(
-            f"{_games(alone)} missing from the comparison with {FULL_SEASON} (no StatsPlus "
+            f"{games_are(alone)} missing from the comparison with {FULL_SEASON} (no StatsPlus "
             f"play-by-play): {'; '.join(alone)}. Say so next to its numbers."
         )
     # Only printed rows count: a comparison player with no asked-state row never reaches the answer.

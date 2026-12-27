@@ -10,7 +10,7 @@ from copy import deepcopy
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -29,10 +29,6 @@ DABBLE = {
 
 # The backend sends each unscored category both score windows, empty (crf04/statsplus-backend#637).
 UNSCORED_WINDOW = {"components": {}, "blend": None, "missing_inputs": []}
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def matchup_with_dabble() -> FixtureTransport:

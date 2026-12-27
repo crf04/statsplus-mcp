@@ -35,11 +35,6 @@ PROBE_PATH = "/api/user/profile"
 WAITLISTED = {"user-b"}
 
 
-@pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"
-
-
 class FakeAccessToken(AccessToken):
     uid: str
 

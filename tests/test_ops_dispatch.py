@@ -9,7 +9,7 @@ from datetime import datetime
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import EASTERN, CacheSettings, SharedCache
 from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
@@ -17,11 +17,6 @@ from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
 pytestmark = pytest.mark.anyio
 
 DATE = "2026-04-10"  # a Slate well before the fixtures' TODAY (2026-09-24): a past date.
-
-
-@pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"
 
 
 def fixed_clock():
@@ -473,7 +468,3 @@ async def test_a_no_date_read_and_an_explicit_today_read_never_share_a_cache_ent
         assert missing_from_text(result.structured_content, text_of(result)) == []
     sent = [dict(r.url.params) for r in transport.requests if r.url.path == "/api/games/slate"]
     assert sorted(sent, key=str) == sorted([{"fallback": "next_game_day"}, {"date": TODAY_ET}], key=str)
-
-
-def text_of(result) -> str:
-    return result.content[0].text

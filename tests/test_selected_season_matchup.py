@@ -15,7 +15,7 @@ import httpx
 import pytest
 
 from card_js import needs_node, render_card
-from fixture_api import FixtureTransport, selection_api, strip_opening
+from fixture_api import FixtureTransport, lines_of, selection_api, strip_opening, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 
@@ -46,10 +46,6 @@ def sent(transport: FixtureTransport) -> list[tuple[str, dict[str, str]]]:
     return [
         (r.url.path.removeprefix("/api"), dict(parse_qsl(r.url.query.decode()))) for r in transport.requests
     ]
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def season_lines(html: str) -> list[str]:
@@ -120,7 +116,7 @@ async def test_a_chosen_season_team_matchup_states_each_trailing_input_once(call
 async def test_a_chosen_season_unscheduled_matchup_names_inputs_against_the_chosen_season(call):
     result = await call("get_matchup", {**UNSCHEDULED, "season": "2026-27"}, via=selection_api())
 
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[0].startswith(
         "Unscheduled Matchup (no scheduled game), data as of 2026-04-14: Cade Cunningham (DET) vs CHA, "
         "2026-27 season (Season defense 2026-04-14 (2025-26 season), Last 15 defense none, player Diets "

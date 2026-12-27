@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from card_js import needs_node, render_card
-from fixture_api import FixtureTransport, full_slate, load
+from fixture_api import FixtureTransport, full_slate, load, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 from statsplus_mcp.results import MAX_RESULT_CHARS
@@ -19,10 +19,6 @@ from statsplus_mcp.results import MAX_RESULT_CHARS
 pytestmark = pytest.mark.anyio
 
 DATE = "2026-04-10"
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 async def test_a_named_pts_market_answers_exactly_as_an_omitted_one(call):

@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -24,10 +24,6 @@ def tracked() -> FixtureTransport:
     ]
     body = {**body, "game_logs": rows, "averages": [], "season_averages": []}
     return FixtureTransport({"/games/game_logs": lambda request: httpx.Response(200, json=body)})
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 async def test_tracking_stats_are_returned_per_game_and_null_is_not_zero(call):

@@ -110,19 +110,17 @@ def to_result(
     )
 
 
-def result_chars(
-    output: ToolOutput,
-    *,
-    structured: bool,
-    now: datetime,
-    data_age: bool = True,
-    brief: bool = False,
-    json_card: bool = False,
-) -> int:
+def answer_size(output: ToolOutput) -> int:
+    """The answer's own characters: the text and the structured content as JSON."""
+
+    return len(output.text) + len(json.dumps(output.data))
+
+
+def result_chars(output: ToolOutput, *, structured: bool, now: datetime) -> int:
     """The size `to_result` holds under MAX_RESULT_CHARS for the same arguments: every text block, plus the
     structured content as JSON (escaped, so 'é' counts six characters)."""
 
-    return _chars(*_parts(output, structured, now, data_age, brief, json_card))
+    return _chars(*_parts(output, structured, now, True, False, False))
 
 
 def _parts(

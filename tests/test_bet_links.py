@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, board_player, load
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
 
@@ -25,23 +25,19 @@ CURRY_PTS = {
 LUKA_REB = {"kalshi": {"over": "https://kalshi.example/reb/yes", "under": "https://kalshi.example/reb/no"}}
 
 
-def player(body: dict[str, Any], name: str) -> dict[str, Any]:
-    return next(p for g in body["games"] for p in g["players"] if p["name"] == name)
-
-
 def points() -> dict[str, Any]:
     body = copy.deepcopy(load("board-2026-10-29-pts.json"))
     for game in body["games"]:
         for row in game["players"]:
             row["bet_links"] = {}
-    player(body, "Stephen Curry")["bet_links"] = CURRY_PTS
+    board_player(body, "Stephen Curry")["bet_links"] = CURRY_PTS
     return body
 
 
 def rebounds() -> dict[str, Any]:
     body = points()
     body["market"] = "REB"
-    luka = player(body, "Luka Dončić")
+    luka = board_player(body, "Luka Dončić")
     luka |= {
         "lines": {"kalshi": 8.5},
         "line_prices": {"kalshi": {"over": 104, "under": -118}},
@@ -131,7 +127,7 @@ async def test_a_pick_without_a_side_links_both(ask):
 
 async def test_a_source_at_another_line_is_marked_and_comes_after_the_asked_line(ask):
     body = points()
-    player(body, "Stephen Curry")["lines"]["novig"] = 27.5
+    board_player(body, "Stephen Curry")["lines"]["novig"] = 27.5
     result = await ask(
         {"player": "Stephen Curry", "market": "PTS", "side": "over", "line": 26.5}, via=api(PTS=body)
     )
@@ -146,7 +142,7 @@ async def test_a_source_at_another_line_is_marked_and_comes_after_the_asked_line
 
 async def test_picks_that_cannot_be_linked_say_why_and_the_others_still_answer(ask):
     body = points()
-    twin = copy.deepcopy(player(body, "Stephen Curry")) | {
+    twin = copy.deepcopy(board_player(body, "Stephen Curry")) | {
         "player_id": 7,
         "name": "Seth Curry",
         "team": "LAL",
@@ -183,7 +179,7 @@ async def test_picks_that_cannot_be_linked_say_why_and_the_others_still_answer(a
 async def test_a_name_two_posted_players_share_is_asked_about_in_every_market(ask):
     # Stephen is posted in PTS only and Seth in REB only: "Curry" must not mean one in each.
     body = points()
-    player(body, "Stephen Curry").update(player_id=7, name="Seth Curry", bet_links=CURRY_PTS)
+    board_player(body, "Stephen Curry").update(player_id=7, name="Seth Curry", bet_links=CURRY_PTS)
     result = await ask(
         {"player": "Curry", "market": "PTS"}, {"player": "Curry", "market": "REB"}, via=api(REB=body)
     )
@@ -206,7 +202,7 @@ async def test_links_are_read_again_on_every_call(ask):
     held, pick = SharedCache(), {"player": "Stephen Curry", "market": "PTS"}
     await ask(pick, cache=held)
     tipped = points()
-    player(tipped, "Stephen Curry")["bet_links"] = {}
+    board_player(tipped, "Stephen Curry")["bet_links"] = {}
     again = await ask(pick, via=api(PTS=tipped), cache=held)
 
     assert again.structured_content["picks"][0]["links"] == []

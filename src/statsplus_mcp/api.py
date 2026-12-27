@@ -1,26 +1,13 @@
-"""The StatsPlus /api client: allowlisted, authenticated, and create-only for writes.
+"""The StatsPlus /api client: authenticated, and held to an allowlist of endpoints.
 
 Only the endpoints the MCP needs can be called, each with its own method. Any other method or path
-raises `EndpointNotAllowed` before a request is built, so no tool can reach an edit, a delete, or an
-admin or unrelated route even by mistake. Four POSTs are allowed: `/user/targets/preview` backtests a
-Draft Target and writes nothing (crf04/statsplus#103), the two creates `/user/targets` and
-`/user/saved-filter-sets` save one Target or one Saved Filter Set when the user asks
-(crf04/statsplus#255), and the third create `/user/reports` publishes one CourtAI report, after its card
-calls were rerun (`publish_report`, crf04/statsplus#342). The only edit and delete are of one saved Target,
-`PATCH` and `DELETE /user/targets/<id>` (crf04/statsplus#600), each read first through `GET /user/targets`;
-nothing edits or deletes a Saved Filter Set or a report, and nothing is PUT. The
-watchlist (crf04/statsplus#558) adds three more: `/user/watchlist` and `/user/watchlist/remove` add and remove
-players on the caller's own watchlist, and `/user/changes` reads what changed for them and records the
-caller's last check; `GET /user/watchlist` lists it. The two saved-Target Backtest reads
-(`/user/targets/backtests` and `/user/targets/<id>/backtest`) serve `get_targets` (crf04/statsplus#154).
-`/games/rotation` serves `get_rotation` (crf04/statsplus#223) and `/players/season_stats` serves
-`get_season_stats` (crf04/statsplus#277), and `/games/board` serves `get_board` (crf04/statsplus#373).
-`/games/seasons` lists the seasons CourtAI offers, from which `get_slate`, `get_matchup` and the game-log
-tools pick the web app's default season (crf04/statsplus#348). `/minutes/slates` (the stored dates and the track
-record) and `/minutes/slates/<date>` (one date's Minutes Slate document) serve `get_minutes` and get_spot's
-projected minutes (crf04/statsplus#574). A fifth POST, `/usage/mcp-tool-calls`, reports
-one usage event per tool call (crf04/statsplus#261); it is best-effort and goes through `post_usage_event`
-only. Every request carries `X-CourtAI-Client: mcp`, so the backend counts it as MCP, not web, traffic.
+raises `EndpointNotAllowed` before a request is built, so no tool can reach an admin or unrelated
+route even by mistake; `ALLOWED_ENDPOINTS` is the list. The POSTs create (a Target, a Saved Filter Set,
+a report), preview a Draft Target without writing, or change the caller's own watchlist and last check.
+The only edit and delete are of one saved Target, `PATCH` and `DELETE /user/targets/<id>`
+(crf04/statsplus#600), each read first through `GET /user/targets`; nothing is PUT. The usage event is
+best-effort and goes through `post_usage_event` only (crf04/statsplus#261). Every request carries
+`X-CourtAI-Client: mcp`, so the backend counts it as MCP, not web, traffic.
 """
 
 from __future__ import annotations

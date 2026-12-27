@@ -13,7 +13,7 @@ import json
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, target_backtests
+from fixture_api import FixtureTransport, load, target_backtests, text_of
 from test_default_season import DEFAULT, IN_OCTOBER, offering
 
 pytestmark = pytest.mark.anyio
@@ -23,10 +23,6 @@ DRAFT = {"opponent": "OKC", "qualifiers": [CORNER_3]}
 UNAVAILABLE_MESSAGE = (
     "The 2026-27 season is unavailable: no retained grouped_shot_types Publication can be read."
 )
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def params(transport: FixtureTransport, path: str) -> list[dict[str, str]]:

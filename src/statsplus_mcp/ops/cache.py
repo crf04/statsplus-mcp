@@ -47,16 +47,14 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from statsplus_mcp.api import NEXT_GAME_DAY, APIError, StatsPlusAPI
 from statsplus_mcp.envutil import env_float, env_int
 from statsplus_mcp.ops.access import AccessMemo, request_stamp
 from statsplus_mcp.ops.limits import caller_uid
+from statsplus_mcp.provenance import EASTERN
 from statsplus_mcp.results import ToolOutput
 
-# The Slate date convention (README.md, AGENTS.md): YYYY-MM-DD in US Eastern.
-EASTERN = ZoneInfo("America/New_York")
 DEFAULT_TODAY_TTL_SECONDS = 60.0
 PAST_TTL_SECONDS = 3600.0  # a past date: bounded, so a new Generation reaches it within the hour
 DEFAULT_MAX_ENTRIES = 500  # generous for a Slate's ~15 games x (team + per-player Matchup views)

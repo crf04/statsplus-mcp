@@ -25,9 +25,9 @@ from statsplus_mcp.remote.token_provider import RemoteAuthError
 from statsplus_mcp.resolve import normalize
 from statsplus_mcp.results import Aside, ToolOutput
 from statsplus_mcp.tools.board import SOURCE_NAMES, Row
-from statsplus_mcp.tools.game_logs import _line_text
 from statsplus_mcp.tools.game_logs_players import summary, summary_text
 from statsplus_mcp.tools.injuries import _line as injury_line
+from statsplus_mcp.tools.line_prices import line_text
 from statsplus_mcp.tools.minutes import PlayerProjection, Slate, projection, projection_lines, read_at
 
 logger = logging.getLogger(__name__)
@@ -98,7 +98,7 @@ def _call(tool: str, **arguments: Any) -> str:
             return "true" if v else "false"
         if isinstance(v, list):
             return "[" + ", ".join(value(x) for x in v) + "]"
-        return repr(v) if isinstance(v, str) else _line_text(v) if isinstance(v, float) else str(v)
+        return repr(v) if isinstance(v, str) else line_text(v) if isinstance(v, float) else str(v)
 
     return f"{tool}(" + ", ".join(f"{k}={value(v)}" for k, v in arguments.items() if v is not None) + ")"
 
@@ -596,7 +596,7 @@ def _link_lines(links: list[dict[str, Any]]) -> list[str]:
     return [
         "Links that open his line in the source's bet slip, for the user to review there. Give them when the user "
         "asks to open or place a line, always the over and the under together, never as a suggestion:",
-        *(f"- {x['source']} {_line_text(x['line'])}: over {x['over']} | under {x['under']}" for x in links),
+        *(f"- {x['source']} {line_text(x['line'])}: over {x['over']} | under {x['under']}" for x in links),
     ]
 
 

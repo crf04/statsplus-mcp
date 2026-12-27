@@ -10,11 +10,6 @@ from statsplus_mcp.results import ToolOutput
 pytestmark = pytest.mark.anyio
 
 
-@pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"
-
-
 class FakeClock:
     def __init__(self, now: float = 0.0) -> None:
         self.now = now

@@ -3,10 +3,6 @@
 crf04/statsplus-mcp#4: the hashed uid, the tool and its arguments, latency,
 backend calls made, response size, whether the cache was hit, and the outcome
 (ok, error or limit). No raw uid, no third party, no durable storage.
-
-Named `call_log` rather than `logging` so nothing in this package (or a reader
-skimming its imports) confuses this module with the stdlib `logging` package
-that `server.py` already uses for its own diagnostics.
 """
 
 from __future__ import annotations

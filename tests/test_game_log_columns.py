@@ -6,17 +6,13 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, lines_of, load, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
 
 PLAYER = {"player": "Cade Cunningham"}
 VOLUME = ["FGA", "FG3A", "FTA", "POTENTIAL_AST"]
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def tracked() -> FixtureTransport:
@@ -35,7 +31,7 @@ async def test_columns_ride_every_game_row_and_both_averages(call):
     result = await call("query_game_logs", {**PLAYER, "columns": VOLUME}, via=tracked())
 
     assert not result.is_error, text_of(result)
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[1] == (
         "11 games. Filtered averages (CourtAI): MIN 35.73; PTS 29.36; REB 5.91; AST 9.55; FGA 20.55; FG3A 6.55; "
         "FTA 6; POTENTIAL_AST 7."
@@ -71,14 +67,14 @@ async def test_a_column_already_shown_is_not_repeated_and_spellings_are_read(cal
 
     data = result.structured_content
     assert data["columns"] == ["FTA"]
-    games = strip_opening(text_of(result)).splitlines()
+    games = lines_of(result)
     assert games[-2] == "2026-04-12 @ UTA: MIN 34, 3PM 3, PTS 33, REB 5, AST 11, FG3A 7, FTA 6"
 
 
 async def test_a_combo_column_reads_the_backend_value(call):
     result = await call("query_game_logs", {**PLAYER, "columns": ["PRA", "3PM"]})
 
-    games = strip_opening(text_of(result)).splitlines()
+    games = lines_of(result)
     assert games[-2] == "2026-04-12 @ UTA: MIN 34, PTS 33, REB 5, AST 11, PRA 49, 3PM 3"
 
 

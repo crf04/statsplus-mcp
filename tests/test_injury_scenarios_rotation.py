@@ -10,14 +10,12 @@ from copy import deepcopy
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, lines_of, load
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
 
 DATE = "2026-04-10"
-CADE = "Cade Cunningham (DET, Questionable, report time 2026-04-10T17:00:00-04:00)"
-DUREN = "Jalen Duren (DET, Out, report time 2026-04-10T17:00:00-04:00)"
 
 
 def served(mutate=None) -> FixtureTransport:
@@ -25,10 +23,6 @@ def served(mutate=None) -> FixtureTransport:
     if mutate:
         mutate(body)
     return FixtureTransport({"/injury_scenarios": lambda r: httpx.Response(200, json=deepcopy(body))})
-
-
-def lines_of(result) -> list[str]:
-    return strip_opening(result.content[0].text).splitlines()
 
 
 def scenario(body, player):

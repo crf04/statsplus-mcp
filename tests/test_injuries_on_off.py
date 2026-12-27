@@ -14,7 +14,14 @@ from copy import deepcopy
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, full_season, load, strip_opening, with_two_season_minutes
+from fixture_api import (
+    FixtureTransport,
+    full_season,
+    lines_of,
+    load,
+    text_of,
+    with_two_season_minutes,
+)
 from parity import missing_from_text
 from test_default_season import IN_OCTOBER, offering
 
@@ -24,14 +31,6 @@ DATE = "2026-04-10"
 CAIN = "1641000"  # Jamal Cain's NBA person id in the DEN roster fixture
 NOMIN = "; no regular-season minutes on record"
 REPORT = "report time 2026-04-10T17:00:00-04:00, retrieved 2026-04-10T21:30:00+00:00"
-
-
-def text_of(result) -> str:
-    return result.content[0].text
-
-
-def lines_of(result) -> list[str]:
-    return strip_opening(text_of(result)).splitlines()
 
 
 def error(code: str, status: int = 503) -> FixtureTransport:
@@ -1165,7 +1164,6 @@ def ours_missing(*games):
 # Both lineup directions: the asked read is the Jokić-off fixture for `off`, the Jokić-on one for `on`; both
 # compare with the full season.
 JOKIC = {"off": {"team": "DEN", "off": ["Jokic"]}, "on": {"team": "DEN", "on": ["Jokic"]}}
-CACHED = {"off": "2026-04-10T18:00:00+00:00", "on": "2026-04-10T18:05:00+00:00"}
 OTHER = {"off": "each player's full season", "on": "each player's full season"}
 
 

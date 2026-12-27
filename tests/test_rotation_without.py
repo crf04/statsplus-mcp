@@ -6,7 +6,7 @@ import httpx
 import pytest
 from mcp import Client
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, lines_of, load, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -20,16 +20,12 @@ DEFINITION = (
 )
 
 
-def text_of(result) -> str:
-    return result.content[0].text
-
-
 async def test_a_player_reads_without_vs_with_side_by_side_then_the_games_without(call, transport):
     result = await call(
         "get_rotation", {"player": "Ausar Thompson", "without": ["Cade Cunningham"], "last_n": 12}
     )
     assert not result.is_error
-    assert strip_opening(text_of(result)).splitlines() == [
+    assert lines_of(result) == [
         "Ausar Thompson (DET), 2025-26 regular season rotation without Cade Cunningham.",
         DEFINITION,
         "Without Cade Cunningham: 6 games, played 6, starts 6, closed 5; per game 34.2 min.",
@@ -53,7 +49,7 @@ async def test_a_player_reads_without_vs_with_side_by_side_then_the_games_withou
 async def test_a_team_lists_who_started_without_him_then_every_player_by_minute_change(call, transport):
     result = await call("get_rotation", {"team": "Pistons", "without": ["Cade Cunningham"]})
     assert not result.is_error
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[:10] == [
         "DET rotation without Cade Cunningham, 2025-26 regular season: 6 games without and 70 games with.",
         DEFINITION,
@@ -383,7 +379,7 @@ async def test_a_team_with_stats_lists_every_player_on_the_box_score_without_him
         "get_rotation", {"team": "DET", "without": "Cade Cunningham"}, via=served_stats(drop_dnp)
     )
     assert not result.is_error
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert lines[8:10] == [
         "Every player on DET's box score in a game without Cade Cunningham: minutes per game, then stats per "
         "game played, without vs with, largest minute change first (the order CourtAI gives):",

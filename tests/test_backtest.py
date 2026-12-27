@@ -7,7 +7,7 @@ import json
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load
+from fixture_api import FixtureTransport, load, text_of
 from parity import missing_from_text
 from test_default_season import failing_seasons
 
@@ -19,10 +19,6 @@ DRAFT = {
     "qualifiers": [CORNER_3],
     "defender": {"name": "Chet Holmgren", "comparator": "under", "minutes": 20},
 }
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def _preview_with(**changes) -> FixtureTransport:

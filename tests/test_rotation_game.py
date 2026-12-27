@@ -9,7 +9,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, lines_of, load, serving, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -88,19 +88,11 @@ def small_game(periods: int = 4) -> dict:
     }
 
 
-def serving(body: dict) -> FixtureTransport:
-    return FixtureTransport({"/games/rotation": lambda r: httpx.Response(200, json=body)})
-
-
-def text_of(result) -> str:
-    return result.content[0].text
-
-
 async def test_one_game_is_both_teams_away_first_with_every_stint_stated(call):
     result = await call("get_rotation", GAME, via=serving(small_game()))
 
     assert not result.is_error
-    assert strip_opening(text_of(result)).splitlines()[2:] == [
+    assert lines_of(result)[2:] == [
         "DET: 2 played, 1 DNP.",
         "- Cade Cunningham: started, 14.6 min, did not close; by period Q1 9.4, Q2 5.2, Q3 0.0, Q4 0.0, OT 0.0; "
         "stints: in Q1 12:00 → out Q1 2:36 (9.4 min); in Q2 7:12 → out Q2 2:00 (5.2 min)",
@@ -118,7 +110,7 @@ async def test_the_heading_says_the_game_its_season_and_its_overtimes(call):
     overtime = await call("get_rotation", GAME, via=serving(small_game(periods=5)))
     triple = await call("get_rotation", GAME, via=serving(small_game(periods=7)))
 
-    head = lambda r: strip_opening(text_of(r)).splitlines()[0]  # noqa: E731
+    head = lambda r: lines_of(r)[0]  # noqa: E731
     assert head(regular) == "DET @ CHA, 2026-04-10, 2025-26 regular season rotation: 4 periods."
     assert head(overtime) == "DET @ CHA, 2026-04-10, 2025-26 regular season rotation: 5 periods, 1 overtime."
     assert head(triple) == "DET @ CHA, 2026-04-10, 2025-26 regular season rotation: 7 periods, 3 overtimes."
@@ -169,7 +161,7 @@ async def test_last_n_and_season_are_not_sent_in_game_mode(call, transport):
 async def test_the_recorded_game_counts_who_played_and_who_did_not(call):
     result = await call("get_rotation", GAME)
 
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     assert "DET: 14 played, 3 DNP." in lines
     assert "CHA: 13 played, 5 DNP." in lines
     assert "DNP: Wendell Moore Jr., Isaac Jones, Tolu Smith." in lines

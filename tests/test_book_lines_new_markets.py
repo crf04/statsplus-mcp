@@ -14,18 +14,15 @@ from fixture_api import (
     POSTED_LINE,
     FixtureTransport,
     game_logs_with_closing,
+    lines_of,
     load,
-    strip_opening,
+    text_of,
 )
 
 pytestmark = pytest.mark.anyio
 
 DATE = "2026-10-29"
 NOW = datetime(2026, 10, 29, 23, 0, tzinfo=UTC)
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 def book(key: str, line: float, over: int, under: int, **flags) -> dict:
@@ -104,7 +101,7 @@ async def test_get_board_for_stl_shows_each_books_line_and_prices(call):
     transport = FixtureTransport({"/games/board": lambda request: httpx.Response(200, json=STL_BOARD)})
     result = await call("get_board", {"date": DATE, "market": "STL"}, via=transport, clock=NOW.timestamp)
 
-    lines = strip_opening(text_of(result)).splitlines()
+    lines = lines_of(result)
     table = lines[lines.index("## GSW @ LAL (10:00 PM ET)") :][:5]
     assert table == [
         "## GSW @ LAL (10:00 PM ET)",

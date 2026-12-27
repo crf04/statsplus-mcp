@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, lines_of, load, size_of, strip_opening, text_of
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
 from statsplus_mcp.tools import defense_ranks, matchup
@@ -59,10 +59,6 @@ CALLS = {
 
 def tool_name(key: str) -> str:
     return "get_matchup" if key.startswith("get_matchup") else key
-
-
-def text_of(result) -> str:
-    return result.content[0].text
 
 
 # --- every tool -------------------------------------------------------------
@@ -164,7 +160,7 @@ async def test_results_stay_well_under_the_size_limit(call, key):
     result = await call(tool_name(key), CALLS[key])
     assert not result.is_error, text_of(result)
     assert result.structured_content is not None
-    size = len(text_of(result)) + len(json.dumps(result.structured_content))
+    size = size_of(result)
     # An Unscheduled Matchup reads all 15 scoreable markets, as the route sends them, each with the opponent's
     # rank in every slice of his Diet (~35k chars). A Slate lists each ranked player's whole Diet in three
     # Bases (~5k chars each), so up to ten stay under a third.
@@ -870,7 +866,7 @@ async def test_a_date_or_a_game_keeps_the_dated_matchup(call, transport, argumen
 
 async def test_unscheduled_first_line_names_it_and_its_as_of_date(call):
     result = await call("get_matchup", UNSCHEDULED)
-    first = strip_opening(text_of(result)).splitlines()[0]
+    first = lines_of(result)[0]
     assert first.startswith("Unscheduled Matchup (no scheduled game), data as of 2026-04-14")
     assert "Cade Cunningham (DET) vs CHA" in first
     data = result.structured_content
@@ -930,7 +926,7 @@ async def test_unscheduled_closest_match_player_is_disclosed(call, transport):
     data = result.structured_content
     assert data["player"]["name"] == "Cade Cunningham"
     assert data["player"]["closest_match_to"] == "Cade Cuningham"
-    first = strip_opening(text_of(result)).splitlines()[0]
+    first = lines_of(result)[0]
     assert 'the closest match to "Cade Cuningham"' in first
     # As game logs do: a limit that it is not the name asked for, and close names to choose from.
     assert data["suggestions"] == ["Cade Cunningham"]
@@ -1095,7 +1091,7 @@ async def test_unscheduled_as_of_falls_back_when_a_window_is_missing(call):
         body["as_of"].update(season_defense=None, last_15_defense="2026-04-12", player_diets="2026-04-13")
 
     result = await call("get_matchup", UNSCHEDULED, via=_unscheduled_with(dated))
-    first = strip_opening(text_of(result)).splitlines()[0]
+    first = lines_of(result)[0]
     assert first.startswith("Unscheduled Matchup (no scheduled game), data as of 2026-04-13:")
     assert "Season defense none, Last 15 defense 2026-04-12, player Diets 2026-04-13)" in first
 

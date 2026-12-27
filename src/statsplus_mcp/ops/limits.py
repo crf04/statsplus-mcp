@@ -21,11 +21,8 @@ from statsplus_mcp.envutil import env_int
 from statsplus_mcp.ops.caller import web_caller
 from statsplus_mcp.results import ToolOutput
 
-# crf04/statsplus#90/#91: "the exact numbers are set from the rehearsal's measured
-# call counts", which hadn't happened yet as of this change. These are placeholder
-# defaults sized off #90's own estimate ("an autonomous chain can make about 20
-# backend calls"); STATSPLUS_LIMIT_* overrides them without a code change once the
-# rehearsal numbers land.
+# Estimates, not measurements: an autonomous chain makes about 20 backend calls (crf04/statsplus#90).
+# STATSPLUS_LIMIT_* overrides them.
 DEFAULT_PER_MINUTE = 20
 DEFAULT_PER_DAY = 300
 _MINUTE_SECONDS = 60.0

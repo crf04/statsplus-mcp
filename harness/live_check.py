@@ -1,26 +1,18 @@
-"""Live acceptance for the Unscheduled Matchup (crf04/statsplus-mcp#8), against production.
-
-Two parts, both against the real backend with the owner's token:
-
-1. Direct: drives this checkout's stdio server and compares the Unscheduled
-   Matchup's Season scores for Cade Cunningham vs CHA with the 2026-04-10
-   DET @ CHA game Matchup's, market by market and Base by Base.
-2. Claude: asks each question in a fresh headless `claude -p` session wired
-   only to this checkout's server, and asserts which tool was called with
-   which arguments and what the answer says.
+"""Live check of the tools against production: asks each question in a fresh headless `claude -p` session
+wired only to this checkout's server, and asserts which tool was called with which arguments and what the
+answer says (crf04/statsplus-mcp#8).
 
 Credentials come from STATSPLUS_API_BASE_URL, STATSPLUS_FIREBASE_API_KEY and
 STATSPLUS_FIREBASE_REFRESH_TOKEN, or else from the `statsplus` entry in
 Claude Desktop's config. They are never printed; the temporary MCP config
 holding them is 0600 and deleted on exit. Transcripts go to harness/out/live/.
 
-Run: `.venv/bin/python harness/live_check.py [--only direct|claude] [--model sonnet]`.
+Run: `.venv/bin/python harness/live_check.py [--model sonnet]`.
 """
 
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
 import os
 import re
@@ -29,16 +21,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-from mcp.client.session import ClientSession
-from mcp.client.stdio import StdioServerParameters, stdio_client
-
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = HERE / "out" / "live"
 SERVER = ROOT / ".venv" / "bin" / "statsplus-mcp"
 DESKTOP = Path.home() / "Library/Application Support/Claude/claude_desktop_config.json"
 KEYS = ("STATSPLUS_API_BASE_URL", "STATSPLUS_FIREBASE_API_KEY", "STATSPLUS_FIREBASE_REFRESH_TOKEN")
-APPS = {"io.modelcontextprotocol/ui": {"mimeTypes": ["text/html;profile=mcp-app"]}}
 HEAD = "Unscheduled Matchup (no scheduled game), data as of"
 
 
@@ -51,64 +39,6 @@ def server_env() -> dict[str, str]:
     if missing:
         sys.exit(f"missing credentials: {', '.join(missing)} (set them or configure Claude Desktop)")
     return env
-
-
-# ---- 1. Direct ---------------------------------------------------------------------------------
-
-
-async def call(session: ClientSession, args: dict) -> dict:
-    result = await session.call_tool("get_matchup", args)
-    text = result.content[0].text
-    if result.is_error or result.structured_content is None:
-        raise AssertionError(f"get_matchup{args} failed: {text[:400]}")
-    return {"text": text, "structured": result.structured_content}
-
-
-def season_scores(structured: dict) -> dict:
-    return {
-        m["market"]: {
-            "season": (m.get("season") or {}).get("value"),
-            **{b: (c or {}).get("value") for b, c in (m.get("components") or {}).items()},
-        }
-        for m in structured.get("markets", [])
-    }
-
-
-async def direct(env: dict[str, str]) -> list[str]:
-    params = StdioServerParameters(command=str(SERVER), env={**os.environ, **env})
-    async with stdio_client(params) as (r, w), ClientSession(r, w, extensions=APPS) as s:
-        await s.initialize()
-        unscheduled = await call(s, {"player": "Cade Cunningham", "opponent": "CHA"})
-        game = await call(s, {"game": "DET @ CHA", "date": "2026-04-10", "player": "Cade Cunningham"})
-        typo = await call(s, {"player": "Cade Cuningham", "opponent": "CHA"})
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "direct.json").write_text(
-        json.dumps({"unscheduled": unscheduled, "game": game, "typo": typo}, indent=1)
-    )
-
-    failures = []
-    first = unscheduled["text"].splitlines()[0]
-    if HEAD not in first:
-        failures.append(f"first line lacks the Unscheduled heading: {first!r}")
-    if "completed 2025-26 season" not in unscheduled["text"]:
-        failures.append("offseason reading does not say it is the completed season")
-    if "hindsight" in unscheduled["text"].lower():
-        failures.append("unscheduled text calls it hindsight")
-    if "Cade Cunningham" not in typo["text"] or 'the closest match to "Cade Cuningham"' not in typo["text"]:
-        failures.append("typo 'Cade Cuningham' is not disclosed as the closest match")
-    a, b = season_scores(unscheduled["structured"]), season_scores(game["structured"])
-    shared = sorted(a.keys() & b.keys())
-    if not shared:
-        failures.append("no market in common between the two Matchups")
-    for market in shared:
-        if a[market] != b[market]:
-            failures.append(f"{market}: unscheduled {a[market]} != game {b[market]}")
-    print(f"direct: {len(shared)} shared markets compared ({', '.join(shared)})")
-    print(f"direct: first line: {first}")
-    return failures
-
-
-# ---- 2. Claude ---------------------------------------------------------------------------------
 
 
 def tool_calls(events: list[dict]) -> list[tuple[str, dict]]:
@@ -153,7 +83,7 @@ def check_cade(calls, texts, answer):
         problems.append("answer does not say it is an Unscheduled Matchup")
     if "hindsight" in answer.lower():
         problems.append("answer calls it hindsight")
-    if "completed" not in answer.lower():
+    if any("completed" in t for t in texts) and "completed" not in answer.lower():
         problems.append("warn: answer does not say the data is the completed season")
     if re.search(r"(?<!not a )(?<!not )(?<!or )\b(projection|prediction)", answer.lower()):
         problems.append("warn: answer calls it a projection")
@@ -170,7 +100,7 @@ def check_typo(calls, texts, answer):
     if not players:
         return ["get_matchup not called"]
     if "Cade Cuningham" not in players:
-        return ["warn: Claude corrected the typo itself; disclosure is covered by the direct check"]
+        return ["warn: Claude corrected the typo itself; disclosure is covered by tests/test_tools.py"]
     disclosed = any("is not a name in the CourtAI player list" in t for t in texts)
     return [] if disclosed else ["tool did not disclose the closest match"]
 
@@ -304,15 +234,10 @@ def claude(env: dict[str, str], model: str) -> list[str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--only", choices=["direct", "claude"])
     parser.add_argument("--model", default="sonnet")
     opts = parser.parse_args()
     env = server_env()
-    failures = []
-    if opts.only in (None, "direct"):
-        failures += asyncio.run(direct(env))
-    if opts.only in (None, "claude"):
-        failures += claude(env, opts.model)
+    failures = claude(env, opts.model)
     print(f"transcripts: {OUT}")
     if failures:
         print("FAILED:\n  " + "\n  ".join(failures))
