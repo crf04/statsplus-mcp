@@ -56,8 +56,18 @@ ANTIGRAVITY_CALLBACK = "https://antigravity.google/oauth-callback"
 # Cursor registers this app link with Grok Bot's callback and a loopback one in a single request,
 # so refusing it stops the whole registration (forum.cursor.com/t/167608).
 CURSOR_CALLBACK = "cursor://anysphere.cursor-mcp/oauth/callback"
+# Muse, Meta's assistant. Meta doesn't document it; other MCP servers report it
+# (github.com/koala73/worldmonitor/issues/9527).
+MUSE_CALLBACK = "https://agent.meta.ai/api/hatch/oauth/callback"
 FIXED_CALLBACKS = frozenset(
-    {CLAUDE_AI_CALLBACK, CHATGPT_CALLBACK, GROK_BOT_CALLBACK, ANTIGRAVITY_CALLBACK, CURSOR_CALLBACK}
+    {
+        CLAUDE_AI_CALLBACK,
+        CHATGPT_CALLBACK,
+        GROK_BOT_CALLBACK,
+        ANTIGRAVITY_CALLBACK,
+        CURSOR_CALLBACK,
+        MUSE_CALLBACK,
+    }
 )
 # The name `/login` shows for the app asking for access; a loopback redirect has none.
 CALLBACK_APP_NAMES = {
@@ -66,6 +76,7 @@ CALLBACK_APP_NAMES = {
     GROK_BOT_CALLBACK: "Grok Bot",
     ANTIGRAVITY_CALLBACK: "Antigravity",
     CURSOR_CALLBACK: "Cursor",
+    MUSE_CALLBACK: "Muse",
 }
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
 SCOPE = "statsplus.read"
@@ -229,6 +240,13 @@ class StatsPlusAuthProvider(
                 )
             for uri in client_info.redirect_uris or []:
                 if not redirect_allowed(uri):
+                    # The only record of which callback an unsupported app needs. Credentials, query
+                    # and fragment stay out: they can carry secrets.
+                    parts = urlsplit(str(uri))
+                    address = parts._replace(
+                        netloc=parts.netloc.rpartition("@")[2], query="", fragment=""
+                    ).geturl()
+                    logger.warning("registration refused: redirect_uri %r", address[:200])
                     raise RegistrationError(
                         error="invalid_redirect_uri",
                         error_description="Use a supported CourtAI connector callback or an HTTP loopback redirect.",

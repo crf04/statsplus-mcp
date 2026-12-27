@@ -191,6 +191,9 @@ async def test_register_client_accepts_the_grok_bot_connector_callback(
         "https://antigravity.google.evil.example/oauth-callback",
         "https://antigravity.google/oauth-callback/steal",
         "http://antigravity.google/oauth-callback",
+        "https://agent.meta.ai.evil.example/api/hatch/oauth/callback",
+        "https://agent.meta.ai/api/hatch/oauth/callback/steal",
+        "http://agent.meta.ai/api/hatch/oauth/callback",
         "https://chatgpt.com.evil.example/connector_platform_oauth_redirect",
         "https://chatgpt.com/connector_platform_oauth_redirect/steal",
         "https://chatgpt.com/connector_platform_oauth_redirect.evil",
@@ -200,11 +203,35 @@ async def test_register_client_accepts_the_grok_bot_connector_callback(
     ],
 )
 async def test_register_client_refuses_a_lookalike_of_a_listed_callback(
-    provider: StatsPlusAuthProvider, uri: str
+    provider: StatsPlusAuthProvider, uri: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     with pytest.raises(RegistrationError) as refused:
         await _client(provider, redirect_uris=[uri])
     assert refused.value.error == "invalid_redirect_uri"
+    assert uri in caplog.text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("uri", "logged"),
+    [
+        (
+            "https://user:hunter2@client.example:8443/cb?token=s3cret#private",
+            "registration refused: redirect_uri 'https://client.example:8443/cb'",
+        ),
+        (
+            "https://client.example/" + "a" * 500,
+            "registration refused: redirect_uri 'https://client.example/" + "a" * 177 + "'",
+        ),
+        ("app:/cb\nforged", "registration refused: redirect_uri 'app:/cbforged'"),
+    ],
+)
+async def test_a_refused_callback_is_logged_short_and_without_its_secrets(
+    provider: StatsPlusAuthProvider, uri: str, logged: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    with pytest.raises(RegistrationError):
+        await _client(provider, redirect_uris=[uri])
+    assert [record.getMessage() for record in caplog.records] == [logged]
 
 
 @pytest.mark.anyio
