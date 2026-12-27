@@ -7,7 +7,7 @@ import json
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, load, strip_opening
+from fixture_api import FixtureTransport, _rotation, load, strip_opening
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -353,3 +353,39 @@ async def test_an_unserved_season_says_so_without_calling_it_a_backtest(call):
     assert strip_opening(text_of(result)) == (
         "That season's data is unavailable: CourtAI cannot read the 2026-27 player_game_logs data."
     )
+
+
+# --- finished games with no stored rotation (crf04/statsplus#615) --------------------------------------
+
+
+def missing_games(*games) -> FixtureTransport:
+    """The fixture's rotation with the backend's `games_missing`."""
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = json.loads(_rotation(request).content)
+        named = [{"game_date": date, "matchup": matchup} for date, matchup in games]
+        return httpx.Response(200, json={**body, "games_missing": named})
+
+    return FixtureTransport({"/games/rotation": respond})
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [{"player": "Ausar Thompson"}, {"team": "DET"}, {"team": "DET", "without": "Cade Cunningham"}],
+)
+async def test_finished_games_with_no_stored_rotation_are_named(call, arguments):
+    via = missing_games(("2025-10-28", "OKC @ DET"), ("2025-11-02", "DET @ BOS"))
+    result = await call("get_rotation", arguments, via=via)
+
+    assert (
+        "Limit: every count and average here leaves out 2 finished games with no stored rotation: "
+        "OKC @ DET 2025-10-28, DET @ BOS 2025-11-02."
+    ) in text_of(result).splitlines()
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
+async def test_a_rotation_with_every_game_stored_names_none(call):
+    result = await call("get_rotation", {"team": "DET"})
+
+    assert "no stored rotation:" not in text_of(result)
+    assert "games_missing" not in result.structured_content
