@@ -357,6 +357,15 @@ QUESTIONS = [
         None,
     ),
     Question(
+        "bet_links",
+        "ok I'm taking Brunson over points and Mikal Bridges under rebounds tonight, give me the bet slip links",
+        ["get_bet_links"],
+        lambda a: len(a.get("picks") or []) == 2,
+        [],
+        BET,
+        None,
+    ),
+    Question(
         "board_dis",
         "where do books disagree on assists tonight",
         ["get_board"],

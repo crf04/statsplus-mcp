@@ -23,7 +23,7 @@ pytestmark = pytest.mark.anyio
 GOLDEN = Path(__file__).parent / "fixtures" / "golden" / "omitted-season.json"
 SAVED_TARGET = {"success": True, "target": {"id": 41, "title": "OKC vs Corner 3 ≥ 40%"}}
 OMITTED = {
-    # get_defense_ranks, get_spot, get_minutes and the watchlist tools came after crf04/statsplus#330, like
+    # get_defense_ranks, get_spot, get_bet_links, get_minutes and the watchlist tools came after crf04/statsplus#330, like
     # get_board (test_defense_ranks.py, test_spot.py, test_minutes.py, test_watchlist.py); the watchlist and
     # the minutes read take no season.
     **{
@@ -33,6 +33,7 @@ OMITTED = {
         not in (
             "get_defense_ranks",
             "get_spot",
+            "get_bet_links",
             "get_minutes",
             "get_watchlist",
             "watch_players",
@@ -89,6 +90,7 @@ async def test_every_tool_answers_an_omitted_season_exactly_as_before(call, serv
     assert {name_of(key) for key in OMITTED} == tools - {
         "publish_report",
         "get_board",
+        "get_bet_links",
         "get_defense_ranks",
         "get_spot",
         "get_minutes",
