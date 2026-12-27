@@ -219,6 +219,7 @@ async def test_only_the_account_tools_write(server_for, transport):
         "get_rotation",
         "get_season_stats",
         "get_board",
+        "get_bet_links",
         "get_defense_ranks",
         "get_spot",
         "get_minutes",

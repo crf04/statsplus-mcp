@@ -89,6 +89,7 @@ async def test_every_tool_answers_an_omitted_season_exactly_as_before(call, serv
     assert {name_of(key) for key in OMITTED} == tools - {
         "publish_report",
         "get_board",
+        "get_bet_links",
         "get_defense_ranks",
         "get_spot",
         "get_minutes",
