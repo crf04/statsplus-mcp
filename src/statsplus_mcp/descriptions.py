@@ -26,7 +26,7 @@ Which tool:
 - Lines across players or a whole game, or line moves today: get_board.
 - Bet slip links for the user's picks: get_bet_links.
 - Who is out, or why a player missed past games: get_injuries. Who benefits if someone on today's report sits: get_injury_scenarios. Any other absence, or how a team and its opponents do without him: get_rotation with `without`. Opposing players when a defender is out: backtest_draft_target. On or off the floor: get_on_off.
-- Minutes already played and starters: get_rotation. In a coming game: get_minutes.
+- Minutes played, starters, closers: get_rotation. In a coming game: get_minutes.
 - What is new for the user's watched players since they last checked: get_changes. The watchlist: get_watchlist, watch_players, unwatch_players.
 - The user's saved Targets: get_targets, update_target, delete_target. A new Target idea: backtest_draft_target, then save_target if asked. Game-log filters to keep: save_filter_set. A page to share: publish_report.
 - Never loop a tool per player, team or stat when one call covers them.
@@ -64,11 +64,11 @@ Use for how a player has played: recent games, averages, how often he went over 
 
 One call covers one player, or 2 to 15 with `players`, each with his own market, line and filters when they differ; never call once per player, or once per stat when `columns` can add it (box score, potential assists, rebound chances, shot quality and more). Filters combine: opponent rank (`vs`), minutes, home or away, opponent, his own stats, teammates and dates.
 
-`with` and `without` filter whole games by his own teammates' appearances; for a missing opponent, use backtest_draft_target with `defender`. For a box score on one day, set `from_date` and `to_date` to that day. Both are inclusive. A Slate `date` cuts the logs off the day before.
+`with` and `without` filter whole games by his own teammates' appearances; for a missing opponent, use backtest_draft_target with `defender`. For a box score on one day, set `from_date` and `to_date` to that day (inclusive). A Slate `date` cuts the logs off the day before.
 
 With no `line`, games are counted over his posted line for that day, else over each game's closing line, else over his season average; the answer says which. `closing` counts only games with a stored closing line.
 
-Not for a past season's averages (get_season_stats), who starts or plays when (get_rotation), minutes with a teammate off the floor (get_on_off) or tonight's lines across players (get_board).
+Not for a past season's averages (get_season_stats), who starts, finishes or plays when (get_rotation), minutes with a teammate off the floor (get_on_off) or tonight's lines across players (get_board).
 
 Rules: name the line you counted against and its source. Fewer than 8 games is a thin sample; say so. Quote prices as posted, never as a probability, value or edge.""",
     "get_targets": """\
@@ -102,7 +102,7 @@ Not for who benefits (get_injury_scenarios) or how many minutes someone will pla
 
 Rules: report the listing, never whether he will play. No entry means nothing is stored, not that he is healthy.""",
     "get_rotation": """\
-Use for who starts, how many minutes players have been getting and when they play, and how players, a team and its opponents do in games someone misses.
+Use for who starts, who finishes games ('does Brunson close games?'), how many minutes players have been getting and when they play, and how players, a team and its opponents do in games someone misses.
 
 - `team` or `player`: recent games against the season. Add `game_logs` with `team` for every player's recent box scores in one call.
 - `game` with `date`: who played when in one game.
