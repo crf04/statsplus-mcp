@@ -1172,11 +1172,18 @@ def _one_line_order(game: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str
 
 
 def _one_line_spots(game: dict[str, Any]) -> list[str]:
-    return [
-        f"- {t['teammate']} {_condition({'status': sc['status'], 'injured': sc['player']})}, "
-        f"{_market_text({**m, 'seasons': m['seasons'][:1]}, _flag_word(m))}."
-        for sc, t, m in _one_line_order(game)
-    ]
+    lines = []
+    for sc, t, m in _one_line_order(game):
+        parts = [
+            f"{t['teammate']} {_condition({'status': sc['status'], 'injured': sc['player']})}, "
+            f"{_market_text({**m, 'seasons': m['seasons'][:1]}, _flag_word(m))}"
+        ]
+        if missing := t.get("on_off_games_missing"):
+            parts.append(f"on/off split missing {' and '.join(missing)}")
+        if "pair_window" in t:
+            parts.append(_window_words(t["pair_window"]))
+        lines.append("- " + "; ".join(parts) + ".")
+    return lines
 
 
 def _flag_word(m: dict[str, Any]) -> str:

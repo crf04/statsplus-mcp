@@ -431,7 +431,7 @@ async def test_no_line_spans_two_seasons(call):
 
 def whole_slate():
     """Two listed OKC players with one teammate each: Cason Wallace's 8 games without him this season against
-    Chet Holmgren's 3, each flagged in PTS and REB, with Wallace's REB down."""
+    Chet Holmgren's 3, each flagged in PTS and REB, with Wallace's PTS down."""
 
     entries = [
         scenario("Chet Holmgren", 1001, "OKC", 2, teammates=1, flag_season=NOW),
@@ -441,8 +441,8 @@ def whole_slate():
         for row in entry["branches"][0]["rows"]:
             if row["kind"] == "scored":
                 row["seasons"][0]["without"]["games"] = games
-    reb = next(r for r in entries[1]["branches"][0]["rows"] if r["market"] == "REB")
-    reb["seasons"][0]["shift"] = {"full_game": -0.31, "on_off_per36": -0.22}
+    pts = next(r for r in entries[1]["branches"][0]["rows"] if r["market"] == "PTS")
+    pts["seasons"][0]["shift"] = {"full_game": -0.31, "on_off_per36": -0.22}
     return {"date": DATE, "g_league_skipped": 0, "scenarios": entries}
 
 
@@ -452,10 +452,10 @@ async def test_a_whole_slate_lists_increases_then_declines_with_the_larger_sampl
     lines = lines_of(result)
     assert lines[1] == "OKC @ POR, 2026-11-10: 4 flagged spots (3 up, 1 down)."
     assert [line.split(" on 2026-27: ")[0] for line in lines[2:6]] == [
-        "- OKC Teammate 00 with Cason Wallace (Out), PTS, flagged up",
+        "- OKC Teammate 00 with Cason Wallace (Out), REB, flagged up",
         "- OKC Teammate 00 with Chet Holmgren (Out), PTS, flagged up",
         "- OKC Teammate 00 with Chet Holmgren (Out), REB, flagged up",
-        "- OKC Teammate 00 with Cason Wallace (Out), REB, flagged down",
+        "- OKC Teammate 00 with Cason Wallace (Out), PTS, flagged down",
     ]
     assert "in 8 games without him" in lines[2] and "+35%" in lines[2]
     assert "-31%" in lines[5] and "-22%" in lines[5]
@@ -474,9 +474,53 @@ async def test_one_games_teammate_leads_with_his_increases(call):
     assert [line.split(" on 2026-27")[0] for line in lines if ", flagged " in line and line[0] == "-"] == [
         "- PTS, flagged up",
         "- REB, flagged up",
-        "- PTS, flagged up",
-        "- REB, flagged down",
+        "- REB, flagged up",
+        "- PTS, flagged down",
     ]
+
+
+async def test_a_whole_slate_line_keeps_what_its_samples_leave_out(call):
+    lines = lines_of(await call("get_injury_scenarios", {"date": DATE}, via=served(wallace())))
+
+    spots = [line for line in lines if line.startswith("- ")]
+    assert len(spots) == 2
+    for line in spots:
+        assert line.endswith(
+            "; on/off split missing OKC @ DAL, 2026-10-28; games from 2026-02-10 only (45 other OKC games of his "
+            "in these seasons came when the two were not teammates and are left out)."
+        )
+
+
+async def test_one_game_lists_the_teammate_with_the_larger_sample_first(call):
+    entry = scenario("Cason Wallace", 1000, "OKC", 4, teammates=2, flag_season=NOW)
+    for row in entry["branches"][0]["rows"]:
+        if row["kind"] == "scored":
+            row["seasons"][0]["without"]["games"] = 9 if row["player"] == "OKC Teammate 01" else 4
+    body = {"date": DATE, "g_league_skipped": 0, "scenarios": [entry]}
+
+    result = await call("get_injury_scenarios", ONE_GAME, via=served(body))
+
+    listed = result.structured_content["games"][0]["scenarios"][0]["flagged_teammates"]
+    assert [t["teammate"] for t in listed] == ["OKC Teammate 01", "OKC Teammate 00"]
+
+
+async def test_a_whole_slate_shows_the_spots_of_every_game(call):
+    slate = slate_with("OKC", "POR")
+    other = {**deepcopy(slate["games"][0]), "game_id": "0022600151"}
+    other["away_team"]["tricode"], other["home_team"]["tricode"] = "BOS", "NYK"
+    slate["games"].append(other)
+    second = scenario("Jayson Tatum", 3000, "BOS", 2, teammates=1, flag_season=NOW)
+    second["injured"]["game_id"] = "0022600151"
+    body = whole_slate()
+    body["scenarios"].append(second)
+
+    result = await call("get_injury_scenarios", {"date": DATE}, via=served(body, slate))
+
+    assert [(g["game"], g["flagged_spots"]) for g in result.structured_content["games"]] == [
+        ("OKC @ POR", 4),
+        ("BOS @ NYK", 2),
+    ]
+    assert sum("Jayson Tatum (Out), " in line for line in lines_of(result) if line[0] == "-") == 2
 
 
 async def test_a_whole_slate_shows_every_flagged_spot_its_games_do(call):
