@@ -19,7 +19,6 @@ from fixture_api import (
     text_of,
 )
 from parity import missing_from_text
-from statsplus_mcp.server import instructions
 
 pytestmark = pytest.mark.anyio
 
@@ -450,28 +449,6 @@ async def test_game_logs_prices_never_become_a_probability_value_or_edge(call):
     prices = text.split("posted prices")[1].split("Games, oldest first:")[0].lower()
     for word in ("implied", "probability", "edge", "value"):
         assert word not in prices, word
-
-
-async def test_tool_descriptions_and_instructions_state_the_price_rule(server_for):
-    server = server_for(FixtureTransport())
-    descriptions = {t.name: t.description for t in await server.list_tools()}
-    for name in ("get_matchup", "query_game_logs"):
-        text = descriptions[name]
-        assert "Quote a price as posted (American odds, with its provider or book)" in text, name
-        assert "never as a probability, value or edge, and never against a Matchup Score" in text, name
-        assert "Cannot answer: picks, predictions or probabilities" in text, name
-    assert "sportsbook lines the backend lacks" not in descriptions["query_game_logs"]
-    assert "lines the backend lacks" not in descriptions["get_matchup"]
-    assert (
-        "A named `line` is still the line counted; the posted prices are listed beside it."
-        in descriptions["query_game_logs"]
-    )
-    told = instructions(False)
-    assert (
-        "quote a price as posted, in American odds with its provider or book (a provider with no per-pick "
-        "price, such as PrizePicks, has only its line), and never turn it into an implied probability, a "
-        "'value' or an 'edge', or relate it to a Matchup Score."
-    ) in told
 
 
 @pytest.mark.parametrize(

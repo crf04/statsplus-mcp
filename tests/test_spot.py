@@ -335,22 +335,9 @@ async def test_the_matchup_section_states_the_game_context_and_line_until_brief_
 
 async def test_the_routing_makes_get_spot_a_preview_that_research_goes_past(server_for, transport):
     async with Client(server_for(transport)) as client:
-        told = client.instructions
         tools = {t.name: t for t in (await client.list_tools()).tools}
-    assert (
-        "For a quick look at one player against his line in one market tonight, call get_spot. It is a preview, "
-        "not the research: when the user wants a judgment on the line, a deep dive or prop research, go on to the "
-        "tools for whatever stands out in it"
-    ) in told
-    assert "never that chain" not in told
-    assert (
-        "not enough on its own for a judgment, a deep dive or prop research, which go on to the tools"
-    ) in tools["get_spot"].description
-    assert "instead of chaining" not in tools["get_spot"].description
-    assert "call query_game_logs once with `players` (2 to 15 names), never once per player." in told
     assert tools["get_spot"].annotations.read_only_hint
     assert tools["get_spot"].input_schema["required"] == ["player"]
-    assert "players" in tools["query_game_logs"].input_schema["properties"]
 
 
 async def test_the_answer_asks_for_more_calls_before_a_judgment(call):

@@ -30,42 +30,6 @@ MAX_PLAYERS = 100
 # players are named, not listed: 100 watched players whose every book moved would pass the result cap.
 CHANGES_BUDGET = MAX_RESULT_CHARS
 
-WATCHLIST_DESCRIPTION = (
-    "The user's CourtAI watchlist: each watched player with his team and the day he was added, and how many "
-    "of the 100 it can hold. get_changes reports what changed for these players. Cannot answer: picks, "
-    "predictions or probabilities; what changed (get_changes)."
-)
-WATCH_DESCRIPTION = (
-    "Add players to the user's CourtAI watchlist (at most 100), by name, e.g. ['Jayson Tatum', 'Jalen "
-    "Brunson']; 'Name (TEAM)' names the player on that team. Call it only when the user asks to watch or follow "
-    "players. Each name is reported as added, already watched, not added because the watchlist is full, "
-    "ambiguous (ask the user which player they mean), not on the team named (nothing is changed for it) or "
-    "not found; the others still apply, and repeating "
-    "the call changes nothing. Returns the watchlist after the call. Cannot answer: picks, predictions or "
-    "probabilities; what changed (get_changes)."
-)
-UNWATCH_DESCRIPTION = (
-    "Remove players from the user's CourtAI watchlist, by name; 'Name (TEAM)' names the player on that team. Call "
-    "it only when the user asks to stop watching players. Each name is reported as removed, not on the "
-    "watchlist, ambiguous (ask the user which player they mean), not on the team named (nothing is changed "
-    "for it) or not found; the others still apply. "
-    "Returns the watchlist after the call. Cannot answer: picks, predictions or probabilities."
-)
-CHANGES_DESCRIPTION = (
-    "What changed since the user last checked, in one call: for each watched player, his own and his "
-    "teammates' status changes on the official NBA injury report (old and new status, reason, report time) "
-    "and each sportsbook line of his posted, moved (old and new line and prices, with when each was first "
-    "seen) or pulled (its last value; when it was pulled is not stored), on one Slate date (default today). "
-    "With an empty watchlist, every status change on that day's report. `players` narrows the answer to "
-    "those watched players. Each call records this check, so the next call starts from it: `since` defaults "
-    "to the user's previous get_changes call, else 24 hours ago, and reaches back at most 48 hours; `since` "
-    "starts from a time the user names and records a check too. `from_check` (an earlier answer's check, as in "
-    "its read_left_out call) re-reads exactly that answer and records nothing. 'Nothing changed' is a "
-    "complete answer. Each change names the call to drill in with "
-    "(get_injury_scenarios, get_spot, get_board). Facts only: never say a change favours a side. Cannot "
-    "answer: picks, predictions or probabilities; DFS or prediction-market line moves; confirmed starting "
-    "lineups."
-)
 
 # --- parsing: the contract's field names -------------------------------------------------------------
 

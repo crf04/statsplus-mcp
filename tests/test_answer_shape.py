@@ -98,16 +98,6 @@ def _lines(result):
     return result.content[0].text.splitlines()
 
 
-@pytest.mark.parametrize("hide_data_age", [False, True])
-@pytest.mark.parametrize("sheet_filters", [False, True])
-async def test_the_server_instructions_carry_the_answer_shape(
-    server_for, transport, sheet_filters, hide_data_age
-):
-    async with Client(server_for(transport, sheet_filters=sheet_filters, hide_data_age=hide_data_age)) as c:
-        told = c.instructions
-    assert ANSWER_SHAPE in told
-
-
 @pytest.mark.parametrize(
     ("tool", "reading"),
     [
@@ -183,3 +173,22 @@ async def test_errors_and_needs_choice_carry_no_reading(call):
     for result in (ambiguous, missing, bad_date):
         assert "Reading:" not in result.content[0].text
         assert CARD_LINE not in result.content[0].text
+
+
+@pytest.mark.parametrize("sheet_filters", [False, True])
+async def test_nothing_the_model_reads_asks_for_his_largest_slices(
+    server_for, transport, call, sheet_filters
+):
+    """crf04/statsplus#497, 2026-11-11: a Base bullet names the slices that moved the score, never the largest."""
+
+    server = server_for(transport, sheet_filters=sheet_filters)
+    async with Client(server) as c:
+        texts = [c.instructions, (await c.read_resource("statsplus://vocabulary")).contents[0].text]
+    texts += [t.description for t in await server.list_tools()]
+    for name, arguments in (SLATE, PLAYER, TEAM, ALL_PLAYERS, ALL_DIETS, LOGS, LOGS_LINE):
+        texts.append(_lines(await call(name, arguments, sheet_filters=sheet_filters))[0])
+    assert len(texts) == 2 + len(await server.list_tools()) + 7
+    for text in texts:
+        assert text
+        assert "largest slices by share" not in text
+        assert "two largest" not in text

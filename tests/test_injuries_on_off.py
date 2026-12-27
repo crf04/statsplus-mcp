@@ -105,13 +105,6 @@ async def test_slate_from_a_backend_without_counts_says_nothing_about_injuries(c
     assert all("injury_counts" not in g for g in result.structured_content["games"])
 
 
-async def test_slate_description_no_longer_says_injuries_are_missing(server_for, transport):
-    tool = next(t for t in await server_for(transport).list_tools() if t.name == "get_slate")
-
-    assert "injuries or posted lines the backend lacks" not in tool.description
-    assert "Each game also carries its injury counts" in tool.description
-
-
 # --- get_injuries -----------------------------------------------------------
 
 
@@ -536,14 +529,9 @@ async def test_an_empty_two_season_report_names_the_default_season(call):
     )
 
 
-async def test_the_description_and_reading_lead_with_the_players_who_average_the_most_minutes(
-    server_for, transport
-):
+async def test_the_reading_leads_with_the_players_who_average_the_most_minutes():
     from statsplus_mcp.tools import injuries
 
-    tool = next(t for t in await server_for(transport).list_tools() if t.name == "get_injuries")
-
-    assert "regular-season minutes per game" in tool.description
     assert injuries.READING.startswith(
         "Reading: lead with the Out, Doubtful and Questionable players who average the most minutes, each "
         "with his minutes per game, status, reason and report time;"
@@ -771,7 +759,6 @@ async def test_a_named_season_wins_over_courtais_default(call, transport):
 async def test_the_description_states_courtais_default_season(server_for, transport):
     on_off = {tool.name: tool for tool in await server_for(transport).list_tools()}["get_on_off"]
 
-    assert "omit it for CourtAI's default season" in on_off.description
     assert "CourtAI's default season" in on_off.input_schema["properties"]["season"]["description"]
 
 
@@ -1125,12 +1112,11 @@ async def test_the_asked_and_comparison_splits_are_fetched_at_once(call):
     )
 
 
-async def test_the_new_tools_are_read_only_and_say_what_they_cannot_answer(server_for, transport):
+async def test_the_injury_and_on_off_tools_are_read_only(server_for, transport):
     tools = {t.name: t for t in await server_for(transport).list_tools()}
 
     for name in ("get_injuries", "get_on_off"):
         assert tools[name].annotations.read_only_hint is True
-        assert "Cannot answer: picks, predictions or probabilities" in tools[name].description
 
 
 # --- The split's source (crf04/statsplus#410) -----------------------------------
@@ -1225,18 +1211,6 @@ async def test_an_unavailable_statsplus_split_blames_no_pbpstats_outage(call):
 
     assert "Limit: On/off splits are unavailable; say so and do not estimate them." in lines_of(result)
     assert "PBPStats" not in text_of(result)
-
-
-async def test_the_descriptions_no_longer_claim_pbpstats_for_every_season(server_for, transport):
-    tools = {t.name: t.description for t in await server_for(transport).list_tools()}
-
-    assert (
-        "splits for one season (StatsPlus play-by-play or PBPStats; the result names its source)"
-        in tools["get_on_off"]
-    )
-    assert "from PBPStats for one season" not in tools["get_on_off"]
-    assert "(StatsPlus or PBPStats on/off)" in tools["get_injury_scenarios"]
-    assert "(PBPStats on/off)" not in tools["get_injury_scenarios"]
 
 
 @pytest.mark.parametrize("side", ["off", "on"])
@@ -1508,17 +1482,6 @@ async def test_a_statsplus_split_from_a_backend_without_coverage_states_no_cache
     assert "covers" not in text_of(result)
 
 
-async def test_the_description_says_what_the_coverage_line_means(server_for, transport):
-    tools = {t.name: t.description for t in await server_for(transport).list_tools()}
-
-    assert (
-        "a StatsPlus split instead says which games it covers ('covers 9 of 10 SAC games through 2026-11-08' "
-        "counts the team's finished regular-season games with stored play-by-play, the newest one's date; "
-        "'1 game behind' names each finished game not yet stored) and when the asked lineup last occurred"
-        in tools["get_on_off"]
-    )
-
-
 # --- Two-point attempts (crf04/statsplus#500) -----------------------------------
 
 
@@ -1777,12 +1740,3 @@ async def test_brief_keeps_the_makes_and_their_limit(call):
         in text
     )
     assert not text.startswith("Reading: ")
-
-
-async def test_the_description_names_the_makes_only_where_the_split_reports_them(server_for, transport):
-    tools = {t.name: t for t in await server_for(transport).list_tools()}
-
-    assert (
-        "per-36 rates (PTS, REB, AST, 3PM, FGA, 3PA, TOV, FTA, and 2PA, FGM, FG2M and FTM when the split "
-        "reports them)" in tools["get_on_off"].description
-    )

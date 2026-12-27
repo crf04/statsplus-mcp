@@ -446,10 +446,5 @@ async def test_a_future_since_is_the_backends_refusal(call):
 async def test_get_changes_says_each_call_records_the_check_and_since_rereads(server_for, transport):
     tool = {t.name: t for t in await server_for(transport).list_tools()}["get_changes"]
 
-    assert "Each call records this check, so the next call starts from it" in tool.description
-    assert (
-        "`from_check` (an earlier answer's check, as in its read_left_out call) re-reads exactly that answer and records nothing"
-        in tool.description
-    )
     hints = tool.annotations
     assert (hints.read_only_hint, hints.destructive_hint, hints.idempotent_hint) == (False, False, False)

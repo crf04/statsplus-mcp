@@ -52,23 +52,6 @@ MAX_OFF = 15
 SLOT_SECONDS = 2.0
 # What every teammate is compared with (crf04/statsplus#460): his whole season with the team.
 FULL_SEASON = "each player's full season"
-DESCRIPTION = (
-    "Use for how teammates produce while players are on or off the floor, e.g. 'how does Harris score when "
-    "Cade sits?'. A team's on/off-floor splits for one season (StatsPlus play-by-play or PBPStats; the result names its source): every teammate with minutes "
-    "while all `on` players were on the floor together and all `off` players were off it (at least one player "
-    f"in total; `on` takes at most {MAX_ON} names, `off` at most {MAX_OFF}, all from `team`), each compared with "
-    "his full season: every minute he played for `team` that season, whatever the lineup (the asked minutes "
-    "included). Each teammate comes with his minutes, possessions, usage and per-36 rates (PTS, REB, "
-    "AST, 3PM, FGA, 3PA, TOV, FTA, and 2PA, FGM, FG2M and FTM when the split reports them) in the asked state, and his full-season minutes, usage and per-36 rates, so you can "
-    "apply your own sample thresholds; the result says when a split is stale (a cached copy served after a "
-    "failed refresh) or unavailable, and a StatsPlus split instead says which games it covers ('covers 9 of 10 "
-    "SAC games through 2026-11-08' counts the team's finished regular-season games with stored play-by-play, "
-    "the newest one's date; '1 game behind' names each finished game not yet stored) and when the asked "
-    "lineup last occurred. Off-floor minutes are not the same sample as the games a player missed "
-    "(use query_game_logs `without` for those). `season` is 'YYYY-YY'; omit it for CourtAI's default season, the one query_game_logs reads. "
-    "Cannot answer: picks, predictions or probabilities; what will happen without a player; Matchups (use "
-    "get_matchup) or the injury report (use get_injuries)."
-)
 READING = (
     "Reading: state the lineup (team, season, who was on or off the floor), then the asked teammate's rate "
     "for the asked market per 36 with his minutes in that state, beside his full-season rate and minutes; "

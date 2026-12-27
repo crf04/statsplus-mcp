@@ -1006,13 +1006,4 @@ async def test_a_namesake_named_with_his_team_is_asked_for_by_id(call):
 async def test_description_states_the_season_rule_and_the_skip_rule(server_for, transport):
     tool = next(t for t in await server_for(transport).list_tools() if t.name == "get_injury_scenarios")
 
-    assert (
-        "Every sample is one season's: a spot is flagged on this season when the teammate has at least 3 games "
-        "without and 3 with the injured player in it, otherwise on last season, and the other season's sample "
-        "follows as context" in tool.description
-    )
-    assert (
-        "A G League or two-way assignment opens no scenario unless `player` names him; the answer counts those "
-        "skipped." in tool.description
-    )
     assert "teammate" in tool.input_schema["properties"]

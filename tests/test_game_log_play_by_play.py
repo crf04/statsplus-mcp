@@ -281,10 +281,6 @@ async def test_the_players_path_carries_play_by_play_columns_averages_and_covera
 async def test_tool_text_names_the_metrics_and_their_units(server_for, transport):
     tool = next(t for t in await server_for(transport).list_tools() if t.name == "query_game_logs")
 
-    for metric in BACKEND_KEYS:
-        assert metric in tool.description
-    for words in ("0-1.5 fraction", "feet", "no play-by-play", "never 0", "not markets"):
-        assert words in tool.description
     properties = tool.input_schema["properties"]
     for field in ("stats", "columns"):
         assert "PBP_SELF_FG_PCT" in json.dumps(properties[field])

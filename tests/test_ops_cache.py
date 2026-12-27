@@ -50,6 +50,16 @@ def test_a_none_date_is_todays_default_and_gets_the_short_ttl():
     assert cache.get(("get_slate", None)) is None
 
 
+def test_an_expired_entry_is_evicted_not_just_hidden():
+    clock = FakeClock()
+    cache = SharedCache(CacheSettings(today_ttl_seconds=5.0), clock=clock)
+    today = eastern_today(clock)
+    cache.set(("get_slate", today), ToolOutput({}, []), date=today)
+    clock.now += 10.0
+    assert cache.get(("get_slate", today)) is None
+    assert ("get_slate", today) not in cache._entries
+
+
 # --- O2: date=None is resolved to a concrete key -------------------------------
 
 

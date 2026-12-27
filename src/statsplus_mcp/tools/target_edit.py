@@ -42,38 +42,6 @@ _CONDITION_KEYS = {
     "player_minutes": "player_minutes",
 }
 
-UPDATE_DESCRIPTION = (
-    "Edit one of the user's saved Targets: its note, stat columns, Qualifiers or Conditions. Call it only "
-    "when the user asks to change a Target; one Target per call. Name it by `target_id`, the number at the "
-    "end of its get_targets link (https://courtai.app/targets/<id>), and its `title` as get_targets gives "
-    "it: when the title does not match the stored Target, nothing changes and the answer says what that id "
-    "is. Pass only what the user asked to change; everything else stays as stored. `qualifiers` replaces "
-    "the whole list (backtest_draft_target's Qualifiers, 1-10). Each Condition (`defender` by name, "
-    "`from_date`, `to_date`, `player_minutes`) replaces only itself, and the others stay. `columns` is the "
-    "full new list of stat columns: to add one, pass the current columns plus it; a new column comes with its "
-    "raw or /36 twin, and the current ones stay as they are. `graded_by` must be one of the columns. "
-    "`season` ('2025-26' or '2026-27') is used only to find a new defender's player, and is not stored. "
-    "To clear the note, a Condition or the stat columns (back to the web app's defaults), name it in "
-    "`clear`, and only when the user asks to clear it. The opponent cannot change: that is a new Target "
-    "(save_target). Returns each changed field before and after, and the link; when the Qualifiers or "
-    "Conditions change, say that earlier Backtest results, and any numbers in the note, describe the old "
-    "rule. A missing Target, a rule the user already has for that opponent and invalid input come back as "
-    "a sentence, and nothing changes. Cannot answer: picks, predictions or probabilities; editing Saved "
-    "Filter Sets; editing more than one Target per call."
-)
-
-DELETE_DESCRIPTION = (
-    "Delete one of the user's saved Targets. Call it only when the user asks to delete a Target; one Target "
-    "per call, named by `target_id`, the number at the end of its get_targets link "
-    "(https://courtai.app/targets/<id>), and its `title` as get_targets gives it: when the title does not "
-    "match the stored Target, nothing is deleted and the answer says what that id is. There is no bulk "
-    'delete and no delete by name or filter. When the request could mean more than one Target ("delete my '
-    'MIL Targets", "the old ones"), call get_targets, list the Targets it could mean with their links, and '
-    "ask the user which to delete before calling this, once per Target. There is no undo: the answer gives "
-    "the deleted Target's full definition and note, as save_target's arguments, so it can be saved again "
-    "(with a new ID and a new saved date). Cannot answer: picks, predictions or probabilities; deleting Saved "
-    "Filter Sets or reports; deleting more than one Target per call."
-)
 
 NOTHING_CHANGED = "nothing was changed"
 BACKTEST_CHANGED = (

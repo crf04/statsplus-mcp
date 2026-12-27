@@ -26,40 +26,6 @@ from statsplus_mcp.web_app import WEB_APP, canonical_query_string, log_workspace
 MAX_NOTE = 280
 MAX_NAME = 100
 
-TARGET_DESCRIPTION = (
-    "Save one Draft Target to the user's CourtAI account as a Target. Call it only when the user asks to "
-    "save; one Target per call; it only creates (update_target and delete_target edit and delete one). Takes backtest_draft_target's inputs "
-    "(an opponent, 1-10 Qualifiers, each a rule a player must meet: a Diet share, a Position of Guard, Wing "
-    "or Big (at most one per Target), or a season average in a stat; and optional Conditions: a date range, a defender's minutes, each "
-    "player's own minutes; `columns` and `graded_by` become the Target's stat preferences, omitted they "
-    "leave the web app's defaults; `season` is '2025-26' or '2026-27' and is used only to find a defender "
-    "Condition's player, it is not stored) plus an optional `note` (up to 280 characters). Returns the "
-    "saved Target's title, its Qualifiers and Conditions in words and its link in the web app, "
-    "https://courtai.app/targets/<id>. Say so when the user already has a Target for that opponent with "
-    "the same Qualifiers, or holds the maximum 50 Targets: nothing is saved then. Cannot answer: picks, "
-    "predictions or probabilities; editing or deleting Targets (update_target, delete_target); saving more than "
-    "one Target per call."
-)
-
-FILTER_SET_DESCRIPTION = (
-    "Save one Saved Filter Set to the user's CourtAI account: a named player's game-log filters that open "
-    "in the web app's Log Workspace. Call it only when the user asks to save; one Filter Set per call; it "
-    "never edits or deletes anything. `name` (1-100 characters, unique in the account) is required, with "
-    "the same `player`, `season`, `last_n`, `from_date`, `to_date`, `vs`, `minutes`, `location`, "
-    "`opponent`, `stats`, `with` and `without` as query_game_logs. With no `season` the player is found in "
-    "CourtAI's default season, as query_game_logs reads it, and the set names no season, so the web app opens "
-    "it on its own default; a named `season` is saved and the answer says so; a season CourtAI does not offer "
-    "yet is an error and nothing is saved. A Filter Set stores filters only, never the "
-    "charted market, a line, a line date or a Slate date: if the user asked to keep one, say the set cannot "
-    "and save only when they agree (query_game_logs' link opens logs on a market and line). It never "
-    "applies the Slate-day cutoff, so the set is timeless. A player or "
-    "teammate name that is ambiguous returns `needs_choice`; one that is only a close match is saved as "
-    "typed and said so. Repeated ranges on one stat are saved as their intersection. Returns the name, the filters in words and a link, https://courtai.app/?<filters>: "
-    "open it in the Log Workspace (there is no link for one set). Say so when a Filter Set by that name "
-    "exists or the account holds the maximum 100: nothing is saved then. Cannot answer: picks, "
-    "predictions or probabilities; editing or deleting Filter Sets (the web app does that); saving more "
-    "than one Filter Set per call."
-)
 
 # The backend's 409 `operation_conflict` messages (statsplus-backend), each in the MCP's words.
 TARGET_CONFLICTS = {

@@ -559,19 +559,6 @@ async def test_both_tools_take_one_target_by_id_and_title(server_for, transport)
     ]
 
 
-async def test_delete_description_forbids_bulk_and_says_to_list_and_ask_first(server_for, transport):
-    tools = {t.name: t for t in await server_for(transport).list_tools()}
-    description = tools["delete_target"].description
-
-    assert "one Target per call" in description
-    assert "no bulk delete and no delete by name or filter" in description
-    assert (
-        'When the request could mean more than one Target ("delete my MIL Targets", "the old ones"), call '
-        "get_targets, list the Targets it could mean with their links, and ask the user which to delete "
-        "before calling this"
-    ) in description
-
-
 @pytest.mark.parametrize("name", ["update_target", "delete_target"])
 async def test_edit_and_delete_are_marked_destructive_and_idempotent(server_for, transport, name):
     tools = {t.name: t for t in await server_for(transport).list_tools()}

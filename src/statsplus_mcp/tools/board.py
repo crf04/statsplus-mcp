@@ -45,27 +45,6 @@ from statsplus_mcp.tools.line_prices import (
 )
 from statsplus_mcp.vocabulary import MARKET_SPELLINGS, counted
 
-DESCRIPTION = (
-    "Every posted line for one `market` (PTS, REB, AST, FG3A, PRA, ...) across a Slate date (YYYY-MM-DD, US "
-    "Eastern; omit for today), in one call: one table per game with a column per source posting that market "
-    "(DFS providers such as PrizePicks, Underdog and Dabble, prediction markets, then sportsbooks), each cell "
-    "'line over/under' in American odds as posted. With `game` and no `market` it is that one game's lines in "
-    "every market posted for it, one table per market, in one call with no cursor: use this for a single game "
-    "(a one-game deep dive) instead of one call per market. Without `market` or `game` it lists the markets "
-    "posted that day, with each one's player count and sources. Each source's status (fresh, stale-served or missing, or closing "
-    "lines once every game it posts has started) and age is stated once. Filter with `game` ('GSW @ LAL'), "
-    "`team` ('LAL' or 'Lakers'), `sources` (names such as 'Dabble', 'DraftKings'; the index then counts only "
-    "their lines) and `only='disagreements'` (players whose sources post different lines). About "
-    "60 players per page; pass the returned `cursor` for the next page. "
-    "With `no_vig: true` each cell with both prices adds that source's no-vig over and under percent "
-    "('(52.4%/47.6%)': each side's implied probability divided by the sum of both sides'). "
-    "With `moves: true` and a `market`, each sportsbook cell that changed today adds its opening value and the "
-    "value before its current one with their times, and the answer lists the lines each sportsbook pulled today, "
-    "about 40 players per page; the DFS and prediction-market sources have no line history yet. "
-    "Cannot answer: picks, predictions or CourtAI's own probabilities; which side or price is better, an edge, "
-    "a value, a consensus line or a median; a no-vig percent compared with a Matchup Score; several markets across a whole slate at once (call "
-    "once per market, or once per game with `game`); a player's game logs (query_game_logs) or Matchup (get_matchup)."
-)
 READING = (
     "Reading: quote each line and price as posted, in American odds with its source, and a no-vig percent with "
     "its source and line; never say which side or price is better, and never a value, an edge, a consensus "

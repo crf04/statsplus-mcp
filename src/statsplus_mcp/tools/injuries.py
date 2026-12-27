@@ -24,22 +24,6 @@ from statsplus_mcp.results import ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.matchup_reading import injury_words
 from statsplus_mcp.vocabulary import and_join
 
-DESCRIPTION = (
-    "List the official NBA injury report as stored for one Slate date (YYYY-MM-DD, US Eastern; omit for today), "
-    "optionally for one `team` (e.g. 'DET' or 'Pistons'): each listed player's team, status (Out, Doubtful, "
-    "Questionable, Probable or Available), reason, the report's own time, when the stored report was last "
-    "retrieved, whether it is stale (not refreshed for over 45 minutes before tip-off), and the player's "
-    "regular-season minutes per game with the games and season they cover, this season's then last season's. "
-    "Entries run by team, then by this season's minutes, then last season's, high to low (no minutes last). The "
-    "report is "
-    "stored from 11:00 ET on game days; an empty list means no report is stored, not that nobody is hurt. "
-    "Cannot answer: picks, predictions or probabilities; whether a player will play or how he will perform; "
-    "per-player Matchups (use get_matchup) or game logs (use query_game_logs). "
-    "With `player` and `from_date` (optional `to_date`, both YYYY-MM-DD, one season), it lists instead each "
-    "game where a stored report listed him, oldest first, with the team, status, reason and report time, and how "
-    "many of his team's games in the range had a stored report: the stored report is the only record of why he "
-    "missed a game, and a game it does not list him for gives no reason."
-)
 READING = (
     "Reading: lead with the Out, Doubtful and Questionable players who average the most minutes, each with his "
     "minutes per game, status, reason and report time; Probable and Available are reference. Say it when the report is stale or unavailable, next to the "

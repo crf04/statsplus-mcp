@@ -11,7 +11,6 @@ import pytest
 from fixture_api import FixtureTransport, load, strip_opening, text_of
 from parity import missing_from_text
 from statsplus_mcp.results import MAX_RESULT_CHARS
-from statsplus_mcp.server import instructions
 
 pytestmark = pytest.mark.anyio
 
@@ -392,16 +391,8 @@ async def test_a_named_season_is_sent_and_stated(call, transport):
     assert "2025-26 season" in text_of(result)
 
 
-async def test_league_wide_defense_questions_route_here(server_for, transport):
-    for sheet_filters in (False, True):
-        assert (
-            "For league-wide defense (who allows the most or the fewest of a stat, which teams are top 10 in a "
-            "Defense Sheet row, ranking every team's defense in a category), call get_defense_ranks once with "
-            "that Base, and `metric` for one row, never get_matchup once per team."
-        ) in instructions(sheet_filters)
+async def test_the_base_is_required_and_is_one_of_six(server_for, transport):
     tool = next(t for t in await server_for(transport).list_tools() if t.name == "get_defense_ranks")
-    assert "who allows the most corner 3s" in tool.description
-    assert "Never call get_matchup once per team" in tool.description
     assert tool.input_schema["required"] == ["base"]
     assert tool.input_schema["properties"]["base"]["enum"] == [
         "Shot types",

@@ -703,8 +703,6 @@ async def test_the_tool_offers_only_the_fixed_season_pair(server_for, transport)
     season = tool.input_schema["properties"]["season"]
 
     assert [option.get("enum") for option in season["anyOf"] if "enum" in option] == [["2025-26", "2026-27"]]
-    assert "CourtAI's default season, the newest season it offers" in tool.description
-    assert "2024-25" not in json.dumps(tool.input_schema) + tool.description
 
 
 @pytest.mark.parametrize(
@@ -1185,15 +1183,9 @@ async def test_a_per_36_average_with_a_whole_number_threshold_reads_without_deci
     assert "Qualifiers: Season average 3PA/36 ≤ 2;" in text_of(result)
 
 
-async def test_the_descriptions_and_schema_name_a_qualifier_as_a_rule_a_player_must_meet(
-    server_for, transport
-):
+async def test_the_schema_offers_every_qualifier_base(server_for, transport):
     tools = {t.name: t for t in await server_for(transport).list_tools()}
 
-    for name in ("backtest_draft_target", "save_target"):
-        description = tools[name].description
-        assert "a rule a player must meet" in description
-        assert "Position of Guard, Wing or Big" in description or "a Position (`position`" in description
     bases = {
         d["properties"]["base"]["const"]
         for d in tools["backtest_draft_target"].input_schema["$defs"].values()

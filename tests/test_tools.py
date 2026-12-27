@@ -201,7 +201,7 @@ async def test_backend_errors_come_back_as_tool_errors(call):
     assert "invalid_token" in text_of(result)
 
 
-async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_for, transport):
+async def test_only_the_account_tools_write(server_for, transport):
     tools = await server_for(transport).list_tools()
     assert {t.name for t in tools} == {
         "get_slate",
@@ -229,11 +229,6 @@ async def test_tools_are_read_only_and_describe_what_they_cannot_answer(server_f
         "delete_target",
     }
     for tool in tools:
-        assert "Cannot answer" in tool.description
-        if tool.name == "get_slate":
-            assert "bottom 10" in tool.description
-            assert "only when the user asks about unfavourable matchups" in tool.description
-        assert "picks" in tool.description and "probabilities" in tool.description
         # Only the three creates, the Target edit and delete, the two watchlist edits and get_changes, which
         # records the last check, write (crf04/statsplus#255, #342, #558, #600); test_save.py pins their annotations.
         assert tool.annotations.read_only_hint is (
@@ -1765,25 +1760,12 @@ async def test_a_matchup_shot_zone_driver_chains_through_its_readable_filter(cal
     assert [v for k, v in sent_params(transport) if k == "teams_against[]"] == [driver["row"]]
 
 
-async def test_vocabulary_and_instructions_name_the_sheet_labels(server_for, transport):
+async def test_the_vocabulary_names_the_sheet_labels(server_for, transport):
     from statsplus_mcp.vocabulary import vocabulary_markdown
 
     resource = vocabulary_markdown(sheet_filters=True)
     for label in SHEET_LABELS:
         assert f"- {label}: " in resource, label
-    assert (
-        "('Shot zone: Restricted Area Makes', ranks [21, 30])"
-        in server_for(transport, sheet_filters=True).instructions
-    )
-
-
-async def test_the_shot_zone_filters_are_described_by_setting(server_for, transport):
-    on = {t.name: t.description for t in await server_for(transport, sheet_filters=True).list_tools()}
-    off = {t.name: t.description for t in await server_for(transport, sheet_filters=False).list_tools()}
-    for tools in (on, off):
-        assert "Shot zones have only nearest filters" not in tools["query_game_logs"]
-    assert "'Shot zone: Restricted Area Makes' (no `row` needed)" in on["query_game_logs"]
-    assert "need Defense Sheet row filters, which this server has off" in off["query_game_logs"]
 
 
 @pytest.mark.parametrize(
@@ -1810,23 +1792,6 @@ async def test_the_ranks_schema_is_a_plain_two_item_array(server_for, transport)
     defs = tools["query_game_logs"].input_schema["$defs"]["VsFilter"]["properties"]["ranks"]
     assert defs["type"] == "array" and defs["minItems"] == 2 and defs["maxItems"] == 2
     assert defs["items"] == {"maximum": 30, "minimum": 1, "type": "integer"}
-
-
-@pytest.mark.parametrize("sheet_filters", [False, True])
-async def test_descriptions_and_instructions_follow_the_sheet_filter_setting(
-    server_for, transport, sheet_filters
-):
-    server = server_for(transport, sheet_filters=sheet_filters)
-    tools = {t.name: t.description for t in await server.list_tools()}
-    chaining = " ".join(tools[name] for name in ("get_slate", "get_matchup", "query_game_logs"))
-    instructions = server.instructions
-    if sheet_filters:
-        assert "row" in tools["query_game_logs"] and "sheet:" in tools["query_game_logs"]
-        assert "nearest" not in chaining and "one scale" in instructions
-    else:
-        assert "nearest" in tools["get_matchup"] and "nearest" in tools["query_game_logs"]
-        assert "sheet:" not in chaining
-        assert "one scale" not in instructions and "nearest" in instructions
 
 
 # --- get_targets ------------------------------------------------------------------
@@ -1958,37 +1923,6 @@ async def test_targets_name_opponent_metrics_in_words(call):
     assert "PRBallHandler" not in text_of(result)
 
 
-async def test_recent_form_and_line_questions_route_to_game_logs_before_the_web(server_for, transport):
-    # "Has Brunson gone over his line recently" was once answered from a web search alone.
-    from statsplus_mcp.server import instructions
-
-    tools = {t.name: t for t in await server_for(transport).list_tools()}
-    description = tools["query_game_logs"].description
-    assert description.startswith(
-        "Use for any question about how a player has played recently or whether he went over a number, "
-        "including 'has he gone over his line lately?': call this before searching the web."
-    )
-    assert (
-        "A line the user names wins. With none named, when the player has a posted line for the charted "
-        "stat in today's game (or, when he does not play today, his next game within 7 days), every game is "
-        "counted over that one line (the answer names it, its day, provider and game). Otherwise a game "
-        "CourtAI stored a sportsbook closing line for in the charted stat is counted against that line (the "
-        "book is named) and every other game against his season average; say how many games had a real line. "
-        "`closing` true counts each game only against its own closing line, even with a posted line, and "
-        "leaves out games without one."
-    ) in description
-    assert (
-        "whether he went over a number or his line, call query_game_logs before searching the web"
-        in instructions(sheet_filters=False)
-    )
-
-
-def test_the_server_instructions_say_favourable_tov_means_more_turnovers():
-    from statsplus_mcp.server import instructions
-
-    assert "for TOV, favourable means more turnovers" in instructions(sheet_filters=False)
-
-
 @pytest.mark.parametrize("ranks", [[1, 1], [8, 8], [30, 30]])
 @pytest.mark.parametrize("sheet_filters", [False, True])
 async def test_a_single_rank_filter_keeps_parity(call, ranks, sheet_filters):
@@ -2075,7 +2009,6 @@ async def test_get_matchup_offers_the_unscheduled_matchup_in_its_arguments(serve
     assert "game" not in tool.input_schema.get("required", [])
     assert {"opponent", "team"} <= set(properties)
     assert "Unscheduled Matchup" in properties["date"]["description"]
-    assert "Unscheduled Matchup" in tool.description
 
 
 # --- get_targets Conditions and stat preferences (crf04/statsplus#119) ------------

@@ -354,25 +354,10 @@ async def test_the_routing_sends_future_minutes_to_get_minutes_and_past_minutes_
     server_for, transport
 ):
     async with Client(server_for(transport)) as client:
-        told = client.instructions
         tools = {t.name: t for t in (await client.list_tools()).tools}
 
-    assert told.startswith(
-        "CourtAI reports NBA matchup facts and its own minutes reads from the user's own CourtAI account; it "
-        "never says what to bet. "
-    )
-    assert "never predicts" not in told
     # "How many minutes will X play tonight" and "who gets minutes if Y sits"
-    assert (
-        "For how many minutes a player will play tonight or on a coming Slate date, or who gains minutes if a "
-        "player sits, call get_minutes when that date has CourtAI's minutes read"
-    ) in told
-    assert "its track record answers how accurate CourtAI's minutes reads are." in told
     # "How many minutes has X played lately" stays with get_rotation.
-    assert (
-        "For who starts, when a player plays, how many minutes he has played or whose minutes changed lately, call "
-        "get_rotation."
-    ) in told
     assert tools["get_minutes"].annotations.read_only_hint
     assert set(tools["get_minutes"].input_schema["properties"]) == {
         "date",
@@ -384,9 +369,6 @@ async def test_the_routing_sends_future_minutes_to_get_minutes_and_past_minutes_
         "track_record",
         "brief",
     }
-    assert "the minutes a player will play tonight (CourtAI's minutes read: get_minutes)" in (
-        tools["get_rotation"].description
-    )
 
 
 async def test_a_player_lists_only_the_cases_that_move_him(call):

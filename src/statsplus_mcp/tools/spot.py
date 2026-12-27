@@ -33,25 +33,6 @@ from statsplus_mcp.tools.minutes import PlayerProjection, Slate, projection, pro
 logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
-DESCRIPTION = (
-    "A quick preview of one player against his line in one market on a Slate date ('how does X look against "
-    "his points line tonight'): the place to start, and not enough on its own for a judgment, a deep dive or "
-    "prop research, which go on to the tools for whatever stands out in it. One call returns four sections, "
-    "read concurrently: Lines (every source's posted line "
-    "for him in `market` with today's sportsbook movement, from get_board with `moves`, and a link to each side of "
-    "his line in the bet slip at FanDuel, Kalshi and Novig where they have one); Minutes and role (his "
-    "minutes and starts over his team's last 10 games, from get_rotation, his teammates on the day's "
-    "official injury report with their status, from get_injuries, and CourtAI's minutes read for the date when "
-    "it has one, with each case of questionable teammates sitting that moves him, from get_minutes); Matchup (the market's Matchup Score and its "
-    "drivers, both teams' pace, ratings, rest and last 5 results, and the game's spread and total with each "
-    "team's implied total, from get_matchup, and the opponent's players on the injury report); Game logs at the line (the games over his posted line, or `line` when given, "
-    "over the season, and the same split without each teammate listed Out that day when it "
-    "has at least 3 games, from query_game_logs with `without`). Each section names the tool and arguments to "
-    "drill in with; a section whose read fails is marked unavailable and the others still answer. Facts "
-    "only: it never says to take a side and never grades the spot. Prices are quoted as posted, never as a "
-    "probability, value or edge. Cannot answer: picks, predictions or probabilities; several players or a whole "
-    "Slate in one call (get_board scans a market's lines; query_game_logs with `players` compares game logs)."
-)
 READING = (
     "Reading: this is a preview. If the user asked what you think of the line (do you like the over, should I "
     "take it), a deep dive or prop research, do not answer yet: first make at least two more calls on what "

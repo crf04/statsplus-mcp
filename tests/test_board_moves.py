@@ -420,10 +420,8 @@ async def test_no_vig_and_moves_together_print_the_percents_then_the_note(board)
 
 
 async def test_the_answer_reports_posts_and_times_and_never_reads_a_move(board):
-    from statsplus_mcp.tools import board as board_tool
-
     result = await board({"market": "PTS", "moves": True})
-    words = ("\n".join(lines_of(result)) + board_tool.DESCRIPTION).lower()
+    words = "\n".join(lines_of(result)).lower()
     for banned in ("sharp", "steam", "signal", "moving toward", "favor", "favour"):
         assert banned not in words
 

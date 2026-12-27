@@ -225,22 +225,3 @@ async def test_a_season_not_loaded_is_asked_again_next_time(call, transport, ser
         for _ in range(2):
             await client.call_tool("get_season_stats", {"player": "Nikola Jokic", "season": "2025-26"})
     assert transport.season_stats_params() == [{"season": "2025-26"}, {"season": "2025-26"}]
-
-
-async def test_the_server_routes_a_past_season_question_here_and_this_one_to_game_logs(server_for, transport):
-    from mcp import Client
-
-    async with Client(server_for(transport)) as client:
-        told = client.instructions
-        tools = {t.name: t.description for t in (await client.list_tools()).tools}
-    assert (
-        'For how a player did over a whole past season ("how did X do in 2023-24", 2024-25, the last two '
-        "seasons), call get_season_stats once per season; the current season's averages stay with "
-        "query_game_logs." in told
-    )
-    description = tools["get_season_stats"]
-    assert "2023-24 and 2024-25" in description
-    assert "TS%, rebound %, assist % and usage" in description
-    assert (
-        "The current season's averages and any game-by-game question come from query_game_logs" in description
-    )

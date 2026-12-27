@@ -41,37 +41,6 @@ from statsplus_mcp.vocabulary import (
     tip_text,
 )
 
-DESCRIPTION = (
-    "Backtest one Draft Target, without saving it: an opponent plus 1-10 Qualifiers and optional Conditions "
-    "(a date range, a defender's minutes, each player's own minutes). A Qualifier is a rule a player must "
-    "meet, of one of three kinds, told apart by `base`: a Diet share (`shot_zones`, `play_types`, `shot_types` "
-    "or `assist_locations`, a threshold 0-1 on a slice; slice keys and labels are in statsplus://vocabulary), "
-    "a Position (`position` with `groups`, a non-empty subset of Guard, Wing and Big, mapped from the "
-    "player's NBA.com listed position; at most one per Target), or a season average (`season_average` with a "
-    "`stat` column, raw or /36, or a play-by-play stat, raw only (percent 0-100, xEFG% up to 150, feet, "
-    "or per game), a comparator and a threshold of 0 to 1000, read from the Backtest season). "
-    "Each player fits on his own Diet shares for the Backtest season; where that Diet is thin for a "
-    "Qualifier's Base, a 2026-27 Backtest judges it on his 2025-26 shares, and the answer labels each such "
-    "share with its season. Returns the season the Backtest covers, "
-    "every player who faced the opponent that season and meets every Qualifier (each with his Position; "
-    "players NBA.com lists no Position for never fit a Position Qualifier and are counted as a limit), "
-    "his games and minutes against it and his mean difference from his own season average in each stat column, "
-    "the summary over all those games (the web app's Targets figures), each column labelled with its change "
-    "and baseline: raw = per game vs his season per-game average; per-36 = per 36 minutes vs his season per-36 "
-    "rate, weighted by minutes; % columns in percentage points, weighted by attempts; hit rate = games above "
-    "his own average), how many of the opponent's games the Conditions kept, and how many "
-    "opposing players fit on today's Slate. `season` is '2025-26' or '2026-27' (no other season is "
-    "available); omitted, the Backtest reads CourtAI's default season, the newest season it offers (2026-27 "
-    "once it is offered), as the web app's Target Lab does, and says which season and why. A Backtest of a "
-    "season before the default (2025-26 while 2026-27 is the default) is the past season: it uses that "
-    "season's shares, games and averages throughout and says nothing about today's players. To tune a Draft, call again with one "
-    "thing changed. Per-game "
-    "rows are drawn on the card only, never in the text; use query_game_logs for them. Cannot answer: picks, predictions or "
-    "probabilities; editing or deleting Targets (update_target, delete_target); sweeping or ranking many Drafts (one Draft per "
-    "call). Draft Backtests are limited per minute: run several Drafts one at a time, never in parallel. "
-    "This only reads: to keep a Draft, call save_target, and only when the user asks."
-)
-
 PBP_SCALES = (
     "A stat column (raw or /36) or a play-by-play season average (raw only, never a column): xEFG% "
     "(shot quality, an expected eFG%) in percent, up to 150; UAST_FG% and AND1% in percent 0-100; 2PT_DIST and "

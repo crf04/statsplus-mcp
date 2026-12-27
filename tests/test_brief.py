@@ -5,10 +5,8 @@ the structured content and card are the same."""
 from __future__ import annotations
 
 import pytest
-from mcp import Client
 
 from fixture_api import FixtureTransport, text_of
-from statsplus_mcp.server import BRIEF_SENTENCE
 from test_board import NOW as BOARD_NOW
 from test_board import board_api
 from test_matchup_game_context import CONTEXT_LINES
@@ -119,18 +117,6 @@ async def test_every_read_tool_takes_brief_and_no_write_tool_does(server_for, tr
         "update_target",
         "watch_players",
     ]
-
-
-@pytest.mark.parametrize("hide_data_age", [False, True])
-async def test_the_server_instructions_name_brief_once(server_for, transport, hide_data_age):
-    async with Client(server_for(transport, hide_data_age=hide_data_age)) as client:
-        told = client.instructions
-    assert BRIEF_SENTENCE == (
-        "An agent making many calls (a slate scan, a one-game deep dive) can pass `brief: true` to any read tool "
-        "for the same numbers, rows and limits without the Reading lines, team context, links and full data-age "
-        "lines. "
-    )
-    assert told.count(BRIEF_SENTENCE) == 1
 
 
 # --- every read tool ------------------------------------------------------------

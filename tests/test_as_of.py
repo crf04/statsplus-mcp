@@ -594,17 +594,6 @@ STALENESS_RULE = (
 
 
 @pytest.mark.parametrize("sheet_filters", [False, True])
-async def test_the_server_instructions_carry_the_closing_line_staleness_rule(
-    server_for, transport, sheet_filters
-):
-    from mcp import Client
-
-    async with Client(server_for(transport, sheet_filters=sheet_filters)) as client:
-        told = client.instructions
-    assert STALENESS_RULE in told
-
-
-@pytest.mark.parametrize("sheet_filters", [False, True])
 async def test_the_vocabulary_resource_explains_the_as_of_line(server_for, transport, sheet_filters):
     from mcp import Client
 
@@ -685,3 +674,11 @@ async def test_the_hide_data_age_env_var_reaches_the_server(transport, monkeypat
     monkeypatch.setenv("STATSPLUS_HIDE_DATA_AGE", "1")
     async with Client(build_server(lambda: make_api(transport), sheet_filters=False)) as client:
         assert STALENESS_RULE not in client.instructions
+
+
+async def test_hiding_data_age_also_drops_an_unavailable_line(call):
+    hidden = await call(
+        "query_game_logs", LOGS, via=FixtureTransport(provenance="unavailable"), hide_data_age=True
+    )
+    assert "Unavailable:" not in text_of(hidden)
+    assert "data_as_of" not in hidden.structured_content

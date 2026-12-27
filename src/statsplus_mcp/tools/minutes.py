@@ -30,23 +30,6 @@ from statsplus_mcp.resolve import (
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, result_chars
 from statsplus_mcp.tools.board_moves import _when
 
-DESCRIPTION = (
-    "CourtAI's own minutes read for a Slate date, the projection signed-in users see on CourtAI's Minutes page: "
-    "how many minutes each player is read to play tonight, with its range, starter or bench, his last-five "
-    "average and why. For a team with questionable players, the read with every one of them playing comes "
-    "first, then each case where some sit, listing the teammates whose minutes move ('who gains minutes if "
-    "X sits'), then the players ruled Out. Also the date's flags (players read 4+ minutes off their last "
-    "five), when the read was made, CourtAI's track record over finished dates, and on a finished date the "
-    "actual minutes beside the case that happened and that date's score. `date` defaults to the newest "
-    "stored date. The answer and its card take the shape of the question, so pass what the user asked about: "
-    "`player` for one player (his team, his row first; 'Name (TEAM)' picks between namesakes; an ambiguous "
-    "name returns needs_choice), `players` to compare several, `without` for who gains if a questionable "
-    "player sits, `game` or `team` for a lineup, `track_record` for how accurate the reads are, and none of "
-    "them for the whole Slate. A date with no read says so and "
-    "names the nearest dates that have one. Every number is CourtAI's read, never a certainty. Cannot "
-    "answer: picks or probabilities; minutes already played (get_rotation); stat changes when a "
-    "player sits (get_injury_scenarios)."
-)
 READING = (
     "Reading: give each player's minutes as CourtAI's minutes read with its range and when it was made, never "
     "as a fact; for who gains if a player sits, name the case and the teammates whose minutes move, with "

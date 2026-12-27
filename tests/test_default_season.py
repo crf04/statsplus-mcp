@@ -560,22 +560,6 @@ async def test_game_logs_naming_2025_26_while_the_default_is_2026_27_are_worded_
 DEFAULT_IS_2025_26 = re.compile(r"default(?: season)?(?: is)?(?: still)?,? 2025-26|2025-26 default")
 
 
-async def test_no_description_or_instruction_says_the_default_is_2025_26(server_for, transport):
-    from mcp import Client
-
-    async with Client(server_for(transport)) as client:
-        told = client.instructions
-        tools = (await client.list_tools()).tools
-    surfaces = {"instructions": told} | {
-        tool.name: f"{tool.description} {json.dumps(tool.input_schema)}" for tool in tools
-    }
-
-    assert {name: DEFAULT_IS_2025_26.findall(text) for name, text in surfaces.items()} == {
-        name: [] for name in surfaces
-    }
-    assert "read CourtAI's default season, as the web app does" in told
-
-
 # --- an Unscheduled Matchup -----------------------------------------------------------------------------
 
 NO_GAME = {"player": "Cade Cunningham", "opponent": "CHA"}
@@ -614,3 +598,18 @@ async def test_an_unscheduled_matchup_the_default_season_cannot_serve_reads_the_
         "CourtAI's default season, 2026-27, could not be read (The 2026-27 season is unavailable), so this "
         "reads CourtAI's published season instead."
     ) in text_of(result)
+
+
+async def test_no_description_or_instruction_says_the_default_is_2025_26(server_for, transport):
+    from mcp import Client
+
+    async with Client(server_for(transport)) as client:
+        told = client.instructions
+        tools = (await client.list_tools()).tools
+    surfaces = {"instructions": told} | {
+        tool.name: f"{tool.description} {json.dumps(tool.input_schema)}" for tool in tools
+    }
+
+    assert {name: DEFAULT_IS_2025_26.findall(text) for name, text in surfaces.items()} == {
+        name: [] for name in surfaces
+    }

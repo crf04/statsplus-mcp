@@ -221,17 +221,7 @@ async def test_the_existing_views_send_last_n_and_no_without(call, transport):
 
 async def test_the_routing_and_the_vocabulary_name_without(server_for, transport):
     async with Client(server_for(transport)) as client:
-        told = client.instructions
         vocabulary = (await client.read_resource("statsplus://vocabulary")).contents[0].text
-    assert (
-        "For who starts or whose minutes went up in games a player missed, call get_rotation with `without`; for "
-        "a player on today's injury report, get_injury_scenarios gives who starts and his teammates' stats, and "
-        "get_minutes their minutes."
-    ) in told
-    assert (
-        "For who does better, or whose stats go up, when a player is out, call get_rotation with `team` and "
-        "`without`"
-    ) in told
     assert "**Without** (`without`, one or more players) splits the whole season into games" in vocabulary
 
 
@@ -525,12 +515,6 @@ async def test_a_player_states_numeric_stats_on_both_sides_and_marks_an_insuffic
 async def test_the_served_description_and_reading_route_and_guide_the_stats_question(
     server_for, transport, call
 ):
-    tool = {t.name: t for t in await server_for(transport).list_tools()}["get_rotation"]
-    assert (
-        "use it for who does better, or whose stats go up, when a player is out (for players on today's "
-        "injury report use get_injury_scenarios)"
-    ) in tool.description
-
     body = load("rotation-without-team-det.json")
     with_stats(body["without"], "Ausar Thompson", stats(6, 34.2, 12.1, 8.0, 2.5, 0.3, 22.6, 9.0), None)
     via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})

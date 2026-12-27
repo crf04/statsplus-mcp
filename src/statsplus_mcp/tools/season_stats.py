@@ -21,18 +21,6 @@ from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.resolve import Candidate, needs_choice_lines, resolve_player
 from statsplus_mcp.results import ToolOutput, limit_lines
 
-DESCRIPTION = (
-    "Use for how a player did over a whole past regular season, e.g. 'how did Jokić do in 2023-24', 'what did "
-    "Brunson average in 2024-25'; for the last two seasons, call it once per season. Season totals and per-game "
-    "averages for 2023-24 and 2024-25 from NBA.com's season stats, apart from game logs: per game PTS, REB, AST, "
-    "STL, BLK, TOV, MIN and 3PM, shooting percentages (FG, 3P, FT), TS%, rebound %, assist % and usage, games "
-    "played, wins and losses, and the team (the last team NBA lists; a traded player's figures combine every "
-    "team), plus the season's totals. Players no longer in the league are included. `season` is 'YYYY-YY'. A "
-    "season that is not loaded comes back naming the loaded ones. The current season's averages and any "
-    "game-by-game question come from query_game_logs, not from here. "
-    "Cannot answer: picks, predictions or probabilities; playoffs; career totals; any other advanced stat; "
-    "Matchups (use get_matchup) or minutes and rotations (use get_rotation)."
-)
 READING = (
     "Reading: say the season, then lead with his per-game points, rebounds and assists, then his shooting "
     "percentages, then TS%, rebound %, assist % and usage, games played with his record, and team; say that "
