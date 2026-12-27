@@ -143,8 +143,11 @@ async def test_a_without_split_prints_the_team_results_after_the_starters(call):
 
 
 async def test_a_with_split_prints_the_team_results_under_its_own_side_names(call):
+    stats = team_stats("asked", "other")
+    stats["asked"].update(games=2, wins=1, losses=1, possession_games=2)
+    stats["other"].update(games=3, games_missing=1, wins=2, losses=1, possession_games=3)
     body = team_split()
-    body["split"]["team_stats"] = team_stats("asked", "other")
+    body["split"]["team_stats"] = stats
     plain = lines_of(
         await call("get_rotation", {"team": "DET", "with": "Jalen Duren", "without": "Cade Cunningham"},
                    via=serving(team_split()))
@@ -161,12 +164,12 @@ async def test_a_with_split_prints_the_team_results_under_its_own_side_names(cal
     note = " (insufficient sample: 2 asked games, under the 3 needed; not a finding)"
     assert lines[:5] == plain[:5]
     assert lines[5] == (
-        f"Team results, asked vs other games, from CourtAI's game ledger{note}: asked record 4-2 over 6 games (0 missing "
+        f"Team results, asked vs other games, from CourtAI's game ledger{note}: asked record 1-1 over 2 games (0 missing "
         "from the ledger), "
         "115.3 points for and 110.1 against, pace 99.2, offensive rating 116.4, defensive rating 110.1, net "
-        "rating +6.3 (6 with possessions); other record 40-28 over 68 games (2 missing from the ledger)"
+        "rating +6.3 (2 with possessions); other record 2-1 over 3 games (1 missing from the ledger)"
         ", 112 points for and 111.5 against, pace 98, offensive rating 113.9, defensive rating "
-        "113.4, net rating +0.5 (66 with possessions)."
+        "113.4, net rating +0.5 (3 with possessions)."
     )
     assert lines[6].startswith("DET in the asked games: per game PTS 115.3, FGM 42.5,")
     assert lines[7].startswith("DET in the other games: per game PTS 112, FGM 41,")
@@ -178,7 +181,7 @@ async def test_a_with_split_prints_the_team_results_under_its_own_side_names(cal
         "- 2026-02-25 DET vs. NYK: L 101-109, margin -8; also out: Jalen Duren",
     ]
     assert lines[13:] == plain[5:]
-    assert result.structured_content["split"]["team_stats"] == team_stats("asked", "other")
+    assert result.structured_content["split"]["team_stats"] == stats
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
@@ -192,6 +195,9 @@ async def test_no_team_stats_leaves_todays_answer_byte_for_byte(call, stats):
     )
 
     assert text_of(result) == text_of(today)
+    reading = text_of(result).splitlines()[0]
+    assert "biggest minute changes in the order given; when stats are stated, name the players" in reading
+    assert "record" not in reading and "Team results" not in text_of(result)
     assert result.structured_content == today.structured_content
 
 
@@ -226,7 +232,8 @@ async def test_a_side_with_no_ledger_games_states_them_missing_and_no_box_score(
 
     lines = lines_of(result)
     assert lines[8].startswith(
-        "Team results, without vs with Cade Cunningham, from CourtAI's game ledger: without record 0-0 over 0 "
+        "Team results, without vs with Cade Cunningham, from CourtAI's game ledger (insufficient sample: 0 games "
+        "without, under the 3 needed; not a finding): without record 0-0 over 0 "
         "games (6 missing from the ledger), n/a points for and n/a against, pace n/a, "
         "offensive rating n/a, defensive rating n/a, net rating n/a (0 with possessions); with record 40-28"
     )
@@ -254,6 +261,22 @@ async def test_under_three_games_keeps_the_insufficient_wording_on_the_team_line
         "Team results, without vs with Cade Cunningham, from CourtAI's game ledger (insufficient sample: 2 games "
         "without, under the 3 needed; not a finding): without record 1-1 over 2 games (0 missing from the ledger),"
     )
+
+
+async def test_a_missing_ledger_game_that_leaves_two_makes_the_team_line_insufficient(call):
+    body = det_without(team_stats())
+    body["without"].update(insufficient=False, games_without=3)
+    body["without"]["team_stats"]["without"].update(
+        games=2, games_missing=1, wins=1, losses=1, possession_games=2
+    )
+
+    lines = lines_of(
+        await call("get_rotation", {"team": "DET", "without": "Cade Cunningham"}, via=serving(body))
+    )
+
+    team_line = next(line for line in lines if line.startswith("Team results"))
+    assert "(insufficient sample: 2 games without, under the 3 needed; not a finding)" in team_line
+    assert "without record 1-1 over 2 games (1 missing from the ledger)" in team_line
 
 
 def roster_with_grid(players: int, games: int) -> dict:
@@ -304,8 +327,8 @@ async def test_a_full_roster_with_game_logs_drops_grid_rows_before_the_team_bloc
 
 
 TEAM_READING = (
-    "when team results are stated and the user asked how the team plays without or with someone, lead with its "
-    "record and net rating on each side, each with its games, and say games missing from the ledger when any are"
+    "When the user asked how the team plays without or with someone, lead with its record and net rating on each "
+    "side, each with its games, and say games missing from the ledger when any are."
 )
 
 
@@ -332,5 +355,6 @@ async def test_the_routing_sends_how_a_team_plays_without_someone_to_get_rotatio
     )
     assert (
         "With `team`, it also gives how the team did on each side: record, ratings and the box score for and "
-        "against ('how do the Spurs play without Wemby?')." in tools["get_rotation"].description
+        "against. Lead with it when that is the question ('how do the Spurs play without Wemby?')."
+        in tools["get_rotation"].description
     )

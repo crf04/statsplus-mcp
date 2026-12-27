@@ -39,21 +39,19 @@ READING = (
     "biggest minute changes in the order given. Use only the figures stated; do not compute differences, "
     "averages or percentages. End by offering one next step. Under 120 words, no extra sections."
 )
-#: Both team split readings (crf04/statsplus#635): the team block answers "how do they play without him?".
-TEAM_RESULTS_READING = (
-    "when team results are stated and the user asked how the team plays without or with someone, lead with its "
-    "record and net rating on each side, each with its games, and say games missing from the ledger when any are; "
-)
 WITHOUT_READING = (
     "Reading: for a player, give his starts, minutes and closing games without vs with side by side, each with "
     "its games, and the minutes change as stated; for a team, say who started in the games without and the "
-    "biggest minute changes in the order given; "
-    + TEAM_RESULTS_READING
-    + "when stats are stated, name the players whose production for the "
+    "biggest minute changes in the order given; when stats are stated, name the players whose production for the "
     "stat the user asked about moved most, each with his without and with figures and games played, and say "
     "missing logs when stated. An insufficient split is said to be insufficient in the same "
     "sentence as its numbers and never presented as a finding. Use only the figures stated; do not compute "
     "differences, averages or percentages. End by offering one next step. Under 120 words, no extra sections."
+)
+#: Added to either split reading when the team block is stated (crf04/statsplus#635).
+TEAM_RESULTS_READING = (
+    " When the user asked how the team plays without or with someone, lead with its record and net rating on each "
+    "side, each with its games, and say games missing from the ledger when any are."
 )
 GAME_READING = (
     "Reading: say when each team's starters sat and how its bench was used, from the stints and minutes by "
@@ -266,6 +264,8 @@ async def run(
     if not player and (lineup := body.get("lineup")):
         _add_lineup(output, subject, lineup)
         output.reading += LINEUP_READING
+    if (body.get("split") or body.get("without") or {}).get("team_stats"):
+        output.reading += TEAM_RESULTS_READING
     if missing := body.get("games_missing"):
         _add_games_missing(output, missing)
     return read_from(body, output, default_season)
@@ -608,7 +608,9 @@ def _without_team_output(body: dict[str, Any], grid: bool = False) -> ToolOutput
             f"without vs with {names}",
             f"Games without {names}",
         )
-        lines += _team_stats_lines(body["team"], team_stats, sides, note)
+        held = team_stats["without"]["games"]
+        team_note = _insufficient(held < MIN_WITHOUT_GAMES, held)
+        lines += _team_stats_lines(body["team"], team_stats, sides, team_note)
     lines.append(
         f"Every player on {body['team']}'s box score in a game without {names}: minutes per game, then stats "
         f"per game played, without vs with, largest minute change first (the order CourtAI gives){note}:"
@@ -717,9 +719,7 @@ WITH_READING = (
     "Reading: name the `with` and `without` players and give the asked and other game counts, and any mixed "
     "games left out, as stated; for a player, give his starts, minutes and closing games in the asked vs the "
     "other games side by side, each with its games, and the minutes change as stated; for a team, say who "
-    "started in the asked games and the biggest minute changes in the order given; "
-    + TEAM_RESULTS_READING
-    + "when stats are stated, name "
+    "started in the asked games and the biggest minute changes in the order given; when stats are stated, name "
     "the players whose production for the stat the user asked about moved most, each with his asked and other "
     "figures and games played. An insufficient split is said to be insufficient in the same sentence as its "
     "numbers and never presented as a finding. Use only the figures stated; do not compute differences, "
@@ -882,7 +882,9 @@ def _with_team_output(body: dict[str, Any], grid: bool = False) -> ToolOutput:
             "asked vs other games",
             "Asked games",
         )
-        lines += _team_stats_lines(body["team"], team_stats, sides, note)
+        held = team_stats["asked"]["games"]
+        team_note = _asked_insufficient(held < MIN_WITHOUT_GAMES, held)
+        lines += _team_stats_lines(body["team"], team_stats, sides, team_note)
     if players:
         lines.append(
             f"Every player on {body['team']}'s box score in an asked game: minutes per game, then stats per game "

@@ -104,7 +104,7 @@ Use for who starts, how many minutes players have been getting and when they pla
 
 - `team` or `player`: recent games against the season. Add `game_logs` with `team` for every player's recent box scores in one call.
 - `game` with `date`: who played when in one game.
-- `team` or `player` with `without` or `with`: who steps up when a teammate misses games, even if he is off today's injury report. One split compares whole games across the season, regardless of `last_n`. Minutes per team game count DNPs as zero. With `team`, it also gives how the team did on each side: record, ratings and the box score for and against ('how do the Spurs play without Wemby?').
+- `team` or `player` with `without` or `with`: who steps up when a teammate misses games, even if he is off today's injury report. One split compares whole games across the season, regardless of `last_n`. Minutes per team game count DNPs as zero. With `team`, it also gives how the team did on each side: record, ratings and the box score for and against. Lead with it when that is the question ('how do the Spurs play without Wemby?').
 
 Not for injury status (get_injuries), minutes in a coming game (get_minutes), teammates of someone on today's injury report (get_injury_scenarios) or on/off-floor splits (get_on_off).
 
