@@ -362,5 +362,5 @@ async def test_the_routing_sends_team_and_opponent_splits_to_get_rotation(server
         tools = {t.name: t for t in (await client.list_tools()).tools}
 
     assert "how a team and its opponents do without him: get_rotation with `without`." in instructions
-    assert "how the team and its opponents did on each side" in tools["get_rotation"].description
+    assert "how a team and its opponents do without someone" in tools["get_rotation"].description
     assert "how do the Spurs play without Wemby?" in tools["get_rotation"].description
