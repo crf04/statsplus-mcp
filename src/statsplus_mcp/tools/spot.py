@@ -193,6 +193,13 @@ async def run(
         matchup_read = await matchup_task if matchup_task else None
         splits: list[Read | None] = [await t for t in split_tasks]
         slate = await minutes_task
+        # His logs and rotation both failed, so no team was named and nothing else could be read about him.
+        if (
+            isinstance(logs, APIError)
+            and isinstance(rotation, APIError)
+            and _projected(slate, player, None) is None
+        ):
+            raise logs
     finally:
         for task in started:
             task.cancel()

@@ -31,8 +31,8 @@ waitlisted token) and a selected season's Slate; the default Slate is public. An
 shared payloads is held no longer than the first of them, so no answer outlives its TTL's data age.
 get_board's `/games/board` payloads (crf04/statsplus#373) are shared the same way, keyed on the whole query.
 The `/games/seasons` list (crf04/statsplus#348) is shared too, held as briefly as a today answer. A failed
-read of it is answered with the last list read, kept apart from the held list so the next call reads
-afresh; with no list read yet, a 5xx is tried once more (crf04/statsplus#644). It only picks the season a
+read of it is answered with the last list read, for up to an hour and kept apart from the held list so the
+next call reads afresh; with none that recent, a 5xx is tried once more (crf04/statsplus#644). It only picks the season a
 request names and never reaches an answer, so it is served without the access memo and does not shorten
 an answer's TTL. An answer is keyed on the default season it read instead, so a new
 default reaches every answer, a past date's included, within a minute.
@@ -151,7 +151,7 @@ class SharedCache:
         self._payloads: OrderedDict[CacheKey, _Entry] = OrderedDict()
         self._fetches: dict[CacheKey, asyncio.Future[None]] = {}
         self._game_ids: OrderedDict[CacheKey, str] = OrderedDict()
-        self._known_seasons: dict[str, Any] | None = None
+        self._known_seasons: _Entry | None = None
         self._lock = threading.Lock()
         self.access = AccessMemo(clock=clock)
 
@@ -204,12 +204,12 @@ class SharedCache:
         try:
             payload, _ = await read()
         except APIError as error:
-            if self._known_seasons is not None:
-                return self._known_seasons
+            if self._known_seasons is not None and self._clock() < self._known_seasons.expires_at:
+                return self._known_seasons.output
             if error.status < 500:
                 raise
             payload, _ = await read()
-        self._known_seasons = payload
+        self._known_seasons = _Entry(payload, self._clock() + PAST_TTL_SECONDS)
         return payload
 
     def game_id(self, date: str | None, season: str | None, game: str) -> str | None:

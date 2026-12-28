@@ -14,7 +14,15 @@ import pytest
 import test_omitted_season_golden as golden
 from fixture_api import FixtureTransport, selection_api, text_of
 from statsplus_mcp.ops.cache import SharedCache
-from test_default_season import DEFAULT, IN_OCTOBER, OCTOBER, OCTOBER_NOW, offering, seasons_sent
+from test_default_season import (
+    DEFAULT,
+    IN_OCTOBER,
+    OCTOBER,
+    OCTOBER_NOW,
+    logs_by_season,
+    offering,
+    seasons_sent,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -57,15 +65,14 @@ FAILURES = {
     ),
 }
 
-# Every tool that reads CourtAI's default season, as the golden calls it. A Rotation game view and a
-# Target save name no default season.
+# Every tool that needs CourtAI's default season, as the golden calls it. A Rotation game view and a
+# Target save name no default season, and the game logs' past date settles theirs.
 READS_THE_DEFAULT = {
     "get_slate",
     "get_matchup",
     "get_matchup_game",
     "get_matchup_unscheduled",
     "get_matchup_unscheduled_team",
-    "query_game_logs",
     "get_targets",
     "get_on_off",
     "backtest_draft_target",
@@ -84,7 +91,7 @@ async def test_an_unread_season_list_is_the_whole_answer_for_every_tool_that_rea
         via.overrides["/games/seasons"] = respond
         result = await call(golden.name_of(key), golden.OMITTED[key], via=via, **IN_OCTOBER)
         paths = [path for path, _ in seasons_sent(via)]
-        if "/games/seasons" in paths:
+        if "/games/seasons" in paths and key != "query_game_logs":
             answered[key] = (bool(result.is_error), text_of(result), paths.count("/games/seasons"))
             # Nothing after the failed list is read: no answer is built from another season.
             assert set(paths[paths.index("/games/seasons") :]) == {"/games/seasons"}, key
@@ -100,10 +107,17 @@ async def test_an_unread_season_list_is_the_whole_answer_for_every_tool_that_rea
     assert answered == expected_by_tool
 
 
-async def test_defense_ranks_with_an_unread_season_list_is_the_failed_reads_error(call):
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("get_defense_ranks", {"base": "Traditional"}),
+        ("query_game_logs", {"player": "Cade Cunningham"}),
+    ],
+)
+async def test_other_calls_that_need_the_list_are_the_failed_reads_error(call, tool, args):
     via = FixtureTransport({"/games/seasons": refused_503})
 
-    result = await call("get_defense_ranks", {"base": "Traditional"}, via=via, **IN_OCTOBER)
+    result = await call(tool, args, via=via, **IN_OCTOBER)
 
     assert result.is_error
     assert text_of(result) == FAILURES["503"][1]
@@ -174,3 +188,48 @@ async def test_a_known_season_list_answers_a_failed_read_and_is_not_held_as_a_fr
     assert during.structured_content == first.structured_content
     # The known list was not held as a fresh read: the next call reads the list again.
     assert sent_after[:1] == [("/games/seasons", None)]
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "season"),
+    [
+        ("get_slate", {"date": "2026-10-29", "season": "2026-27"}, "2026-27"),
+        ("get_matchup", {"game": "DET @ CHA", "date": "2026-10-29", "season": "2026-27"}, "2026-27"),
+        ("query_game_logs", {"player": "Cade Cunningham", "season": "2025-26"}, "2025-26"),
+        # A past date names its season by itself.
+        ("query_game_logs", {"player": "Cade Cunningham", "date": "2026-04-10"}, None),
+    ],
+)
+async def test_a_call_whose_season_is_settled_is_answered_without_the_list(call, tool, args, season):
+    via = selection_api() if tool != "query_game_logs" else logs_by_season()
+    via.overrides["/games/seasons"] = refused_503
+
+    result = await call(tool, args, via=via, **IN_OCTOBER)
+
+    assert not result.is_error, text_of(result)
+    asked = {sent for path, sent in seasons_sent(via) if path not in ("/games/seasons", "/players")}
+    assert season is None or season in asked
+
+
+async def test_a_season_list_over_an_hour_old_no_longer_answers_a_failed_read(call):
+    now = [OCTOBER_NOW.timestamp()]
+    clock = lambda: now[0]  # noqa: E731
+    cache = SharedCache(clock=clock)
+    via = offering(selection_api())
+    await call("get_slate", {"date": "2026-10-29"}, via=via, cache=cache, clock=clock, today=OCTOBER)
+    via.overrides["/games/seasons"] = refused_503
+    now[0] += 3601
+
+    result = await call("get_slate", {"date": "2026-10-29"}, via=via, cache=cache, clock=clock, today=OCTOBER)
+
+    assert result.is_error
+    assert text_of(result) == FAILURES["503"][1]
+
+
+async def test_a_spot_with_no_season_list_is_the_failed_reads_error(call):
+    via = FixtureTransport({"/games/seasons": refused_503})
+
+    result = await call("get_spot", {"player": "Cade Cunningham"}, via=via, **IN_OCTOBER)
+
+    assert result.is_error
+    assert text_of(result) == FAILURES["503"][1]

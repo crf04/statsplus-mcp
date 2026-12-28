@@ -37,18 +37,19 @@ BACKTEST_SEASONS = get_args(BacktestSeason)
 class DefaultSeasons:
     """CourtAI's default season for one tool call, when it is not the Published Season, else None
     (crf04/statsplus#348). `/games/seasons` is read at most once, so a call's cache key and its answer
-    name the same season. A failed read raises its error on every ask, so no answer reads another season
-    in its place (crf04/statsplus#644). A tool asks only once its inputs are valid, so a refused input
-    never reaches the backend."""
+    name the same season. A failed read raises its error on every ask that chooses a season, so no answer
+    reads another in its place (crf04/statsplus#644); an ask whose season is `chosen` already only words
+    the answer, and goes on without. A tool asks only once its inputs are valid, so a refused input never
+    reaches the backend."""
 
     def __init__(self, read: Callable[[], Awaitable[Any]] | None, today: str) -> None:
         self._read = read
         self._today = today
         self._seasons: Any = _UNREAD
 
-    async def for_date(self, date: str | None) -> str | None:
+    async def for_date(self, date: str | None, chosen: str | None = None) -> str | None:
         """The season a web page about `date` (today when None) reads with none named: the newest offered
-        season not after `date`'s (`page_default`)."""
+        season not after `date`'s (`page_default`). `chosen` is the season the call reads whatever this says."""
 
         if self._read is None:
             return None
@@ -58,18 +59,20 @@ class DefaultSeasons:
             except APIError as error:
                 self._seasons = error
         if isinstance(self._seasons, APIError):
+            if chosen:
+                return None
             raise self._seasons
         return page_default(self._seasons, season_for_date(date or self._today))
 
-    async def backtest_for_date(self, date: str | None) -> str | None:
+    async def backtest_for_date(self, date: str | None, chosen: str | None = None) -> str | None:
         """The season a Backtest about `date` names: CourtAI's default season, or the Published Season when
         that is the default, so a Backtest never falls to the backend's own default while the fits read
         another season (crf04/statsplus#446). None when it is not a Backtest season or none was read."""
 
-        chosen = await self.for_date(date)
-        if chosen is None and _offered(self._seasons) is not None:
-            chosen = self._seasons.get("default_season")
-        return chosen if chosen in BACKTEST_SEASONS else None
+        default = await self.for_date(date, chosen)
+        if default is None and _offered(self._seasons) is not None:
+            default = self._seasons.get("default_season")
+        return default if default in BACKTEST_SEASONS else None
 
 
 # The Published Season as the default: the request names no season.
