@@ -9,6 +9,7 @@ import pytest
 
 from fixture_api import FixtureTransport, lines_of, load, strip_opening, text_of
 from parity import missing_from_text
+from test_default_season import IN_OCTOBER, offering
 
 pytestmark = pytest.mark.anyio
 
@@ -65,6 +66,9 @@ async def test_one_stat_answers_every_position_with_was_rebounds(call, transport
         "15.1 in 82 games, CHA rank 1 -14% 11.4 in 82 games."
     ) in lines
     assert LIMIT in lines
+    assert "% vs those players' own averages" in text_of(result).splitlines()[0]
+    # The endpoint's player labels, keyed by id, stay server-side.
+    assert "players" not in data
     assert "filter" not in text_of(result)
     assert missing_from_text(data, text_of(result)) == []
 
@@ -73,6 +77,9 @@ async def test_a_team_with_no_expected_amount_is_unranked_and_says_so(call):
     body = load("position-defense-group.json")
     big = next(r for r in body["rows"] if (r["position"], r["stat"]) == ("Big", "REB"))
     big["teams"][0] = {**big["teams"][0], "vs_expected": None, "rank": None}
+    big["teams"][1] = {
+        **big["teams"][1], "vs_expected": None, "rank": None, "allowed_per_game": None, "games": 0
+    }  # fmt: skip
     via = FixtureTransport({"/teams/position-defense": lambda request: httpx.Response(200, json=body)})
 
     result = await call("get_defense_ranks", {**GROUPS, "metric": "REB"}, via=via)
@@ -84,9 +91,10 @@ async def test_a_team_with_no_expected_amount_is_unranked_and_says_so(call):
         "allowed_per_game": 14.3,
         "games": 82,
     }
+    assert row_of(result, "Big", "REB")["teams"][1]["allowed_per_game"] is None
     assert (
         "- Big REB: rank, vs own average, allowed a game: WAS unranked (no own-average figure) 14.3 in 82 "
-        "games, NOP rank 29 +10% 15.1 in 82 games, CHA rank 1 -14% 11.4 in 82 games."
+        "games, NOP unranked, no games, CHA rank 1 -14% 11.4 in 82 games."
     ) in lines_of(result)
 
 
@@ -187,3 +195,15 @@ async def test_a_named_season_is_sent_and_stated(call, transport):
     assert "Position groups defense ranks, every team: 2025-26 season, every regular-season game." in (
         lines_of(result)
     )
+
+
+async def test_no_season_reads_courtais_default_season(call, transport):
+    await call("get_defense_ranks", {**GROUPS, "metric": "REB"}, via=offering(transport), **IN_OCTOBER)
+
+    assert position_params(transport) == [{"split": "group", "season": "2026-27", "stat": "REB"}]
+
+
+async def test_brief_still_says_what_the_percent_is_against(call):
+    result = await call("get_defense_ranks", {**GROUPS, "metric": "REB", "brief": True})
+
+    assert "Percent is against those players' own per-minute averages" in text_of(result)

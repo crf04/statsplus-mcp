@@ -146,23 +146,25 @@ UNAVAILABLE_WORDS = {
 
 
 def _position_team(entry: dict[str, Any]) -> dict[str, Any]:
-    vs_expected = entry.get("vs_expected")
+    vs_expected, allowed = entry.get("vs_expected"), entry.get("allowed_per_game")
     return {
         "team": entry["tricode"],
         "rank": None if entry.get("rank") is None else int(entry["rank"]),
         "vs_own_average": None if vs_expected is None else percent_text(float(vs_expected)),
-        "allowed_per_game": round(float(entry["allowed_per_game"]), 1),
+        "allowed_per_game": None if allowed is None else round(float(allowed), 1),
         "games": int(entry["games"]),
     }
 
 
 def _position_lines(row: dict[str, Any]) -> list[str]:
-    cells = [
-        f"{t['team']} "
-        + (f"rank {t['rank']}" if t["rank"] is not None else "unranked")
-        + f" {t['vs_own_average'] or '(no own-average figure)'} {t['allowed_per_game']:g} in {t['games']} games"
-        for t in row["teams"]
-    ]
+    def cell(t: dict[str, Any]) -> str:
+        if t["allowed_per_game"] is None:
+            return f"{t['team']} unranked, no games"
+        rank = "unranked" if t["rank"] is None else f"rank {t['rank']}"
+        own = t["vs_own_average"] or "(no own-average figure)"
+        return f"{t['team']} {rank} {own} {t['allowed_per_game']:g} in {t['games']} games"
+
+    cells = [cell(t) for t in row["teams"]]
     return [
         f"- {row['position']} {row['stat']}: rank, vs own average, allowed a game: " + ", ".join(cells) + "."
     ]

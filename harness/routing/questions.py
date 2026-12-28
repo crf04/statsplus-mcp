@@ -452,7 +452,7 @@ QUESTIONS = [
         "def_pos_pg",
         "worst DvP vs point guards for assists",
         ["get_defense_ranks"],
-        every(has("base", "position"), has("metric", "AST")),
+        every(has("base", "Five positions"), has("metric", "AST")),
         ["get_matchup"],
         None,
         None,

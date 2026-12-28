@@ -1654,8 +1654,8 @@ def build_server(
                 description="Only one row: its stat key as the Base names it, e.g. 'FGM' in Shot zones (that stat "
                 "in every slice), 'OPP_FTA' in Traditional, 'PTS' in Play types, or its row reference, e.g. "
                 "'sheet:shot_zones:Restricted Area:FGM'. A bare stat such as 'FTA' is read as Traditional's "
-                "'OPP_FTA'; a metric the Base has no row for is answered with its metrics. Omit for every row. "
-                "A position Base takes one stat, e.g. 'REB' or 'PRA'."
+                "'OPP_FTA'; a metric the Base has no row for is answered with its metrics. Omit for every row, "
+                "or a position Base's main stats."
             ),
         ] = None,
         season: Annotated[
