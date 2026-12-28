@@ -197,7 +197,7 @@ async def test_a_known_season_list_answers_a_failed_read_and_is_not_held_as_a_fr
         ("get_matchup", {"game": "DET @ CHA", "date": "2026-10-29", "season": "2026-27"}, "2026-27"),
         ("query_game_logs", {"player": "Cade Cunningham", "season": "2025-26"}, "2025-26"),
         # A past date names its season by itself.
-        ("query_game_logs", {"player": "Cade Cunningham", "date": "2026-04-10"}, None),
+        ("query_game_logs", {"player": "Cade Cunningham", "date": "2026-04-10"}, "2025-26"),
     ],
 )
 async def test_a_call_whose_season_is_settled_is_answered_without_the_list(call, tool, args, season):
@@ -208,7 +208,7 @@ async def test_a_call_whose_season_is_settled_is_answered_without_the_list(call,
 
     assert not result.is_error, text_of(result)
     asked = {sent for path, sent in seasons_sent(via) if path not in ("/games/seasons", "/players")}
-    assert season is None or season in asked
+    assert asked == {season}
 
 
 async def test_a_season_list_over_an_hour_old_no_longer_answers_a_failed_read(call):
