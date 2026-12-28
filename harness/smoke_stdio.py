@@ -86,6 +86,13 @@ async def run(extensions: dict | None) -> None:
                 (OUT / f"{card}.json").write_text(
                     json.dumps({"structured": call.structured_content, "text": text, "meta": call.meta})
                 )
+        # get_board's hit rates card (crf04/statsplus#656): the fixture /api serves no board, so render.mjs draws
+        # it from harness/fixtures/board-*.json; save only the card it serves.
+        board = tools["get_board"].meta["ui"]["resourceUri"]
+        content = (await s.read_resource(board)).contents[0]
+        assert content.mime_type == "text/html;profile=mcp-app", content.mime_type
+        if extensions:
+            (OUT / "board.html").write_text(content.text)
 
 
 asyncio.run(run(APPS))

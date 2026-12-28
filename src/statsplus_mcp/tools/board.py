@@ -17,7 +17,8 @@ same table the market mode draws, with no cursor: a realistic game is about a qu
 market past `GAME_BUDGET` is named, to read with `market` and `game`.
 
 With `record` and a `market` (crf04/statsplus#651), it is one table for the whole board, no cursor: each player's
-games over his line for the date as the backend counts them, the highest share of the last 10 over first.
+games over his line for the date as the backend counts them, the highest share of the last 10 over first. The hit
+rates card (crf04/statsplus#656) draws the same rows from `_meta["courtai/board"]` (`_record_view`).
 """
 
 from __future__ import annotations
@@ -120,6 +121,7 @@ RECORD_NEEDS_MARKET = (
     "`record` needs one `market`, e.g. 'PTS': it counts each player's games over his line in that market. "
     "Call get_board with `market` and `record: true`, with `game` or `team` to narrow it."
 )
+RECORD_VIEW = "courtai/board"  # the hit rates card's data, in the result's `_meta` (see `_record_view`)
 ORDER_FULL = (
     f"The slate's games changed too often while paging (over {MAX_ORDER} games read); call get_board again "
     "without `cursor` to start over."
@@ -248,7 +250,7 @@ async def run(
             )
         if not asked.market:
             return _invalid(RECORD_NEEDS_MARKET)
-        return await _market(read, replace(asked, game=game, record=True), now, no_vig=False)
+        return await _market(read, replace(asked, game=game, record=True), now, no_vig=False, today=today)
     if cursor:
         held = decode_cursor(cursor)
         if held is None:
@@ -395,7 +397,9 @@ async def _with_links(read: Read, params: list[tuple[str, str]]) -> dict[str, An
         raise
 
 
-async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> ToolOutput:
+async def _market(
+    read: Read, board: Board, now: datetime, no_vig: bool, today: str | None = None
+) -> ToolOutput:
     params: list[tuple[str, str]] = [("date", board.date), ("market", board.market)]
     if board.game:
         index = await read([("date", board.date)])
@@ -435,7 +439,7 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
         return _no_games(body, day, market=board.market)
     columns = _source_rows(body, now)
     if board.record:
-        return _record(body, board, day, games, columns)
+        return _record(body, board, day, games, columns, today=day == today)
     board = replace(board, order=_order(board.order, games))
     place = {game_id: i for i, game_id in enumerate(board.order)}
     rows = sorted(
@@ -539,7 +543,13 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
 
 
 def _record(
-    body: dict[str, Any], board: Board, day: str, games: list[dict[str, Any]], columns: list[dict[str, Any]]
+    body: dict[str, Any],
+    board: Board,
+    day: str,
+    games: list[dict[str, Any]],
+    columns: list[dict[str, Any]],
+    *,
+    today: bool,
 ) -> ToolOutput:
     """One table of every player's backend `record`, the highest share of the last 10 over first, then the season, then
     name; a player with no games sorts below every count. A row whose `record` is null has no line to count
@@ -617,7 +627,44 @@ def _record(
         tail.append(unnamed.strip())
     if tail:
         lines += ["", *tail]
-    return _finish(body, ToolOutput(data, lines, reading=RECORD_READING))
+    view = _record_view(games, counted_rows, today, None if counted_rows else lines[0])
+    output = ToolOutput(data, lines, reading=RECORD_READING, card=True, meta={RECORD_VIEW: view})
+    return _finish(body, output)
+
+
+def _record_view(
+    games: list[dict[str, Any]], counted_rows: list[dict[str, Any]], today: bool, none: str | None
+) -> dict[str, Any]:
+    """The hit rates card's data, card-only: the text's rows in its order, each window as [over, games], and the
+    game each row is in for the card's picker, which marks tonight's games that have tipped. With no row, the text's own sentence saying why."""
+
+    game_of = {id(p): g["label"] for g in games for p in g.get("players") or []}
+    view: dict[str, Any] = {
+        "today": today,
+        "games": [{"label": g["label"], "note": _picker_note(g) if today else None} for g in games],
+        "rows": [
+            {
+                "player": p.get("name") or "unnamed player",
+                "team": p.get("team") or "",
+                "game": game_of[id(p)],
+                "status": p.get("injury_status"),
+                "line": p["record"]["line"],
+                **{
+                    w: [p["record"][w]["over"], p["record"][w]["games"]]
+                    for w in ("last_5", "last_10", "season")
+                },
+            }
+            for p in counted_rows
+        ],
+    }
+    return view | ({"none": none} if none else {})
+
+
+def _picker_note(game: dict[str, Any]) -> str | None:
+    """Tonight's game that has tipped, in the text's word: "started" while live, else its status ("final")."""
+
+    status = game.get("status")
+    return None if status in (None, "scheduled") else "started" if status == "live" else str(status)
 
 
 def _no_record(board: Board) -> ToolOutput:

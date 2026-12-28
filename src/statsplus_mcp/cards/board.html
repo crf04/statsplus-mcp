@@ -1,0 +1,160 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>CourtAI Hit rates card</title>
+<style>
+/*SHARED_CSS*/
+  /* Layout A of crf04/statsplus#656: every player's games over his line, sortable. Drawn from
+     `_meta["courtai/board"]` (tools/board.py `_record_view`); get_board answers without it draw nothing. */
+  :root { --surface: var(--color-background-primary, #fff); }
+  :root[data-theme="dark"] { --surface: var(--color-background-primary, #262624); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --surface: var(--color-background-primary, #262624); } }
+  .head { flex-wrap: nowrap; }
+  .head .title { min-width: 0; overflow-wrap: anywhere; }
+  button, select { font: inherit; color: var(--fg); background: none; border: 1px solid var(--line-strong); cursor: pointer; }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+  .ctl { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 6px; align-items: center; }
+  .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; padding: 6px 11px; font-size: 12.5px; color: var(--muted); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: var(--tint); color: var(--fg); font-weight: 600; box-shadow: inset 0 -2px var(--amber); }
+  select { border-radius: 8px; padding: 5px 8px; font-size: 12.5px; margin-left: auto; background: var(--surface); }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th { font-size: 12px; font-weight: 600; color: var(--muted); text-align: right; padding: 0; }
+  th button { border: 0; padding: 7px 0; color: inherit; font-weight: inherit; width: 100%; text-align: right; }
+  th[aria-sort] button { color: var(--fg); box-shadow: inset 0 -2px var(--amber); }
+  th:first-child { text-align: left; width: 40%; padding: 7px 0; }
+  td { border-top: 1px solid var(--line); padding: 6px 0; text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 13px; }
+  td:first-child { text-align: left; font-family: inherit; font-size: 14px; }
+  /* The name gives way first; the team code and status tag are never cut. */
+  .who { display: flex; align-items: baseline; min-width: 0; white-space: nowrap; }
+  .who b { font-weight: 600; min-width: 0; }
+  .who b > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .who .tm { flex: none; color: var(--muted); font-size: 12px; margin-left: 5px; }
+  .st { flex: none; font: 700 10px var(--mono); border-radius: 4px; padding: 1px 4px; margin-left: 5px; background: rgba(201, 138, 40, 0.16); color: var(--amber); }
+  .st.Out, .st.Doubtful { background: rgba(var(--down-rgb), 0.16); color: var(--down); }
+  td .pill { display: inline-block; min-width: 3.4em; box-sizing: border-box; }
+  .pill.few { color: var(--faint); font-weight: 400; }
+  .who b > .sm { display: none; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .more { display: block; width: 100%; margin-top: 8px; border: 0; border-top: 1px solid var(--line); padding: 10px 0 2px; color: var(--muted); font-size: 12.5px; }
+  .none { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
+  .foot { margin-top: 8px; color: var(--faint); font-size: 11.5px; }
+  @media (max-width: 520px) {
+    .card { padding: 12px 11px 10px; }
+    select { margin-left: 0; width: 100%; }
+    .seg { flex: 1; }
+    .seg button { flex: 1; padding: 7px 4px; }
+    th:first-child { width: 37%; }
+    th:nth-child(2) { width: 13%; }
+    th:nth-child(5) { width: 19%; }
+    .who b > .lg { display: none; }
+    .who b > .sm { display: block; }
+    td .pill { padding: 1px 4px; font-size: 12.5px; min-width: 0; }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+  const STATS = {
+    PTS: "Points", REB: "Rebounds", AST: "Assists", "3PM": "3-pointers made", FG3A: "3-point attempts",
+    PRA: "Points + rebounds + assists", PR: "Points + rebounds", PA: "Points + assists", RA: "Rebounds + assists",
+    STL: "Steals", BLK: "Blocks", TOV: "Turnovers", SB: "Steals + blocks", STKS: "Steals + blocks",
+    FTM: "Free throws made", FTA: "Free throw attempts", FGM: "Field goals made", FGA: "Field goal attempts",
+  };
+  const WINDOWS = { last_5: "Last 5", last_10: "Last 10", season: "Season" };
+  const TAGS = { Out: "Out", Doubtful: "D", Questionable: "Q", Probable: "P" };
+  const share = (w) => (w[1] ? w[0] / w[1] : -1);
+  let view = null, d = null, state = null;
+
+  // The tapped column, then the season, then the last 10, then the name; a player with no games stays last at
+  // either end.
+  function rows() {
+    const keys = [...new Set([state.by, "season", "last_10"])], dir = state.end === "over" ? -1 : 1;
+    const byShare = (a, b) => keys.reduce((c, k) => c || dir * (share(a[k]) - share(b[k])), 0);
+    return view.rows.filter((r) => !state.game || r.game === state.game).sort((a, b) =>
+      (b.season[1] > 0) - (a.season[1] > 0) || byShare(a, b)
+      || (a.player < b.player ? -1 : a.player > b.player ? 1 : 0) || (a.team < b.team ? -1 : a.team > b.team ? 1 : 0));
+  }
+  // Green from 60% over and red to 40%, stronger further out; a small sample (under 10 games) is marked, never coloured.
+  function pill(w, few) {
+    const s = share(w);
+    const tone = few || !w[1] ? "" : s >= 0.6 ? `background:rgba(var(--up-rgb),${(0.12 + (s - 0.6) * 0.6).toFixed(2)});color:var(--up)`
+      : s <= 0.4 ? `background:rgba(var(--down-rgb),${(0.12 + (0.4 - s) * 0.6).toFixed(2)});color:var(--down)` : "";
+    return few ? `<span class="pill few" title="Small sample">${w[0]}/${w[1]}</span>` : `<span class="pill" style="${tone}">${w[0]}/${w[1]}</span>`;
+  }
+  function who(r) {
+    const { esc } = window.sp, parts = r.player.split(" "), short = parts.length > 1 ? `${parts[0][0]}. ${parts.slice(1).join(" ")}` : r.player;
+    const tag = TAGS[r.status] ? `<span class="st ${r.status}"><span aria-hidden="true">${TAGS[r.status]}</span><span class="sr">${r.status}</span></span>` : "";
+    return `<div class="who"><b><span class="lg">${esc(r.player)}</span><span class="sm" aria-hidden="true">${esc(short)}</span></b><span class="tm">${esc(r.team)}</span>${tag}</div>`;
+  }
+  function day(iso) {
+    return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+  }
+  function foot() {
+    const age = (d && d.data_age) || {};
+    if (!age.as_of) return "";
+    const date = new Date(`${age.as_of}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+    return `<div class="foot">Data as of ${date}${age.state === "stale" ? " · stale" : ""}</div>`;
+  }
+
+  function draw() {
+    const { esc } = window.sp, root = document.getElementById("root"), n = view.games.length;
+    const head = `<div class="head"><div class="title">${esc(STATS[d.market] || d.market)} hit rates</div><div class="brand">CourtAI</div></div>`
+      + `<div class="sub">${view.today ? "Over tonight’s line" : "Over the line"} · ${day(d.date)} · ${n} game${n === 1 ? "" : "s"}</div>`;
+    root.className = "card";
+    if (!view.rows.length) { root.innerHTML = `${head}<p class="none">${esc(view.none || "")}</p>${foot()}`; return; }
+    const shown = rows(), end = state.end === "over" ? "descending" : "ascending";
+    const seg = `<div class="seg" role="group" aria-label="Order">${[["over", "Highest"], ["under", "Lowest"]].map(([v, l]) =>
+      `<button type="button" data-k="end" data-v="${v}" aria-pressed="${state.end === v}">${l}</button>`).join("")}</div>`;
+    const pick = n > 1 ? `<select data-k="game" aria-label="Game"><option value="">All games</option>${view.games.map((g) =>
+      `<option value="${esc(g.label)}"${g.label === state.game ? " selected" : ""}>${esc(g.label)}${g.note ? ` (${esc(g.note)})` : ""}</option>`).join("")}</select>` : "";
+    const cols = Object.entries(WINDOWS).map(([k, l]) => `<th${state.by === k ? ` aria-sort="${end}"` : ""}><button type="button" data-k="by" data-v="${k}">${l}</button></th>`).join("");
+    const body = shown.slice(0, state.n).map((r) => {
+      const few = r.season[1] < 10;
+      return `<tr><td>${who(r)}</td><td>${r.line}</td><td>${pill(r.last_5, few)}</td><td>${pill(r.last_10, few)}</td><td>${pill(r.season, few)}</td></tr>`;
+    }).join("");
+    const more = shown.length > state.n ? `<button type="button" class="more" data-more="">Show all ${shown.length}</button>`
+      : state.n > 10 && shown.length > 10 ? `<button type="button" class="more" data-less="">Show fewer</button>` : "";
+    root.innerHTML = `${head}<div class="ctl">${seg}${pick}</div><table><thead><tr><th>Player</th><th>Line</th>${cols}</tr></thead><tbody>${body}</tbody></table>${more}${foot()}`;
+  }
+
+  // Redraws keep the pressed control focused, so a keyboard user stays where they were.
+  function refocus(selector) { const el = document.querySelector && document.querySelector(selector); if (el) el.focus(); }
+  document.addEventListener("click", (event) => {
+    const b = event.target && event.target.closest && event.target.closest("[data-v],[data-more],[data-less]");
+    if (!b || !view) return;
+    const { k, v } = b.dataset;
+    if ("more" in b.dataset) state.n = Infinity;
+    else if ("less" in b.dataset) state.n = 10;
+    else state[k] = v;
+    draw();
+    refocus(k ? `[data-k="${k}"][data-v="${v}"]` : ".more");
+  });
+  document.addEventListener("change", (event) => {
+    const t = event.target;
+    if (!view || !t || !t.dataset || t.dataset.k !== "game") return;
+    state.game = t.value;
+    state.n = 10;
+    draw();
+    refocus('[data-k="game"]');
+  });
+
+  // An Apps host mounts the card for every get_board call; only a `record` answer carries the view.
+  window.renderCard = function (structured, meta) {
+    const root = document.getElementById("root");
+    view = (meta && meta["courtai/board"]) || null;
+    d = structured || {};
+    if (!view) { root.className = ""; root.innerHTML = ""; return; }
+    state = { by: "last_10", end: "over", game: "", n: 10 };
+    draw();
+  };
+</script>
+<script>
+/*BRIDGE_JS*/
+</script>
+</body>
+</html>

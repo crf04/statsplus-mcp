@@ -53,6 +53,13 @@ const edges = [
   // The get_minutes card: one view per kind of question, a finished date, and an answer with no read.
   ...["minutes-slate", "minutes-game", "minutes-player", "minutes-asked", "minutes-compare", "minutes-without", "minutes-final"].map((name) => ({ ...loadFixture("minutes", name), name })),
   { ...loadFixture("minutes", "minutes-needs-choice"), name: "minutes-needs-choice", empty: true },
+  // crf04/statsplus#656: the get_board hit rates card. board-slate and board-game are real production rows, written
+  // by hand to fixtures/ (see the pull request); the rest come from build_fixtures.py. Every other get_board answer
+  // draws nothing.
+  ...["board-slate", "board-game", "board-edges", "board-one-game", "board-long-stat", "board-no-line"]
+    .filter((name) => fs.existsSync(new URL(`fixtures/${name}.json`, import.meta.url)))
+    .map((name) => ({ ...loadFixture("board", name), name })),
+  ...["board-plain", "board-unavailable"].map((name) => ({ ...loadFixture("board", name), name, empty: true })),
   // crf04/statsplus#154: the Targets (T2) and Backtest (B1) cards' edge states.
   ...["targets-unavailable", "targets-as-of-stale"].map((name) => ({ ...loadFixture("targets", name), name })),
   ...["backtest-full", "backtest-empty", "backtest-needs-choice"].map((name) => ({ ...loadFixture("backtest", name), name })),
@@ -92,6 +99,62 @@ async function rotationChecks(page, frame, j) {
   await page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-fold-open.png`, import.meta.url).pathname });
   await frame.locator(".only-phone [data-fold]").first().click();
   if ((await rows()) !== before) errors.push(`${where("fold")}: did not collapse`);
+}
+
+// The get_board hit rates card: ten rows, both toggle ends, a column sort, "Show all" and the game picker, by
+// mouse and keyboard, with no sideways scroll and every team code whole.
+async function boardChecks(page, frame, j) {
+  const where = (step) => `${j.file} [${step}]`;
+  const shot = (step) => page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-${step}.png`, import.meta.url).pathname });
+  const fits = async (step) => {
+    if (await frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) errors.push(`${where(step)}: horizontal overflow`);
+    const cut = await frame.evaluate(() => [...document.querySelectorAll(".who")].filter((w) => {
+      const cell = w.closest("td").getBoundingClientRect(), tm = w.querySelector(".tm").getBoundingClientRect(), st = w.querySelector(".st");
+      return tm.right > cell.right + 0.5 || (st && st.getBoundingClientRect().right > cell.right + 0.5);
+    }).map((w) => w.textContent));
+    if (cut.length) errors.push(`${where(step)}: team code or tag cut off for ${JSON.stringify(cut.slice(0, 3))}`);
+  };
+  const v = j.meta["courtai/board"];
+  const rows = () => frame.locator("tbody tr").count();
+  await fits("opens");
+  if (!v.rows.length) {
+    const said = (await frame.locator(".none").innerText()).trim();
+    if (said !== v.none) errors.push(`${where("none")}: "${said}", expected the text's "${v.none}"`);
+    if (await frame.locator("table").count()) errors.push(`${where("none")}: a table drawn with no rows`);
+    return;
+  }
+  if ((await rows()) !== Math.min(10, v.rows.length)) errors.push(`${where("rows")}: ${await rows()} rows`);
+  if ((await frame.locator("select").count()) !== (v.games.length > 1 ? 1 : 0)) errors.push(`${where("picker")}: picker shown with ${v.games.length} games`);
+  const lowest = frame.locator('[data-v="under"]');
+  await lowest.focus();
+  await page.keyboard.press("Enter");
+  if ((await lowest.getAttribute("aria-pressed")) !== "true") errors.push(`${where("lowest")}: Enter did not press Lowest`);
+  if (!(await frame.evaluate(() => document.activeElement && document.activeElement.dataset.v === "under"))) errors.push(`${where("lowest")}: focus lost on redraw`);
+  await fits("lowest");
+  await shot("lowest");
+  await frame.locator('[data-v="over"]').click();
+  await frame.locator('[data-v="last_5"]').click();
+  if ((await frame.locator('th[aria-sort="descending"]').innerText()).trim() !== "Last 5") errors.push(`${where("sort")}: Last 5 not sorted`);
+  await fits("sort");
+  await shot("sort-last-5");
+  await frame.locator('[data-v="last_10"]').click();
+  if (v.rows.length > 10) {
+    await frame.locator("[data-more]").click();
+    if ((await rows()) !== v.rows.length) errors.push(`${where("all")}: ${await rows()} rows, expected ${v.rows.length}`);
+    await fits("all");
+    await shot("all");
+    await frame.locator("[data-less]").click();
+    if ((await rows()) !== 10) errors.push(`${where("fewer")}: ${await rows()} rows after Show fewer`);
+  }
+  if (v.games.length > 1) {
+    const game = v.games.at(-1).label;
+    await frame.locator("select").selectOption(game);
+    const want = Math.min(10, v.rows.filter((r) => r.game === game).length);
+    if ((await rows()) !== want) errors.push(`${where("game")}: ${await rows()} rows for ${game}, expected ${want}`);
+    await fits("game");
+    await shot("game");
+    await frame.locator("select").selectOption("");
+  }
 }
 
 // The get_minutes card: a Slate's biggest change opens his game, and Q shows a lineup without a player.
@@ -258,7 +321,7 @@ for (const j of jobs) {
   const page = await browser.newPage({
     // Taller than the tallest card (phone Matchup ~2800px): a shorter viewport leaves the
     // iframe below the fold unpainted in the #slot screenshot.
-    viewport: { width: j.width + 40, height: 3200 },
+    viewport: { width: j.width + 40, height: j.card === "board" ? 7200 : 3200 },
     deviceScaleFactor: 2,
     colorScheme: j.theme,
   });
@@ -364,7 +427,8 @@ for (const j of jobs) {
   // crf04/statsplus#155: the card ends with one data-age line, a closed <details> whose summary is the
   // server's `data_age` (oldest date, fresh/stale) and whose body is the tool text's footer lines
   // (`data_as_of`, crf04/statsplus#107) less the sentence addressed to Claude. No provenance, no line.
-  const asOf = (!j.empty && j.structured && j.structured.data_as_of) || [];
+  // The hit rates card shows one plain line for the data's age instead: the footer's lines name sportsbooks.
+  const asOf = (!j.empty && j.card !== "board" && j.structured && j.structured.data_as_of) || [];
   const ADVICE = "Close any answer that uses them with one line: Data as of <oldest date or retrieved time used>.";
   const expectedLines = asOf.map((l) => l.replace(` ${ADVICE}`, "").trim()).filter(Boolean);
   const footers = await frame.locator(".as-of").count();
@@ -498,6 +562,7 @@ for (const j of jobs) {
   // and collapses again; the wide layout has no fold.
   if (j.card === "spot" && !j.empty) await spotChecks(page, frame, j);
   if (j.card === "minutes" && !j.empty) await minutesChecks(page, frame, j);
+  if (j.card === "board" && !j.empty) await boardChecks(page, frame, j);
   if (j.card === "rotation" && j.structured && j.structured.game) await rotationChecks(page, frame, j);
   if (j.empty) {
     const seen = await frame.evaluate(() => ({ text: document.body.innerText.trim(), height: Math.ceil(document.documentElement.getBoundingClientRect().height) }));

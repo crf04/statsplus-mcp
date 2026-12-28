@@ -54,6 +54,8 @@ from statsplus_mcp.results import ToolOutput, to_result  # noqa: E402
 from statsplus_mcp.server import build_server  # noqa: E402
 from statsplus_mcp.tools import backtest, game_logs, matchup, rotation, slate, targets  # noqa: E402
 from statsplus_mcp.tools.game_logs import VsFilter  # noqa: E402
+from test_board import NOW as BOARD_NOW  # noqa: E402
+from test_board_record import record, record_api, with_record  # noqa: E402
 from test_card_spot import closing_logs, minutes_read, reports, rich_api, without  # noqa: E402
 from test_spot import board as spot_board  # noqa: E402
 from test_spot import game_logs as spot_logs  # noqa: E402
@@ -272,6 +274,7 @@ async def build() -> None:
     await _targets_and_backtests()
     await _spots()
     await _minutes()
+    await _boards()
 
     # A full 15-game Slate (crf04/statsplus#107 round 2): it must fit the result cap.
     _write_as_served(
@@ -426,6 +429,62 @@ async def _targets_and_backtests() -> None:
             defender=backtest.Defender(name="Williams", comparator="under", minutes=20),
         ),
     )
+
+
+async def _boards() -> None:
+    """The get_board hit rates card's edge states (crf04/statsplus#656), as served, from the record fixture of
+    tests/test_board_record.py: one game live and one to come, long names with a status, namesakes, a sample under
+    10, no games and one game played, one game, a long stat name, no line, and answers that draw nothing. The full
+    slate is real rows from production (not built here: see the pull request)."""
+
+    plain = load("board-2026-10-29-pts.json")
+
+    async def served(name: str, arguments: dict[str, Any], counted: dict[str, Any] | None) -> None:
+        via = record_api(plain, counted)
+        server = build_server(lambda: make_api(via), today=lambda: TODAY, clock=BOARD_NOW.timestamp)
+        async with Client(server, extensions=[APPS]) as client:
+            result = await client.call_tool("get_board", {"date": "2026-10-29", **arguments})
+        payload = {
+            "structured": result.structured_content,
+            "text": result.content[0].text,
+            "meta": result.meta,
+        }
+        (OUT / f"{name}.json").write_text(json.dumps(payload, indent=2) + "\n")
+
+    record_call = {"market": "PTS", "record": True}
+    edges = with_record(plain)
+    long_rows = [
+        ("Nickeil Alexander-Walker", "Questionable", (4, 5), (8, 10), (21, 30)),
+        ("Kentavious Caldwell-Pope", "Doubtful", (1, 5), (2, 10), (9, 31)),
+        ("Shai Gilgeous-Alexander", "Probable", (5, 5), (9, 10), (27, 30)),
+        ("Giannis Antetokounmpo", "Out", (3, 5), (6, 10), (17, 28)),
+        ("Jalen Williams", None, (2, 5), (5, 10), (14, 30)),
+        ("Jalen Williams", None, (1, 1), (1, 1), (1, 1)),  # a namesake on the other team, one game played
+    ]
+    template = edges["games"][1]["players"][0]
+    for i, (name, status, *windows) in enumerate(long_rows):
+        edges["games"][i % 2]["players"].append(
+            template
+            | {
+                "player_id": 9_000_000 + i,
+                "name": name,
+                "team": ("BOS", "LAL", "BKN", "GSW", "BKN", "LAL")[i],
+                "injury_status": status,
+                "record": record(21.5, "dabble", 20.0, *windows),
+            }
+        )
+    await served("board-edges", record_call, edges)
+    alone = with_record(plain)
+    alone["games"] = alone["games"][1:]
+    await served("board-one-game", record_call | {"game": "GSW @ LAL"}, alone)
+    await served("board-long-stat", {"market": "PRA", "record": True}, with_record(plain))
+    none = deepcopy(plain)
+    for game in none["games"]:
+        game["players"] = [p | {"record": None} for p in game["players"]]
+    await served("board-no-line", record_call, none)
+    # Answers an Apps host still mounts the card for, which must draw nothing.
+    await served("board-plain", {"market": "PTS"}, with_record(plain))
+    await served("board-unavailable", record_call, None)
 
 
 if __name__ == "__main__":
