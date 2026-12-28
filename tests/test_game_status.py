@@ -94,6 +94,19 @@ async def test_get_matchup_heads_a_game_past_its_tip_started(call):
     assert after.structured_content["game"]["state"] == "started, not known if over"
 
 
+async def test_a_matchup_cached_before_tip_is_not_served_after_it(call):
+    arguments = {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"}
+    now = [BEFORE_TIP()]
+    cache = SharedCache(CacheSettings(today_ttl_seconds=600), clock=lambda: now[0])
+    via = slate_with({"state": "final", "label": "Final"})
+
+    await call("get_matchup", arguments, via=via, cache=cache, clock=lambda: now[0])
+    now[0] = AFTER_TIP()
+    after = await call("get_matchup", arguments, via=via, cache=cache, clock=lambda: now[0])
+
+    assert "DET @ CHA, 2026-04-10 Slate (started, not known if over)." in lines_of(after)[0]
+
+
 async def test_get_targets_names_a_game_past_its_tip_started(call):
     body = load("targets-resolve-2026-04-10.json")
     for item in body["targets"]:
