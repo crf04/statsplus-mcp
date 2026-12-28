@@ -105,10 +105,24 @@ async def test_picks_in_different_markets_return_their_links_in_one_call(ask):
             "url": "https://fd.example/pts/o",
         },
     ]
+    assert [posted["source"] for posted in curry["posted_without_link"]] == [
+        "PrizePicks",
+        "Underdog",
+        "Dabble",
+        "DraftKings",
+    ]
     assert luka["player"] == "Luka Dončić"
     assert urls(luka) == ["https://kalshi.example/reb/no"]
     assert (no_link["status"], no_link["links"]) == ("no link", [])
-    assert no_link["posted_without_link"] == ["PrizePicks", "Dabble", "DraftKings"]
+    assert no_link["posted_without_link"] == [
+        {"source": "PrizePicks", "line": 32.5},
+        {"source": "Dabble", "line": 33.5},
+        {"source": "DraftKings", "line": 32.5},
+    ]
+    assert (
+        "CourtAI has no link at:\n- PrizePicks posts 32.5\n- Dabble posts 33.5\n- DraftKings posts 32.5"
+        in text
+    )
     assert "- FanDuel (New York) over 26.5, -113: https://fd.example/pts/o" in text
     assert "pts/u" not in text  # the side he did not name
     assert missing_from_text(data, text) == []
@@ -138,6 +152,40 @@ async def test_a_source_at_another_line_is_marked_and_comes_after_the_asked_line
         ("Novig", 27.5, "not the 26.5 asked for"),
     ]
     assert "- Novig over 27.5, -102 (not the 26.5 asked for): https://novig.example/pts/o" in text
+
+
+async def test_a_source_without_a_link_states_its_line_against_the_asked_line(ask):
+    # crf04/statsplus#649: a book that posts another number is never said to post the asked line.
+    body = points()
+    luka = board_player(body, "Luka Dončić")
+    # A labelled line is not that source's line for him; a source can be fresh with one quote stale.
+    luka["lines"]["novig"] = 33.5
+    luka["line_labels"] = {"novig": "alternate"}
+    next(b for b in luka["book_lines"]["books"] if b["book"] == "draftkings")["stale"] = True
+    result = await ask(
+        {"player": "Luka Doncic", "market": "PTS", "side": "over", "line": 33.5}, via=api(PTS=body)
+    )
+    text, pick = result.content[0].text, result.structured_content["picks"][0]
+
+    assert pick["posted_without_link"] == [
+        {"source": "Dabble", "line": 33.5},
+        {"source": "PrizePicks", "line": 32.5, "different_line": "not the 33.5 asked for"},
+        {
+            "source": "DraftKings",
+            "line": 32.5,
+            "different_line": "not the 33.5 asked for",
+            "stale": "stale, read 2 min ago",
+        },
+    ]
+    assert (
+        "CourtAI has no link at:\n"
+        "- Dabble posts 33.5\n"
+        "- PrizePicks posts 32.5 (not the 33.5 asked for)\n"
+        "- DraftKings posts 32.5 (not the 33.5 asked for) (stale, read 2 min ago)"
+    ) in text
+    assert "Novig" not in text.split("CourtAI has no link at:")[1].split("Data as of")[0]
+    assert "his line" not in text
+    assert missing_from_text(result.structured_content, text) == []
 
 
 async def test_picks_that_cannot_be_linked_say_why_and_the_others_still_answer(ask):
