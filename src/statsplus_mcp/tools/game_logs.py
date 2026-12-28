@@ -118,6 +118,29 @@ PBP_WORDS = (
     "many games have play-by-play."
 )
 
+# NBA.com tracking values that are not markets (crf04/statsplus#652), the backend's own keys, each in words: no line,
+# no per 36. Null means not collected for that game, never 0, and fails any range on it (the TRACKING_STATS rule).
+TrackingValue = Literal[
+    "TOUCHES", "PASSES_MADE", "PASSES_RECEIVED", "SECONDARY_AST", "FT_AST", "AST_PTS_CREATED", "CONTESTED_FGM",
+    "CONTESTED_FGA", "UNCONTESTED_FGM", "UNCONTESTED_FGA", "RIM_DFGM", "RIM_DFGA", "DIST_MILES", "AVG_SPEED",
+]  # fmt: skip
+TRACKING_VALUES = {
+    "TOUCHES": "touches",
+    "PASSES_MADE": "passes he made",
+    "PASSES_RECEIVED": "passes he received",
+    "SECONDARY_AST": "secondary (hockey) assists",
+    "FT_AST": "free throw assists",
+    "AST_PTS_CREATED": "points created by his assists",
+    "CONTESTED_FGM": "his own contested shots made",
+    "CONTESTED_FGA": "his own contested shots taken",
+    "UNCONTESTED_FGM": "his own uncontested shots made",
+    "UNCONTESTED_FGA": "his own uncontested shots taken",
+    "RIM_DFGM": "opponents' makes at the rim with him defending",
+    "RIM_DFGA": "opponents' shots at the rim with him defending",
+    "DIST_MILES": "miles run",
+    "AVG_SPEED": "average speed in mph",
+}
+
 
 MARKET_COLUMNS = {
     "PTS": "PTS",
@@ -148,7 +171,9 @@ Market = Literal[
 ]  # fmt: skip
 MarketArg = either_spelling(Market, MARKET_SPELLINGS)
 # A `columns` entry (crf04/statsplus#504): any market, or minutes.
-ColumnArg = either_spelling(Literal[(*get_args(Market), "MIN", *get_args(PbpMetric))], MARKET_SPELLINGS)
+ColumnArg = either_spelling(
+    Literal[(*get_args(Market), "MIN", *get_args(TrackingValue), *get_args(PbpMetric))], MARKET_SPELLINGS
+)
 # NBA.com player-tracking stats (crf04/statsplus#349): the backend serves null, never 0, for a game whose
 # tracking is not collected yet, so a null is "not tracked yet" and never counts as a game under a line.
 TRACKING_STATS = frozenset({"REB_CHANCES", "POTENTIAL_AST"})
@@ -267,7 +292,7 @@ MinutesRange = Annotated[
 Stat = Literal[(
     "MIN", "PTS", "REB", "AST", "FGM", "FGA", "FG_PCT", "FG2M", "FG2A", "FG3M", "3PM", "FG3A", "FTM", "FTA", "OREB",
     "DREB", "TOV", "STL", "BLK", "PF", "PRA", "PA", "PR", "RA", "STKS", "FD_PTS", "USG%", "REB_CHANCES",
-    "POTENTIAL_AST", "REB_CONV_PCT", "AST_CONV_PCT", *get_args(PbpMetric),
+    "POTENTIAL_AST", "REB_CONV_PCT", "AST_CONV_PCT", *get_args(TrackingValue), *get_args(PbpMetric),
 )]  # fmt: skip
 STAT_COLUMNS = {stat: stat for stat in get_args(Stat)} | {"3PM": "FG3M", "USG%": "USG_PCT"}
 StatArg = either_spelling(Stat, MARKET_SPELLINGS)
@@ -311,6 +336,8 @@ def _stat_entry(item: StatFilter) -> tuple[tuple[str, str], dict[str, Any]]:
         words = f"{item.stat} {_number(high)} or fewer"
     else:
         words = f"{item.stat} {_number(low)} to {_number(high)} (inclusive)"
+    if item.stat in TRACKING_VALUES:
+        words += f" ({TRACKING_VALUES[item.stat]})"
     param = (f"self_filters[{STAT_COLUMNS[item.stat]}]", f"{_number(low)},{_number(high)}")
     return param, {"stat": item.stat, "min": item.min, "max": item.max, "words": words}
 
@@ -656,6 +683,7 @@ async def run(
     games = [
         _game(r, markets, opp_ranks.get("ranks") or {}, companions, vs_keys, extra_columns) for r in rows
     ]
+    limits += _uncollected(games, extra_columns)
     team = _team(rows)
     _, wanted_team = split_team_suffix(player)
     # A traded player's rows carry every team he played for; only a team he never
@@ -1221,6 +1249,28 @@ def _pbp_coverage(row: dict[str, Any], columns: Any) -> list[dict[str, Any]] | N
     return [{"metrics": m, "games_covered": k, "games_total": total} for k, m in groups.items()] or None
 
 
+def _uncollected(games: list[dict[str, Any]], columns: list[str]) -> list[str]:
+    """How many of the games have each asked tracking value, when some lack it: the averages cover only those."""
+
+    groups: dict[int, list[str]] = {}
+    for key in columns:
+        if key in TRACKING_VALUES and (held := sum(g[key] is not None for g in games)) < len(games):
+            groups.setdefault(held, []).append(key)
+    return [
+        f"{and_join(keys)}: collected for {held} of these {len(games)} games; the rest read n/a, and averages use "
+        "only games that have it."
+        for held, keys in groups.items()
+    ]
+
+
+def tracking_legend(columns: Any) -> list[str]:
+    """What each asked tracking value counts, so a shot he defended is not read as his own."""
+
+    asked = [k for k in columns if k in TRACKING_VALUES]
+    words = "; ".join(f"{k} = {TRACKING_VALUES[k]}" for k in asked)
+    return [f"Tracking columns (NBA.com, per game): {words}."] if asked else []
+
+
 def _change_pct(current: float | None, previous: float | None) -> float | None:
     """MetricsDashboardRow's getChange: 0 -> 0/0 = 0%, N -> 0 = undefined (None)."""
 
@@ -1697,6 +1747,8 @@ def _lines(d: dict[str, Any]) -> list[str]:
             lines.append(f"{label} filter: {a[key]['words']}.")
     for s in a.get("stats", []):
         fails = "; a game without play-by-play for it fails the range" if s["stat"] in PBP_METRICS else ""
+        if s["stat"] in TRACKING_VALUES:
+            fails = "; a game it was not collected for fails the range"
         lines.append(f"Stat filter (his own line): {s['words']}{fails}.")
     if "from_date" in a:
         lines.append(f"Date filter: {a['from_date']['words']}.")
@@ -1715,6 +1767,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
             + "; ".join(f"{k} = {PBP_METRICS[k]}" for k in pbp)
             + "."
         )
+    lines += tracking_legend(stats)
     if games and avg:
         lines.append(
             f"{avg['games']} games{thin}. Filtered averages (CourtAI): "
