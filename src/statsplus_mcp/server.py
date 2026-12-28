@@ -1505,7 +1505,9 @@ def build_server(
             if season_rows.get(season.strip()) is not None and not cache.access.allowed(uid):
                 await resolved_api.confirm_access()
                 cache.access.grant(request_stamp())
-            return await season_stats.run(resolved_api, player, season, season_rows)
+            return await season_stats.run(
+                resolved_api, player, season, season_rows, lambda: cache.seasons(resolved_api)
+            )
 
         return await call(
             ctx,

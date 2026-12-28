@@ -12,7 +12,7 @@ import json
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, lines_of, strip_opening, text_of
+from fixture_api import FixtureTransport, lines_of, load, strip_opening, text_of
 from parity import missing_from_text
 
 pytestmark = pytest.mark.anyio
@@ -129,21 +129,89 @@ async def test_an_unknown_player_is_said_with_close_names(call):
     )
 
 
-async def test_season_not_loaded_names_the_loaded_seasons_and_points_to_game_logs(call):
+GAME_LOGS_2025_26 = (
+    "No player season stats are stored for 2025-26. Loaded seasons: 2023-24, 2024-25. CourtAI has 2025-26 "
+    "game logs: call query_game_logs with season '2025-26'."
+)
+
+
+async def test_season_not_loaded_but_offered_for_game_logs_points_to_game_logs_with_that_season(call):
     result = await call("get_season_stats", {"player": "Nikola Jokic", "season": "2025-26"})
     assert not result.is_error
-    assert strip_opening(text_of(result)) == (
-        "Limit: No player season stats are stored for 2025-26. Loaded seasons: 2023-24, 2024-25. "
-        "The current season's averages come from query_game_logs."
-    )
+    assert strip_opening(text_of(result)) == "Limit: " + GAME_LOGS_2025_26
     assert result.structured_content == {
         "season": "2025-26",
         "loaded_seasons": ["2023-24", "2024-25"],
-        "limits": [
-            "No player season stats are stored for 2025-26. Loaded seasons: 2023-24, 2024-25. "
-            "The current season's averages come from query_game_logs."
+        "limits": [GAME_LOGS_2025_26],
+    }
+
+
+async def test_a_season_only_the_unpublished_choice_offers_points_to_game_logs(call):
+    via = FixtureTransport(
+        {"/games/seasons": lambda r: httpx.Response(200, json=load("seasons-next-offered.json"))}
+    )
+    result = await call("get_season_stats", {"player": "Nikola Jokic", "season": "2026-27"}, via=via)
+    assert strip_opening(text_of(result)) == (
+        "Limit: No player season stats are stored for 2026-27. Loaded seasons: 2023-24, 2024-25. CourtAI has "
+        "2026-27 game logs: call query_game_logs with season '2026-27'."
+    )
+
+
+async def test_a_season_neither_tool_has_says_so_and_points_nowhere(call):
+    result = await call("get_season_stats", {"player": "Nikola Jokic", "season": "2019-20"})
+    assert strip_opening(text_of(result)) == (
+        "Limit: No player season stats are stored for 2019-20. Loaded seasons: 2023-24, 2024-25. CourtAI has "
+        "no 2019-20 game logs either."
+    )
+
+
+async def test_a_choice_whose_game_logs_are_unavailable_is_not_offered(call):
+    listing = {
+        "seasons": ["2025-26"],
+        "default_season": "2025-26",
+        "choices": [
+            {
+                "season": "2025-26",
+                "mode": "published",
+                "families": {"game_logs": {"served_season": "2025-26", "state": "serving"}},
+            },
+            {
+                "season": "2022-23",
+                "mode": "retained",
+                "families": {"game_logs": {"served_season": None, "state": "unavailable"}},
+            },
         ],
     }
+    via = FixtureTransport({"/games/seasons": lambda r: httpx.Response(200, json=listing)})
+    result = await call("get_season_stats", {"player": "Nikola Jokic", "season": "2022-23"}, via=via)
+    assert strip_opening(text_of(result)) == (
+        "Limit: No player season stats are stored for 2022-23. Loaded seasons: 2023-24, 2024-25. CourtAI has "
+        "no 2022-23 game logs either."
+    )
+
+
+async def test_a_seasons_list_without_choices_claims_nothing(call):
+    listing = {"seasons": ["2025-26"], "default_season": "2025-26"}
+    via = FixtureTransport({"/games/seasons": lambda r: httpx.Response(200, json=listing)})
+    result = await call("get_season_stats", {"player": "Nikola Jokic", "season": "2025-26"}, via=via)
+    assert strip_opening(text_of(result)) == (
+        "Limit: No player season stats are stored for 2025-26. Loaded seasons: 2023-24, 2024-25."
+    )
+
+
+async def test_a_failed_seasons_read_claims_no_game_logs(call):
+    failing = FixtureTransport(
+        {
+            "/games/seasons": lambda r: httpx.Response(
+                503, json={"error": {"code": "unavailable", "message": "Down."}}
+            )
+        }
+    )
+    result = await call("get_season_stats", {"player": "Nikola Jokic", "season": "2025-26"}, via=failing)
+    assert not result.is_error
+    assert strip_opening(text_of(result)) == (
+        "Limit: No player season stats are stored for 2025-26. Loaded seasons: 2023-24, 2024-25."
+    )
 
 
 async def test_season_not_loaded_in_the_standard_error_shape_reads_the_same(call):
@@ -163,8 +231,8 @@ async def test_season_not_loaded_in_the_standard_error_shape_reads_the_same(call
     )
     result = await call("get_season_stats", {"player": "Nikola Jokic", "season": "2022-23"}, via=standard)
     assert strip_opening(text_of(result)) == (
-        "Limit: No player season stats are stored for 2022-23. Loaded seasons: 2024-25. "
-        "The current season's averages come from query_game_logs."
+        "Limit: No player season stats are stored for 2022-23. Loaded seasons: 2024-25. CourtAI has no 2022-23 "
+        "game logs either."
     )
 
 
