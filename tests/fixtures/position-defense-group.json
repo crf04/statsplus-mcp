@@ -1,0 +1,2536 @@
+{
+ "as_of": "2026-04-12",
+ "players": {
+  "1626145": "Guard",
+  "1626156": "Guard"
+ },
+ "provenance": {
+  "generation": [
+   {
+    "age_seconds": 1048396,
+    "coverage_cutoff": "2026-08-21T16:26:09+00:00",
+    "event_catalog_checksum": null,
+    "event_catalog_publication_id": null,
+    "fence": 6,
+    "freshness": "stale",
+    "legacy_fallback_allowed": false,
+    "manifest_id": null,
+    "payload_checksum": "8012108eab5c3a446e6fc0a0794114d88c8d64608c7efa0fc5d006420b3534fb",
+    "publication_id": "71730dd0-b0c7-48c0-93e9-e2562e28594b",
+    "retrieved_at": "2026-12-16T07:22:14.869761+00:00",
+    "season": "2025-26",
+    "source": "database",
+    "status": "active",
+    "stream_key": "player_game_logs",
+    "unavailable_reason": null,
+    "version": 6
+   }
+  ],
+  "sources": {}
+ },
+ "reason": null,
+ "rows": [
+  {
+   "position": "Guard",
+   "stat": "PTS",
+   "teams": [
+    {
+     "allowed_per_game": 53.109756,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.112506
+    },
+    {
+     "allowed_per_game": 50.317073,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.061798
+    },
+    {
+     "allowed_per_game": 44.987805,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.070881
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "REB",
+   "teams": [
+    {
+     "allowed_per_game": 13.878049,
+     "games": 82,
+     "rank": 30,
+     "tricode": "DAL",
+     "vs_expected": 0.137801
+    },
+    {
+     "allowed_per_game": 13.780488,
+     "games": 82,
+     "rank": 29,
+     "tricode": "UTA",
+     "vs_expected": 0.086952
+    },
+    {
+     "allowed_per_game": 14.109756,
+     "games": 82,
+     "rank": 26,
+     "tricode": "WAS",
+     "vs_expected": 0.067621
+    },
+    {
+     "allowed_per_game": 11.329268,
+     "games": 82,
+     "rank": 1,
+     "tricode": "NYK",
+     "vs_expected": -0.12309
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "AST",
+   "teams": [
+    {
+     "allowed_per_game": 15.256098,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.152827
+    },
+    {
+     "allowed_per_game": 15.560976,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.121504
+    },
+    {
+     "allowed_per_game": 11.865854,
+     "games": 82,
+     "rank": 1,
+     "tricode": "DET",
+     "vs_expected": -0.142744
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "3PM",
+   "teams": [
+    {
+     "allowed_per_game": 8.121951,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.236491
+    },
+    {
+     "allowed_per_game": 6.987805,
+     "games": 82,
+     "rank": 29,
+     "tricode": "NOP",
+     "vs_expected": 0.162725
+    },
+    {
+     "allowed_per_game": 6.5,
+     "games": 82,
+     "rank": 16,
+     "tricode": "WAS",
+     "vs_expected": -0.008686
+    },
+    {
+     "allowed_per_game": 5.47561,
+     "games": 82,
+     "rank": 1,
+     "tricode": "MIN",
+     "vs_expected": -0.159827
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "3PA",
+   "teams": [
+    {
+     "allowed_per_game": 18.97561,
+     "games": 82,
+     "rank": 30,
+     "tricode": "NOP",
+     "vs_expected": 0.148586
+    },
+    {
+     "allowed_per_game": 20.707317,
+     "games": 82,
+     "rank": 29,
+     "tricode": "UTA",
+     "vs_expected": 0.144858
+    },
+    {
+     "allowed_per_game": 17.963415,
+     "games": 82,
+     "rank": 15,
+     "tricode": "WAS",
+     "vs_expected": -0.004301
+    },
+    {
+     "allowed_per_game": 16.609756,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BKN",
+     "vs_expected": -0.099405
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "FTA",
+   "teams": [
+    {
+     "allowed_per_game": 10.280488,
+     "games": 82,
+     "rank": 30,
+     "tricode": "DET",
+     "vs_expected": 0.244165
+    },
+    {
+     "allowed_per_game": 10.463415,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.220702
+    },
+    {
+     "allowed_per_game": 7.060976,
+     "games": 82,
+     "rank": 1,
+     "tricode": "LAC",
+     "vs_expected": -0.17347
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "STL",
+   "teams": [
+    {
+     "allowed_per_game": 4.804878,
+     "games": 82,
+     "rank": 30,
+     "tricode": "POR",
+     "vs_expected": 0.298653
+    },
+    {
+     "allowed_per_game": 4.621951,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.180369
+    },
+    {
+     "allowed_per_game": 2.780488,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.262169
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "BLK",
+   "teams": [
+    {
+     "allowed_per_game": 1.487805,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.277437
+    },
+    {
+     "allowed_per_game": 1.390244,
+     "games": 82,
+     "rank": 29,
+     "tricode": "DET",
+     "vs_expected": 0.194834
+    },
+    {
+     "allowed_per_game": 1.292683,
+     "games": 82,
+     "rank": 23,
+     "tricode": "WAS",
+     "vs_expected": 0.103228
+    },
+    {
+     "allowed_per_game": 0.804878,
+     "games": 82,
+     "rank": 1,
+     "tricode": "LAL",
+     "vs_expected": -0.313617
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "TOV",
+   "teams": [
+    {
+     "allowed_per_game": 6.646341,
+     "games": 82,
+     "rank": 30,
+     "tricode": "PHX",
+     "vs_expected": 0.156376
+    },
+    {
+     "allowed_per_game": 6.585366,
+     "games": 82,
+     "rank": 29,
+     "tricode": "ATL",
+     "vs_expected": 0.142395
+    },
+    {
+     "allowed_per_game": 5.853659,
+     "games": 82,
+     "rank": 11,
+     "tricode": "WAS",
+     "vs_expected": -0.027123
+    },
+    {
+     "allowed_per_game": 4.670732,
+     "games": 82,
+     "rank": 1,
+     "tricode": "DEN",
+     "vs_expected": -0.24348
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "PRA",
+   "teams": [
+    {
+     "allowed_per_game": 82.146341,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.115322
+    },
+    {
+     "allowed_per_game": 79.987805,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.073931
+    },
+    {
+     "allowed_per_game": 65.207317,
+     "games": 82,
+     "rank": 1,
+     "tricode": "HOU",
+     "vs_expected": -0.076804
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "PR",
+   "teams": [
+    {
+     "allowed_per_game": 66.890244,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.107146
+    },
+    {
+     "allowed_per_game": 64.426829,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.063066
+    },
+    {
+     "allowed_per_game": 53.292683,
+     "games": 82,
+     "rank": 1,
+     "tricode": "HOU",
+     "vs_expected": -0.072993
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "PA",
+   "teams": [
+    {
+     "allowed_per_game": 68.365854,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.121224
+    },
+    {
+     "allowed_per_game": 65.878049,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.075291
+    },
+    {
+     "allowed_per_game": 54.02439,
+     "games": 82,
+     "rank": 1,
+     "tricode": "HOU",
+     "vs_expected": -0.072316
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "RA",
+   "teams": [
+    {
+     "allowed_per_game": 29.036585,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.120524
+    },
+    {
+     "allowed_per_game": 29.670732,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.095201
+    },
+    {
+     "allowed_per_game": 23.743902,
+     "games": 82,
+     "rank": 1,
+     "tricode": "DET",
+     "vs_expected": -0.120108
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "SB",
+   "teams": [
+    {
+     "allowed_per_game": 6.060976,
+     "games": 82,
+     "rank": 30,
+     "tricode": "POR",
+     "vs_expected": 0.23864
+    },
+    {
+     "allowed_per_game": 5.512195,
+     "games": 82,
+     "rank": 29,
+     "tricode": "CHI",
+     "vs_expected": 0.16951
+    },
+    {
+     "allowed_per_game": 5.914634,
+     "games": 82,
+     "rank": 28,
+     "tricode": "WAS",
+     "vs_expected": 0.162529
+    },
+    {
+     "allowed_per_game": 3.914634,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.206062
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "FGA",
+   "teams": [
+    {
+     "allowed_per_game": 37.609756,
+     "games": 82,
+     "rank": 30,
+     "tricode": "CHI",
+     "vs_expected": 0.050581
+    },
+    {
+     "allowed_per_game": 38.52439,
+     "games": 82,
+     "rank": 29,
+     "tricode": "DAL",
+     "vs_expected": 0.046752
+    },
+    {
+     "allowed_per_game": 38.987805,
+     "games": 82,
+     "rank": 27,
+     "tricode": "WAS",
+     "vs_expected": 0.028054
+    },
+    {
+     "allowed_per_game": 36.268293,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BKN",
+     "vs_expected": -0.042837
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "FGM",
+   "teams": [
+    {
+     "allowed_per_game": 18.182927,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.075441
+    },
+    {
+     "allowed_per_game": 17.926829,
+     "games": 82,
+     "rank": 29,
+     "tricode": "IND",
+     "vs_expected": 0.061117
+    },
+    {
+     "allowed_per_game": 17.573171,
+     "games": 82,
+     "rank": 23,
+     "tricode": "WAS",
+     "vs_expected": 0.040014
+    },
+    {
+     "allowed_per_game": 15.378049,
+     "games": 82,
+     "rank": 1,
+     "tricode": "DET",
+     "vs_expected": -0.09022
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "FG2A",
+   "teams": [
+    {
+     "allowed_per_game": 22.353659,
+     "games": 82,
+     "rank": 30,
+     "tricode": "IND",
+     "vs_expected": 0.136705
+    },
+    {
+     "allowed_per_game": 22.012195,
+     "games": 82,
+     "rank": 29,
+     "tricode": "MIN",
+     "vs_expected": 0.126751
+    },
+    {
+     "allowed_per_game": 21.02439,
+     "games": 82,
+     "rank": 26,
+     "tricode": "WAS",
+     "vs_expected": 0.057533
+    },
+    {
+     "allowed_per_game": 17.853659,
+     "games": 82,
+     "rank": 1,
+     "tricode": "MIL",
+     "vs_expected": -0.107331
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "FG2M",
+   "teams": [
+    {
+     "allowed_per_game": 12.097561,
+     "games": 82,
+     "rank": 30,
+     "tricode": "IND",
+     "vs_expected": 0.18149
+    },
+    {
+     "allowed_per_game": 11.378049,
+     "games": 82,
+     "rank": 29,
+     "tricode": "DAL",
+     "vs_expected": 0.113804
+    },
+    {
+     "allowed_per_game": 11.073171,
+     "games": 82,
+     "rank": 27,
+     "tricode": "WAS",
+     "vs_expected": 0.070966
+    },
+    {
+     "allowed_per_game": 9.097561,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.145621
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "FTM",
+   "teams": [
+    {
+     "allowed_per_game": 8.426829,
+     "games": 82,
+     "rank": 30,
+     "tricode": "DET",
+     "vs_expected": 0.247049
+    },
+    {
+     "allowed_per_game": 8.670732,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.233028
+    },
+    {
+     "allowed_per_game": 5.52439,
+     "games": 82,
+     "rank": 1,
+     "tricode": "OKC",
+     "vs_expected": -0.200533
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "OREB",
+   "teams": [
+    {
+     "allowed_per_game": 3.341463,
+     "games": 82,
+     "rank": 30,
+     "tricode": "PHI",
+     "vs_expected": 0.185771
+    },
+    {
+     "allowed_per_game": 3.036585,
+     "games": 82,
+     "rank": 29,
+     "tricode": "MEM",
+     "vs_expected": 0.136438
+    },
+    {
+     "allowed_per_game": 3.207317,
+     "games": 82,
+     "rank": 26,
+     "tricode": "WAS",
+     "vs_expected": 0.086581
+    },
+    {
+     "allowed_per_game": 2.292683,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BKN",
+     "vs_expected": -0.187546
+    }
+   ]
+  },
+  {
+   "position": "Guard",
+   "stat": "DREB",
+   "teams": [
+    {
+     "allowed_per_game": 10.97561,
+     "games": 82,
+     "rank": 30,
+     "tricode": "DAL",
+     "vs_expected": 0.141731
+    },
+    {
+     "allowed_per_game": 11.439024,
+     "games": 82,
+     "rank": 29,
+     "tricode": "BKN",
+     "vs_expected": 0.135964
+    },
+    {
+     "allowed_per_game": 10.902439,
+     "games": 82,
+     "rank": 24,
+     "tricode": "WAS",
+     "vs_expected": 0.062198
+    },
+    {
+     "allowed_per_game": 8.439024,
+     "games": 82,
+     "rank": 1,
+     "tricode": "HOU",
+     "vs_expected": -0.135677
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "PTS",
+   "teams": [
+    {
+     "allowed_per_game": 46.707317,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.113662
+    },
+    {
+     "allowed_per_game": 48.085366,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.099383
+    },
+    {
+     "allowed_per_game": 39.646341,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.100796
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "REB",
+   "teams": [
+    {
+     "allowed_per_game": 19.426829,
+     "games": 82,
+     "rank": 30,
+     "tricode": "IND",
+     "vs_expected": 0.112372
+    },
+    {
+     "allowed_per_game": 18.939024,
+     "games": 82,
+     "rank": 29,
+     "tricode": "MIA",
+     "vs_expected": 0.101779
+    },
+    {
+     "allowed_per_game": 18.743902,
+     "games": 82,
+     "rank": 28,
+     "tricode": "WAS",
+     "vs_expected": 0.094103
+    },
+    {
+     "allowed_per_game": 14.658537,
+     "games": 82,
+     "rank": 1,
+     "tricode": "HOU",
+     "vs_expected": -0.127804
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "AST",
+   "teams": [
+    {
+     "allowed_per_game": 10.52439,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.219611
+    },
+    {
+     "allowed_per_game": 9.439024,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.102315
+    },
+    {
+     "allowed_per_game": 7.670732,
+     "games": 82,
+     "rank": 1,
+     "tricode": "DET",
+     "vs_expected": -0.153131
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "3PM",
+   "teams": [
+    {
+     "allowed_per_game": 5.95122,
+     "games": 82,
+     "rank": 30,
+     "tricode": "MIL",
+     "vs_expected": 0.174958
+    },
+    {
+     "allowed_per_game": 5.158537,
+     "games": 82,
+     "rank": 29,
+     "tricode": "UTA",
+     "vs_expected": 0.107013
+    },
+    {
+     "allowed_per_game": 5.378049,
+     "games": 82,
+     "rank": 23,
+     "tricode": "WAS",
+     "vs_expected": 0.05024
+    },
+    {
+     "allowed_per_game": 4.731707,
+     "games": 82,
+     "rank": 1,
+     "tricode": "POR",
+     "vs_expected": -0.108279
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "3PA",
+   "teams": [
+    {
+     "allowed_per_game": 14.731707,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.128728
+    },
+    {
+     "allowed_per_game": 15.853659,
+     "games": 82,
+     "rank": 29,
+     "tricode": "MIL",
+     "vs_expected": 0.120176
+    },
+    {
+     "allowed_per_game": 13.95122,
+     "games": 82,
+     "rank": 12,
+     "tricode": "WAS",
+     "vs_expected": -0.025591
+    },
+    {
+     "allowed_per_game": 12.597561,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BKN",
+     "vs_expected": -0.111688
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "FTA",
+   "teams": [
+    {
+     "allowed_per_game": 11.658537,
+     "games": 82,
+     "rank": 30,
+     "tricode": "DET",
+     "vs_expected": 0.274074
+    },
+    {
+     "allowed_per_game": 10.158537,
+     "games": 82,
+     "rank": 29,
+     "tricode": "UTA",
+     "vs_expected": 0.150742
+    },
+    {
+     "allowed_per_game": 10.060976,
+     "games": 82,
+     "rank": 28,
+     "tricode": "WAS",
+     "vs_expected": 0.128238
+    },
+    {
+     "allowed_per_game": 7.743902,
+     "games": 82,
+     "rank": 1,
+     "tricode": "GSW",
+     "vs_expected": -0.154297
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "STL",
+   "teams": [
+    {
+     "allowed_per_game": 4.182927,
+     "games": 82,
+     "rank": 30,
+     "tricode": "POR",
+     "vs_expected": 0.264225
+    },
+    {
+     "allowed_per_game": 3.841463,
+     "games": 82,
+     "rank": 29,
+     "tricode": "HOU",
+     "vs_expected": 0.172364
+    },
+    {
+     "allowed_per_game": 3.646341,
+     "games": 82,
+     "rank": 28,
+     "tricode": "WAS",
+     "vs_expected": 0.133799
+    },
+    {
+     "allowed_per_game": 2.219512,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.30075
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "BLK",
+   "teams": [
+    {
+     "allowed_per_game": 2.341463,
+     "games": 82,
+     "rank": 30,
+     "tricode": "DET",
+     "vs_expected": 0.351335
+    },
+    {
+     "allowed_per_game": 2.231707,
+     "games": 82,
+     "rank": 29,
+     "tricode": "ATL",
+     "vs_expected": 0.200968
+    },
+    {
+     "allowed_per_game": 1.780488,
+     "games": 82,
+     "rank": 17,
+     "tricode": "WAS",
+     "vs_expected": 0.038349
+    },
+    {
+     "allowed_per_game": 1.304878,
+     "games": 82,
+     "rank": 1,
+     "tricode": "LAL",
+     "vs_expected": -0.260987
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "TOV",
+   "teams": [
+    {
+     "allowed_per_game": 6.256098,
+     "games": 82,
+     "rank": 30,
+     "tricode": "OKC",
+     "vs_expected": 0.233945
+    },
+    {
+     "allowed_per_game": 5.890244,
+     "games": 82,
+     "rank": 29,
+     "tricode": "GSW",
+     "vs_expected": 0.217857
+    },
+    {
+     "allowed_per_game": 4.719512,
+     "games": 82,
+     "rank": 10,
+     "tricode": "WAS",
+     "vs_expected": -0.054465
+    },
+    {
+     "allowed_per_game": 3.987805,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.199588
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "PRA",
+   "teams": [
+    {
+     "allowed_per_game": 74.731707,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.114197
+    },
+    {
+     "allowed_per_game": 76.268293,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.098443
+    },
+    {
+     "allowed_per_game": 63.304878,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.090777
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "PR",
+   "teams": [
+    {
+     "allowed_per_game": 64.207317,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.09863
+    },
+    {
+     "allowed_per_game": 66.829268,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.097899
+    },
+    {
+     "allowed_per_game": 55.304878,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.089791
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "PA",
+   "teams": [
+    {
+     "allowed_per_game": 57.231707,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.13174
+    },
+    {
+     "allowed_per_game": 57.52439,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.099863
+    },
+    {
+     "allowed_per_game": 47.646341,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.100243
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "RA",
+   "teams": [
+    {
+     "allowed_per_game": 28.02439,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.115092
+    },
+    {
+     "allowed_per_game": 28.182927,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.096842
+    },
+    {
+     "allowed_per_game": 22.780488,
+     "games": 82,
+     "rank": 1,
+     "tricode": "HOU",
+     "vs_expected": -0.115996
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "SB",
+   "teams": [
+    {
+     "allowed_per_game": 6.219512,
+     "games": 82,
+     "rank": 30,
+     "tricode": "POR",
+     "vs_expected": 0.205068
+    },
+    {
+     "allowed_per_game": 5.54878,
+     "games": 82,
+     "rank": 29,
+     "tricode": "DET",
+     "vs_expected": 0.144226
+    },
+    {
+     "allowed_per_game": 5.426829,
+     "games": 82,
+     "rank": 27,
+     "tricode": "WAS",
+     "vs_expected": 0.100316
+    },
+    {
+     "allowed_per_game": 3.621951,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.267197
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "FGA",
+   "teams": [
+    {
+     "allowed_per_game": 34.463415,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.067378
+    },
+    {
+     "allowed_per_game": 37.865854,
+     "games": 82,
+     "rank": 29,
+     "tricode": "CHI",
+     "vs_expected": 0.048055
+    },
+    {
+     "allowed_per_game": 34.695122,
+     "games": 82,
+     "rank": 24,
+     "tricode": "WAS",
+     "vs_expected": 0.023853
+    },
+    {
+     "allowed_per_game": 32.390244,
+     "games": 82,
+     "rank": 1,
+     "tricode": "TOR",
+     "vs_expected": -0.068658
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "FGM",
+   "teams": [
+    {
+     "allowed_per_game": 16.890244,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.107847
+    },
+    {
+     "allowed_per_game": 17.402439,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.095493
+    },
+    {
+     "allowed_per_game": 14.365854,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.102184
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "FG2A",
+   "teams": [
+    {
+     "allowed_per_game": 22.365854,
+     "games": 82,
+     "rank": 30,
+     "tricode": "IND",
+     "vs_expected": 0.094285
+    },
+    {
+     "allowed_per_game": 20.743902,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.059954
+    },
+    {
+     "allowed_per_game": 19.219512,
+     "games": 82,
+     "rank": 1,
+     "tricode": "NYK",
+     "vs_expected": -0.104775
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "FG2M",
+   "teams": [
+    {
+     "allowed_per_game": 12.926829,
+     "games": 82,
+     "rank": 30,
+     "tricode": "IND",
+     "vs_expected": 0.145213
+    },
+    {
+     "allowed_per_game": 12.02439,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.117044
+    },
+    {
+     "allowed_per_game": 9.54878,
+     "games": 82,
+     "rank": 1,
+     "tricode": "OKC",
+     "vs_expected": -0.169945
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "FTM",
+   "teams": [
+    {
+     "allowed_per_game": 9.012195,
+     "games": 82,
+     "rank": 30,
+     "tricode": "DET",
+     "vs_expected": 0.264236
+    },
+    {
+     "allowed_per_game": 7.902439,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.154363
+    },
+    {
+     "allowed_per_game": 5.841463,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.16785
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "OREB",
+   "teams": [
+    {
+     "allowed_per_game": 4.902439,
+     "games": 82,
+     "rank": 30,
+     "tricode": "MIA",
+     "vs_expected": 0.144134
+    },
+    {
+     "allowed_per_game": 4.707317,
+     "games": 82,
+     "rank": 29,
+     "tricode": "UTA",
+     "vs_expected": 0.111077
+    },
+    {
+     "allowed_per_game": 4.695122,
+     "games": 82,
+     "rank": 23,
+     "tricode": "WAS",
+     "vs_expected": 0.075571
+    },
+    {
+     "allowed_per_game": 3.890244,
+     "games": 82,
+     "rank": 1,
+     "tricode": "NYK",
+     "vs_expected": -0.139264
+    }
+   ]
+  },
+  {
+   "position": "Wing",
+   "stat": "DREB",
+   "teams": [
+    {
+     "allowed_per_game": 14.719512,
+     "games": 82,
+     "rank": 30,
+     "tricode": "IND",
+     "vs_expected": 0.135917
+    },
+    {
+     "allowed_per_game": 14.04878,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.100429
+    },
+    {
+     "allowed_per_game": 10.573171,
+     "games": 82,
+     "rank": 1,
+     "tricode": "HOU",
+     "vs_expected": -0.162683
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "PTS",
+   "teams": [
+    {
+     "allowed_per_game": 25.341463,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.25465
+    },
+    {
+     "allowed_per_game": 22.97561,
+     "games": 82,
+     "rank": 29,
+     "tricode": "POR",
+     "vs_expected": 0.147956
+    },
+    {
+     "allowed_per_game": 20.097561,
+     "games": 82,
+     "rank": 1,
+     "tricode": "OKC",
+     "vs_expected": -0.118623
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "REB",
+   "teams": [
+    {
+     "allowed_per_game": 14.292683,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.160784
+    },
+    {
+     "allowed_per_game": 15.134146,
+     "games": 82,
+     "rank": 29,
+     "tricode": "NOP",
+     "vs_expected": 0.09914
+    },
+    {
+     "allowed_per_game": 11.414634,
+     "games": 82,
+     "rank": 1,
+     "tricode": "CHA",
+     "vs_expected": -0.14304
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "AST",
+   "teams": [
+    {
+     "allowed_per_game": 4.036585,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.171013
+    },
+    {
+     "allowed_per_game": 4.743902,
+     "games": 82,
+     "rank": 29,
+     "tricode": "DAL",
+     "vs_expected": 0.12701
+    },
+    {
+     "allowed_per_game": 3.182927,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.195153
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "3PM",
+   "teams": [
+    {
+     "allowed_per_game": 1.707317,
+     "games": 82,
+     "rank": 30,
+     "tricode": "POR",
+     "vs_expected": 0.369073
+    },
+    {
+     "allowed_per_game": 1.890244,
+     "games": 82,
+     "rank": 29,
+     "tricode": "CHI",
+     "vs_expected": 0.321936
+    },
+    {
+     "allowed_per_game": 1.682927,
+     "games": 82,
+     "rank": 27,
+     "tricode": "WAS",
+     "vs_expected": 0.220523
+    },
+    {
+     "allowed_per_game": 1.121951,
+     "games": 82,
+     "rank": 1,
+     "tricode": "ORL",
+     "vs_expected": -0.3416
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "3PA",
+   "teams": [
+    {
+     "allowed_per_game": 4.414634,
+     "games": 82,
+     "rank": 30,
+     "tricode": "POR",
+     "vs_expected": 0.236424
+    },
+    {
+     "allowed_per_game": 4.707317,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.171416
+    },
+    {
+     "allowed_per_game": 3.54878,
+     "games": 82,
+     "rank": 1,
+     "tricode": "ORL",
+     "vs_expected": -0.267215
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "FTA",
+   "teams": [
+    {
+     "allowed_per_game": 6.073171,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.251016
+    },
+    {
+     "allowed_per_game": 5.670732,
+     "games": 82,
+     "rank": 29,
+     "tricode": "IND",
+     "vs_expected": 0.226419
+    },
+    {
+     "allowed_per_game": 3.829268,
+     "games": 82,
+     "rank": 1,
+     "tricode": "CHA",
+     "vs_expected": -0.226798
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "STL",
+   "teams": [
+    {
+     "allowed_per_game": 1.719512,
+     "games": 82,
+     "rank": 30,
+     "tricode": "POR",
+     "vs_expected": 0.351238
+    },
+    {
+     "allowed_per_game": 1.536585,
+     "games": 82,
+     "rank": 29,
+     "tricode": "BKN",
+     "vs_expected": 0.245013
+    },
+    {
+     "allowed_per_game": 1.341463,
+     "games": 82,
+     "rank": 16,
+     "tricode": "WAS",
+     "vs_expected": 0.031317
+    },
+    {
+     "allowed_per_game": 1.012195,
+     "games": 82,
+     "rank": 1,
+     "tricode": "NYK",
+     "vs_expected": -0.224555
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "BLK",
+   "teams": [
+    {
+     "allowed_per_game": 2.378049,
+     "games": 82,
+     "rank": 30,
+     "tricode": "POR",
+     "vs_expected": 0.429768
+    },
+    {
+     "allowed_per_game": 2.268293,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.337557
+    },
+    {
+     "allowed_per_game": 1.317073,
+     "games": 82,
+     "rank": 1,
+     "tricode": "LAL",
+     "vs_expected": -0.334137
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "TOV",
+   "teams": [
+    {
+     "allowed_per_game": 3.317073,
+     "games": 82,
+     "rank": 30,
+     "tricode": "MEM",
+     "vs_expected": 0.253376
+    },
+    {
+     "allowed_per_game": 3.060976,
+     "games": 82,
+     "rank": 29,
+     "tricode": "DET",
+     "vs_expected": 0.215144
+    },
+    {
+     "allowed_per_game": 2.426829,
+     "games": 82,
+     "rank": 19,
+     "tricode": "WAS",
+     "vs_expected": 0.026181
+    },
+    {
+     "allowed_per_game": 1.829268,
+     "games": 82,
+     "rank": 1,
+     "tricode": "DEN",
+     "vs_expected": -0.282709
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "PRA",
+   "teams": [
+    {
+     "allowed_per_game": 43.670732,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.214594
+    },
+    {
+     "allowed_per_game": 41.121951,
+     "games": 82,
+     "rank": 29,
+     "tricode": "CHI",
+     "vs_expected": 0.110202
+    },
+    {
+     "allowed_per_game": 35.939024,
+     "games": 82,
+     "rank": 1,
+     "tricode": "DET",
+     "vs_expected": -0.096994
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "PR",
+   "teams": [
+    {
+     "allowed_per_game": 39.634146,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.219192
+    },
+    {
+     "allowed_per_game": 37.0,
+     "games": 82,
+     "rank": 29,
+     "tricode": "CHI",
+     "vs_expected": 0.112113
+    },
+    {
+     "allowed_per_game": 32.292683,
+     "games": 82,
+     "rank": 1,
+     "tricode": "DET",
+     "vs_expected": -0.100457
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "PA",
+   "teams": [
+    {
+     "allowed_per_game": 29.378049,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.242525
+    },
+    {
+     "allowed_per_game": 27.02439,
+     "games": 82,
+     "rank": 29,
+     "tricode": "POR",
+     "vs_expected": 0.131748
+    },
+    {
+     "allowed_per_game": 23.963415,
+     "games": 82,
+     "rank": 1,
+     "tricode": "OKC",
+     "vs_expected": -0.10973
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "RA",
+   "teams": [
+    {
+     "allowed_per_game": 18.329268,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.163017
+    },
+    {
+     "allowed_per_game": 19.390244,
+     "games": 82,
+     "rank": 29,
+     "tricode": "NOP",
+     "vs_expected": 0.100912
+    },
+    {
+     "allowed_per_game": 15.060976,
+     "games": 82,
+     "rank": 1,
+     "tricode": "CHA",
+     "vs_expected": -0.116695
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "SB",
+   "teams": [
+    {
+     "allowed_per_game": 4.097561,
+     "games": 82,
+     "rank": 30,
+     "tricode": "POR",
+     "vs_expected": 0.395729
+    },
+    {
+     "allowed_per_game": 3.719512,
+     "games": 82,
+     "rank": 29,
+     "tricode": "BKN",
+     "vs_expected": 0.2536
+    },
+    {
+     "allowed_per_game": 3.609756,
+     "games": 82,
+     "rank": 28,
+     "tricode": "WAS",
+     "vs_expected": 0.206597
+    },
+    {
+     "allowed_per_game": 2.52439,
+     "games": 82,
+     "rank": 1,
+     "tricode": "NYK",
+     "vs_expected": -0.198681
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "FGA",
+   "teams": [
+    {
+     "allowed_per_game": 17.182927,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.177067
+    },
+    {
+     "allowed_per_game": 16.426829,
+     "games": 82,
+     "rank": 29,
+     "tricode": "POR",
+     "vs_expected": 0.153869
+    },
+    {
+     "allowed_per_game": 14.609756,
+     "games": 82,
+     "rank": 1,
+     "tricode": "ORL",
+     "vs_expected": -0.132965
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "FGM",
+   "teams": [
+    {
+     "allowed_per_game": 9.512195,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.244921
+    },
+    {
+     "allowed_per_game": 8.914634,
+     "games": 82,
+     "rank": 29,
+     "tricode": "POR",
+     "vs_expected": 0.162987
+    },
+    {
+     "allowed_per_game": 7.219512,
+     "games": 82,
+     "rank": 1,
+     "tricode": "DET",
+     "vs_expected": -0.148117
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "FG2A",
+   "teams": [
+    {
+     "allowed_per_game": 12.47561,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.179228
+    },
+    {
+     "allowed_per_game": 12.012195,
+     "games": 82,
+     "rank": 29,
+     "tricode": "POR",
+     "vs_expected": 0.126233
+    },
+    {
+     "allowed_per_game": 8.841463,
+     "games": 82,
+     "rank": 1,
+     "tricode": "NYK",
+     "vs_expected": -0.189056
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "FG2M",
+   "teams": [
+    {
+     "allowed_per_game": 7.829268,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.250313
+    },
+    {
+     "allowed_per_game": 8.195122,
+     "games": 82,
+     "rank": 29,
+     "tricode": "NOP",
+     "vs_expected": 0.13062
+    },
+    {
+     "allowed_per_game": 5.560976,
+     "games": 82,
+     "rank": 1,
+     "tricode": "DET",
+     "vs_expected": -0.202648
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "FTM",
+   "teams": [
+    {
+     "allowed_per_game": 4.634146,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.309579
+    },
+    {
+     "allowed_per_game": 4.378049,
+     "games": 82,
+     "rank": 29,
+     "tricode": "BKN",
+     "vs_expected": 0.226276
+    },
+    {
+     "allowed_per_game": 2.878049,
+     "games": 82,
+     "rank": 1,
+     "tricode": "CHA",
+     "vs_expected": -0.212586
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "OREB",
+   "teams": [
+    {
+     "allowed_per_game": 5.036585,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.299776
+    },
+    {
+     "allowed_per_game": 5.02439,
+     "games": 82,
+     "rank": 29,
+     "tricode": "NOP",
+     "vs_expected": 0.158105
+    },
+    {
+     "allowed_per_game": 3.341463,
+     "games": 82,
+     "rank": 1,
+     "tricode": "CHA",
+     "vs_expected": -0.168558
+    }
+   ]
+  },
+  {
+   "position": "Big",
+   "stat": "DREB",
+   "teams": [
+    {
+     "allowed_per_game": 9.902439,
+     "games": 82,
+     "rank": 30,
+     "tricode": "ATL",
+     "vs_expected": 0.13224
+    },
+    {
+     "allowed_per_game": 9.414634,
+     "games": 82,
+     "rank": 29,
+     "tricode": "CHI",
+     "vs_expected": 0.104621
+    },
+    {
+     "allowed_per_game": 9.256098,
+     "games": 82,
+     "rank": 27,
+     "tricode": "WAS",
+     "vs_expected": 0.097118
+    },
+    {
+     "allowed_per_game": 8.585366,
+     "games": 82,
+     "rank": 1,
+     "tricode": "HOU",
+     "vs_expected": -0.169342
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "PTS",
+   "teams": [
+    {
+     "allowed_per_game": 126.012195,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.109576
+    },
+    {
+     "allowed_per_game": 124.878049,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.109293
+    },
+    {
+     "allowed_per_game": 107.158537,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.083064
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "REB",
+   "teams": [
+    {
+     "allowed_per_game": 47.792683,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.104282
+    },
+    {
+     "allowed_per_game": 46.658537,
+     "games": 82,
+     "rank": 29,
+     "tricode": "IND",
+     "vs_expected": 0.082492
+    },
+    {
+     "allowed_per_game": 39.47561,
+     "games": 82,
+     "rank": 1,
+     "tricode": "HOU",
+     "vs_expected": -0.118338
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "AST",
+   "teams": [
+    {
+     "allowed_per_game": 30.719512,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.163021
+    },
+    {
+     "allowed_per_game": 29.426829,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.120044
+    },
+    {
+     "allowed_per_game": 23.487805,
+     "games": 82,
+     "rank": 1,
+     "tricode": "DET",
+     "vs_expected": -0.13526
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "3PM",
+   "teams": [
+    {
+     "allowed_per_game": 15.304878,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.185181
+    },
+    {
+     "allowed_per_game": 14.829268,
+     "games": 82,
+     "rank": 29,
+     "tricode": "MIL",
+     "vs_expected": 0.124007
+    },
+    {
+     "allowed_per_game": 13.695122,
+     "games": 82,
+     "rank": 19,
+     "tricode": "WAS",
+     "vs_expected": 0.036434
+    },
+    {
+     "allowed_per_game": 12.109756,
+     "games": 82,
+     "rank": 1,
+     "tricode": "ORL",
+     "vs_expected": -0.115211
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "3PA",
+   "teams": [
+    {
+     "allowed_per_game": 41.109756,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.139215
+    },
+    {
+     "allowed_per_game": 40.52439,
+     "games": 82,
+     "rank": 29,
+     "tricode": "NOP",
+     "vs_expected": 0.113859
+    },
+    {
+     "allowed_per_game": 37.170732,
+     "games": 82,
+     "rank": 18,
+     "tricode": "WAS",
+     "vs_expected": 0.009032
+    },
+    {
+     "allowed_per_game": 32.902439,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BKN",
+     "vs_expected": -0.119402
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "FTA",
+   "teams": [
+    {
+     "allowed_per_game": 27.170732,
+     "games": 82,
+     "rank": 30,
+     "tricode": "DET",
+     "vs_expected": 0.196435
+    },
+    {
+     "allowed_per_game": 26.829268,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.189257
+    },
+    {
+     "allowed_per_game": 20.378049,
+     "games": 82,
+     "rank": 1,
+     "tricode": "CHA",
+     "vs_expected": -0.120237
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "STL",
+   "teams": [
+    {
+     "allowed_per_game": 10.829268,
+     "games": 82,
+     "rank": 30,
+     "tricode": "POR",
+     "vs_expected": 0.292217
+    },
+    {
+     "allowed_per_game": 9.731707,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.140177
+    },
+    {
+     "allowed_per_game": 6.170732,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.268555
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "BLK",
+   "teams": [
+    {
+     "allowed_per_game": 5.817073,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.214486
+    },
+    {
+     "allowed_per_game": 5.804878,
+     "games": 82,
+     "rank": 29,
+     "tricode": "DET",
+     "vs_expected": 0.207072
+    },
+    {
+     "allowed_per_game": 5.426829,
+     "games": 82,
+     "rank": 26,
+     "tricode": "WAS",
+     "vs_expected": 0.173339
+    },
+    {
+     "allowed_per_game": 3.45122,
+     "games": 82,
+     "rank": 1,
+     "tricode": "LAL",
+     "vs_expected": -0.304708
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "TOV",
+   "teams": [
+    {
+     "allowed_per_game": 16.0,
+     "games": 82,
+     "rank": 30,
+     "tricode": "DET",
+     "vs_expected": 0.16159
+    },
+    {
+     "allowed_per_game": 15.926829,
+     "games": 82,
+     "rank": 29,
+     "tricode": "OKC",
+     "vs_expected": 0.160154
+    },
+    {
+     "allowed_per_game": 13.121951,
+     "games": 82,
+     "rank": 12,
+     "tricode": "WAS",
+     "vs_expected": -0.0325
+    },
+    {
+     "allowed_per_game": 11.219512,
+     "games": 82,
+     "rank": 1,
+     "tricode": "DEN",
+     "vs_expected": -0.219802
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "PRA",
+   "teams": [
+    {
+     "allowed_per_game": 202.097561,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.109658
+    },
+    {
+     "allowed_per_game": 202.45122,
+     "games": 82,
+     "rank": 29,
+     "tricode": "UTA",
+     "vs_expected": 0.103182
+    },
+    {
+     "allowed_per_game": 174.012195,
+     "games": 82,
+     "rank": 1,
+     "tricode": "HOU",
+     "vs_expected": -0.083508
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "PR",
+   "teams": [
+    {
+     "allowed_per_game": 172.670732,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.107907
+    },
+    {
+     "allowed_per_game": 171.731707,
+     "games": 82,
+     "rank": 29,
+     "tricode": "UTA",
+     "vs_expected": 0.093163
+    },
+    {
+     "allowed_per_game": 149.487805,
+     "games": 82,
+     "rank": 1,
+     "tricode": "HOU",
+     "vs_expected": -0.082749
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "PA",
+   "teams": [
+    {
+     "allowed_per_game": 156.731707,
+     "games": 82,
+     "rank": 30,
+     "tricode": "UTA",
+     "vs_expected": 0.119622
+    },
+    {
+     "allowed_per_game": 154.304878,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.111325
+    },
+    {
+     "allowed_per_game": 131.902439,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.083057
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "RA",
+   "teams": [
+    {
+     "allowed_per_game": 77.219512,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.110252
+    },
+    {
+     "allowed_per_game": 76.439024,
+     "games": 82,
+     "rank": 29,
+     "tricode": "UTA",
+     "vs_expected": 0.092767
+    },
+    {
+     "allowed_per_game": 64.0,
+     "games": 82,
+     "rank": 1,
+     "tricode": "HOU",
+     "vs_expected": -0.106995
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "SB",
+   "teams": [
+    {
+     "allowed_per_game": 16.54878,
+     "games": 82,
+     "rank": 30,
+     "tricode": "POR",
+     "vs_expected": 0.258798
+    },
+    {
+     "allowed_per_game": 15.158537,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.151889
+    },
+    {
+     "allowed_per_game": 10.304878,
+     "games": 82,
+     "rank": 1,
+     "tricode": "BOS",
+     "vs_expected": -0.22441
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "FGA",
+   "teams": [
+    {
+     "allowed_per_game": 93.731707,
+     "games": 82,
+     "rank": 30,
+     "tricode": "CHI",
+     "vs_expected": 0.056994
+    },
+    {
+     "allowed_per_game": 91.987805,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.05084
+    },
+    {
+     "allowed_per_game": 85.536585,
+     "games": 82,
+     "rank": 1,
+     "tricode": "NYK",
+     "vs_expected": -0.052575
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "FGM",
+   "teams": [
+    {
+     "allowed_per_game": 44.902439,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.098269
+    },
+    {
+     "allowed_per_game": 45.02439,
+     "games": 82,
+     "rank": 29,
+     "tricode": "UTA",
+     "vs_expected": 0.092105
+    },
+    {
+     "allowed_per_game": 37.756098,
+     "games": 82,
+     "rank": 1,
+     "tricode": "DET",
+     "vs_expected": -0.098012
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "FG2A",
+   "teams": [
+    {
+     "allowed_per_game": 56.463415,
+     "games": 82,
+     "rank": 30,
+     "tricode": "IND",
+     "vs_expected": 0.112433
+    },
+    {
+     "allowed_per_game": 57.304878,
+     "games": 82,
+     "rank": 29,
+     "tricode": "DAL",
+     "vs_expected": 0.084352
+    },
+    {
+     "allowed_per_game": 54.817073,
+     "games": 82,
+     "rank": 28,
+     "tricode": "WAS",
+     "vs_expected": 0.081385
+    },
+    {
+     "allowed_per_game": 47.182927,
+     "games": 82,
+     "rank": 1,
+     "tricode": "NYK",
+     "vs_expected": -0.111804
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "FG2M",
+   "teams": [
+    {
+     "allowed_per_game": 32.158537,
+     "games": 82,
+     "rank": 30,
+     "tricode": "IND",
+     "vs_expected": 0.150032
+    },
+    {
+     "allowed_per_game": 31.207317,
+     "games": 82,
+     "rank": 29,
+     "tricode": "WAS",
+     "vs_expected": 0.127941
+    },
+    {
+     "allowed_per_game": 24.317073,
+     "games": 82,
+     "rank": 1,
+     "tricode": "OKC",
+     "vs_expected": -0.161045
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "FTM",
+   "teams": [
+    {
+     "allowed_per_game": 21.378049,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.215486
+    },
+    {
+     "allowed_per_game": 21.414634,
+     "games": 82,
+     "rank": 29,
+     "tricode": "DET",
+     "vs_expected": 0.20969
+    },
+    {
+     "allowed_per_game": 16.670732,
+     "games": 82,
+     "rank": 1,
+     "tricode": "HOU",
+     "vs_expected": -0.132637
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "OREB",
+   "teams": [
+    {
+     "allowed_per_game": 13.134146,
+     "games": 82,
+     "rank": 30,
+     "tricode": "WAS",
+     "vs_expected": 0.154121
+    },
+    {
+     "allowed_per_game": 12.731707,
+     "games": 82,
+     "rank": 29,
+     "tricode": "MEM",
+     "vs_expected": 0.108594
+    },
+    {
+     "allowed_per_game": 9.987805,
+     "games": 82,
+     "rank": 1,
+     "tricode": "NYK",
+     "vs_expected": -0.12068
+    }
+   ]
+  },
+  {
+   "position": "All",
+   "stat": "DREB",
+   "teams": [
+    {
+     "allowed_per_game": 35.426829,
+     "games": 82,
+     "rank": 30,
+     "tricode": "IND",
+     "vs_expected": 0.113884
+    },
+    {
+     "allowed_per_game": 34.829268,
+     "games": 82,
+     "rank": 29,
+     "tricode": "MIA",
+     "vs_expected": 0.092678
+    },
+    {
+     "allowed_per_game": 34.658537,
+     "games": 82,
+     "rank": 28,
+     "tricode": "WAS",
+     "vs_expected": 0.086645
+    },
+    {
+     "allowed_per_game": 28.158537,
+     "games": 82,
+     "rank": 1,
+     "tricode": "HOU",
+     "vs_expected": -0.153792
+    }
+   ]
+  }
+ ],
+ "season": "2025-26",
+ "split": "group",
+ "status": "ok"
+}

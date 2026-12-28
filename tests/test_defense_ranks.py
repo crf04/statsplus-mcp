@@ -399,7 +399,7 @@ async def test_a_named_season_is_sent_and_stated(call, transport):
     assert "2025-26 season" in text_of(result)
 
 
-async def test_the_base_is_required_and_is_one_of_six(server_for, transport):
+async def test_the_base_is_required_and_is_one_of_eight(server_for, transport):
     tool = next(t for t in await server_for(transport).list_tools() if t.name == "get_defense_ranks")
     assert tool.input_schema["required"] == ["base"]
     assert tool.input_schema["properties"]["base"]["enum"] == [
@@ -409,4 +409,6 @@ async def test_the_base_is_required_and_is_one_of_six(server_for, transport):
         "Assist locations",
         "Traditional",
         "Rebound types",
+        "Position groups",
+        "Five positions",
     ]
