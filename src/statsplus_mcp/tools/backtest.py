@@ -196,7 +196,7 @@ async def build_draft(
             {"team_not_found": opponent, "valid_teams": teams},
             [f'"{opponent}" does not name one NBA team. Teams: {", ".join(teams)}.'],
         )
-    default_season = await defaults.backtest_for_date(None)
+    default_season = await defaults.backtest_for_date(None, season)
     season = season or default_season
 
     conditions: dict[str, Any] = {"from": from_date, "to": to_date, "player_minutes": player_minutes}

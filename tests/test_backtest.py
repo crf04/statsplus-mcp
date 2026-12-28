@@ -9,7 +9,7 @@ import pytest
 
 from fixture_api import FixtureTransport, load, text_of
 from parity import missing_from_text
-from test_default_season import failing_seasons
+from test_default_season import offering
 
 pytestmark = pytest.mark.anyio
 
@@ -578,8 +578,8 @@ def _preview(**changes) -> dict:
     ],
 )
 async def test_each_season_reason_is_worded_with_the_numbers(call, changes, basis, today_line):
-    # With no `/games/seasons` read, no season is named and the backend's reason is worded.
-    via = failing_seasons(_transport(_preview(**changes)))
+    # With a season list the web app refuses, no season is named and the backend's reason is worded.
+    via = offering(_transport(_preview(**changes)), "players.json")
 
     result = await call("backtest_draft_target", NO_DEFENDER, via=via)
 
@@ -619,7 +619,7 @@ async def test_a_default_defender_backtest_reads_the_rosters_season_and_reason(c
     # Backtest is pinned to that season and keeps the roster's reason for it, not "requested".
     roster = _roster_with(season="2025-26", season_reason=reason, published_season="2026-27")
     preview = _preview(season_reason="requested", published_season="2026-27", today=None)
-    via = failing_seasons(_transport(preview, roster))
+    via = offering(_transport(preview, roster), "players.json")
 
     result = await call("backtest_draft_target", DRAFT, via=via)
 
