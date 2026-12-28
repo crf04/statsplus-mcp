@@ -341,11 +341,11 @@ REFUSALS = [
         "Limit: No player season stats are stored for 2019-20.",
     ),
     (
-        "backend-400",
+        "unknown-market",
         "get_board",
         {"date": "2026-10-29", "market": "ZZZ"},
         board_api,
-        "CourtAI returned an error (400 invalid_input): Unknown market 'ZZZ'.",
+        "ZZZ is not a board market. Markets with lines on 2026-10-29: PTS, FG3A.",
     ),
 ]
 
