@@ -220,6 +220,8 @@ All of it is in-process state, correct for one Railway replica:
 - **Usage events.** Each tool call also posts one usage event (tool, outcome, latency) to the
   backend's `/usage/mcp-tool-calls` with the header `X-CourtAI-Client: mcp` (crf04/statsplus#261). The
   post is best-effort (3 s bound, never retried, failures swallowed) and the backend stores it.
+  `get_board` hit rates (`record`) for a whole slate are posted as `get_board_hit_rates`; for one game or team,
+  as `get_board` (crf04/statsplus#198).
 
 ### Claude Desktop
 
