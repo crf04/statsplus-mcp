@@ -532,6 +532,7 @@ def build_server(
         cache_key: Callable[[], Awaitable[CacheKey]] | None = None,
         limited: Callable[[LimitDecision], ToolOutput] = limit_reached_output,
         brief: bool = False,
+        usage_name: str | None = None,
     ) -> CallToolResult:
         """Tool dispatch: limits -> cache -> run -> log (crf04/statsplus-mcp#4). `cache_key` is set
         only for the two shared-cache tools (get_slate, get_matchup), and read after the limits, since
@@ -539,7 +540,8 @@ def build_server(
         always run. A capped call never reaches `work()` or the backend. Exactly one log line is
         written per call — including an invalid date and an unexpected exception, which is logged
         with outcome=error and then re-raised unchanged, so a bug still surfaces as it did before
-        logging was added."""
+        logging was added. `usage_name` replaces the tool's name in the usage event only, for a kind of
+        answer counted apart from the tool's others."""
 
         uid = caller_uid()
         started = time.perf_counter()
@@ -559,7 +561,11 @@ def build_server(
                 outcome=outcome,
             )
             # The usage event shares this one exit point, so every path reports exactly once.
-            report_usage(tool, "needs_choice" if asks_choice and outcome == "ok" else outcome, latency_ms)
+            report_usage(
+                usage_name or tool,
+                "needs_choice" if asks_choice and outcome == "ok" else outcome,
+                latency_ms,
+            )
 
         if not valid_date(date):
             error_text = f"date must be YYYY-MM-DD, got {date!r}."
@@ -1629,6 +1635,8 @@ def build_server(
             },
             work=work,
             brief=brief,
+            # One whole-slate scan replaces many lookups, so it is counted apart (crf04/statsplus#198).
+            usage_name="get_board_hit_rates" if record and not game and not team else None,
         )
 
     async def get_defense_ranks(

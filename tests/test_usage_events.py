@@ -11,7 +11,7 @@ import anyio
 import httpx
 import pytest
 
-from fixture_api import FixtureTransport, StaticTokens, make_api
+from fixture_api import FixtureTransport, StaticTokens, load, make_api
 from statsplus_mcp.api import Settings, StatsPlusAPI
 from statsplus_mcp.ops.limits import LimiterSettings, RateLimiter
 
@@ -120,6 +120,28 @@ async def test_a_successful_call_posts_one_ok_event(call):
     result = await call("get_slate", {"date": DATE}, via=backend)
     assert not result.is_error
     assert only(await settle(backend, 1)) == {"tool": "get_slate", "outcome": "ok"}
+
+
+@pytest.mark.parametrize(
+    ("arguments", "event"),
+    [
+        ({"market": "PTS", "record": True}, {"tool": "get_board_hit_rates", "outcome": "ok"}),
+        ({"market": "PTS", "record": True, "game": "GSW @ LAL"}, {"tool": "get_board", "outcome": "ok"}),
+        ({"market": "PTS", "record": True, "team": "LAL"}, {"tool": "get_board", "outcome": "ok"}),
+        ({"market": "PTS"}, {"tool": "get_board", "outcome": "ok"}),
+        ({"record": True}, {"tool": "get_board_hit_rates", "outcome": "error"}),  # refused: needs a market
+    ],
+    ids=["slate", "game", "team", "lines", "refused"],
+)
+async def test_whole_slate_hit_rates_are_counted_apart_from_the_board(call, capsys, arguments, event):
+    body = load("board-2026-10-29-pts.json")
+    for player in (p for g in body["games"] for p in g["players"]):
+        player["record"] = None
+    backend = UsageBackend(overrides={"/games/board": lambda r: httpx.Response(200, json=body)})
+    await call("get_board", {"date": "2026-10-29", **arguments}, via=backend)
+    assert only(await settle(backend, 1)) == event
+    # The log line keeps the tool's own name; its arguments already say which kind it was.
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["tool"] == "get_board"
 
 
 async def test_the_event_is_not_counted_among_the_calls_backend_requests(call, capsys):
