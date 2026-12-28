@@ -46,6 +46,7 @@ ALLOWED_ENDPOINTS = frozenset(
         ("GET", "/user/targets/<id>/backtest"),
         ("GET", "/teams/<tricode>/season-minutes"),
         ("GET", "/teams/defense-ranks"),
+        ("GET", "/teams/position-defense"),
         ("GET", "/injuries"),
         ("GET", "/on_off"),
         ("GET", "/injury_scenarios"),
@@ -429,6 +430,15 @@ class StatsPlusAPI:
         return await self.get(
             "/teams/defense-ranks",
             [("base", base), *_season(season), *([("metric", metric)] if metric else [])],
+        )
+
+    async def position_defense(self, split: str, season: str | None, stat: str | None) -> dict[str, Any]:
+        """Every team's figures against each position of one split, `group` or `depth`
+        (crf04/statsplus#638); `stat` narrows it to that stat's rows."""
+
+        return await self.get(
+            "/teams/position-defense",
+            [("split", split), *_season(season), *([("stat", stat)] if stat else [])],
         )
 
     async def injuries(self, date: str, team: str | None = None) -> dict[str, Any]:
