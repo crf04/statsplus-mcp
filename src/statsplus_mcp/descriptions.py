@@ -164,7 +164,7 @@ Each call moves the user's last-checked time, except a `from_check` reread, so c
 
 Rules: 'nothing changed' is a complete answer. Never say a change favours a side.""",
     "get_defense_ranks": """\
-Use for league-wide defense: who allows the most or fewest of something, or all 30 teams ranked in one category ('who allows the most corner threes?'). Pick the `base`, and `metric` for one row. Never call get_matchup once per team for this.
+Use for league-wide defense: who allows the most or fewest of something, or all 30 teams ranked in one category or by position ('who allows the most corner threes?', 'DvP vs bigs'). Pick the `base`, and `metric` for one row. Never call get_matchup once per team for this.
 
 Not for one player's matchup (get_matchup) or how a player did against those teams (query_game_logs).""",
     "save_target": """\

@@ -1,0 +1,33 @@
+{
+ "as_of": null,
+ "players": {},
+ "provenance": {
+  "generation": [
+   {
+    "age_seconds": 1048399,
+    "coverage_cutoff": "2026-08-21T16:26:09+00:00",
+    "event_catalog_checksum": null,
+    "event_catalog_publication_id": null,
+    "fence": 6,
+    "freshness": "stale",
+    "legacy_fallback_allowed": false,
+    "manifest_id": null,
+    "payload_checksum": "8012108eab5c3a446e6fc0a0794114d88c8d64608c7efa0fc5d006420b3534fb",
+    "publication_id": "71730dd0-b0c7-48c0-93e9-e2562e28594b",
+    "retrieved_at": "2026-12-16T07:22:14.869761+00:00",
+    "season": "2025-26",
+    "source": "database",
+    "status": "active",
+    "stream_key": "player_game_logs",
+    "unavailable_reason": null,
+    "version": 6
+   }
+  ],
+  "sources": {}
+ },
+ "reason": "labels_not_collected",
+ "rows": [],
+ "season": "2025-26",
+ "split": "depth",
+ "status": "unavailable"
+}
