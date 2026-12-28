@@ -132,18 +132,15 @@ async def run(
 
 
 def _offers_game_logs(listing: Any, season: str) -> bool | None:
-    """Whether the `/games/seasons` list offers `season`'s own game logs: a choice whose game logs serve it.
-    None for a list without choices, which cannot say."""
+    """Whether the `/games/seasons` list offers `season`, whose game logs query_game_logs then reads: the
+    published and retained seasons in `seasons`, and the unpublished one only `choices` names. A choice's
+    `game_logs` family is not asked: it also needs per-36 rates. None for a list that cannot say."""
 
-    choices = listing.get("choices") if isinstance(listing, dict) else None
-    if not isinstance(choices, list):
+    seasons = listing.get("seasons") if isinstance(listing, dict) else None
+    if not isinstance(seasons, list):
         return None
-    return any(
-        isinstance(choice, dict)
-        and choice.get("season") == season
-        and ((choice.get("families") or {}).get("game_logs") or {}).get("served_season") == season
-        for choice in choices
-    )
+    choices = [c.get("season") for c in listing.get("choices") or [] if isinstance(c, dict)]
+    return season in seasons or season in choices
 
 
 def _not_loaded(season: str, loaded: Any, game_logs: bool | None) -> ToolOutput:

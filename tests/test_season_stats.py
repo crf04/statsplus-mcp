@@ -165,16 +165,12 @@ async def test_a_season_neither_tool_has_says_so_and_points_nowhere(call):
     )
 
 
-async def test_a_choice_whose_game_logs_are_unavailable_is_not_offered(call):
+async def test_a_retained_season_without_per_36_rates_still_points_to_its_game_logs(call):
+    # The backend's `game_logs` family is unavailable when only the per-36 rates are missing.
     listing = {
-        "seasons": ["2025-26"],
+        "seasons": ["2025-26", "2022-23"],
         "default_season": "2025-26",
         "choices": [
-            {
-                "season": "2025-26",
-                "mode": "published",
-                "families": {"game_logs": {"served_season": "2025-26", "state": "serving"}},
-            },
             {
                 "season": "2022-23",
                 "mode": "retained",
@@ -186,17 +182,15 @@ async def test_a_choice_whose_game_logs_are_unavailable_is_not_offered(call):
     result = await call("get_season_stats", {"player": "Nikola Jokic", "season": "2022-23"}, via=via)
     assert strip_opening(text_of(result)) == (
         "Limit: No player season stats are stored for 2022-23. Loaded seasons: 2023-24, 2024-25. CourtAI has "
-        "no 2022-23 game logs either."
+        "2022-23 game logs: call query_game_logs with season '2022-23'."
     )
 
 
-async def test_a_seasons_list_without_choices_claims_nothing(call):
+async def test_a_seasons_list_without_choices_still_offers_its_seasons(call):
     listing = {"seasons": ["2025-26"], "default_season": "2025-26"}
     via = FixtureTransport({"/games/seasons": lambda r: httpx.Response(200, json=listing)})
     result = await call("get_season_stats", {"player": "Nikola Jokic", "season": "2025-26"}, via=via)
-    assert strip_opening(text_of(result)) == (
-        "Limit: No player season stats are stored for 2025-26. Loaded seasons: 2023-24, 2024-25."
-    )
+    assert strip_opening(text_of(result)) == "Limit: " + GAME_LOGS_2025_26
 
 
 async def test_a_failed_seasons_read_claims_no_game_logs(call):

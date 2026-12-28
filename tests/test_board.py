@@ -543,6 +543,25 @@ async def test_an_unknown_market_on_a_day_without_lines_says_no_market_has_any(b
     assert text_of(result) == "XYZ is not a board market, and no market has lines on 2026-10-29."
 
 
+async def test_an_unknown_market_keeps_the_backends_refusal_when_the_index_fails(board):
+    refusal = {
+        "code": "invalid_input",
+        "message": "The board market must be a catalog market such as PTS.",
+        "details": {"parameters": ["market"]},
+    }
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if "market" in request.url.params:
+            return httpx.Response(400, json={"error": refusal})
+        return httpx.Response(503, json={"error": {"code": "unavailable", "message": "Down."}})
+
+    result = await board({"date": DATE, "market": "points"}, via=FixtureTransport({"/games/board": handle}))
+
+    assert result.is_error
+    assert "The board market must be a catalog market such as PTS." in text_of(result)
+    assert "Down." not in text_of(result)
+
+
 async def test_a_market_the_backend_accepts_is_read_though_no_other_tool_lists_it(board):
     fg2a = {**load(BODIES["PTS"]), "market": "FG2A"}
     result = await board({"date": DATE, "market": "fg2a"}, via=board_api({"FG2A": fg2a}))
