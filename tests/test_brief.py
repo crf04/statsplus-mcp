@@ -31,6 +31,7 @@ READ_TOOLS = [
     "get_matchup",
     "get_minutes",
     "get_on_off",
+    "get_position_defense",
     "get_rotation",
     "get_season_stats",
     "get_slate",

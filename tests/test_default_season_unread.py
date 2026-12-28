@@ -111,6 +111,7 @@ async def test_an_unread_season_list_is_the_whole_answer_for_every_tool_that_rea
     ("tool", "args"),
     [
         ("get_defense_ranks", {"base": "Traditional"}),
+        ("get_position_defense", {"stat": "REB"}),
         ("query_game_logs", {"player": "Cade Cunningham"}),
     ],
 )

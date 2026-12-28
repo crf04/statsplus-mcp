@@ -243,6 +243,8 @@ class FixtureTransport(httpx.AsyncBaseTransport):
             return httpx.Response(200, json={**load("teams-season-minutes-den.json"), "season": season})
         if path == "/user/profile":
             return httpx.Response(200, json={"success": True, "user": {}})
+        if path == "/teams/position-defense" and request.url.params.get("stat") == "REB":
+            return httpx.Response(200, json=load("position-defense-reb.json"))
         if path == "/teams/defense-ranks":
             return _defense_ranks(request)
         if path == "/injuries":

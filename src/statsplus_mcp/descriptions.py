@@ -9,7 +9,7 @@ because Claude Code cuts long ones off.
 from __future__ import annotations
 
 _INSTRUCTIONS = """\
-CourtAI gives NBA facts from the user's own CourtAI account: matchups, game logs, lines, injuries, rotations and its own minutes reads.
+CourtAI gives NBA facts from the user's own account.
 
 Rules for every answer:
 - Never tell the user what to bet, predict a result or give a probability. State what happened and what is posted.
@@ -22,7 +22,7 @@ Rules for every answer:
 Which tool:
 - One player's line tonight: get_spot first. Then, for a judgment or research, the tools for whatever stands out.
 - How he has played, or games over a number: query_game_logs, once with `players` for several, each with his own market, line and filters. A whole past season: get_season_stats.
-- Tonight's best or worst matchups in a stat: get_slate. One player or one game: get_matchup. All 30 defenses: get_defense_ranks.
+- Tonight's best or worst matchups in a stat: get_slate. One player or one game: get_matchup. Defense Sheet ranks: get_defense_ranks. Against Guards, Wings or Bigs: get_position_defense.
 - Lines across players or a whole game, or line moves today: get_board.
 - Bet slip links for the user's picks: get_bet_links.
 - Who is out, or why a player missed past games: get_injuries. Who benefits if someone on today's report sits: get_injury_scenarios. Any other absence, or how a team and its opponents do without him: get_rotation with `without`. Opposing players when a defender is out: backtest_draft_target. On or off the floor: get_on_off.
@@ -164,9 +164,13 @@ Each call moves the user's last-checked time, except a `from_check` reread, so c
 
 Rules: 'nothing changed' is a complete answer. Never say a change favours a side.""",
     "get_defense_ranks": """\
-Use for league-wide defense: who allows the most or fewest of something, or all 30 teams ranked in one category ('who allows the most corner threes?'). Pick the `base`, and `metric` for one row. Never call get_matchup once per team for this.
+Use for league-wide Defense Sheet ranks: who allows the most or fewest of something, or all 30 teams ranked in one category ('who allows the most corner threes?'). Pick the `base`, and `metric` for one row. Never call get_matchup once per team for this.
 
 Not for one player's matchup (get_matchup) or how a player did against those teams (query_game_logs).""",
+    "get_position_defense": """\
+Rank all 30 defenses against Guards, Wings and Bigs for one stat. Compare those players with their own per-minute production against other opponents.
+
+For a shot zone or play type use get_defense_ranks. For how often players beat their own averages use backtest_draft_target.""",
     "save_target": """\
 Save one Target to the user's CourtAI account. Call it only when the user asks to save; one Target per call. It takes the same inputs as backtest_draft_target.
 

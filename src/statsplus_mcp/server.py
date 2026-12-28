@@ -1,4 +1,4 @@
-"""Builds the StatsPlus `MCPServer`: seventeen read tools, the creates `save_target` and
+"""Builds the StatsPlus `MCPServer`: eighteen read tools, the creates `save_target` and
 `save_filter_set` (crf04/statsplus#255) and `publish_report` (crf04/statsplus#342), the one-Target edit and
 delete `update_target` and `delete_target` (crf04/statsplus#600), the watchlist edits
 `watch_players` and `unwatch_players` (crf04/statsplus#558), the vocabulary
@@ -67,6 +67,7 @@ from statsplus_mcp.tools import (
     matchup,
     minutes,
     on_off,
+    position_defense,
     reports,
     rotation,
     save,
@@ -216,6 +217,15 @@ SaveSeason = Annotated[
     Field(
         description="'2025-26' or '2026-27'; no other season is available. Used only to find a defender "
         "Condition's player; omit it for CourtAI's published season's roster, 2025-26.",
+    ),
+]
+
+DefenseSeason = Annotated[
+    backtest.Season | None,
+    Field(
+        description="Omit it for CourtAI's default season, the newest season CourtAI offers (2026-27 once "
+        "it is offered), as get_matchup reads it. Pass a season only when the user names one; a season "
+        "CourtAI does not offer yet is an error, never another season's numbers."
     ),
 ]
 
@@ -1631,6 +1641,30 @@ def build_server(
             brief=brief,
         )
 
+    async def get_position_defense(
+        ctx: Context,
+        stat: Annotated[
+            position_defense.StatArg,
+            Field(description="One stat for every position group. SB combines steals and blocks."),
+        ],
+        season: DefenseSeason = None,
+        brief: Brief = False,
+    ) -> CallToolResult:
+        call_api = api_per_call()
+
+        async def work() -> ToolOutput:
+            default_season = await defaults(cache.resolve_date(None), call_api).for_date(None, season)
+            return await position_defense.run(await call_api(), stat, season, default_season=default_season)
+
+        return await call(
+            ctx,
+            None,
+            tool="get_position_defense",
+            arguments={"stat": stat, "season": season},
+            work=work,
+            brief=brief,
+        )
+
     async def get_defense_ranks(
         ctx: Context,
         base: Annotated[
@@ -1648,14 +1682,7 @@ def build_server(
                 "'OPP_FTA'; a metric the Base has no row for is answered with its metrics. Omit for every row."
             ),
         ] = None,
-        season: Annotated[
-            backtest.Season | None,
-            Field(
-                description="Omit it for CourtAI's default season, the newest season CourtAI offers (2026-27 once "
-                "it is offered), as get_matchup reads it. Pass a season only when the user names one; a season "
-                "CourtAI does not offer yet is an error, never another season's numbers."
-            ),
-        ] = None,
+        season: DefenseSeason = None,
         brief: Brief = False,
     ) -> CallToolResult:
         call_api = api_per_call()
@@ -2258,15 +2285,10 @@ def build_server(
         (watch_players, "watch_players", "Watch players", WATCH),
         (unwatch_players, "unwatch_players", "Stop watching players", UNWATCH),
         (get_changes, "get_changes", "What changed", CHECK),
+        (get_defense_ranks, "get_defense_ranks", "Defense ranks", READ_ONLY),
+        (get_position_defense, "get_position_defense", "Defense by position", READ_ONLY),
     ):
         server.tool(name=name, title=title, description=DESCRIPTIONS[name], annotations=hints)(fn)
-
-    server.tool(
-        name="get_defense_ranks",
-        title="Defense ranks",
-        description=DESCRIPTIONS["get_defense_ranks"],
-        annotations=READ_ONLY,
-    )(get_defense_ranks)
 
     # The three creates (crf04/statsplus#255, crf04/statsplus#342) and the Target edit and delete
     # (crf04/statsplus#600) have no card either.

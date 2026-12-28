@@ -32,6 +32,7 @@ OMITTED = {
         if key
         not in (
             "get_defense_ranks",
+            "get_position_defense",
             "get_spot",
             "get_bet_links",
             "get_minutes",
@@ -92,6 +93,7 @@ async def test_every_tool_answers_an_omitted_season_exactly_as_before(call, serv
         "get_board",
         "get_bet_links",
         "get_defense_ranks",
+        "get_position_defense",
         "get_spot",
         "get_minutes",
         "get_watchlist",
