@@ -10,7 +10,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from card_js import needs_node
+from card_js import card_scripts, needs_node, run_js
 from fixture_api import load, text_of
 from parity import missing_from_text
 from test_card_spot import render, rich_api, words
@@ -72,6 +72,9 @@ async def test_the_card_titles_a_misspelled_name_as_the_closest_match(call):
     shown = words(render(result, asks=True))
     assert "Closest match to “Cade Cuningham” · Points" in shown
     assert "null" not in shown and "undefined" not in shown
+    payload = {"d": result.structured_content, "meta": result.meta}
+    asked = run_js(card_scripts("spot"), 'JSON.stringify(asks(input.meta["courtai/spot"], input.d))', payload)
+    assert "Show Cade Cuningham's minutes and role over the last 10 games." in asked and "null" not in asked
 
 
 async def test_a_matchup_for_a_player_on_another_team_is_unavailable(call):
