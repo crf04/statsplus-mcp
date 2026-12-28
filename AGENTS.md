@@ -118,8 +118,9 @@ would otherwise be wrong, never to make a tool simpler.
 - **Card-only `_meta`.** The Targets and Backtest cards' per-game record goes only
   in `_meta["courtai/record"]`, the Targets card's Targets in full in
   `_meta["courtai/targets"]` (crf04/statsplus#621), and the `get_spot` card's data, game rows
-  included, only in `_meta["courtai/spot"]`, and the `get_minutes` card's lineups in
-  `_meta["courtai/minutes"]` (`ToolOutput.meta`), sent to MCP
+  included, only in `_meta["courtai/spot"]`, the `get_minutes` card's lineups in
+  `_meta["courtai/minutes"]`, and the `get_board` hit rates card's rows in `_meta["courtai/board"]`
+  (`ToolOutput.meta`), sent to MCP
   Apps clients only, never in `structuredContent`; the text states every summary
   figure.
 - **SDK traps (crf04/statsplus#79).** Register every card tool with
@@ -132,7 +133,7 @@ would otherwise be wrong, never to make a tool simpler.
 
 Cards render `structuredContent` (the Targets and Backtest cards also
 `_meta["courtai/record"]`, the Targets card its rows from `_meta["courtai/targets"]`, the `get_spot` card `_meta["courtai/spot"]`, the `get_minutes` card
-`_meta["courtai/minutes"]`); the tool text states every fact a card shows, so a
+`_meta["courtai/minutes"]`, the `get_board` hit rates card `_meta["courtai/board"]`, drawn only for `record`); the tool text states every fact a card shows, so a
 non-Apps client reads the same answer.
 
 - A result with no view draws nothing at zero height, never a "No … data."
@@ -148,7 +149,9 @@ non-Apps client reads the same answer.
   card and text match exactly. The one exception is the posted-line source
   picker (crf04/statsplus#274, #384), which recounts games over the chosen line
   with the server's rule (strictly greater, a missing stat counts as 0); the
-  `get_spot` card's posted lines do the same.
+  `get_spot` card's posted lines do the same. The `get_board` hit rates card
+  sorts and colours rows by each window's share over (crf04/statsplus#656), but
+  shows only the text's own counts.
 - When a card changes, run the [harness](harness/README.md) alongside the gate;
   `./scripts/check.sh` does not run it.
 

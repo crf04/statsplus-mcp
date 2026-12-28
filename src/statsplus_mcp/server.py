@@ -2174,12 +2174,24 @@ def build_server(
         (get_rotation, "get_rotation", "Rotation", "rotation"),
         (get_spot, "get_spot", "Player spot", "spot"),
         (get_minutes, "get_minutes", "Minutes read", "minutes"),
+        # Only `record: true` draws it (crf04/statsplus#656); every other answer carries no card data.
+        (get_board, "get_board", "Posted-lines board", "board"),
     )
     card_of = {name: card for _, name, _, card in card_tools}
     # Each card's served HTML, built once: the ui:// resource and every report that shows the card.
     card_html = {
         card: build_card(card)
-        for card in ("slate", "matchup", "on-off", "injuries", "rotation", "spot", "minutes", *FONT_CARDS)
+        for card in (
+            "slate",
+            "matchup",
+            "on-off",
+            "injuries",
+            "rotation",
+            "spot",
+            "minutes",
+            "board",
+            *FONT_CARDS,
+        )
     }
     apps = Apps()
     for fn, name, title, card in card_tools:
@@ -2233,13 +2245,6 @@ def build_server(
         description=DESCRIPTIONS["get_season_stats"],
         annotations=READ_ONLY,
     )(get_season_stats)
-
-    server.tool(
-        name="get_board",
-        title="Posted-lines board",
-        description=DESCRIPTIONS["get_board"],
-        annotations=READ_ONLY,
-    )(get_board)
 
     server.tool(
         name="get_bet_links",
