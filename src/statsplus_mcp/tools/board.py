@@ -17,7 +17,7 @@ same table the market mode draws, with no cursor: a realistic game is about a qu
 market past `GAME_BUDGET` is named, to read with `market` and `game`.
 
 With `record` and a `market` (crf04/statsplus#651), it is one table for the whole board, no cursor: each player's
-games over tonight's line as the backend counts them, sorted so the most overs in the last 10 come first.
+games over his line for the date as the backend counts them, the highest share of the last 10 over first.
 """
 
 from __future__ import annotations
@@ -113,12 +113,12 @@ INVALID_CURSOR = (
     "`cursor` is not one get_board returned; call get_board again without `cursor` to start over."
 )
 RECORD_READING = (
-    "Reading: quote a count as games over tonight's line with that line and its source, as shown (2/3 = 2 of 3 "
-    "games), and call a count under 10 games a small sample in the same sentence; never a pick, a chance or a "
+    "Reading: quote a count as games over his line for that date with the line and its source, as shown (2/3 = 2 "
+    "of 3 games), and call a count under 10 games a small sample in the same sentence; never a pick, a chance or a "
     "value."
 )
 RECORD_NEEDS_MARKET = (
-    "`record` needs one `market`, e.g. 'PTS': it counts each player's games over tonight's line in that market. "
+    "`record` needs one `market`, e.g. 'PTS': it counts each player's games over his line in that market. "
     "Call get_board with `market` and `record: true`, with `game` or `team` to narrow it."
 )
 ORDER_FULL = (
@@ -148,7 +148,7 @@ class Board:
     after: Key | None = None  # the last row the previous page showed
     moves: bool = False  # the sportsbooks' line history, crf04/statsplus#491
     links: bool = False  # each row's bet-slip links, read for get_spot only (crf04/statsplus#607)
-    record: bool = False  # each row's games over tonight's line, one unpaged table (crf04/statsplus#651)
+    record: bool = False  # each row's games over his line, one unpaged table (crf04/statsplus#651)
 
 
 def encode_cursor(board: Board) -> str:
@@ -542,7 +542,7 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
 def _record(
     body: dict[str, Any], board: Board, day: str, games: list[dict[str, Any]], columns: list[dict[str, Any]]
 ) -> ToolOutput:
-    """One table of every player's backend `record`, the most overs in the last 10 first, then the season, then
+    """One table of every player's backend `record`, the highest share of the last 10 over first, then the season, then
     name; a player with no games sorts below every count. A row whose `record` is null has no line to count
     against and is only counted."""
 
@@ -562,19 +562,24 @@ def _record(
     left_out = len(players) - len(counted_rows)
     season = f"{body['season']} " if body.get("season") else ""
     lines = [
-        f"{board.market} games over tonight's line for {day}: {counted(len(counted_rows), 'player')} in "
-        f"{counted(len(games), 'game')}, most overs in the last 10 first, then the season, then name. One table: "
-        "no cursor.",
-        f"Counted: his {season}Regular Season games before {day}, for any team, each against tonight's line, not "
-        "the line that game had; a game exactly on the line is not over. Tonight's line is the one most sources "
-        "post, named with the first source posting it.",
+        f"{board.market} games over each player's {day} line: {counted(len(counted_rows), 'player')} in "
+        f"{counted(len(games), 'game')}, highest share of the last 10 over first, then the season, then name. One "
+        "table: no cursor.",
+        f"Counted: his {season}Regular Season games before {day}, for any team, each against that one line, not "
+        "the line that game had; a game exactly on the line is not over. The line is the one most sources post, "
+        "named with the first source posting it.",
         *_filter_lines(board, 0, False),
         _sources_line(columns),
         "Games: " + ", ".join(f"{g['label']} ({_tip(g)})" for g in games) + ".",
         "",
-        "| player | team | line | last 5 | last 10 | season | average |",
-        "|---|---|---|---|---|---|---|",
     ]
+    if counted_rows:
+        lines += [
+            "| player | team | line | last 5 | last 10 | season | average |",
+            "|---|---|---|---|---|---|---|",
+        ]
+    else:
+        lines.append(f"CourtAI has no {board.market} line to count against for {day}.")
     for player in counted_rows:
         found = player["record"]
         status = player.get("injury_status")
@@ -613,7 +618,7 @@ def _record(
 def _no_record(board: Board) -> ToolOutput:
     data = {"date": board.date, "market": board.market}
     lines = [
-        f"Games over tonight's line are not available from CourtAI yet for the {board.market} board on "
+        f"Games over each player's line are not available from CourtAI yet for the {board.market} board on "
         f"{board.date}. Call get_board without `record` for the lines, or query_game_logs for a player's games "
         "over a line."
     ]

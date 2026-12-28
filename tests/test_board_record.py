@@ -93,8 +93,8 @@ def board(call):
 HEAD = "| player | team | line | last 5 | last 10 | season | average |"
 RULE = "|---|---|---|---|---|---|---|"
 COUNTED = (
-    "Counted: his 2026-27 Regular Season games before 2026-10-29, for any team, each against tonight's line, not "
-    "the line that game had; a game exactly on the line is not over. Tonight's line is the one most sources post, "
+    "Counted: his 2026-27 Regular Season games before 2026-10-29, for any team, each against that one line, not "
+    "the line that game had; a game exactly on the line is not over. The line is the one most sources post, "
     "named with the first source posting it."
 )
 
@@ -106,8 +106,8 @@ async def test_record_is_one_table_for_the_slate_sorted_by_overs_in_the_last_10_
 
     assert not result.is_error, text_of(result)
     assert lines_of(result) == [
-        "PTS games over tonight's line for 2026-10-29: 5 players in 2 games, most overs in the last 10 first, then "
-        "the season, then name. One table: no cursor.",
+        "PTS games over each player's 2026-10-29 line: 5 players in 2 games, highest share of the last 10 over "
+        "first, then the season, then name. One table: no cursor.",
         COUNTED,
         SOURCES,
         "Games: BKN @ BOS (7:30 PM ET; started, not known if over, closing lines), GSW @ LAL (10:00 PM ET).",
@@ -133,7 +133,7 @@ async def test_record_is_one_table_for_the_slate_sorted_by_overs_in_the_last_10_
         "players_left_out": 1,
     }
     assert missing_from_text(data, text_of(result)) == []
-    assert "Reading: quote a count as games over tonight's line" in text_of(result)
+    assert "Reading: quote a count as games over his line for that date" in text_of(result)
     assert "never a pick, a chance or a value" in text_of(result)
 
 
@@ -160,12 +160,13 @@ async def test_ties_in_the_last_10_go_to_the_season_share_then_the_name(board):
         row("Dee", (1, 2), (3, 3)),  # 1/2 is the same share as 5/10, and 3/3 the most of the season
         row("Eff", (0, 0), (0, 0)),  # no games: last
         row("Gee", (0, 10), (0, 30)),
+        row("Gee", (0, 10), (0, 30)) | {"player_id": 7, "team": "BKN"},  # a namesake keeps his own row
         row("Top", (9, 10), (1, 30)),
     ]
     result = await board({"market": "PTS", "record": True}, via=record_api(body, body))
 
     table = [line.split(" | ")[0].removeprefix("| ") for line in lines_of(result) if line.startswith("| ")]
-    assert table == ["player", "Top", "Dee", "Bee", "Aye", "Cee", "Gee", "Eff"]
+    assert table == ["player", "Top", "Dee", "Bee", "Aye", "Cee", "Gee", "Gee", "Eff"]
 
 
 async def test_one_game_team_and_sources_read_the_board_with_record(board):
@@ -206,7 +207,7 @@ async def test_record_without_a_market_says_it_needs_one_without_reading_the_boa
 
     assert result.is_error
     assert text_of(result) == (
-        "`record` needs one `market`, e.g. 'PTS': it counts each player's games over tonight's line in that market. "
+        "`record` needs one `market`, e.g. 'PTS': it counts each player's games over his line in that market. "
         "Call get_board with `market` and `record: true`, with `game` or `team` to narrow it."
     )
     assert board_params(transport) == []
@@ -247,7 +248,7 @@ async def test_a_backend_that_refuses_record_says_the_count_is_not_available_yet
 
     assert not result.is_error
     assert lines_of(result) == [
-        "Games over tonight's line are not available from CourtAI yet for the PTS board on 2026-10-29. Call "
+        "Games over each player's line are not available from CourtAI yet for the PTS board on 2026-10-29. Call "
         "get_board without `record` for the lines, or query_game_logs for a player's games over a line."
     ]
     assert not any(line.startswith("| ") for line in lines_of(result))
@@ -269,7 +270,8 @@ async def test_the_shared_board_cache_keeps_record_apart(call):
     body = load("board-2026-10-29-pts.json")
     transport = record_api(body, with_record(body))
     cache = SharedCache(clock=NOW.timestamp)
-    for arguments in ({"market": "PTS"}, {"market": "PTS", "record": True}, {"market": "PTS"}):
+    record_call = {"market": "PTS", "record": True}
+    for arguments in ({"market": "PTS"}, record_call, {"market": "PTS"}, record_call | {"brief": True}):
         result = await call(
             "get_board", {"date": DATE, **arguments}, via=transport, cache=cache, clock=NOW.timestamp
         )
@@ -279,6 +281,16 @@ async def test_the_shared_board_cache_keeps_record_apart(call):
         {"date": DATE, "market": "PTS"},
         {"date": DATE, "market": "PTS", "record": "true"},
     ]
+
+
+async def test_a_slate_with_no_line_says_so_instead_of_an_empty_table(board):
+    body = load("board-2026-10-29-pts.json")
+    for game in body["games"]:
+        game["players"] = []
+    result = await board({"market": "PTS", "record": True}, via=record_api(body, body))
+
+    assert "CourtAI has no PTS line to count against for 2026-10-29." in lines_of(result)
+    assert not any(line.startswith("|") for line in lines_of(result))
 
 
 # Real-length names: the longest on recent rosters, each with a status, a sportsbook source and three-digit counts.

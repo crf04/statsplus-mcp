@@ -1584,8 +1584,8 @@ def build_server(
             Field(
                 description=(
                     "True, with `market`, answers who keeps going over his line: one table of every player's "
-                    "games over tonight's line in his last 5, last 10 and season, with his average, most overs "
-                    "first, for the slate, a `game` or a `team` in one call."
+                    "games over that date's line in his last 5, last 10 and season, with his average, highest "
+                    "share over first, for the slate, a `game` or a `team` in one call."
                 )
             ),
         ] = False,
