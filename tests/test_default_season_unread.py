@@ -217,8 +217,10 @@ async def test_a_season_list_over_an_hour_old_no_longer_answers_a_failed_read(ca
     cache = SharedCache(clock=clock)
     via = offering(selection_api())
     await call("get_slate", {"date": "2026-10-29"}, via=via, cache=cache, clock=clock, today=OCTOBER)
+    now[0] += 59
+    await call("get_slate", {"date": "2026-10-30"}, via=via, cache=cache, clock=clock, today=OCTOBER)
     via.overrides["/games/seasons"] = refused_503
-    now[0] += 3601
+    now[0] += 3542  # an hour after the list was read; the held copy the second call used does not renew it
 
     result = await call("get_slate", {"date": "2026-10-29"}, via=via, cache=cache, clock=clock, today=OCTOBER)
 
@@ -233,3 +235,12 @@ async def test_a_spot_with_no_season_list_is_the_failed_reads_error(call):
 
     assert result.is_error
     assert text_of(result) == FAILURES["503"][1]
+
+
+async def test_a_spot_keeps_his_projected_minutes_when_nothing_else_is_read(call):
+    via = FixtureTransport({"/games/seasons": refused_429, "/injuries": refused_429})
+
+    result = await call("get_spot", {"player": "Scottie Barnes", "date": "2026-12-14"}, via=via, **IN_OCTOBER)
+
+    assert not result.is_error, text_of(result)
+    assert "CourtAI's minutes read, made 11:42 AM ET, is 35.0 min" in text_of(result)

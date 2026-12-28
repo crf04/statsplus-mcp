@@ -202,14 +202,15 @@ class SharedCache:
 
         read = lambda: self._shared(api, ("/games/seasons",), api.seasons, date=None, source=False)  # noqa: E731
         try:
-            payload, _ = await read()
+            payload, fetched = await read()
         except APIError as error:
             if self._known_seasons is not None and self._clock() < self._known_seasons.expires_at:
                 return self._known_seasons.output
             if error.status < 500:
                 raise
-            payload, _ = await read()
-        self._known_seasons = _Entry(payload, self._clock() + PAST_TTL_SECONDS)
+            payload, fetched = await read()
+        if fetched:
+            self._known_seasons = _Entry(payload, self._clock() + PAST_TTL_SECONDS)
         return payload
 
     def game_id(self, date: str | None, season: str | None, game: str) -> str | None:
