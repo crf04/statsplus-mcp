@@ -174,13 +174,13 @@
 
   // What each button asks, in the user's words: the teammate who is out first.
   function asks(v, d) {
-    const who = d.player || d.closest_match_to, what = (MARKETS[v.stat] || v.stat).toLowerCase(), out = (v.injuries || []).find((i) => i.team === d.team && i.status === "Out" && i.player !== d.player);
+    const what = (MARKETS[v.stat] || v.stat).toLowerCase(), out = (v.injuries || []).find((i) => i.team === d.team && i.status === "Out" && i.player !== d.player);
     const soft = v.drivers.find((x) => x.diet_share);
     return [
-      out && [`Without ${surname(out.player)}`, `How have ${who}'s ${what} and minutes looked in games without ${out.player}?`],
-      soft && v.opponent && [`Defenses like ${v.opponent}`, `How has ${who} done in ${what} against defenses that rank like ${v.opponent} in ${soft.slice.toLowerCase()} allowed?`],
-      ["Minutes trend", `Show ${who}'s minutes and role over the last 10 games.`],
-      ["All lines", `Show every posted line for ${who} on ${d.date}, in every market.`],
+      out && [`Without ${surname(out.player)}`, `How have ${d.player}'s ${what} and minutes looked in games without ${out.player}?`],
+      soft && v.opponent && [`Defenses like ${v.opponent}`, `How has ${d.player} done in ${what} against defenses that rank like ${v.opponent} in ${soft.slice.toLowerCase()} allowed?`],
+      ["Minutes trend", `Show ${d.player}'s minutes and role over the last 10 games.`],
+      ["All lines", `Show every posted line for ${d.player} on ${d.date}, in every market.`],
     ].filter(Boolean);
   }
 
@@ -255,7 +255,7 @@
     const tables = [teams(v), drivers(v)].filter(Boolean).map((t) => `<div>${t}</div>`).join("");
     const asked = window.askHost ? asks(v, d) : [];
     root.className = "card";
-    root.innerHTML = `<div class="top"><div><div class="title">${d.player ? esc(d.player) : `Closest match to “${esc(d.closest_match_to)}”`} · ${esc(MARKETS[v.stat] || v.stat)}</div>`
+    root.innerHTML = `<div class="top"><div><div class="title">${esc(d.player)} · ${esc(MARKETS[v.stat] || v.stat)}</div>`
       + `<div class="sub">${v.game ? `${esc(v.game)} · ` : ""}${day(d.date)}${spread}${his ? ` · <b class="his">${esc(his.status)}</b>` : ""}</div></div>`
       + (v.score && v.score.value != null ? `<div class="score"><b class="${Math.round(v.score.value * 100) > 0 ? "up" : Math.round(v.score.value * 100) < 0 ? "down" : ""}">${pct(v.score.value)}</b><span class="sub">matchup${v.score.thin ? ", low confidence" : ""}</span></div>` : "") + "</div>"
       + linesRow(v, chosen) + stats(v, chosen, picked) + '<div class="plot" id="plot"></div>'
