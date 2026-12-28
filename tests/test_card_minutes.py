@@ -372,9 +372,15 @@ async def test_the_track_record_is_told_and_draws_no_card(call, transport):
     [
         (
             "Giddey",
-            "Josh Giddey plays in every case of CourtAI's minutes read for 2026-12-14: it stores a case without a "
-            "player only when he is questionable (CHI: Norman Powell, Coby White). For past games missed, call "
+            "Josh Giddey plays in every case of CourtAI's minutes read for 2026-12-14. Its CHI cases are for "
+            "Norman Powell or Coby White sitting. For past games missed, call "
             "get_rotation(team='CHI', without='Josh Giddey').",
+        ),
+        (
+            "Scottie Barnes",
+            "Scottie Barnes plays in every case of CourtAI's minutes read for 2026-12-14. It has no case with a "
+            "TOR player sitting. For past games missed, call "
+            "get_rotation(team='TOR', without='Scottie Barnes').",
         ),
         ("Nobody Here", 'No player matching "Nobody Here" is in CourtAI\'s minutes read for 2026-12-14.'),
     ],
