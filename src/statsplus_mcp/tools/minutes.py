@@ -1048,14 +1048,16 @@ def _sitting(slate: Slate, names: list[str], code: str | None) -> tuple[Team, in
         if n in outs
     ]
     if not_listed := [n for n in dict.fromkeys(n for _, n in keys) if n in sitting - set(team.questionable)]:
-        listed_q = ", ".join(team.questionable) or "nobody"
+        # A player with no case may still be Questionable: the read near tip settles him.
+        held = f"Its {team.code} cases are for {' or '.join(team.questionable)} sitting"
+        if not team.questionable:
+            held = f"It has no case with a {team.code} player sitting"
         rotation = f"get_rotation(team='{team.code}', without='{not_listed[0]}')"
         return _no_case(
             slate,
             names,
-            f"{_plural(tuple(not_listed), 'play')} in every case of CourtAI's minutes read for {slate.date}: it "
-            f"stores a case without a player only when he is questionable ({team.code}: {listed_q}). For past "
-            f"games missed, call {rotation}.",
+            f"{_plural(tuple(not_listed), 'play')} in every case of CourtAI's minutes read for {slate.date}. "
+            f"{held}. For past games missed, call {rotation}.",
         )
     index = next((i for i, s in enumerate(team.scenarios) if set(s.sitting) == sitting), None)
     if index is None:
