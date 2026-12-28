@@ -107,6 +107,29 @@ async def test_a_matchup_cached_before_tip_is_not_served_after_it(call):
     assert "DET @ CHA, 2026-04-10 Slate (started, not known if over)." in lines_of(after)[0]
 
 
+async def test_a_board_read_before_a_tip_is_read_again_after_it(call):
+    # Its later game tips at 02:00 UTC (10:00 PM ET); the backend then calls it live, with closing lines.
+    body = load("board-2026-10-29-pts.json")
+    now = [datetime(2026, 10, 30, 1, 59, 50, tzinfo=UTC).timestamp()]
+
+    def respond(_request: httpx.Request) -> httpx.Response:
+        body["games"][1]["status"] = (
+            "scheduled" if now[0] < datetime(2026, 10, 30, 2, tzinfo=UTC).timestamp() else "live"
+        )
+        return httpx.Response(200, json=body)
+
+    via = FixtureTransport({"/games/board": respond})
+    cache = SharedCache(clock=lambda: now[0])
+    arguments = {"date": "2026-10-29", "market": "PTS"}
+
+    before = await call("get_board", arguments, via=via, cache=cache, clock=lambda: now[0])
+    now[0] += 20
+    after = await call("get_board", arguments, via=via, cache=cache, clock=lambda: now[0])
+
+    assert "(10:00 PM ET)" in text_of(before)
+    assert "(10:00 PM ET; started, not known if over, closing lines)" in text_of(after)
+
+
 async def test_get_targets_names_a_game_past_its_tip_started(call):
     body = load("targets-resolve-2026-04-10.json")
     for item in body["targets"]:
@@ -118,8 +141,7 @@ async def test_get_targets_names_a_game_past_its_tip_started(call):
     after = await call("get_targets", {"date": DATE}, via=via, clock=AFTER_TIP)
 
     assert "(7:00 PM ET)" in text_of(before)
-    assert "(started, not known if over)" in text_of(after)
-    assert "7:00 PM ET" not in text_of(after)
+    assert "(7:00 PM ET, started, not known if over)" in text_of(after)
 
 
 # The preview's today game, LAL @ OKC, tips at 00:30 UTC on 2026-04-11 (7:30 PM ET on 2026-04-10).

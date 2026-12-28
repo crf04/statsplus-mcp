@@ -467,7 +467,9 @@ def _short(targets: list[dict[str, Any]]) -> dict[str, Any]:
                 "game": game
                 and {
                     "label": game["label"],
-                    "when": game["state"] if game["state"] == STARTED else game["tip"] or game["state"],
+                    "when": f"{game['tip']}, {STARTED}"
+                    if game["tip"] and game["state"] == STARTED
+                    else game["tip"] or game["state"],
                 },
                 # Why a live Target's fits may be missing or partial; an idle one's reason is its status.
                 "fits_unavailable": None
