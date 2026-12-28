@@ -25,7 +25,7 @@ from statsplus_mcp.auth_local import AuthError
 from statsplus_mcp.provenance import merged
 from statsplus_mcp.remote.token_provider import RemoteAuthError
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, answer_size, limit_lines
-from statsplus_mcp.tools.game_logs import cell, coverage_lines
+from statsplus_mcp.tools.game_logs import cell, coverage_lines, tracking_legend
 from statsplus_mcp.tools.line_prices import line_text
 from statsplus_mcp.vocabulary import and_join, figure
 
@@ -248,6 +248,7 @@ def _output(data: dict[str, Any], answered: list[ToolOutput], rows: int) -> Tool
     else:
         cutoff = f", {answered[0].data['applied']['through_words']}" if data.get("through") else ""
         lines = [f"{chart} game logs for {count} players, {data['season']}{cutoff}: {data['filters']}."]
+    lines += tracking_legend(dict.fromkeys(k for e in shown["players"] for k in e.get("averages", {})))
     for entry in shown["players"]:
         lines += _entry_lines(entry.get("market", chart), entry)
     reading = (READING_OWN if own_questions else READING) if answered else None
