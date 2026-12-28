@@ -697,6 +697,7 @@ def build_server(
                 market=ranked,
                 season=season,
                 defaults=read,
+                now=clock,
             )
 
         async def key() -> CacheKey:
@@ -1050,6 +1051,7 @@ def build_server(
                 defaults(cache.resolve_date(None), call_api),
                 opponent=opponent,
                 list_only=list_only,
+                now=clock,
             )
 
         arguments = {"date": date, "opponent": opponent, "list_only": list_only}
@@ -1085,6 +1087,7 @@ def build_server(
                 season=season,
                 # The Target Lab's default: the newest offered season not after today's.
                 defaults=defaults(cache.resolve_date(None), call_api),
+                now=clock,
             )
 
         async def work() -> ToolOutput:

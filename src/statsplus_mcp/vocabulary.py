@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated, Any, Literal, get_args
 
 from pydantic import AfterValidator
@@ -739,6 +740,29 @@ def threshold_text(share: float) -> str:
     """A Qualifier threshold as it was typed: 0.4 -> "40%", 0.104 -> "10.4%" (the web app's formatShare)."""
 
     return f"{share * 100:.1f}".removesuffix(".0") + "%"
+
+
+# A stored "scheduled" past its tip: CourtAI's catalog refreshes daily, so it cannot say whether the game is on
+# or over (crf04/statsplus#646).
+STARTED = "started, not known if over"
+
+
+def tip_at(game: dict[str, Any]) -> datetime | None:
+    """A game's scheduled tip, or None when it has none with a zone."""
+
+    try:
+        at = datetime.fromisoformat(str(game.get("scheduled_at")))
+    except ValueError:
+        return None
+    return at if at.tzinfo is not None else None
+
+
+def game_state(game: dict[str, Any], now: datetime) -> str | None:
+    """A game's state, `STARTED` for a scheduled one whose tip has passed."""
+
+    state = (game.get("status") or {}).get("state")
+    tip = tip_at(game)
+    return STARTED if state == "scheduled" and tip is not None and tip <= now else state
 
 
 def tip_text(status: dict[str, Any]) -> str | None:

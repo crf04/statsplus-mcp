@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
-from statsplus_mcp.ops.cache import SharedCache
+from statsplus_mcp.ops.cache import SharedCache, hold_until_tip
 from statsplus_mcp.provenance import EASTERN, raw_block
 from statsplus_mcp.resolve import (
     Candidate,
@@ -75,6 +75,7 @@ from statsplus_mcp.vocabulary import (
     allows_words,
     chain_text,
     either_spelling,
+    game_state,
     matchup_rank,
     percent_text,
     row_metric,
@@ -208,16 +209,10 @@ async def run(
     header = {"label": game_label(match.game), "date": slate_date}
     limits = matchup_limits(matchup, season_note=season_choice.departing(matchup, default_season) is None)
     if player:
-        state = (match.game.get("status") or {}).get("state")
+        at = datetime.fromtimestamp(now(), tz=UTC)
+        hold_until_tip([match.game], at)
         output = _for_player(
-            matchup,
-            header,
-            player,
-            limits,
-            sheet_filters,
-            datetime.fromtimestamp(now(), tz=UTC),
-            state,
-            market,
+            matchup, header, player, limits, sheet_filters, at, game_state(match.game, at), market
         )
     elif all_players_diets:
         output = _for_diets(matchup, {"game": header}, limits)

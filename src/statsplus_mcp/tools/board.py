@@ -43,7 +43,7 @@ from statsplus_mcp.tools.line_prices import (
     provider_entries,
     stale_text,
 )
-from statsplus_mcp.vocabulary import MARKET_SPELLINGS, counted
+from statsplus_mcp.vocabulary import MARKET_SPELLINGS, STARTED, counted
 
 READING = (
     "Reading: quote each line and price as posted, in American odds with its source, and a no-vig percent with "
@@ -844,7 +844,8 @@ def _tip(game: dict[str, Any]) -> str:
         tip = datetime.fromisoformat(str(game.get("tip"))).astimezone(EASTERN).strftime("%-I:%M %p ET")
     except ValueError:
         tip = "tip time not reported"
-    status = game.get("status")
+    # The backend calls a game live once its tip passes, over or not (crf04/statsplus#646).
+    status = STARTED if game.get("status") == "live" else game.get("status")
     return tip if status in (None, "scheduled") else f"{tip}; {status}, closing lines"
 
 

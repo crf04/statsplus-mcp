@@ -10,7 +10,10 @@ named, and the answer says so.
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from difflib import get_close_matches
 from typing import Annotated, Any, Literal, get_args
 
@@ -37,6 +40,7 @@ from statsplus_mcp.vocabulary import (
     ShotZoneSlice,
     StatColumn,
     counted,
+    game_state,
     threshold_text,
     tip_text,
 )
@@ -237,6 +241,7 @@ async def run(
     graded_by: str | None = None,
     season: str | None = None,
     defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
+    now: Callable[[], float] = time.time,
 ) -> ToolOutput:
     draft_args: dict[str, Any] = {
         "opponent": opponent,
@@ -248,18 +253,20 @@ async def run(
         "columns": columns,
         "graded_by": graded_by,
     }
+    at = datetime.fromtimestamp(now(), tz=UTC)
     try:
-        return await _run(api, draft_args, season, defaults)
+        return await _run(api, draft_args, at, season, defaults)
     except APIError as error:
         default_season = None if season else await defaults.backtest_for_date(None)
         if not season_choice.refuses_default(error, default_season):
             raise
-        return await _run(api, draft_args, None, season_choice.PUBLISHED, (default_season, error))
+        return await _run(api, draft_args, at, None, season_choice.PUBLISHED, (default_season, error))
 
 
 async def _run(
     api: StatsPlusAPI,
     draft_args: dict[str, Any],
+    now: datetime,
     season: str | None,
     defaults: season_choice.DefaultSeasons,
     refused: tuple[str, APIError] | None = None,
@@ -281,7 +288,7 @@ async def _run(
     shown, _ = record.shown_columns(body, columns, graded_by)
     rows = record.record_rows(body, shown)
     default_season = refused[0] if refused else built.default_season
-    data = _data(body, defender_name, columns, graded_by, rows, default_season)
+    data = _data(body, defender_name, columns, graded_by, rows, now, default_season)
     if refused:
         data["season_fallback"] = season_choice.fallback_words(
             refused[0], body.get("season") or "CourtAI's default Backtest season", refused[1]
@@ -461,6 +468,7 @@ def _data(
     columns: list[str] | None,
     graded_by: str | None,
     rows: list[record.Row],
+    now: datetime,
     default_season: str | None = None,
 ) -> dict[str, Any]:
     target = body.get("target") or {}
@@ -531,7 +539,7 @@ def _data(
         },
         "games_considered": {"played": kept_played.get("played"), "kept": kept_played.get("kept")},
         "players": players,
-        "today": None if today is None else _today(today),
+        "today": None if today is None else _today(today, now),
         "today_missing": None if today is not None else no_today,
         "proxy": body.get("proxy"),
         "limits": limits,
@@ -580,13 +588,12 @@ def league_share(qualifier: dict[str, Any], players: list[dict[str, Any]], seaso
     return None
 
 
-def _today(today: dict[str, Any]) -> dict[str, Any]:
+def _today(today: dict[str, Any], now: datetime) -> dict[str, Any]:
     game = today.get("game") or {}
-    status = game.get("status") or {}
     return {
         "game": f"{(game.get('away') or {}).get('tricode')} @ {(game.get('home') or {}).get('tricode')}",
-        "state": status.get("state"),
-        "tip": tip_text(status),
+        "state": game_state(game, now),
+        "tip": tip_text(game.get("status") or {}),
         "fit_count": today.get("fit_count"),
     }
 

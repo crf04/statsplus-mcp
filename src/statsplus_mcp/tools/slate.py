@@ -5,12 +5,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.fan_out import all_or_first_failure
-from statsplus_mcp.ops.cache import SharedCache
+from statsplus_mcp.ops.cache import SharedCache, hold_until_tip
 from statsplus_mcp.provenance import block_of, least_fresh, merged, raw_block, read_identity
 from statsplus_mcp.resolve import game_label
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, limit_lines
@@ -36,6 +39,7 @@ from statsplus_mcp.vocabulary import (
     EMPTY_SLATE,
     RANK_SCALE,
     chain_text,
+    game_state,
     score_label,
     tip_text,
 )
@@ -92,6 +96,7 @@ async def run(
     market: str = MARKET,
     season: str | None = None,
     defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
+    now: Callable[[], float] = time.time,
 ) -> ToolOutput:
     """With no `season` named, the Slate reads CourtAI's default season for its date (`defaults`,
     crf04/statsplus#348)."""
@@ -170,6 +175,8 @@ async def run(
         limits.append(f"Play types: {weighting}.")
     blocks = [None if isinstance(m, APIError) else block_of(m) for m in matchups]
     generation, game_reads = _matchup_reads(blocks)
+    at = datetime.fromtimestamp(now(), tz=UTC)
+    hold_until_tip(games, at)
     data = {
         "date": slate_date,
         "market": market,
@@ -178,7 +185,7 @@ async def run(
         "rank_scale": RANK_SCALE,
         "fallback": fallback,
         "game_count": len(games),
-        "games": [_game(g, r) for g, r in zip(games, game_reads, strict=True)],
+        "games": [_game(g, r, at) for g, r in zip(games, game_reads, strict=True)],
         "top": top,
         "bottom": bottom,
         "excluded_thin": excluded_thin,
@@ -368,9 +375,12 @@ def _matchup_reads(
     return generation, per_game
 
 
-def _game(game: dict[str, Any], reads: dict[str, Any] | None) -> dict[str, Any]:
-    status = game.get("status") or {}
-    out = {"label": game_label(game), "tip": tip_text(status), "state": status.get("state")}
+def _game(game: dict[str, Any], reads: dict[str, Any] | None, now: datetime) -> dict[str, Any]:
+    out = {
+        "label": game_label(game),
+        "tip": tip_text(game.get("status") or {}),
+        "state": game_state(game, now),
+    }
     if game.get("classification"):
         out["classification"] = game["classification"]
     # Its Matchup's reads (_matchup_reads); absent when that Matchup failed or sent no block.

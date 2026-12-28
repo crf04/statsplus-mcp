@@ -238,7 +238,7 @@ async def test_a_requested_2025_26_is_the_past_season_while_2026_27_is_the_defau
     assert lines[1].startswith("2025-26 (the past season) record, as requested: 2 players fit")
     # The published season still has today's Slate count, and the record still says it is the past season.
     assert (
-        "Today: OKC plays in LAL @ OKC (scheduled, 7:30 PM ET); 1 opposing player fitting every Qualifier."
+        "Today: OKC plays in LAL @ OKC (started, not known if over, 7:30 PM ET); 1 opposing player fitting every Qualifier."
         in lines
     )
 

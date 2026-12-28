@@ -19,6 +19,9 @@ title and link from the stored Targets alone (`GET /user/targets`), reading no S
 from __future__ import annotations
 
 import asyncio
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -34,6 +37,8 @@ from statsplus_mcp.vocabulary import (
     BASE_LABELS,
     PBP_QUALIFIER_LABELS,
     RANK_SCALE,
+    STARTED,
+    game_state,
     matchup_rank,
     row_metric,
     share_text,
@@ -86,6 +91,7 @@ async def run(
     *,
     opponent: str | None = None,
     list_only: bool = False,
+    now: Callable[[], float] = time.time,
 ) -> ToolOutput:
     tricode = None
     if opponent is not None and (tricode := resolve_team(opponent)) is None:
@@ -122,8 +128,9 @@ async def run(
         )
         backtest_season = None
     targets, records = [], []
+    at = datetime.fromtimestamp(now(), tz=UTC)
     for item in items:
-        target = _target(item, rosters)
+        target = _target(item, rosters, at)
         target["backtest"], rows_record = _backtest(
             backtests.get((item.get("target") or {}).get("id")), backtest_season
         )
@@ -376,7 +383,7 @@ def _team_label(game: dict[str, Any]) -> str:
     return f"{game['away']['tricode']} @ {game['home']['tricode']}"
 
 
-def _target(item: dict[str, Any], rosters: dict[str, dict[int, str]]) -> dict[str, Any]:
+def _target(item: dict[str, Any], rosters: dict[str, dict[int, str]], now: datetime) -> dict[str, Any]:
     target = item.get("target") or {}
     opponent = target.get("opponent")
     game = item.get("game")
@@ -425,7 +432,7 @@ def _target(item: dict[str, Any], rosters: dict[str, dict[int, str]]) -> dict[st
         else {
             "label": _team_label(game),
             "opposing_team": (game.get("opposing_team") or {}).get("tricode"),
-            "state": (game.get("status") or {}).get("state"),
+            "state": game_state(game, now),
             "tip": tip_text(game.get("status") or {}),
         },
         "evidence": availability.get("status"),
@@ -457,7 +464,11 @@ def _short(targets: list[dict[str, Any]]) -> dict[str, Any]:
                 "title": t["title"],
                 "url": t["url"],
                 "status": t["status"],
-                "game": game and {"label": game["label"], "when": game["tip"] or game["state"]},
+                "game": game
+                and {
+                    "label": game["label"],
+                    "when": game["state"] if game["state"] == STARTED else game["tip"] or game["state"],
+                },
                 # Why a live Target's fits may be missing or partial; an idle one's reason is its status.
                 "fits_unavailable": None
                 if game is None or t["evidence"] == "available"

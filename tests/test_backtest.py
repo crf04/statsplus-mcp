@@ -54,7 +54,7 @@ async def test_a_draft_with_one_qualifier_and_a_defender_reads_as_its_backtest(c
         "  Desmond Bane (MEM): 1 game, 30.0 minutes (30.0 a game; season 32.0 a game) vs OKC in 2025-26; "
         "Corner 3 40% (league 20%); change vs his own 2025-26 season: PTS raw -2.0, PTS/36 per-36 -1.1, 3PA raw "
         "+2.4, 3PA/36 per-36 +3.4.",
-        "Today: OKC plays in LAL @ OKC (scheduled, 7:30 PM ET); 1 opposing player fitting every Qualifier.",
+        "Today: OKC plays in LAL @ OKC (started, not known if over, 7:30 PM ET); 1 opposing player fitting every Qualifier.",
         "Proxy: Outcomes are box-score proxies for the Qualifier slices, not slice-level results. Base columns are "
         "whole-game box-score stats, and /36 columns are derived from minutes. A Corner 3 Qualifier therefore "
         "reads as points and three-point attempts rather than as corner threes.",
@@ -544,7 +544,7 @@ def _preview(**changes) -> dict:
         (
             {"season_reason": "default", "published_season": "2025-26"},
             "2025-26 default season record: 2 players fit, over 3 games against OKC",
-            "Today: OKC plays in LAL @ OKC (scheduled, 7:30 PM ET); 1 opposing player fitting every Qualifier.",
+            "Today: OKC plays in LAL @ OKC (started, not known if over, 7:30 PM ET); 1 opposing player fitting every Qualifier.",
         ),
         # The default stays 2025-26 once 2026-27 is published; it never claims 2026-27 has no games.
         (
@@ -556,7 +556,7 @@ def _preview(**changes) -> dict:
         (
             {"season_reason": "published", "published_season": "2025-26"},
             "2025-26 record (the published season): 2 players fit, over 3 games against OKC",
-            "Today: OKC plays in LAL @ OKC (scheduled, 7:30 PM ET); 1 opposing player fitting every Qualifier.",
+            "Today: OKC plays in LAL @ OKC (started, not known if over, 7:30 PM ET); 1 opposing player fitting every Qualifier.",
         ),
         (
             {"season_reason": "fallback_no_games", "published_season": "2026-27", "today": None},

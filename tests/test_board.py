@@ -95,7 +95,7 @@ async def test_the_index_lists_each_market_with_its_players_and_sources_and_each
     assert lines_of(result) == [
         "Board index for 2026-10-29: 2 games, 2 markets with posted lines. Call get_board with `market` for one "
         "market's lines and prices.",
-        "Games: BKN @ BOS (7:30 PM ET; live, closing lines), GSW @ LAL (10:00 PM ET).",
+        "Games: BKN @ BOS (7:30 PM ET; started, not known if over, closing lines), GSW @ LAL (10:00 PM ET).",
         SOURCES,
         "Markets (players with a line; sources posting it):",
         "PTS: 6 players; PrizePicks, Underdog, Dabble, Novig, DraftKings, FanDuel.",
@@ -118,7 +118,7 @@ async def test_pts_is_one_table_per_game_with_a_column_per_posting_provider_then
         SOURCES,
         LEGEND,
         "",
-        "## BKN @ BOS (7:30 PM ET; live, closing lines)",
+        "## BKN @ BOS (7:30 PM ET; started, not known if over, closing lines)",
         PTS_HEAD,
         PTS_RULE,
         DEMIN,
@@ -171,7 +171,7 @@ async def test_a_market_only_providers_post_has_no_sportsbook_columns(board):
 
     lines = lines_of(result)
     assert lines[4:7] == [
-        "## BKN @ BOS (7:30 PM ET; live, closing lines)",
+        "## BKN @ BOS (7:30 PM ET; started, not known if over, closing lines)",
         "| player | team | PrizePicks | Underdog |",
         "|---|---|---|---|",
     ]
@@ -538,7 +538,7 @@ BACKEND_NOW = datetime(2026, 1, 16, 0, 0, tzinfo=UTC)
 WALSH = "| Jordan Walsh | BOS | — | — | 6.5 -110/-110 | 6.5 -114/-106 |"
 BACKEND_TABLES = [
     "",
-    "## GSW @ LAL (6:30 PM ET; live, closing lines)",
+    "## GSW @ LAL (6:30 PM ET; started, not known if over, closing lines)",
     "| player | team | PrizePicks | Dabble | DraftKings | FanDuel |",
     "|---|---|---|---|---|---|",
     "| Stephen Curry | GSW | — | 29.5 -122/-104 | 29.5 -115/-105 | — |",
@@ -595,7 +595,7 @@ async def test_a_slate_whose_games_have_all_started_states_each_providers_closin
         "Sources (status, age): PrizePicks closing lines, 20 min old; Dabble closing lines, 2 min old; "
         "DraftKings fresh, 3 min old; FanDuel fresh, 6 min old.",
         LEGEND,
-        *tables("7:30 PM ET; live, closing lines"),
+        *tables("7:30 PM ET; started, not known if over, closing lines"),
         "Data as of: PrizePicks closing lines, retrieved under 1 hour ago, Dabble closing lines, retrieved under 1 "
         "hour ago, DraftKings retrieved under 1 hour ago, FanDuel retrieved under 1 hour ago.",
     ]
@@ -651,7 +651,7 @@ async def test_a_sources_filter_narrows_the_index_and_says_which_sources_it_show
     assert lines_of(result) == [
         "Board index for 2026-10-29: 2 games, 1 market with posted lines, showing only Dabble. Call get_board "
         "with `market` for one market's lines and prices.",
-        "Games: BKN @ BOS (7:30 PM ET; live, closing lines), GSW @ LAL (10:00 PM ET).",
+        "Games: BKN @ BOS (7:30 PM ET; started, not known if over, closing lines), GSW @ LAL (10:00 PM ET).",
         "Sources (status, age): Dabble fresh, 10 min old.",
         "Markets (players with a line; sources posting it):",
         "PTS: 5 players; Dabble.",
@@ -1535,7 +1535,7 @@ async def test_no_vig_prints_each_two_sided_cells_over_and_under_percent_beside_
         LEGEND,
         NO_VIG_LEGEND,
         "",
-        "## BKN @ BOS (7:30 PM ET; live, closing lines)",
+        "## BKN @ BOS (7:30 PM ET; started, not known if over, closing lines)",
         PTS_HEAD,
         PTS_RULE,
         DEMIN_NV,

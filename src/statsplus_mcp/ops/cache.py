@@ -54,6 +54,7 @@ from statsplus_mcp.ops.access import AccessMemo, request_stamp
 from statsplus_mcp.ops.limits import caller_uid
 from statsplus_mcp.provenance import EASTERN
 from statsplus_mcp.results import ToolOutput
+from statsplus_mcp.vocabulary import tip_at
 
 DEFAULT_TODAY_TTL_SECONDS = 60.0
 PAST_TTL_SECONDS = 3600.0  # a past date: bounded, so a new Generation reaches it within the hour
@@ -88,6 +89,21 @@ def read_held_payload() -> bool:
 
     sources = _SOURCES.get()
     return sources is not None and sources.held
+
+
+def hold_until_tip(games: list[dict[str, Any]], now: datetime) -> None:
+    """Hold this call's answer no later than the next tip among `games`, when a scheduled game's state turns
+    started (vocabulary.game_state)."""
+
+    tips = [
+        tip.timestamp()
+        for game in games
+        if (game.get("status") or {}).get("state") == "scheduled"
+        and (tip := tip_at(game)) is not None
+        and tip > now
+    ]
+    if tips:
+        _note_source(min(tips), held=False)
 
 
 def _note_source(expires_at: float, *, held: bool) -> None:

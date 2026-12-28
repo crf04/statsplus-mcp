@@ -195,7 +195,7 @@ async def test_moves_prints_each_changed_book_cells_open_and_previous_and_the_bo
         COVERAGE,
         MOVES_LEGEND,
         "",
-        "## GSW @ LAL (6:30 PM ET; live, closing lines)",
+        "## GSW @ LAL (6:30 PM ET; started, not known if over, closing lines)",
         HEAD,
         RULE,
         "| Stephen Curry | GSW | — | 29.5 -122/-104 | 29.5 -115/-105 | — |",
