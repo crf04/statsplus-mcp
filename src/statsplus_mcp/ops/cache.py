@@ -41,6 +41,7 @@ default reaches every answer, a past date's included, within a minute.
 from __future__ import annotations
 
 import asyncio
+import math
 import threading
 import time
 from collections import OrderedDict
@@ -56,6 +57,7 @@ from statsplus_mcp.ops.access import AccessMemo, request_stamp
 from statsplus_mcp.ops.limits import caller_uid
 from statsplus_mcp.provenance import EASTERN
 from statsplus_mcp.results import ToolOutput
+from statsplus_mcp.vocabulary import tip_at
 
 DEFAULT_TODAY_TTL_SECONDS = 60.0
 PAST_TTL_SECONDS = 3600.0  # a past date: bounded, so a new Generation reaches it within the hour
@@ -90,6 +92,21 @@ def read_held_payload() -> bool:
 
     sources = _SOURCES.get()
     return sources is not None and sources.held
+
+
+def hold_until_tip(games: list[dict[str, Any]], now: datetime) -> None:
+    """Hold this call's answer no later than the next tip among `games`, when a scheduled game's state turns
+    started (vocabulary.game_state)."""
+
+    tips = [
+        tip.timestamp()
+        for game in games
+        if (game.get("status") or {}).get("state") == "scheduled"
+        and (tip := tip_at(game)) is not None
+        and tip > now
+    ]
+    if tips:
+        _note_source(min(tips), held=False)
 
 
 def _note_source(expires_at: float, *, held: bool) -> None:
@@ -247,10 +264,14 @@ class SharedCache:
     ) -> dict[str, Any]:
         """A `/games/board` payload (crf04/statsplus#373), held as long as an answer for `date` is, so get_board's
         pages and every caller asking the same board within that time read it once. The backend builds it from
-        the query alone, never the caller."""
+        the query alone, never the caller. A tip ends the hold: the game's status and its lines turn over."""
+
+        def next_tip(body: dict[str, Any]) -> float:
+            tips = (tip_at({"scheduled_at": game.get("tip")}) for game in body.get("games") or [])
+            return min((t.timestamp() for t in tips if t and t.timestamp() > self._clock()), default=math.inf)
 
         payload, fetched = await self._shared(
-            api, ("/games/board", params), lambda: api.board(params), date=date
+            api, ("/games/board", params), lambda: api.board(params), date=date, not_after=next_tip
         )
         if not fetched:
             await self._vouch(api)
@@ -272,12 +293,13 @@ class SharedCache:
         *,
         date: str | None,
         source: bool = True,
+        not_after: Callable[[Any], float] = lambda payload: math.inf,
     ) -> tuple[Any, bool]:
         """The held payload, or one read of it shared by every call that wants it meanwhile; True
         when this call made the read. If that read fails, the next waiter reads with its own token. A
         waiter gives up after its own client's timeout, as its own read would, since the read it waits on
         may be a web route's, which has longer (crf04/statsplus-mcp#198). A `source` payload is one the
-        call's answer is built from, so the answer is held no longer."""
+        call's answer is built from, so the answer is held no longer. `not_after` caps the payload's hold."""
 
         fetched = False
         while (entry := self._get(self._payloads, key)) is None:
@@ -286,7 +308,15 @@ class SharedCache:
                 done = asyncio.get_running_loop().create_future()
                 self._fetches[key] = done
                 try:
-                    entry = self._set(self._payloads, key, await read(), date=date, cap=MAX_SHARED_READS)
+                    payload = await read()
+                    entry = self._set(
+                        self._payloads,
+                        key,
+                        payload,
+                        date=date,
+                        cap=MAX_SHARED_READS,
+                        not_after=not_after(payload),
+                    )
                     fetched = True
                     break
                 finally:

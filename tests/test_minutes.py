@@ -22,7 +22,7 @@ from statsplus_mcp.tools.minutes import CARD_LINE
 pytestmark = pytest.mark.anyio
 
 OPENING = [
-    "CourtAI's minutes read for 2026-12-14, made 11:42 AM ET (games not finished).",
+    "CourtAI's minutes read for 2026-12-14, made 11:42 AM ET (actual minutes not in yet).",
     "CourtAI's track record over finished dates: 12 players read at 10+ minutes who played; CourtAI's read "
     "missed by 2.48 min on average (their last-five average missed by 3.65); 0 of 1 flags hit.",
 ]
