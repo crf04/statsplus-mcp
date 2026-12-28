@@ -113,9 +113,8 @@ INVALID_CURSOR = (
     "`cursor` is not one get_board returned; call get_board again without `cursor` to start over."
 )
 RECORD_READING = (
-    "Reading: quote a count as games over his line for that date with the line and its source, as shown (2/3 = 2 "
-    "of 3 games), and call a count under 10 games a small sample in the same sentence; never a pick, a chance or a "
-    "value."
+    "Reading: quote a count as games over his line for that date, as shown (2/3 = 2 of 3 games). Call a sample "
+    "small only on a row marked `small sample` (under 10 games); never a pick, a chance or a value."
 )
 RECORD_NEEDS_MARKET = (
     "`record` needs one `market`, e.g. 'PTS': it counts each player's games over his line in that market. "
@@ -566,8 +565,8 @@ def _record(
         f"{counted(len(games), 'game')}, highest share of the last 10 over first, then the season, then name. One "
         "table: no cursor.",
         f"Counted: his {season}Regular Season games before {day}, for any team, each against that one line, not "
-        "the line that game had; a game exactly on the line is not over. The line is the one most sources post, "
-        "named with the first source posting it.",
+        "the line that game had; a game exactly on the line is not over. The line is the one most sources "
+        "post.",
     ]
     if not counted_rows:
         lines = [
@@ -588,14 +587,15 @@ def _record(
     for player in counted_rows:
         found = player["record"]
         status = player.get("injury_status")
-        source = str(found.get("line_source") or "")
         windows = " | ".join(
             f"{found[w]['over']}/{found[w]['games']}" for w in ("last_5", "last_10", "season")
         )
+        notes = [note for note in (status, "small sample" if found["season"]["games"] < 10 else None) if note]
+        marks = f" ({', '.join(notes)})" if notes else ""
         average = "—" if found.get("average") is None else f"{found['average']:g}"
         lines.append(
-            f"| {player.get('name') or 'unnamed player'}{f' ({status})' if status else ''} | "
-            f"{player.get('team') or ''} | {line_text(found['line'])} {SOURCE_NAMES.get(source, source)} | "
+            f"| {player.get('name') or 'unnamed player'}{marks} | "
+            f"{player.get('team') or ''} | {line_text(found['line'])} | "
             f"{windows} | {average} |"
         )
     data: dict[str, Any] = {
