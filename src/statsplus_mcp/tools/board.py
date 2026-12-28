@@ -15,6 +15,9 @@ With `game` and no `market`, it is one game's board in every market (crf04/stats
 names the markets posted in it, each market's board for that game is read side by side, and each renders as the
 same table the market mode draws, with no cursor: a realistic game is about a quarter of the result cap, and a
 market past `GAME_BUDGET` is named, to read with `market` and `game`.
+
+With `record` and a `market` (crf04/statsplus#651), it is one table for the whole board, no cursor: each player's
+games over his line for the date as the backend counts them, the highest share of the last 10 over first.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
+from fractions import Fraction
 from typing import Any, Literal
 
 from statsplus_mcp.api import APIError, Params
@@ -108,6 +112,15 @@ MAX_ORDER = 60
 INVALID_CURSOR = (
     "`cursor` is not one get_board returned; call get_board again without `cursor` to start over."
 )
+RECORD_READING = (
+    "Reading: quote a count as games over his line for that date with the line and its source, as shown (2/3 = 2 "
+    "of 3 games), and call a count under 10 games a small sample in the same sentence; never a pick, a chance or a "
+    "value."
+)
+RECORD_NEEDS_MARKET = (
+    "`record` needs one `market`, e.g. 'PTS': it counts each player's games over his line in that market. "
+    "Call get_board with `market` and `record: true`, with `game` or `team` to narrow it."
+)
 ORDER_FULL = (
     f"The slate's games changed too often while paging (over {MAX_ORDER} games read); call get_board again "
     "without `cursor` to start over."
@@ -135,6 +148,7 @@ class Board:
     after: Key | None = None  # the last row the previous page showed
     moves: bool = False  # the sportsbooks' line history, crf04/statsplus#491
     links: bool = False  # each row's bet-slip links, read for get_spot only (crf04/statsplus#607)
+    record: bool = False  # each row's games over his line, one unpaged table (crf04/statsplus#651)
 
 
 def encode_cursor(board: Board) -> str:
@@ -211,10 +225,31 @@ async def run(
     no_vig: bool = False,
     moves: bool = False,
     links: bool = False,
+    record: bool = False,
 ) -> ToolOutput:
     asked = _asked(date or today, market, team, sources, only or "all")
     if isinstance(asked, ToolOutput):
         return asked
+    if record:
+        refused = [
+            name
+            for name, given in (
+                ("moves", moves),
+                ("only", only == "disagreements"),
+                ("no_vig", no_vig),
+                ("cursor", cursor),
+            )
+            if given
+        ]
+        if refused:
+            return _invalid(
+                f"`record` answers in one table without prices or pages, so it does not take "
+                f"{' or '.join(f'`{name}`' for name in refused)}; call get_board again without "
+                f"{'it' if len(refused) == 1 else 'them'}."
+            )
+        if not asked.market:
+            return _invalid(RECORD_NEEDS_MARKET)
+        return await _market(read, replace(asked, game=game, record=True), now, no_vig=False)
     if cursor:
         held = decode_cursor(cursor)
         if held is None:
@@ -376,11 +411,15 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
         params.append(("sources", ",".join(board.sources)))
     if board.moves:
         params.append(("moves", "true"))
+    if board.record:
+        params.append(("record", "true"))
     try:
         body = await _with_links(read, params) if board.links else await read(params)
     except APIError as error:
         if board.moves and error.status == 400 and "moves" in (error.details.get("parameters") or []):
             return _no_history(board)
+        if board.record and error.status == 400 and "record" in (error.details.get("parameters") or []):
+            return _no_record(board)
         if error.status == 400 and "market" in (error.details.get("parameters") or []):
             return await _unknown_market(read, board, error)
         raise
@@ -396,6 +435,8 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
                 return _team_without_lines(body, day, board, slate)
         return _no_games(body, day, market=board.market)
     columns = _source_rows(body, now)
+    if board.record:
+        return _record(body, board, day, games, columns)
     board = replace(board, order=_order(board.order, games))
     place = {game_id: i for i, game_id in enumerate(board.order)}
     rows = sorted(
@@ -496,6 +537,97 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
     output = ToolOutput(data, lines, reading=READING if history is None else MOVES_READING)
     output.parts = [row for _, row in page]
     return _finish(body, output)
+
+
+def _record(
+    body: dict[str, Any], board: Board, day: str, games: list[dict[str, Any]], columns: list[dict[str, Any]]
+) -> ToolOutput:
+    """One table of every player's backend `record`, the highest share of the last 10 over first, then the season, then
+    name; a player with no games sorts below every count. A row whose `record` is null has no line to count
+    against and is only counted."""
+
+    def share(window: dict[str, Any]) -> Fraction:
+        return Fraction(window["over"], window["games"]) if window["games"] else Fraction(-1)
+
+    players = [p for g in games for p in g.get("players") or []]
+    counted_rows = sorted(
+        (p for p in players if p.get("record")),
+        key=lambda p: (
+            -share(p["record"]["last_10"]),
+            -share(p["record"]["season"]),
+            str(p.get("name") or ""),
+            str(p.get("team") or ""),
+        ),
+    )
+    left_out = len(players) - len(counted_rows)
+    season = f"{body['season']} " if body.get("season") else ""
+    lines = [
+        f"{board.market} games over each player's {day} line: {counted(len(counted_rows), 'player')} in "
+        f"{counted(len(games), 'game')}, highest share of the last 10 over first, then the season, then name. One "
+        "table: no cursor.",
+        f"Counted: his {season}Regular Season games before {day}, for any team, each against that one line, not "
+        "the line that game had; a game exactly on the line is not over. The line is the one most sources post, "
+        "named with the first source posting it.",
+    ]
+    if not counted_rows:
+        lines = [
+            f"{board.market} games over each player's {day} line: 0 players in {counted(len(games), 'game')}. No "
+            "player has a line to count against in these games and sources."
+        ]
+    lines += [
+        *_filter_lines(board, 0, False),
+        _sources_line(columns),
+        "Games: " + ", ".join(f"{g['label']} ({_tip(g)})" for g in games) + ".",
+    ]
+    if counted_rows:
+        lines += [
+            "",
+            "| player | team | line | last 5 | last 10 | season | average |",
+            "|---|---|---|---|---|---|---|",
+        ]
+    for player in counted_rows:
+        found = player["record"]
+        status = player.get("injury_status")
+        source = str(found.get("line_source") or "")
+        windows = " | ".join(
+            f"{found[w]['over']}/{found[w]['games']}" for w in ("last_5", "last_10", "season")
+        )
+        average = "—" if found.get("average") is None else f"{found['average']:g}"
+        lines.append(
+            f"| {player.get('name') or 'unnamed player'}{f' ({status})' if status else ''} | "
+            f"{player.get('team') or ''} | {line_text(found['line'])} {SOURCE_NAMES.get(source, source)} | "
+            f"{windows} | {average} |"
+        )
+    data: dict[str, Any] = {
+        "date": day,
+        "market": board.market,
+        "games": len(games),
+        "players": len(counted_rows),
+        "sources": columns,
+    }
+    data |= _unnamed((body.get("omitted") or {}).get("book_only_unnamed"))
+    tail = []
+    if left_out:
+        data["players_left_out"] = left_out
+        tail.append(
+            f"{counted(left_out, 'player')} left out: no line to count against (lines labelled alternate or "
+            "unpriced are not used)."
+        )
+    if unnamed := _unnamed_text(data):
+        tail.append(unnamed.strip())
+    if tail:
+        lines += ["", *tail]
+    return _finish(body, ToolOutput(data, lines, reading=RECORD_READING))
+
+
+def _no_record(board: Board) -> ToolOutput:
+    data = {"date": board.date, "market": board.market}
+    lines = [
+        f"Games over each player's line are not available from CourtAI yet for the {board.market} board on "
+        f"{board.date}. Call get_board without `record` for the lines, or query_game_logs for a player's games "
+        "over a line."
+    ]
+    return ToolOutput(data, lines, unavailable="all")
 
 
 def _no_history(board: Board) -> ToolOutput:
