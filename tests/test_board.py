@@ -70,7 +70,11 @@ def board_api(bodies: dict[str | None, Any] | None = None) -> FixtureTransport:
     def handle(request: httpx.Request) -> httpx.Response:
         market = request.url.params.get("market")
         if market not in served:
-            error = {"code": "invalid_input", "message": f"Unknown market '{market}'."}
+            error = {
+                "code": "invalid_input",
+                "message": "The board market must be a catalog market such as PTS.",
+                "details": {"parameters": ["market"]},
+            }
             return httpx.Response(400, json={"error": error})
         return httpx.Response(200, json=served[market])
 
@@ -522,11 +526,51 @@ async def test_a_team_outside_the_named_game_is_not_said_to_be_off(board):
     )
 
 
-async def test_an_unknown_market_returns_the_backends_400(board):
-    result = await board({"date": DATE, "market": "XYZ"})
+async def test_an_unknown_market_names_the_markets_posted_that_day(board):
+    transport = board_api()
+    result = await board({"date": DATE, "market": "points"}, via=transport)
 
     assert result.is_error
-    assert text_of(result) == "CourtAI returned an error (400 invalid_input): Unknown market 'XYZ'."
+    assert text_of(result) == "POINTS is not a board market. Markets with lines on 2026-10-29: PTS, FG3A."
+    assert board_params(transport) == [{"date": DATE, "market": "POINTS"}, {"date": DATE}]
+
+
+async def test_an_unknown_market_on_a_day_without_lines_says_no_market_has_any(board):
+    empty = {"date": DATE, "season": "2026-27", "games": [], "sources": [], "markets": [], "players_total": 0}
+    result = await board({"date": DATE, "market": "XYZ"}, via=board_api({None: empty}))
+
+    assert result.is_error
+    assert text_of(result) == "XYZ is not a board market, and no market has lines on 2026-10-29."
+
+
+async def test_an_unknown_market_keeps_the_backends_refusal_when_the_index_fails(board):
+    refusal = {
+        "code": "invalid_input",
+        "message": "The board market must be a catalog market such as PTS.",
+        "details": {"parameters": ["market"]},
+    }
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if "market" in request.url.params:
+            return httpx.Response(400, json={"error": refusal})
+        return httpx.Response(503, json={"error": {"code": "unavailable", "message": "Down."}})
+
+    result = await board({"date": DATE, "market": "points"}, via=FixtureTransport({"/games/board": handle}))
+
+    assert result.is_error
+    assert "The board market must be a catalog market such as PTS." in text_of(result)
+    assert "Down." not in text_of(result)
+
+
+async def test_a_market_the_backend_accepts_is_read_though_no_other_tool_lists_it(board):
+    fg2a = {**load(BODIES["PTS"]), "market": "FG2A"}
+    result = await board({"date": DATE, "market": "fg2a"}, via=board_api({"FG2A": fg2a}))
+
+    assert not result.is_error
+    assert (
+        lines_of(result)[0]
+        == "FG2A board for 2026-10-29: 6 players in 2 games. Prices are American odds as posted."
+    )
 
 
 # --- the backend's own body (crf04/statsplus-backend#641) -----------------------

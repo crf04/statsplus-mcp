@@ -287,6 +287,23 @@ def _clash(asked: Board, held: Board, date: str | None, game: str | None, only: 
     return None
 
 
+async def _unknown_market(read: Read, board: Board, error: APIError) -> ToolOutput:
+    """A market the backend refuses, with the markets the day's index posts lines in, so the next call can
+    succeed. The backend decides what a market is; the index only names them."""
+
+    try:
+        index = await read([("date", board.date)])
+    except APIError:
+        raise error from None
+    day = index.get("date") or board.date
+    markets = [str(m["market"]) for m in index.get("markets") or []]
+    if not markets:
+        return _invalid(f"{board.market} is not a board market, and no market has lines on {day}.")
+    return _invalid(
+        f"{board.market} is not a board market. Markets with lines on {day}: {', '.join(markets)}."
+    )
+
+
 def _invalid(message: str) -> ToolOutput:
     return ToolOutput({}, [message], error=True)
 
@@ -364,6 +381,8 @@ async def _market(read: Read, board: Board, now: datetime, no_vig: bool) -> Tool
     except APIError as error:
         if board.moves and error.status == 400 and "moves" in (error.details.get("parameters") or []):
             return _no_history(board)
+        if error.status == 400 and "market" in (error.details.get("parameters") or []):
+            return await _unknown_market(read, board, error)
         raise
     day = body.get("date") or board.date
     history = board_moves.history(body, day) if board.moves else None
