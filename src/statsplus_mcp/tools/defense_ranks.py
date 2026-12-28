@@ -15,10 +15,12 @@ from typing import Any, Literal
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, read_from
 from statsplus_mcp.vocabulary import (
+    BASE_LABELS,
     BASES,
     RANK_SCALE,
     chain_filter,
     chain_text,
+    either_spelling,
     parse_sheet_reference,
     percent_text,
     row_metric,
@@ -28,6 +30,7 @@ from statsplus_mcp.vocabulary import (
 BaseLabel = Literal[
     "Shot types", "Shot zones", "Play types", "Assist locations", "Traditional", "Rebound types"
 ]
+BaseArg = either_spelling(BaseLabel, BASE_LABELS)
 BASE_KEYS = {label: key for key, label in BASES}
 UNIT_WORDS = {"per48": "per 48"}
 WINDOW_WORDS = {"season": "Season"}

@@ -303,9 +303,9 @@ LogColumns = Annotated[
     list[game_logs.ColumnArg] | None,
     Field(
         description="More of his stats on every game row and in both averages, beside `market`, PTS, REB, "
-        "AST and MIN, e.g. ['FGA', 'FG3A', 'FTA', 'POTENTIAL_AST']: any `market` value, MIN, a tracking stat or a "
-        "play-by-play metric (PBP_*, units as in `stats`). A tracking stat not collected for a game reads n/a, and a "
-        "play-by-play metric without play-by-play reads no play-by-play, never 0."
+        "AST and MIN. Choose any `market`, MIN, OREB, DREB, PF, a tracking stat or a play-by-play metric "
+        "(PBP_*, units as in `stats`). A tracking stat not collected for a game reads n/a, and a play-by-play "
+        "metric without play-by-play reads no play-by-play, never 0."
     ),
 ]
 
@@ -1634,7 +1634,7 @@ def build_server(
     async def get_defense_ranks(
         ctx: Context,
         base: Annotated[
-            defense_ranks.BaseLabel,
+            defense_ranks.BaseArg,
             Field(
                 description="The Defense Sheet Base to rank every team in, e.g. 'Shot zones' or 'Play types'."
             ),

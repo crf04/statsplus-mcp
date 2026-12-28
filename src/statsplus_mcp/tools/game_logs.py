@@ -170,9 +170,9 @@ Market = Literal[
     "FG2M", "FGM", "FTA", "FTM", "REB_CHANCES", "POTENTIAL_AST",
 ]  # fmt: skip
 MarketArg = either_spelling(Market, MARKET_SPELLINGS)
-# A `columns` entry (crf04/statsplus#504): any market, or minutes.
 ColumnArg = either_spelling(
-    Literal[(*get_args(Market), "MIN", *get_args(TrackingValue), *get_args(PbpMetric))], MARKET_SPELLINGS
+    Literal[(*get_args(Market), "MIN", "OREB", "DREB", "PF", *get_args(TrackingValue), *get_args(PbpMetric))],
+    MARKET_SPELLINGS,
 )
 # NBA.com player-tracking stats (crf04/statsplus#349): the backend serves null, never 0, for a game whose
 # tracking is not collected yet, so a null is "not tracked yet" and never counts as a game under a line.
@@ -472,11 +472,12 @@ def _plan(
     # The game being asked about is never inside its own evidence: the earlier of to_date and the
     # day before the Slate.
     last_day = min(d for d in (cutoff, end) if d) if cutoff or end else None
-    if start and last_day and start > last_day:
+    if start and cutoff and start > cutoff:
         return _error(
             f"from_date {start.isoformat()} is after the last day the logs can include, "
-            f"{last_day.isoformat()}"
-            + (f" (the day before the {date} Slate)." if last_day == cutoff else "."),
+            f"{cutoff.isoformat()} (the day before the {date} Slate). "
+            "For game results, use `from_date` and `to_date` without `date`. "
+            "`line_date` selects a posted line independently.",
             "from_date",
         )
     through = last_day.isoformat() if last_day else None

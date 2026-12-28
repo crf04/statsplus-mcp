@@ -414,7 +414,6 @@ async def test_a_to_date_before_the_slate_needs_no_cutoff_warning(call):
         {"from_date": "2026-13-01"},
         {"to_date": "Jan 5"},
         {"from_date": "2026-02-01", "to_date": "2026-01-01"},
-        {"from_date": "2026-04-10", "date": "2026-04-10"},
         {"from_date": ""},
         {"to_date": ""},
         {"stats": [{"stat": "FD_PTS", "max": -1}]},
@@ -425,6 +424,16 @@ async def test_invalid_stat_and_date_filters_are_refused_before_any_api_call(cal
     result = await call("query_game_logs", {**PLAYER, **extra}, send_date_to=True)
     assert result.is_error
     assert transport.requests == []
+
+
+async def test_slate_cutoff_explains_how_to_read_the_result_and_its_posted_line(call, transport):
+    args = {**PLAYER, "date": "2026-04-10", "from_date": "2026-04-10", "to_date": "2026-04-10"}
+    result = await call("query_game_logs", args, send_date_to=True)
+    assert result.is_error
+    assert transport.requests == []
+    assert "2026-04-09 (the day before the 2026-04-10 Slate)" in text_of(result)
+    assert "For game results, use `from_date` and `to_date` without `date`." in text_of(result)
+    assert "`line_date` selects a posted line independently." in text_of(result)
 
 
 async def test_stat_bounds_are_sent_exactly_as_given(call, transport):

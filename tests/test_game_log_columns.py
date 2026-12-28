@@ -71,6 +71,18 @@ async def test_a_column_already_shown_is_not_repeated_and_spellings_are_read(cal
     assert games[-2] == "2026-04-12 @ UTA: MIN 34, 3PM 3, PTS 33, REB 5, AST 11, FG3A 7, FTA 6"
 
 
+async def test_rebound_splits_and_fouls_are_box_score_columns(call):
+    result = await call("query_game_logs", {**PLAYER, "columns": ["OREB", "DREB", "PF"]})
+
+    assert not result.is_error, text_of(result)
+    text = text_of(result)
+    assert "2026-04-12 @ UTA: MIN 34, PTS 33, REB 5, AST 11, OREB 1, DREB 4, PF 2" in text
+    data = result.structured_content
+    assert data["averages"]["DREB"] == 4.91
+    assert data["season_averages"]["PF"] == 2
+    assert missing_from_text(data, text) == []
+
+
 async def test_a_combo_column_reads_the_backend_value(call):
     result = await call("query_game_logs", {**PLAYER, "columns": ["PRA", "3PM"]})
 

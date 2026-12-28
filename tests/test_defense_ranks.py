@@ -399,7 +399,15 @@ async def test_a_named_season_is_sent_and_stated(call, transport):
     assert "2025-26 season" in text_of(result)
 
 
-async def test_the_base_is_required_and_is_one_of_six(server_for, transport):
+async def test_a_sheet_code_can_be_reused_alongside_its_row_reference(call, transport):
+    result = await call("get_defense_ranks", {"base": "shot_zones", "metric": RA_FGM})
+    assert not result.is_error, text_of(result)
+    assert ranks_params(transport) == [{"base": "shot_zones", "metric": RA_FGM}]
+    assert result.structured_content["base"] == "Shot zones"
+    assert [row["reference"] for row in result.structured_content["rows"]] == [RA_FGM]
+
+
+async def test_the_base_is_required_and_accepts_each_label_and_code(server_for, transport):
     tool = next(t for t in await server_for(transport).list_tools() if t.name == "get_defense_ranks")
     assert tool.input_schema["required"] == ["base"]
     assert tool.input_schema["properties"]["base"]["enum"] == [
@@ -409,4 +417,10 @@ async def test_the_base_is_required_and_is_one_of_six(server_for, transport):
         "Assist locations",
         "Traditional",
         "Rebound types",
+        "shot_types",
+        "shot_zones",
+        "play_types",
+        "assist_locations",
+        "traditional",
+        "rebound_types",
     ]
