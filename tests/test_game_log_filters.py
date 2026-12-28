@@ -426,6 +426,17 @@ async def test_invalid_stat_and_date_filters_are_refused_before_any_api_call(cal
     assert transport.requests == []
 
 
+async def test_a_slate_can_include_the_day_before_as_its_entire_sample(call, transport):
+    args = {**PLAYER, "date": "2026-04-10", "from_date": "2026-04-09"}
+    result = await call("query_game_logs", args, send_date_to=True)
+    assert not result.is_error, text_of(result)
+    assert sent(transport)[1:] == [
+        ("date_filter", "2026-04-09"),
+        ("date_to", "2026-04-09"),
+        ("line_date", "2026-04-10"),
+    ]
+
+
 async def test_slate_cutoff_explains_how_to_read_the_result_and_its_posted_line(call, transport):
     args = {**PLAYER, "date": "2026-04-10", "from_date": "2026-04-10", "to_date": "2026-04-10"}
     result = await call("query_game_logs", args, send_date_to=True)

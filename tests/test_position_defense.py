@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from fixture_api import FixtureTransport, load, text_of
+from test_default_season import IN_OCTOBER, offering
 
 pytestmark = pytest.mark.anyio
 PATH = "/teams/position-defense"
@@ -32,6 +33,7 @@ async def test_one_historical_read_preserves_the_four_adjusted_league_rankings(c
     }
     text = text_of(result)
     assert "WAS rank 30, +16.08% vs expected, 14.29 per game (82 games)" in text
+    assert "Rank 30 is the highest % vs expected, rank 1 the lowest." in text
     assert "100 minutes" in text
     assert "other opponents" in text
     assert "stale" in text.lower()
@@ -77,10 +79,11 @@ async def test_no_labels_reports_the_reason_and_no_ranks(call):
     assert "labels_incomplete" in text_of(result)
 
 
-async def test_a_refused_season_does_not_fall_back_to_another(call):
+@pytest.mark.parametrize("selection", [{}, {"season": "2026-27"}], ids=["default", "named"])
+async def test_a_refused_season_does_not_fall_back_to_another(call, selection):
     error = {"error": {"code": "invalid_input", "message": "Season is unavailable."}}
-    via = FixtureTransport({PATH: lambda _: httpx.Response(400, json=error)})
-    result = await call("get_position_defense", {"stat": "PTS", "season": "2026-27"}, via=via)
+    via = offering(FixtureTransport({PATH: lambda _: httpx.Response(400, json=error)}))
+    result = await call("get_position_defense", {"stat": "PTS", **selection}, via=via, **IN_OCTOBER)
     assert result.is_error
     assert text_of(result) == "CourtAI returned an error (400 invalid_input): Season is unavailable."
     assert [dict(r.url.params) for r in via.requests if r.url.path == "/api" + PATH] == [

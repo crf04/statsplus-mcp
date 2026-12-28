@@ -83,6 +83,14 @@ async def test_rebound_splits_and_fouls_are_box_score_columns(call):
     assert missing_from_text(data, text) == []
 
 
+@pytest.mark.parametrize("stat", ["OREB", "DREB", "PF"])
+async def test_rebound_splits_and_fouls_cannot_be_the_market(call, transport, stat):
+    result = await call("query_game_logs", {**PLAYER, "market": stat})
+    assert result.is_error
+    assert "market" in text_of(result)
+    assert transport.requests == []
+
+
 async def test_a_combo_column_reads_the_backend_value(call):
     result = await call("query_game_logs", {**PLAYER, "columns": ["PRA", "3PM"]})
 
