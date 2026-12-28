@@ -50,7 +50,8 @@
     th:first-child { width: 37%; }
     th:nth-child(2) { width: 13%; }
     th:nth-child(5) { width: 19%; }
-    .who b > .lg { display: none; }
+    /* Hidden from sight only: the initial is not read out. */
+    .who b > .lg { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
     .who b > .sm { display: block; }
     td .pill { padding: 1px 4px; font-size: 12.5px; min-width: 0; }
   }
@@ -120,6 +121,10 @@
     }).join("");
     const more = shown.length > state.n ? `<button type="button" class="more" data-more="">Show all ${shown.length}</button>`
       : state.n > 10 && shown.length > 10 ? `<button type="button" class="more" data-less="">Show fewer</button>` : "";
+    if (!shown.length) {
+      root.innerHTML = `${head}<div class="ctl">${pick}</div><p class="none">No player has a line to count against in this game.</p>${foot()}`;
+      return;
+    }
     root.innerHTML = `${head}<div class="ctl">${seg}${pick}</div><table><thead><tr><th>Player</th><th>Line</th>${cols}</tr></thead><tbody>${body}</tbody></table>${more}${foot()}`;
   }
 

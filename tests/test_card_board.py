@@ -339,6 +339,38 @@ async def test_picking_a_game_keeps_its_rows_and_one_game_has_no_picker(call):
 
 
 @needs_node
+async def test_a_picked_game_with_no_line_says_so_and_keeps_the_picker(call):
+    body = with_record(load("board-2026-10-29-pts.json"))
+    body["games"][0]["players"] = []
+    result = await board(call, {"market": "PTS", "record": True}, body)
+    html = render(result, [("change", {"k": "game", "value": "BKN @ BOS"})])
+
+    assert "No player has a line to count against in this game." in words(html)
+    assert "<select" in html and "<table" not in html
+
+
+@needs_node
+async def test_the_card_sorts_the_season_and_equal_rows_by_name_itself(call):
+    rows = [row("Aye", (5, 10), (10, 30)), row("Bee", (5, 10), (10, 30)), row("Cee", (1, 10), (20, 30))]
+    result = await board(call, {"market": "PTS", "record": True}, slate(rows))
+    result.meta[VIEW]["rows"].reverse()  # not already in the card's order
+
+    assert [r.split(" ")[0] for r in shown(render(result))] == ["Aye", "Bee", "Cee"]
+    by_season = render(result, [("click", {"k": "by", "v": "season"})])
+    assert [r.split(" ")[0] for r in shown(by_season)] == ["Cee", "Aye", "Bee"]
+
+
+@needs_node
+async def test_a_name_is_escaped(call):
+    result = await board(
+        call, {"market": "PTS", "record": True}, slate([row("<i>A</i> Bee", (5, 10), (10, 30))])
+    )
+    html = render(result)
+
+    assert "&lt;i&gt;A&lt;/i&gt; Bee" in html and "<i>" not in html
+
+
+@needs_node
 async def test_each_status_carries_its_short_tag(call):
     rows = [
         row(name, (5, 10), (15, 30)) | {"injury_status": status}
