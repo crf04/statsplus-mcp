@@ -114,7 +114,8 @@ would otherwise be wrong, never to make a tool simpler.
   apart list every Publication fifteen times) or on `stream_key` alone (a
   correction between two games ties the second to the first's Publication).
 - **Ids stay server-side.** Game ids and canonical player ids never appear in a
-  result.
+  result, except the player id a `needs_choice` gives to tell apart two namesakes
+  on one team (`resolve.namesake_choice`).
 - **Card-only `_meta`.** The Targets and Backtest cards' per-game record goes only
   in `_meta["courtai/record"]`, the Targets card's Targets in full in
   `_meta["courtai/targets"]` (crf04/statsplus#621), and the `get_spot` card's data, game rows
@@ -143,7 +144,7 @@ non-Apps client reads the same answer.
   files. The one network read is the Google Fonts stylesheet declared in
   `server.FONT_CSP`; without it they fall back to a system face.
 - `results.CARD_LINE` tells the assistant to answer at once. A tool whose answer
-  may need further calls first sets `ToolOutput.card_line` instead (`get_spot`).
+  may need further calls first sets `ToolOutput.card_line` instead (`get_spot`, `get_minutes`).
 - Render defensively: a field the tool documents as nullable can be null.
 - Show the tool's precomputed `display` block rather than recomputing in JS, so
   card and text match exactly. The one exception is the posted-line source

@@ -9,8 +9,10 @@ changes.
 1. `.venv/bin/python harness/build_fixtures.py` builds tool-shaped
    `structuredContent` fixtures for states the fixture `/api` cannot produce on
    its own: the empty and thin (<5 games) game-log states, the Unscheduled
-   Matchup variant of the Matchup card, and the Targets and Backtest cards' edge
-   states (an unavailable Backtest, 15 games, empty, `needs_choice`).
+   Matchup variant of the Matchup card, each card's as-of footer scenarios
+   (fresh, stale, unavailable), the Targets and Backtest cards' edge states (an
+   unavailable Backtest, 15 games, empty, `needs_choice`), and the spot, minutes
+   and board card views (`spot-*`, `minutes-*`, `board-*`).
 2. `.venv/bin/python harness/smoke_stdio.py` drives the real server over real
    stdio and saves each served card to `harness/out/` (gitignored).
 3. `cd harness && npm install && npm run render` renders every card at 640px and
