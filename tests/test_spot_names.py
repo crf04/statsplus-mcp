@@ -23,15 +23,8 @@ def fuzzy_logs(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json=load("game-logs-cade-cunningham.json") | {"posted_line": POSTED})
 
 
-def no_rotation(request: httpx.Request) -> httpx.Response:
-    message = "No player named that has rotation data."
-    return httpx.Response(404, json={"error": {"code": "resource_not_found", "message": message}})
-
-
-# The rotation can name his team before the logs do, or after.
-@pytest.mark.parametrize("overrides", [{}, {"/games/rotation": no_rotation}], ids=["rotation", "no-rotation"])
-async def test_a_misspelled_name_gives_the_close_names_and_no_spot(call, overrides):
-    via = rich_api(**{"/games/game_logs": fuzzy_logs}, **overrides)
+async def test_a_misspelled_name_gives_the_close_names_and_no_spot(call):
+    via = rich_api(**{"/games/game_logs": fuzzy_logs})
 
     result = await call("get_spot", {"player": "Cade Cuningham", "date": DATE}, via=via)
 

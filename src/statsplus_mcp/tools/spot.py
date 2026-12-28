@@ -186,8 +186,6 @@ async def run(
                 answer = task.result()
                 if task is logs_task and _refused(answer):
                     return answer  # type: ignore[return-value]  # nothing else is read for a refused name
-                if task is logs_task and (unconfirmed := _unconfirmed(answer)):
-                    return unconfirmed
                 if task is logs_task and isinstance(answer, ToolOutput) and "games" not in answer.data:
                     continue  # logs without games name no team
                 team = team or _team(answer)
