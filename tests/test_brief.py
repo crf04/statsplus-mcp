@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import pytest
 
-from fixture_api import FixtureTransport, text_of
+from fixture_api import NOW, FixtureTransport, text_of
+from statsplus_mcp.provenance import brief_footer_lines
 from test_board import NOW as BOARD_NOW
 from test_board import board_api
 from test_matchup_game_context import CONTEXT_LINES
@@ -141,7 +142,10 @@ async def test_brief_keeps_every_answer_line_the_structured_content_and_the_card
     kept = [line for line in body if not line.startswith(OPENING) and not dropped(line)]
     assert len(kept) > 1
     assert lines_of(brief)[: len(kept)] == kept
-    assert [line[:12] for line in lines_of(brief)[len(kept) :]] == (["Data as of 2"] if footer else [])
+    age = lines_of(brief)[len(kept) :]
+    assert len(age) == (1 if footer else 0)
+    if age:
+        assert age[0].startswith(("Data as of 2", "Stale: "))
 
 
 def dropped(line: str) -> bool:
@@ -178,7 +182,7 @@ async def test_brief_game_logs_leave_out_the_link_and_say_the_data_age_in_one_li
     body = [line for line in lines_of(full)[:-2] if line != link and not line.startswith(OPENING)]
     assert lines_of(brief) == [
         *body,
-        "Data as of 2026-09-09 at the oldest; stale: game logs (as of 9/9/2026).",
+        "Stale: game logs (as of 9/9/2026).",
     ]
     assert "courtai.app" not in text_of(brief)
 
@@ -199,7 +203,7 @@ async def test_brief_keeps_tonights_lineup_on_a_team_rotation(call):
     ("provenance", "line"),
     [
         ("fresh", "Data as of 2026-09-22 at the oldest; nothing stale or unavailable."),
-        ("stale", "Data as of 2026-09-15 at the oldest; stale: Diets (as of 9/15/2026)."),
+        ("stale", "Stale: Diets (as of 9/15/2026)."),
         ("unavailable", "Data as of 2026-09-22 at the oldest; unavailable: team defense, injuries."),
     ],
 )
@@ -215,6 +219,46 @@ async def test_brief_says_the_data_age_in_one_line_naming_anything_stale_or_miss
     assert lines_of(full)[-len(footer) :] == footer
     assert lines_of(brief)[-1] == line
     assert [x for x in lines_of(brief) if x.startswith(("Data as of", "Stale: ", "Unavailable: "))] == [line]
+
+
+@pytest.mark.parametrize(
+    ("diet_state", "expected"),
+    [
+        (
+            "stale",
+            "The 2025-26 season's Diets; stale: game logs (as of 9/23/2026), Diets (as of 9/20/2026)",
+        ),
+        (
+            "fresh",
+            "Data as of 2026-09-20 at the oldest; the 2025-26 season's Diets; stale: game logs (as of 9/23/2026)",
+        ),
+    ],
+)
+def test_brief_gives_the_oldest_date_once_even_when_a_newer_stream_is_stale(diet_state, expected):
+    reads = [
+        {
+            "stream_key": "grouped_shot_types",
+            "season": "2025-26",
+            "coverage_cutoff": "2026-09-20T08:30:00+00:00",
+            "freshness": diet_state,
+        },
+        {
+            "stream_key": "player_game_logs",
+            "season": "2026-27",
+            "coverage_cutoff": "2026-09-23T08:30:00+00:00",
+            "freshness": "stale",
+        },
+    ]
+    block = {"generation": reads, "sources": {"injuries": {"status": "unavailable"}}}
+    assert brief_footer_lines(block, NOW, SELECTED) == [
+        f"Season 2026-27 was chosen; CourtAI's default season is still 2025-26. {expected}; unavailable: injuries."
+    ]
+
+
+def test_brief_keeps_an_unavailable_source_with_no_dates():
+    assert brief_footer_lines({"sources": {"injuries": {"status": "unavailable"}}}, NOW) == [
+        "Data age: unavailable: injuries."
+    ]
 
 
 async def test_brief_keeps_a_source_whose_freshness_is_not_reported(call):

@@ -393,8 +393,16 @@ def _footer(
     notes += unjudged
     if state == "fresh" and not unjudged:
         notes.append("nothing stale or unavailable")
-    brief = f"Data as of {oldest} at the oldest; " if oldest else "Data age: "
-    brief = (f"{words} " if words else "") + brief + "; ".join(notes) + "."
+    brief = "; ".join(notes) + "."
+    if oldest and oldest in stale:
+        # Say the oldest date once, alongside its source.
+        brief = brief[0].upper() + brief[1:]
+    elif oldest:
+        brief = f"Data as of {oldest} at the oldest; {brief}"
+    else:
+        brief = f"Data age: {brief}"
+    if words:
+        brief = f"{words} {brief}"
     return lines, {"as_of": oldest, "state": state}, [brief]
 
 

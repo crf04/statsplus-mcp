@@ -77,9 +77,9 @@ needs no Slate. A Backtest, on/off splits and defense ranks cover a season, so n
 **Brief answers (crf04/statsplus#501).** Every read tool except `get_watchlist` and `get_changes` (not the
 writes `save_target`, `save_filter_set`, `publish_report`, `watch_players` or `unwatch_players`) takes `brief`. With `brief: true` the text leaves out the `Reading:` line and the card line, `get_matchup`'s team
 and game context and its game line, and `query_game_logs`' Log Workspace link, and says the as-of footer in one
-line: the oldest date, each input read from another season, and every stale or unavailable group or source
-("Data as of 2026-09-15 at the oldest; stale: Diets (as of 9/15/2026)."), after the chosen-season words when there are
-any. Every other line stays, `Limit:` lines included; `structuredContent`, the card and its `_meta` are unchanged,
+line. The oldest date leads ("Data as of 2026-09-22 at the oldest; nothing stale or unavailable.") unless a stale
+group already carries it ("Stale: Diets (as of 9/15/2026)."). The line keeps the chosen-season wording, each input
+read from another season and every stale or unavailable group or source. Every other line stays, `Limit:` lines included; `structuredContent`, the card and its `_meta` are unchanged,
 and so are errors and `needs_choice`. A `get_board` cursor does not keep it. Without it every answer is as before.
 
 Resource `statsplus://vocabulary` holds the glossary (including the as-of line
