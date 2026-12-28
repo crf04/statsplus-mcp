@@ -139,6 +139,22 @@ def _refused(logs: Read) -> bool:
     )
 
 
+def _unconfirmed(logs: Read) -> ToolOutput | None:
+    """The answer to a name the game logs only matched to their closest player: who that is is not known, and
+    every other section would find its own player by the typed name, so no spot is built (crf04/statsplus#648)."""
+
+    if not isinstance(logs, ToolOutput) or "games" not in logs.data or logs.data["player"]["name"]:
+        return None
+    typed, close = logs.data["player"]["closest_match_to"], logs.data.get("suggestions")
+    ask = (
+        f"Close names: {', '.join(close)}. Ask again with one of them" if close else "Check it and ask again"
+    )
+    data = {"player_not_found": typed} | ({"suggestions": close} if close else {})
+    return ToolOutput(
+        data, [f'CourtAI could not confirm which player "{typed}" is, so there is no spot. {ask}.']
+    )
+
+
 async def run(
     player: str, market: str, date: str | None, day: str, line: float | None, reads: Reads
 ) -> ToolOutput:
@@ -178,6 +194,8 @@ async def run(
         logs = await logs_task
         if _refused(logs):
             return logs  # type: ignore[return-value]
+        if unconfirmed := _unconfirmed(logs):
+            return unconfirmed
         answered_logs = logs if isinstance(logs, ToolOutput) and "games" in logs.data else None
         name = answered_logs.data["player"]["name"] if answered_logs else None
         injuries = await injuries_task
