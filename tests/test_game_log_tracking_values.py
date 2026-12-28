@@ -79,8 +79,39 @@ async def test_each_value_is_a_column_and_a_range(call, key):
     assert "a game it was not collected for fails the range." in text_of(result)
 
 
+async def test_a_range_alone_says_whose_shots_they_are(call):
+    ranged = {"stats": [{"stat": "RIM_DFGA", "min": 1}]}
+    words = "RIM_DFGA 1 or more (opponents' shots at the rim with him defending)"
+    assert words in text_of(await call("query_game_logs", {**PLAYER, **ranged}, via=tracked(11)))
+
+    both = {"players": ["Cade Cunningham", "Jalen Duren"], **ranged}
+    assert words in text_of(await call("query_game_logs", both, via=tracked(11)))
+
+
 async def test_a_tracking_value_is_not_a_market(call):
     assert (await call("query_game_logs", {**PLAYER, "market": "TOUCHES"}, via=tracked(11))).is_error
+
+
+async def test_each_player_states_his_own_count_of_collected_games(call):
+    held = {"Cade Cunningham": 2, "Jalen Duren": 8}
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        return tracked(held[request.url.params["player_name"]]).overrides["/games/game_logs"](request)
+
+    result = await call(
+        "query_game_logs",
+        {"players": list(held), "columns": ["TOUCHES"]},
+        via=FixtureTransport({"/games/game_logs": respond}),
+    )
+
+    data, text = result.structured_content, text_of(result)
+    assert [p["limits"][0][:42] for p in data["players"]] == [
+        "TOUCHES: collected for 2 of these 11 games",
+        "TOUCHES: collected for 8 of these 11 games",
+    ]
+    assert not any("collected for" in limit for limit in data["limits"])
+    assert text.index("Cade Cunningham (") < text.index("for 2 of these") < text.index("Jalen Duren (")
+    assert missing_from_text(data, text) == []
 
 
 async def test_the_players_path_carries_the_values_their_meaning_and_what_is_missing(call):

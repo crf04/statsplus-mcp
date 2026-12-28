@@ -336,6 +336,8 @@ def _stat_entry(item: StatFilter) -> tuple[tuple[str, str], dict[str, Any]]:
         words = f"{item.stat} {_number(high)} or fewer"
     else:
         words = f"{item.stat} {_number(low)} to {_number(high)} (inclusive)"
+    if item.stat in TRACKING_VALUES:
+        words += f" ({TRACKING_VALUES[item.stat]})"
     param = (f"self_filters[{STAT_COLUMNS[item.stat]}]", f"{_number(low)},{_number(high)}")
     return param, {"stat": item.stat, "min": item.min, "max": item.max, "words": words}
 
@@ -1746,7 +1748,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
     for s in a.get("stats", []):
         fails = "; a game without play-by-play for it fails the range" if s["stat"] in PBP_METRICS else ""
         if s["stat"] in TRACKING_VALUES:
-            fails = f" ({TRACKING_VALUES[s['stat']]}); a game it was not collected for fails the range"
+            fails = "; a game it was not collected for fails the range"
         lines.append(f"Stat filter (his own line): {s['words']}{fails}.")
     if "from_date" in a:
         lines.append(f"Date filter: {a['from_date']['words']}.")

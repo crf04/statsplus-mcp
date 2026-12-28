@@ -159,11 +159,11 @@ async def run(entries: list[dict[str, Any]], read: Callable[..., Awaitable[ToolO
     first = answered[0].data if answered else None
     rows_of = [_entry(e, o, own_questions) for e, o in zip(entries, outputs, strict=True)]
     limits = list(dict.fromkeys(limit for o in answered for limit in o.data["limits"]))
-    if own_questions:  # a limit of some entries only is stated under each of them
-        limits = [limit for limit in limits if all(limit in o.data["limits"] for o in answered)]
-        for row, o in zip(rows_of, outputs, strict=True):
-            if "rows" in row and (own := [x for x in o.data["limits"] if x not in limits]):
-                row["limits"] = own
+    # A limit of some entries only is stated under each of them.
+    limits = [limit for limit in limits if all(limit in o.data["limits"] for o in answered)]
+    for row, o in zip(rows_of, outputs, strict=True):
+        if "rows" in row and (own := [x for x in o.data["limits"] if x not in limits]):
+            row["limits"] = own
     data: dict[str, Any] = {
         "season": first["applied"]["season"] if first else None,
         "players": rows_of,
