@@ -1,0 +1,176 @@
+"""A `/games/seasons` read that fails never lets an answer fall to another season (crf04/statsplus#644).
+
+With no `season` named, a tool reads CourtAI's default season, which only the season list names. When that
+list cannot be read, the backend would answer its Published Season with nothing in the text to say so. So a
+failed read is answered from the last list read; with none read yet, a 5xx is tried once more, and a read
+that still fails is the call's error, never another season's numbers.
+"""
+
+from __future__ import annotations
+
+import httpx
+import pytest
+
+import test_omitted_season_golden as golden
+from fixture_api import FixtureTransport, selection_api, text_of
+from statsplus_mcp.ops.cache import SharedCache
+from test_default_season import DEFAULT, IN_OCTOBER, OCTOBER, OCTOBER_NOW, offering, seasons_sent
+
+pytestmark = pytest.mark.anyio
+
+
+def refused_503(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(
+        503, json={"error": {"code": "provider_unavailable", "message": "The publication store is down."}}
+    )
+
+
+def refused_429(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(
+        429,
+        headers={"Retry-After": "30"},  # past the one wait a Backtest waits out
+        json={"error": {"code": "rate_limited", "message": "Too many requests. Try again in a few seconds."}},
+    )
+
+
+def timed_out(request: httpx.Request) -> httpx.Response:
+    raise httpx.ReadTimeout("the seasons read timed out", request=request)
+
+
+# Each failure, its answer, and how many times the list is read for it: only a 5xx is tried again.
+FAILURES = {
+    "503": (
+        refused_503,
+        "CourtAI returned an error (503 provider_unavailable): The publication store is down.",
+        2,
+    ),
+    "429": (
+        refused_429,
+        "CourtAI rate limit reached: Too many requests. Try again in a few seconds. "
+        "Retry in 30 seconds; this connector does not retry automatically.",
+        1,
+    ),
+    "timeout": (
+        timed_out,
+        "CourtAI returned an error (0 network_error): CourtAI could not be reached (ReadTimeout).",
+        1,
+    ),
+}
+
+# Every tool that reads CourtAI's default season, as the golden calls it. A Rotation game view and a
+# Target save name no default season.
+READS_THE_DEFAULT = {
+    "get_slate",
+    "get_matchup",
+    "get_matchup_game",
+    "get_matchup_unscheduled",
+    "get_matchup_unscheduled_team",
+    "query_game_logs",
+    "get_targets",
+    "get_on_off",
+    "backtest_draft_target",
+    "get_rotation_player",
+    "get_rotation_team",
+    "save_filter_set",
+}
+
+
+@pytest.mark.parametrize("failure", list(FAILURES))
+async def test_an_unread_season_list_is_the_whole_answer_for_every_tool_that_reads_the_default(call, failure):
+    respond, expected, reads = FAILURES[failure]
+    answered = {}
+    for key in golden.SCENARIOS["mixed-pool"]:
+        via = golden.transport("mixed-pool")
+        via.overrides["/games/seasons"] = respond
+        result = await call(golden.name_of(key), golden.OMITTED[key], via=via, **IN_OCTOBER)
+        paths = [path for path, _ in seasons_sent(via)]
+        if "/games/seasons" in paths:
+            answered[key] = (bool(result.is_error), text_of(result), paths.count("/games/seasons"))
+            # Nothing after the failed list is read: no answer is built from another season.
+            assert set(paths[paths.index("/games/seasons") :]) == {"/games/seasons"}, key
+
+    expected_by_tool = {key: (True, expected, reads) for key in READS_THE_DEFAULT}
+    if failure == "429":
+        expected_by_tool["backtest_draft_target"] = (
+            True,
+            "CourtAI rate limit reached: Too many requests. Try again in a few seconds. Retry in 30 seconds. "
+            "Draft Backtests are limited per minute: run them one at a time, not in parallel.",
+            1,
+        )
+    assert answered == expected_by_tool
+
+
+async def test_defense_ranks_with_an_unread_season_list_is_the_failed_reads_error(call):
+    via = FixtureTransport({"/games/seasons": refused_503})
+
+    result = await call("get_defense_ranks", {"base": "Traditional"}, via=via, **IN_OCTOBER)
+
+    assert result.is_error
+    assert text_of(result) == FAILURES["503"][1]
+    assert [path for path, _ in seasons_sent(via)] == ["/games/seasons", "/games/seasons"]
+
+
+async def test_one_failed_season_read_is_tried_again_before_the_answer(call):
+    respond = refused_503
+    via = offering(selection_api())
+    listed = via.overrides["/games/seasons"]
+    sent = []
+
+    def once_failing(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return respond(request) if len(sent) == 1 else listed(request)
+
+    via.overrides["/games/seasons"] = once_failing
+
+    result = await call("get_slate", {"date": "2026-10-29"}, via=via, **IN_OCTOBER)
+
+    assert not result.is_error, text_of(result)
+    assert seasons_sent(via) == [
+        ("/games/seasons", None),
+        ("/games/seasons", None),
+        ("/games/slate", "2026-27"),
+        ("/games/matchup", "2026-27"),
+        ("/games/matchup", "2026-27"),
+    ]
+    assert DEFAULT in text_of(result).splitlines()
+
+
+@pytest.mark.parametrize("failure", list(FAILURES))
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("get_slate", {"date": "2026-10-29"}),
+        ("get_matchup", {"game": "DET @ CHA", "date": "2026-10-29", "player": "Cade Cunningham"}),
+    ],
+)
+async def test_a_known_season_list_answers_a_failed_read_and_is_not_held_as_a_fresh_one(
+    call, tool, args, failure
+):
+    now = [OCTOBER_NOW.timestamp()]
+    clock = lambda: now[0]  # noqa: E731
+    cache = SharedCache(clock=clock)
+    via = offering(selection_api())
+    listed = via.overrides["/games/seasons"]
+
+    async def ask():
+        start = len(via.requests)
+        result = await call(tool, args, via=via, cache=cache, clock=clock, today=OCTOBER)
+        assert not result.is_error, text_of(result)
+        return result, seasons_sent(via)[start:]
+
+    first, _ = await ask()
+    via.overrides["/games/seasons"] = FAILURES[failure][0]
+    now[0] += 61  # past the list's hold and the answer's
+    during, sent_during = await ask()
+    via.overrides["/games/seasons"] = listed
+    now[0] += 1
+    _, sent_after = await ask()
+
+    assert DEFAULT in text_of(first).splitlines()
+    # The failed read is answered from the list read before it: still 2026-27, said in the text.
+    assert sent_during[0] == ("/games/seasons", None)
+    assert {season for path, season in sent_during if path != "/games/seasons"} == {"2026-27"}
+    assert DEFAULT in text_of(during).splitlines()
+    assert during.structured_content == first.structured_content
+    # The known list was not held as a fresh read: the next call reads the list again.
+    assert sent_after[:1] == [("/games/seasons", None)]

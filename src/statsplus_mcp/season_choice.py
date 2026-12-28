@@ -37,8 +37,9 @@ BACKTEST_SEASONS = get_args(BacktestSeason)
 class DefaultSeasons:
     """CourtAI's default season for one tool call, when it is not the Published Season, else None
     (crf04/statsplus#348). `/games/seasons` is read at most once, so a call's cache key and its answer
-    name the same season; a failed read names none, as before. A tool asks only once its inputs are
-    valid, so a refused input never reaches the backend."""
+    name the same season. A failed read raises its error on every ask, so no answer reads another season
+    in its place (crf04/statsplus#644). A tool asks only once its inputs are valid, so a refused input
+    never reaches the backend."""
 
     def __init__(self, read: Callable[[], Awaitable[Any]] | None, today: str) -> None:
         self._read = read
@@ -54,8 +55,10 @@ class DefaultSeasons:
         if self._seasons is _UNREAD:
             try:
                 self._seasons = await self._read()
-            except APIError:
-                self._seasons = None
+            except APIError as error:
+                self._seasons = error
+        if isinstance(self._seasons, APIError):
+            raise self._seasons
         return page_default(self._seasons, season_for_date(date or self._today))
 
     async def backtest_for_date(self, date: str | None) -> str | None:
