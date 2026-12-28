@@ -94,8 +94,7 @@ HEAD = "| player | team | line | last 5 | last 10 | season | average |"
 RULE = "|---|---|---|---|---|---|---|"
 COUNTED = (
     "Counted: his 2026-27 Regular Season games before 2026-10-29, for any team, each against that one line, not "
-    "the line that game had; a game exactly on the line is not over. The line is the one most sources post, "
-    "named with the first source posting it."
+    "the line that game had; a game exactly on the line is not over. The line is the one most sources post."
 )
 
 
@@ -114,11 +113,11 @@ async def test_record_is_one_table_for_the_slate_sorted_by_overs_in_the_last_10_
         "",
         HEAD,
         RULE,
-        "| Stephen Curry | GSW | 26.5 PrizePicks | 4/4 | 4/4 | 4/4 | 29.5 |",
-        "| Egor Dëmin | BKN | 10.5 PrizePicks | 3/4 | 3/4 | 3/4 | 11.25 |",
-        "| Luka Dončić | LAL | 32.5 PrizePicks | 2/3 | 2/3 | 2/3 | 31.33 |",
-        "| Michael Porter Jr. | BKN | 21.5 Dabble | 2/4 | 2/4 | 2/4 | 20.75 |",
-        "| Jayson Tatum (Questionable) | BOS | 25.5 PrizePicks | 0/0 | 0/0 | 0/0 | — |",
+        "| Stephen Curry (small sample) | GSW | 26.5 | 4/4 | 4/4 | 4/4 | 29.5 |",
+        "| Egor Dëmin (small sample) | BKN | 10.5 | 3/4 | 3/4 | 3/4 | 11.25 |",
+        "| Luka Dončić (small sample) | LAL | 32.5 | 2/3 | 2/3 | 2/3 | 31.33 |",
+        "| Michael Porter Jr. (small sample) | BKN | 21.5 | 2/4 | 2/4 | 2/4 | 20.75 |",
+        "| Jayson Tatum (Questionable, small sample) | BOS | 25.5 | 0/0 | 0/0 | 0/0 | — |",
         "",
         "1 player left out: no line to count against (lines labelled alternate or unpriced are not used).",
         *FOOTER,
@@ -158,6 +157,9 @@ async def test_ties_in_the_last_10_go_to_the_season_share_then_the_name(board):
         row("Bee", (5, 10), (20, 30)),
         row("Aye", (5, 10), (10, 30)),
         row("Dee", (1, 2), (3, 3)),  # 1/2 is the same share as 5/10, and 3/3 the most of the season
+        # Under 10 games is a small sample; 10 is not.
+        row("Nine", (6, 9), (6, 9)),
+        row("Ten", (6, 10), (6, 10)),
         row("Eff", (0, 0), (0, 0)),  # no games: last
         row("Gee", (0, 10), (0, 30)),
         row("Gee", (0, 10), (0, 30)) | {"player_id": 7, "team": "BKN"},  # a namesake keeps his own row
@@ -166,7 +168,19 @@ async def test_ties_in_the_last_10_go_to_the_season_share_then_the_name(board):
     result = await board({"market": "PTS", "record": True}, via=record_api(body, body))
 
     table = [line.split(" | ")[0].removeprefix("| ") for line in lines_of(result) if line.startswith("| ")]
-    assert table == ["player", "Top", "Dee", "Bee", "Aye", "Cee", "Gee", "Gee", "Eff"]
+    assert table == [
+        "player",
+        "Top",
+        "Nine (small sample)",
+        "Ten",
+        "Dee (small sample)",
+        "Bee",
+        "Aye",
+        "Cee",
+        "Gee",
+        "Gee",
+        "Eff (small sample)",
+    ]
 
 
 async def test_one_game_team_and_sources_read_the_board_with_record(board):
@@ -357,7 +371,7 @@ async def test_180_players_in_15_games_answer_in_one_call_under_50000_characters
     rows = [line for line in lines_of(result) if line.startswith("| ") and not line.startswith("| player")]
     assert len(rows) == 180
     assert rows[0] == (
-        "| Brandon Boston Jr. 00 (Questionable) | LAL | 112.5 Hard Rock | 5/5 | 10/10 | 31/34 | 113.81 |"
+        "| Brandon Boston Jr. 00 (Questionable) | LAL | 112.5 | 5/5 | 10/10 | 31/34 | 113.81 |"
     )
     assert size_of(result) < 50_000, size_of(result)
     assert missing_from_text(result.structured_content, text_of(result)) == []
