@@ -156,24 +156,28 @@ def _pick(
 
 
 def _unlinked(row: Row, pick: Pick) -> list[dict[str, Any]]:
-    """Each line a source without a link posts, the asked line's before any other line's."""
+    """Each line a source without a link posts for him, the asked line's before any other line's. A line the
+    backend labels as not that source's line for him is left out."""
 
     linked = {SOURCE_NAMES.get(key, key) for key in row.links or {}}
     found = []
     for source, cells in row.cells.items():
         if source in linked:
             continue
-        for line in dict.fromkeys(cell["line"] for cell in cells):
-            posted: dict[str, Any] = {"source": source, "line": line}
-            if pick.line is not None and line != pick.line:
+        for cell in cells:
+            if "label" in cell:
+                continue
+            posted: dict[str, Any] = {"source": source, "line": cell["line"]}
+            if cell.get("stale"):
+                posted["stale"] = stale_text(cell)
+            if pick.line is not None and cell["line"] != pick.line:
                 posted["different_line"] = f"not the {line_text(pick.line)} asked for"
             found.append(posted)
     return sorted(found, key=lambda posted: "different_line" in posted)
 
 
 def _unlinked_text(posted: dict[str, Any]) -> str:
-    note = f" ({posted['different_line']})" if "different_line" in posted else ""
-    return f"- {posted['source']} posts {line_text(posted['line'])}{note}"
+    return f"- {posted['source']} posts {line_text(posted['line'])}{_notes(posted)}"
 
 
 def _links(row: Row, pick: Pick) -> list[dict[str, Any]]:
@@ -202,6 +206,11 @@ def _links(row: Row, pick: Pick) -> list[dict[str, Any]]:
 
 
 def _link_text(link: dict[str, Any]) -> str:
-    notes = "".join(f" ({link[key]})" for key in ("different_line", "stale") if key in link)
     price = link["price"] or "no price"
-    return f"- {link['source']} {link['side']} {line_text(link['line'])}, {price}{notes}: {link['url']}"
+    return (
+        f"- {link['source']} {link['side']} {line_text(link['line'])}, {price}{_notes(link)}: {link['url']}"
+    )
+
+
+def _notes(posted: dict[str, Any]) -> str:
+    return "".join(f" ({posted[key]})" for key in ("different_line", "stale") if key in posted)

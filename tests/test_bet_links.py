@@ -154,11 +154,14 @@ async def test_a_source_at_another_line_is_marked_and_comes_after_the_asked_line
     assert "- Novig over 27.5, -102 (not the 26.5 asked for): https://novig.example/pts/o" in text
 
 
-async def test_a_source_without_a_link_states_each_line_it_posts_against_the_asked_line(ask):
+async def test_a_source_without_a_link_states_its_line_against_the_asked_line(ask):
     # crf04/statsplus#649: a book that posts another number is never said to post the asked line.
     body = points()
     luka = board_player(body, "Luka Dončić")
-    luka["book_lines"]["books"].append({"book": "draftkings", "line": 34.5, "over": None, "under": None})
+    # A labelled line is not that source's line for him; a source can be fresh with one quote stale.
+    luka["lines"]["novig"] = 33.5
+    luka["line_labels"] = {"novig": "alternate"}
+    next(b for b in luka["book_lines"]["books"] if b["book"] == "draftkings")["stale"] = True
     result = await ask(
         {"player": "Luka Doncic", "market": "PTS", "side": "over", "line": 33.5}, via=api(PTS=body)
     )
@@ -167,16 +170,20 @@ async def test_a_source_without_a_link_states_each_line_it_posts_against_the_ask
     assert pick["posted_without_link"] == [
         {"source": "Dabble", "line": 33.5},
         {"source": "PrizePicks", "line": 32.5, "different_line": "not the 33.5 asked for"},
-        {"source": "DraftKings", "line": 32.5, "different_line": "not the 33.5 asked for"},
-        {"source": "DraftKings", "line": 34.5, "different_line": "not the 33.5 asked for"},
+        {
+            "source": "DraftKings",
+            "line": 32.5,
+            "different_line": "not the 33.5 asked for",
+            "stale": "stale, read 2 min ago",
+        },
     ]
     assert (
         "CourtAI has no link at:\n"
         "- Dabble posts 33.5\n"
         "- PrizePicks posts 32.5 (not the 33.5 asked for)\n"
-        "- DraftKings posts 32.5 (not the 33.5 asked for)\n"
-        "- DraftKings posts 34.5 (not the 33.5 asked for)"
+        "- DraftKings posts 32.5 (not the 33.5 asked for) (stale, read 2 min ago)"
     ) in text
+    assert "Novig" not in text.split("CourtAI has no link at:")[1].split("Data as of")[0]
     assert "his line" not in text
     assert missing_from_text(result.structured_content, text) == []
 
