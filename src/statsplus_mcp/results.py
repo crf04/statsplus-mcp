@@ -59,7 +59,8 @@ class ToolOutput:
     reading: str | None = None
     # The tool renders a card: an MCP Apps client is told so per call (`to_result`), never in the cache.
     card: bool = False
-    # The card line for a tool whose card must not cut its answer short (get_spot); None is CARD_LINE.
+    # The card line for a tool whose card must not cut its answer short (get_spot, get_minutes);
+    # None is CARD_LINE.
     card_line: str | None = None
     # A backend `429 rate_limited` refused it, though the tool answered with data (publish_report): the
     # dispatch logs and posts the call as `limit`, as it does a rate limit raised to it.
