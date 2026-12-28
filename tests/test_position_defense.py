@@ -154,16 +154,30 @@ async def test_five_positions_before_2026_27_points_to_position_groups(call, tra
     assert missing_from_text(data, text_of(result)) == []
 
 
-async def test_labels_incomplete_is_said_in_words(call):
-    body = {**load("position-defense-depth.json"), "season": "2026-27", "reason": "labels_incomplete"}
+@pytest.mark.parametrize(
+    ("reason", "words"),
+    [
+        (
+            "labels_not_collected",
+            "no position labels are collected for this season; for 2026-27 use 'Position groups' (Guard, Wing, Big)",
+        ),
+        (
+            "labels_incomplete",
+            "players without a position label hold more than 10% of the season's minutes; for 2026-27 use "
+            "'Position groups' (Guard, Wing, Big)",
+        ),
+        ("game_logs_unavailable", "the season's game logs cannot be read right now"),
+    ],
+)
+async def test_an_unavailable_2026_27_answer_says_why_in_words(call, reason, words):
+    body = {**load("position-defense-depth.json"), "season": "2026-27", "reason": reason}
     via = FixtureTransport({"/teams/position-defense": lambda request: httpx.Response(200, json=body)})
 
     result = await call("get_defense_ranks", {"base": "Five positions"}, via=via)
 
-    assert (
-        "Unavailable (status unavailable, labels_incomplete): players without a position label hold more than "
-        "10% of the season's minutes. No team's figures are shown."
-    ) in lines_of(result)
+    assert f"Unavailable (status unavailable, {reason}): {words}. No team's figures are shown." in lines_of(
+        result
+    )
 
 
 async def test_a_named_season_is_sent_and_stated(call, transport):

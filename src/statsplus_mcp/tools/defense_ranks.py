@@ -169,10 +169,14 @@ def _position_lines(row: dict[str, Any]) -> list[str]:
 
 
 def _unavailable_text(base: str, status: str, reason: str | None, season: str | None) -> str:
+    """The reason in words; a Five positions label gap points to Position groups, labelled for every season."""
+
     if base == "Five positions" and reason == "labels_not_collected" and (season or "") < "2026-27":
-        why = f"five positions start in 2026-27; for {season} use 'Position groups' (Guard, Wing, Big)"
+        why = "five positions start in 2026-27"
     else:
         why = UNAVAILABLE_WORDS.get(reason or "", reason or "no reason given")
+    if base == "Five positions" and reason in ("labels_not_collected", "labels_incomplete"):
+        why += f"; for {season} use 'Position groups' (Guard, Wing, Big)"
     return f"Unavailable (status {status}, {reason or 'no reason'}): {why}. No team's figures are shown."
 
 
