@@ -148,12 +148,32 @@ def _pick(
         return entry, [*told, "His game has started, so CourtAI has no links for it."]
     entry["links"] = links
     told += [_link_text(link) for link in links]
-    linked = {SOURCE_NAMES.get(key, key) for key in row.links or {}}
-    unlinked = [source for source in row.cells if source not in linked]
+    unlinked = _unlinked(row, pick)
     if unlinked:
         entry["posted_without_link"] = unlinked
-        told.append(f"Posts his line, but CourtAI has no link: {', '.join(unlinked)}.")
+        told += ["CourtAI has no link at:", *(_unlinked_text(posted) for posted in unlinked)]
     return entry, told
+
+
+def _unlinked(row: Row, pick: Pick) -> list[dict[str, Any]]:
+    """Each line a source without a link posts, the asked line's before any other line's."""
+
+    linked = {SOURCE_NAMES.get(key, key) for key in row.links or {}}
+    found = []
+    for source, cells in row.cells.items():
+        if source in linked:
+            continue
+        for line in dict.fromkeys(cell["line"] for cell in cells):
+            posted: dict[str, Any] = {"source": source, "line": line}
+            if pick.line is not None and line != pick.line:
+                posted["different_line"] = f"not the {line_text(pick.line)} asked for"
+            found.append(posted)
+    return sorted(found, key=lambda posted: "different_line" in posted)
+
+
+def _unlinked_text(posted: dict[str, Any]) -> str:
+    note = f" ({posted['different_line']})" if "different_line" in posted else ""
+    return f"- {posted['source']} posts {line_text(posted['line'])}{note}"
 
 
 def _links(row: Row, pick: Pick) -> list[dict[str, Any]]:
