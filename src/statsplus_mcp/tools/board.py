@@ -571,7 +571,8 @@ def _record(
     ]
     if not counted_rows:
         lines = [
-            f"No player has a {board.market} line to count against in these games and sources for {day}."
+            f"{board.market} games over each player's {day} line: 0 players in {counted(len(games), 'game')}. No "
+            "player has a line to count against in these games and sources."
         ]
     lines += [
         *_filter_lines(board, 0, False),

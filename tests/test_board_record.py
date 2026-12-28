@@ -292,7 +292,8 @@ async def test_with_no_line_to_count_against_it_says_so_instead_of_an_empty_tabl
     lines = lines_of(result)
 
     assert lines[:3] == [
-        "No player has a PTS line to count against in these games and sources for 2026-10-29.",
+        "PTS games over each player's 2026-10-29 line: 0 players in 2 games. No player has a line to count against "
+        "in these games and sources.",
         "Filters: team LAL.",
         SOURCES,
     ]
