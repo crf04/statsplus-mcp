@@ -283,14 +283,21 @@ async def test_the_shared_board_cache_keeps_record_apart(call):
     ]
 
 
-async def test_a_slate_with_no_line_says_so_instead_of_an_empty_table(board):
+@pytest.mark.parametrize("listed", [False, True], ids=["no-players", "every-record-null"])
+async def test_with_no_line_to_count_against_it_says_so_instead_of_an_empty_table(board, listed):
     body = load("board-2026-10-29-pts.json")
     for game in body["games"]:
-        game["players"] = []
-    result = await board({"market": "PTS", "record": True}, via=record_api(body, body))
+        game["players"] = [p | {"record": None} for p in game["players"]] if listed else []
+    result = await board({"market": "PTS", "record": True, "team": "LAL"}, via=record_api(body, body))
+    lines = lines_of(result)
 
-    assert "CourtAI has no PTS line to count against for 2026-10-29." in lines_of(result)
-    assert not any(line.startswith("|") for line in lines_of(result))
+    assert lines[:3] == [
+        "No player has a PTS line to count against in these games and sources for 2026-10-29.",
+        "Filters: team LAL.",
+        SOURCES,
+    ]
+    assert not any(line.startswith("|") or "One table" in line for line in lines)
+    assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
 # Real-length names: the longest on recent rosters, each with a status, a sportsbook source and three-digit counts.

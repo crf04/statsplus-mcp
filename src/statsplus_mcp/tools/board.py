@@ -568,18 +568,22 @@ def _record(
         f"Counted: his {season}Regular Season games before {day}, for any team, each against that one line, not "
         "the line that game had; a game exactly on the line is not over. The line is the one most sources post, "
         "named with the first source posting it.",
+    ]
+    if not counted_rows:
+        lines = [
+            f"No player has a {board.market} line to count against in these games and sources for {day}."
+        ]
+    lines += [
         *_filter_lines(board, 0, False),
         _sources_line(columns),
         "Games: " + ", ".join(f"{g['label']} ({_tip(g)})" for g in games) + ".",
-        "",
     ]
     if counted_rows:
         lines += [
+            "",
             "| player | team | line | last 5 | last 10 | season | average |",
             "|---|---|---|---|---|---|---|",
         ]
-    else:
-        lines.append(f"CourtAI has no {board.market} line to count against for {day}.")
     for player in counted_rows:
         found = player["record"]
         status = player.get("injury_status")
