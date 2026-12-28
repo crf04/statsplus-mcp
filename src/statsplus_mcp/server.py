@@ -1579,6 +1579,16 @@ def build_server(
                 )
             ),
         ] = False,
+        record: Annotated[
+            bool,
+            Field(
+                description=(
+                    "True, with `market`, answers who keeps going over his line: one table of every player's "
+                    "games over tonight's line in his last 5, last 10 and season, with his average, most overs "
+                    "first, for the slate, a `game` or a `team` in one call."
+                )
+            ),
+        ] = False,
         brief: BoardBrief = False,
     ) -> CallToolResult:
         # The /games/board payload is shared (`cache.board`), so a scan's pages read it once; the answer is built
@@ -1598,6 +1608,7 @@ def build_server(
                 now=datetime.fromtimestamp(clock(), tz=UTC),
                 no_vig=no_vig,
                 moves=moves,
+                record=record,
             )
 
         return await call(
@@ -1614,6 +1625,7 @@ def build_server(
                 "cursor": cursor,
                 "no_vig": no_vig,
                 "moves": moves,
+                "record": record,
             },
             work=work,
             brief=brief,
