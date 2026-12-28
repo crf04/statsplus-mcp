@@ -593,7 +593,7 @@ def _score_words(e: dict[str, Any]) -> str:
 
 def _opening(slate: Slate, index: Index) -> tuple[dict[str, Any], list[str]]:
     data: dict[str, Any] = {"date": slate.date, "read_at": read_at(slate), "finished": slate.finished}
-    state = "finished: actual minutes are in" if slate.finished else "games not finished"
+    state = "finished: actual minutes are in" if slate.finished else "actual minutes not in yet"
     lines = [f"CourtAI's minutes read for {slate.date}, made {data['read_at']} ({state})."]
     if index.record.players:
         data["record"] = _score_entry(index.record)
