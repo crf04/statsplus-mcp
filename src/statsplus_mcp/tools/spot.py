@@ -25,6 +25,7 @@ from statsplus_mcp.remote.token_provider import RemoteAuthError
 from statsplus_mcp.resolve import normalize
 from statsplus_mcp.results import Aside, ToolOutput
 from statsplus_mcp.tools.board import SOURCE_NAMES, Row
+from statsplus_mcp.tools.game_logs import NAME_MATCHED_BY_STATSPLUS
 from statsplus_mcp.tools.game_logs_players import summary, summary_text
 from statsplus_mcp.tools.injuries import _line as injury_line
 from statsplus_mcp.tools.line_prices import line_text
@@ -180,6 +181,7 @@ async def run(
             return logs  # type: ignore[return-value]
         answered_logs = logs if isinstance(logs, ToolOutput) and "games" in logs.data else None
         name = answered_logs.data["player"]["name"] if answered_logs else None
+        closest = answered_logs.data["player"].get("closest_match_to") if answered_logs else None
         injuries = await injuries_task
         out = _out_teammates(injuries, team, name)
         # A split is counted over the line its own call would use: the named `line`, else his posted line.
@@ -188,7 +190,7 @@ async def run(
         ]
         rotation = await rotation_task
         board_read = await board_task if board_task else None
-        matchup_read = await matchup_task if matchup_task else None
+        matchup_read = _his(await matchup_task, team) if matchup_task else None
         splits: list[Read | None] = [await t for t in split_tasks]
         slate = await minutes_task
         # His logs and rotation both failed, so no team was named and nothing else could be read about him.
@@ -319,15 +321,34 @@ async def run(
         sections["game_logs"] |= logs_data
         used += [s for s in splits if isinstance(s, ToolOutput) and not s.error]
 
-    who = name or player
-    data = {"player": who, "team": team, "market": market, "date": day, "sections": sections}
-    head = f"{who} ({team or 'team n/a'}), {market}, {day}: four sections, each read for this call."
-    output = ToolOutput(data, [head, *lines], reading=READING)
+    who = f'The closest match to "{closest}"' if closest else name or player
+    data = {"player": None if closest else who, "team": team, "market": market, "date": day}
+    head = [f"{who} ({team or 'team n/a'}), {market}, {day}: four sections, each read for this call."]
+    if closest:
+        # As game logs disclose the backend's silent fuzzy match: never present the spot as the typed name's.
+        data["closest_match_to"] = closest
+        head.append(
+            f'{NAME_MATCHED_BY_STATSPLUS}, not necessarily "{closest}"; CourtAI does not say whom it picked. Do '
+            f'not present this spot as "{closest}"\'s; ask the user which player they mean if it matters.'
+        )
+        if suggestions := answered_logs.data.get("suggestions"):  # type: ignore[union-attr]
+            data["suggestions"] = suggestions
+            head[-1] += f" Close names in the CourtAI player list: {', '.join(suggestions)}."
+    data["sections"] = sections
+    output = ToolOutput(data, [*head, *lines], reading=READING)
     if answered_logs and answered_logs.data["games"]:  # the card is his games: without them there is none
         output.card, output.card_line = True, CARD_LINE
         output.meta = {
             VIEW: _view(
-                answered_logs.data, sections, board_read, matchup_read, rotation, injuries, team, opponent
+                answered_logs.data,
+                name or player,
+                sections,
+                board_read,
+                matchup_read,
+                rotation,
+                injuries,
+                team,
+                opponent,
             )
             | {
                 "missing": _missing(answered_logs, out or [], splits, injuries, team),
@@ -340,6 +361,18 @@ async def run(
     if any("unavailable" in s for s in sections.values()):
         output.unavailable = "part"
     return output
+
+
+def _his(matchup: Read, team: str | None) -> Read:
+    """The Matchup read, unless it matched a player on another team: its prefix match among the game's
+    players can pick a different player than the game logs' own match."""
+
+    matched = matchup.data.get("player") if isinstance(matchup, ToolOutput) else None
+    if not isinstance(matched, dict) or matched.get("team") in (None, team):
+        return matchup
+    return ToolOutput(
+        {}, [f"it matched {matched['name']} ({matched['team']}), not a {team} player"], error=True
+    )
 
 
 def _projected(slate: Slate | Exception | None, query: str, team: str | None) -> PlayerProjection | None:
@@ -424,6 +457,7 @@ def _logs_section(
 
 def _view(
     logs: dict[str, Any],
+    name: str,
     sections: dict[str, Any],
     board: Read | None,
     matchup: Read | None,
@@ -460,7 +494,7 @@ def _view(
         "opponent": opponent,
         "game": game["label"] if isinstance(game, dict) else None,
         "line": {"value": counted, "source": line["source"]},
-        "posted": _quotes(board, logs["player"]["name"], team),
+        "posted": _quotes(board, name, team),
         "season": {k: season[k] for k in ("games", "season_average", "over_line")},
         "minutes": minutes.get("minutes") if minutes else None,
         "games": [
