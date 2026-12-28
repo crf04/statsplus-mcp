@@ -192,7 +192,8 @@ async def save_filter_set(
     merged = game_logs.merge_stat_ranges(stats)
     if isinstance(merged, str):
         return _not_saved(merged)
-    if (default_season := await defaults.for_date(None)) is not None and plan.season_value is None:
+    default_season = await defaults.for_date(None, plan.season_value)
+    if default_season is not None and plan.season_value is None:
         plan = plan_with(default_season=default_season)
         assert not isinstance(plan, ToolOutput)
     stat_params, stat_filters = merged

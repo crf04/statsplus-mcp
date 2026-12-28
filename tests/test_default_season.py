@@ -3,7 +3,7 @@
 With no `season` named, `query_game_logs` reads the newest season `/games/seasons` offers not after
 today's, and `get_slate` and `get_matchup` the newest not after the date's: what the Log Workspace and the
 Matchups pages read. Only a season other than the Published Season is named on a request, so until 2026-27
-is offered, or when `/games/seasons` fails, every request is as before.
+is offered every request is as before. A failed `/games/seasons` read is test_default_season_unread.py's.
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ from urllib.parse import parse_qsl
 import httpx
 import pytest
 
-import test_omitted_season_golden as golden
 from fixture_api import FixtureTransport, lines_of, load, selection_api, text_of
 from parity import missing_from_text
 from statsplus_mcp.ops.cache import SharedCache
@@ -39,12 +38,6 @@ IN_OCTOBER = {"clock": OCTOBER_NOW.timestamp, "today": OCTOBER}
 
 def offering(transport: FixtureTransport, seasons: str = "seasons-next-offered.json") -> FixtureTransport:
     transport.overrides["/games/seasons"] = lambda request: httpx.Response(200, json=load(seasons))
-    return transport
-
-
-def failing_seasons(transport: FixtureTransport) -> FixtureTransport:
-    refused = {"error": {"code": "provider_unavailable", "message": "The publication store is down."}}
-    transport.overrides["/games/seasons"] = lambda request: httpx.Response(503, json=refused)
     return transport
 
 
@@ -337,7 +330,7 @@ async def test_game_logs_before_the_2026_27_season_name_no_season_with_it_offere
     assert "season_choice" not in result.structured_content
 
 
-# --- AC3: a failed /seasons read, or only 2025-26 offered, keeps every request as today -----------------
+# --- AC3: only 2025-26 offered, or a list the web app refuses, keeps every request as today --------------
 
 # What each call sent before crf04/statsplus#348, in order, /games/seasons aside.
 TODAYS_REQUESTS = {
@@ -362,8 +355,8 @@ CALL_ARGS = {
 @pytest.mark.parametrize("tool", list(TODAYS_REQUESTS))
 @pytest.mark.parametrize(
     "seasons",
-    [failing_seasons, lambda t: offering(t, "seasons.json"), lambda t: offering(t, "players.json")],
-    ids=["seasons-503", "only-2025-26", "not-a-seasons-list"],
+    [lambda t: offering(t, "seasons.json"), lambda t: offering(t, "players.json")],
+    ids=["only-2025-26", "not-a-seasons-list"],
 )
 async def test_without_2026_27_on_offer_every_request_is_as_today(call, tool, seasons):
     via = seasons(selection_api() if tool != "query_game_logs" else logs_by_season())
@@ -375,15 +368,6 @@ async def test_without_2026_27_on_offer_every_request_is_as_today(call, tool, se
     assert sent[0] == "/api/games/seasons"
     assert sent[1:] == TODAYS_REQUESTS[tool]
     assert "season_choice" not in result.structured_content
-
-
-async def test_a_failed_seasons_read_answers_every_tool_exactly_as_the_golden(call, monkeypatch):
-    recorded_transport = golden.transport
-    monkeypatch.setattr(
-        golden, "transport", lambda provenance: failing_seasons(recorded_transport(provenance))
-    )
-
-    assert await golden.answers(call) == json.loads(golden.GOLDEN.read_text())
 
 
 # --- a no-date read that falls forward into the next season reads that day's default --------------------

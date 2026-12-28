@@ -187,12 +187,17 @@ async def run(
             start(lambda t=t: reads.game_logs(line=line, without=[t])) for t in (out or []) if answered_logs
         ]
         rotation = await rotation_task
-        if all(isinstance(r, APIError) for r in (logs, rotation, injuries)):
-            raise logs  # type: ignore[misc]  # one cause for every read: the dispatch words it
         board_read = await board_task if board_task else None
         matchup_read = await matchup_task if matchup_task else None
         splits: list[Read | None] = [await t for t in split_tasks]
         slate = await minutes_task
+        # His logs and rotation both failed, so no team was named and nothing else could be read about him.
+        if (
+            isinstance(logs, APIError)
+            and isinstance(rotation, APIError)
+            and _projected(slate, player, None) is None
+        ):
+            raise logs  # the dispatch words it
     finally:
         for task in started:
             task.cancel()

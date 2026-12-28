@@ -153,7 +153,7 @@ async def run(
         )
         return ToolOutput({}, [message], error=True)
     named = season
-    default_season = await defaults.for_date(date)
+    default_season = await defaults.for_date(date, named)
     season = named or default_season
     guess = cache.game_id(date, season, game)
     early = asyncio.create_task(cache.matchup(api, guess, season, date=date)) if guess else None
@@ -194,7 +194,7 @@ async def run(
 
     game_id = str(match.game["game_id"])
     cache.remember_game_id(date, season, game, game_id)
-    if fallback and (moved := await defaults.for_date(slate_date)) != default_season:
+    if fallback and (moved := await defaults.for_date(slate_date, named)) != default_season:
         # The next game day is in another season: its game reads that day's default, as the web app does.
         default_season = moved
         if not named:
@@ -325,7 +325,7 @@ async def _unscheduled(
             {}, [f"Name a player or a team to see against {opp} in an Unscheduled Matchup."], error=True
         )
 
-    default_season = await defaults.for_date(None)
+    default_season = await defaults.for_date(None, season)
     try:
         try:
             matchup = await _read_unscheduled(api, params, season or default_season)

@@ -613,7 +613,8 @@ async def run(
     plan = plan_with(default_season=None)
     if isinstance(plan, ToolOutput):
         return plan
-    if (default_season := await defaults.for_date(None)) is not None and plan.season_value is None:
+    default_season = await defaults.for_date(None, plan.season_value)
+    if default_season is not None and plan.season_value is None:
         plan = plan_with(default_season=default_season)
         assert not isinstance(plan, ToolOutput)
     params, filters, stat_filters, season_value = (

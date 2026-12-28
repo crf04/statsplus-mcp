@@ -704,7 +704,7 @@ def build_server(
             # day: key it on today's ET date plus the mode, apart from an explicit date's key. A chosen
             # season is its own answer, past dates' hour included (crf04/statsplus#330), and so is each
             # default season (crf04/statsplus#348).
-            seasons = (season, await read.for_date(date))
+            seasons = (season, await read.for_date(date, season))
             if date:
                 return ("get_slate", cache.resolve_date(date), ranked, *seasons)
             return ("get_slate", cache.resolve_date(date), ranked, *seasons, NEXT_GAME_DAY)
@@ -858,7 +858,7 @@ def build_server(
                 bool(all_players and not player),
                 all_players_diets,
                 season,
-                await read.for_date(date) if reads_default else None,
+                await read.for_date(date, season) if reads_default else None,
             )
 
         return await call(
@@ -1646,7 +1646,7 @@ def build_server(
         call_api = api_per_call()
 
         async def work() -> ToolOutput:
-            default_season = await defaults(cache.resolve_date(None), call_api).for_date(None)
+            default_season = await defaults(cache.resolve_date(None), call_api).for_date(None, season)
             return await defense_ranks.run(
                 await call_api(),
                 base,
