@@ -125,10 +125,11 @@ async def test_a_without_split_prints_the_team_results_after_the_starters(call):
     assert lines[:8] == plain[:8]
     assert lines[8:16] == [
         "Team results, without vs with Cade Cunningham, from CourtAI's game ledger: without record 4-2 over 6 "
-        "games (0 missing from the ledger), 115.3 points for and 110.1 against, pace 99.2, offensive rating 116.4, defensive rating 110.1, "
-        "net rating +6.3 (6 with possessions); with record 40-28 over 68 games (2 missing from the "
-        "ledger), 112 points for and 111.5 against, pace 98, offensive rating 113.9, defensive "
-        "rating 113.4, net rating +0.5 (66 with possessions).",
+        "games (0 missing from the ledger), 115.3 points for and 110.1 against. "
+        "Pace and ratings use only the 6 games with possessions. Pace 99.2, offensive rating 116.4, "
+        "defensive rating 110.1, net rating +6.3; with record 40-28 over 68 games (2 missing from the "
+        "ledger), 112 points for and 111.5 against. Pace and ratings use only the 66 games with possessions. "
+        "Pace 98, offensive rating 113.9, defensive rating 113.4, net rating +0.5.",
         DET_WITHOUT_LINE,
         DET_WITH_LINE,
         OPP_WITHOUT_LINE,
@@ -165,11 +166,11 @@ async def test_a_with_split_prints_the_team_results_under_its_own_side_names(cal
     assert lines[:5] == plain[:5]
     assert lines[5] == (
         f"Team results, asked vs other games, from CourtAI's game ledger{note}: asked record 1-1 over 2 games (0 missing "
-        "from the ledger), "
-        "115.3 points for and 110.1 against, pace 99.2, offensive rating 116.4, defensive rating 110.1, net "
-        "rating +6.3 (2 with possessions); other record 2-1 over 3 games (1 missing from the ledger)"
-        ", 112 points for and 111.5 against, pace 98, offensive rating 113.9, defensive rating "
-        "113.4, net rating +0.5 (3 with possessions)."
+        "from the ledger), 115.3 points for and 110.1 against. "
+        "Pace and ratings use only the 2 games with possessions. Pace 99.2, offensive rating 116.4, "
+        "defensive rating 110.1, net rating +6.3; other record 2-1 over 3 games (1 missing from the "
+        "ledger), 112 points for and 111.5 against. Pace and ratings use only the 3 games with possessions. "
+        "Pace 98, offensive rating 113.9, defensive rating 113.4, net rating +0.5."
     )
     assert lines[6].startswith("DET in the asked games: per game PTS 115.3, FGM 42.5,")
     assert lines[7].startswith("DET in the other games: per game PTS 112, FGM 41,")
@@ -214,8 +215,9 @@ async def test_a_null_figure_reads_n_a_never_0(call):
 
     assert lines[8].startswith(
         "Team results, without vs with Cade Cunningham, from CourtAI's game ledger: without record 4-2 over 6 "
-        "games (0 missing from the ledger), 115.3 points for and 110.1 against, pace n/a, offensive rating n/a, defensive rating 110.1, net "
-        "rating n/a (6 with possessions); with record"
+        "games (0 missing from the ledger), 115.3 points for and 110.1 against. "
+        "Pace and ratings use only the 6 games with possessions. Pace n/a, offensive rating n/a, "
+        "defensive rating 110.1, net rating n/a; with record"
     )
     assert ", BLK n/a, PF 18.7; " in lines[9]
     assert ", FT% n/a, " in lines[9] and lines[9].endswith(", TOV% n/a.")
@@ -234,8 +236,9 @@ async def test_a_side_with_no_ledger_games_states_them_missing_and_no_box_score(
     assert lines[8].startswith(
         "Team results, without vs with Cade Cunningham, from CourtAI's game ledger (insufficient sample: 0 games "
         "without, under the 3 needed; not a finding): without record 0-0 over 0 "
-        "games (6 missing from the ledger), n/a points for and n/a against, pace n/a, "
-        "offensive rating n/a, defensive rating n/a, net rating n/a (0 with possessions); with record 40-28"
+        "games (6 missing from the ledger), n/a points for and n/a against. "
+        "Pace and ratings use only the 0 games with possessions. Pace n/a, offensive rating n/a, "
+        "defensive rating n/a, net rating n/a; with record 40-28"
     )
     assert lines[9:13] == [
         "DET without Cade Cunningham: no games in the ledger, so no box score.",

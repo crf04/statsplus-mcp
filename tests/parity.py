@@ -93,7 +93,10 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "disagreements": (r"≠ on {v} of the \d+ shown\b",),
     "left_out": (r"(?<![\d.]){v} players? whose sources post the same line\b",),
     "players_unnamed": (r"(?<![\d.]){v} (?:more )?[A-Z]{{3}} players?\b",),
-    "possession_games": (r"(?<![\d.]){v} with possessions\b",),
+    "possession_games": (
+        r"(?<![\d.]){v} with possessions\b",
+        r"\bPace and ratings use only the {v} games? with possessions\b",
+    ),
     # get_rotation's team results in a split (crf04/statsplus#635)
     "wins": (r"\brecord {v}-\d+",),
     "losses": (r"\brecord \d+-{v}\b",),

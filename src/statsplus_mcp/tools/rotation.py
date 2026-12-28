@@ -672,10 +672,10 @@ def _record_text(key: str, side: dict[str, Any]) -> str:
     return (
         f"{key} record {side['wins']}-{side['losses']} over {counted(side['games'], 'game')} "
         f"({side['games_missing']} missing from the ledger), "
-        f"{figure(side['team']['PTS'])} points for and {figure(side['opponent']['PTS'])} against, pace "
-        f"{figure(side['pace'])}, offensive rating {figure(side['offensive_rating'])}, defensive rating "
-        f"{figure(side['defensive_rating'])}, net rating {'n/a' if net is None else f'{net:+g}'} "
-        f"({side['possession_games']} with possessions)"
+        f"{figure(side['team']['PTS'])} points for and {figure(side['opponent']['PTS'])} against. "
+        f"Pace and ratings use only the {counted(side['possession_games'], 'game')} with possessions. "
+        f"Pace {figure(side['pace'])}, offensive rating {figure(side['offensive_rating'])}, defensive rating "
+        f"{figure(side['defensive_rating'])}, net rating {'n/a' if net is None else f'{net:+g}'}"
     )
 
 
