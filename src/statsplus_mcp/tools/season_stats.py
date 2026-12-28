@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from difflib import get_close_matches
 from typing import Any
 
@@ -94,7 +94,13 @@ def _percent(fraction: float | None) -> float | None:
     return None if fraction is None else round(fraction * 100, 1)
 
 
-async def run(api: StatsPlusAPI, player: str, season: str, rows: SeasonRowsCache) -> ToolOutput:
+async def run(
+    api: StatsPlusAPI,
+    player: str,
+    season: str,
+    rows: SeasonRowsCache,
+    seasons: Callable[[], Awaitable[Any]],
+) -> ToolOutput:
     season = season.strip()
     if not SEASON.fullmatch(season):
         return _error(f"season must be 'YYYY-YY', e.g. '2023-24', got {season!r}.")
@@ -105,7 +111,11 @@ async def run(api: StatsPlusAPI, player: str, season: str, rows: SeasonRowsCache
         except APIError as error:
             if error.code != "season_not_loaded":
                 raise
-            return _not_loaded(season, error.details.get("loaded_seasons"))
+            try:
+                offered = _offers_game_logs(await seasons(), season)
+            except APIError:
+                offered = None
+            return _not_loaded(season, error.details.get("loaded_seasons"), offered)
         rows.set(season, body)
     players = [p for p in body.get("players") or [] if p.get("player_name")]
     candidates = [Candidate(p["player_name"], p.get("team"), p.get("player_id")) for p in players]
@@ -121,13 +131,26 @@ async def run(api: StatsPlusAPI, player: str, season: str, rows: SeasonRowsCache
     return _answer(row, season, body.get("season_type") or "Regular Season")
 
 
-def _not_loaded(season: str, loaded: Any) -> ToolOutput:
+def _offers_game_logs(listing: Any, season: str) -> bool | None:
+    """Whether the `/games/seasons` list offers `season`, whose game logs query_game_logs then reads: the
+    published and retained seasons in `seasons`, and the unpublished one only `choices` names. A choice's
+    `game_logs` family is not asked: it also needs per-36 rates. None for a list that cannot say."""
+
+    seasons = listing.get("seasons") if isinstance(listing, dict) else None
+    if not isinstance(seasons, list):
+        return None
+    choices = [c.get("season") for c in listing.get("choices") or [] if isinstance(c, dict)]
+    return season in seasons or season in choices
+
+
+def _not_loaded(season: str, loaded: Any, game_logs: bool | None) -> ToolOutput:
     loaded = [s for s in loaded if isinstance(s, str)] if isinstance(loaded, list) else []
     which = f"Loaded seasons: {', '.join(loaded)}." if loaded else "No seasons are loaded."
-    limit = (
-        f"No player season stats are stored for {season}. {which} "
-        "The current season's averages come from query_game_logs."
-    )
+    limit = f"No player season stats are stored for {season}. {which}"
+    if game_logs:
+        limit += f" CourtAI has {season} game logs: call query_game_logs with season '{season}'."
+    elif game_logs is False:
+        limit += f" CourtAI has no {season} game logs either."
     return ToolOutput({"season": season, "loaded_seasons": loaded, "limits": [limit]}, limit_lines([limit]))
 
 
