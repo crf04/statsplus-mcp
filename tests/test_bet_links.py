@@ -105,6 +105,12 @@ async def test_picks_in_different_markets_return_their_links_in_one_call(ask):
             "url": "https://fd.example/pts/o",
         },
     ]
+    assert [posted["source"] for posted in curry["posted_without_link"]] == [
+        "PrizePicks",
+        "Underdog",
+        "Dabble",
+        "DraftKings",
+    ]
     assert luka["player"] == "Luka Dončić"
     assert urls(luka) == ["https://kalshi.example/reb/no"]
     assert (no_link["status"], no_link["links"]) == ("no link", [])
