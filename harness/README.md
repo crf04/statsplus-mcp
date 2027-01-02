@@ -11,8 +11,8 @@ changes.
    its own: the empty and thin (<5 games) game-log states, the Unscheduled
    Matchup variant of the Matchup card, each card's as-of footer scenarios
    (fresh, stale, unavailable), the Targets and Backtest cards' edge states (an
-   unavailable Backtest, 15 games, empty, `needs_choice`), and the spot, minutes
-   and board card views (`spot-*`, `minutes-*`, `board-*`).
+   unavailable Backtest, 15 games, empty, `needs_choice`), and the spot, minutes,
+   board and position card views (`spot-*`, `minutes-*`, `board-*`, `positions-*`).
 2. `.venv/bin/python harness/smoke_stdio.py` drives the real server over real
    stdio and saves each served card to `harness/out/` (gitignored).
 3. `cd harness && npm install && npm run render` renders every card at 640px and

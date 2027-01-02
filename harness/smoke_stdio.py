@@ -36,6 +36,7 @@ CALLS = {
     "get_rotation": {"game": "DET @ CHA", "date": "2026-04-10"},
     "get_spot": {"player": "Cade Cunningham", "date": "2026-04-10"},
     "get_minutes": {},
+    "get_defense_ranks": {"base": "Position groups"},
     "backtest_draft_target": {
         "opponent": "OKC",
         "qualifiers": [

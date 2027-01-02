@@ -34,7 +34,7 @@ async def test_one_stat_answers_every_position_with_was_rebounds(call, transport
     result = await call("get_defense_ranks", {**GROUPS, "metric": "REB"})
 
     assert not result.is_error, text_of(result)
-    assert position_params(transport) == [{"split": "group", "stat": "REB"}]
+    assert position_params(transport) == [{"split": "group"}]
     data = result.structured_content
     assert (data["base"], data["season"], data["as_of"]) == ("Position groups", "2025-26", "2026-04-12")
     assert [(r["position"], r["stat"]) for r in data["rows"]] == [
@@ -102,7 +102,7 @@ async def test_an_unknown_stat_answers_with_the_splits_stats(call, transport):
     result = await call("get_defense_ranks", {**GROUPS, "metric": "rebounds"})
 
     assert not result.is_error
-    assert position_params(transport) == [{"split": "group", "stat": "REBOUNDS"}, {"split": "group"}]
+    assert position_params(transport) == [{"split": "group"}]
     stats = [
         "PTS", "REB", "AST", "3PM", "3PA", "FTA", "STL", "BLK", "TOV", "PRA", "PR", "PA", "RA", "SB", "FGA",
         "FGM", "FG2A", "FG2M", "FTM", "OREB", "DREB",
@@ -119,7 +119,7 @@ async def test_an_unknown_stat_answers_with_the_splits_stats(call, transport):
 async def test_this_servers_other_spellings_read_as_the_endpoints_stat(call, transport, asked, stat):
     result = await call("get_defense_ranks", {**GROUPS, "metric": asked})
 
-    assert position_params(transport) == [{"split": "group", "stat": stat}]
+    assert position_params(transport) == [{"split": "group"}]
     data = result.structured_content
     assert data["metric"] == {"asked": asked, "read_as": stat}
     assert {r["stat"] for r in data["rows"]} == {stat}
@@ -151,7 +151,7 @@ async def test_five_positions_before_2026_27_points_to_position_groups(call, tra
     result = await call("get_defense_ranks", {"base": "Five positions", "metric": "REB"})
 
     assert not result.is_error
-    assert position_params(transport) == [{"split": "depth", "stat": "REB"}]
+    assert position_params(transport) == [{"split": "depth"}]
     data = result.structured_content
     assert (data["status"], data["reason"], "rows" in data) == ("unavailable", "labels_not_collected", False)
     assert lines_of(result)[:2] == [
@@ -191,7 +191,7 @@ async def test_an_unavailable_2026_27_answer_says_why_in_words(call, reason, wor
 async def test_a_named_season_is_sent_and_stated(call, transport):
     result = await call("get_defense_ranks", {**GROUPS, "metric": "PTS", "season": "2025-26"})
 
-    assert position_params(transport) == [{"split": "group", "season": "2025-26", "stat": "PTS"}]
+    assert position_params(transport) == [{"split": "group", "season": "2025-26"}]
     assert "Position groups defense ranks, every team: 2025-26 season, every regular-season game." in (
         lines_of(result)
     )
@@ -200,7 +200,7 @@ async def test_a_named_season_is_sent_and_stated(call, transport):
 async def test_no_season_reads_courtais_default_season(call, transport):
     await call("get_defense_ranks", {**GROUPS, "metric": "REB"}, via=offering(transport), **IN_OCTOBER)
 
-    assert position_params(transport) == [{"split": "group", "season": "2026-27", "stat": "REB"}]
+    assert position_params(transport) == [{"split": "group", "season": "2026-27"}]
 
 
 async def test_brief_still_says_what_the_percent_is_against(call):

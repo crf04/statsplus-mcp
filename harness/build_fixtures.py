@@ -275,6 +275,7 @@ async def build() -> None:
     await _spots()
     await _minutes()
     await _boards()
+    await _positions()
 
     # A full 15-game Slate (crf04/statsplus#107 round 2): it must fit the result cap.
     _write_as_served(
@@ -485,6 +486,48 @@ async def _boards() -> None:
     # Answers an Apps host still mounts the card for, which must draw nothing.
     await served("board-plain", {"market": "PTS"}, with_record(plain))
     await served("board-unavailable", record_call, None)
+
+
+async def _positions() -> None:
+    """The defense by position card with five columns of thirty teams (the fixture /api trims each row to four),
+    one of them too thin to read and one team unranked, and a Base that draws nothing."""
+
+    body = load("position-defense-group.json")
+    codes = [f"T{n:02d}" for n in range(1, 31)]
+    body["split"] = "depth"
+    body["rows"] = [
+        {
+            "position": position,
+            "stat": stat,
+            "teams": [
+                {
+                    "tricode": codes[(rank * 7 + shift * 11) % 30],
+                    "rank": None if position == "SF" and rank == 30 else rank,
+                    "vs_expected": None if position == "SF" and rank == 30 else (rank - 15.5) / 60,
+                    "allowed_per_game": 1.1 if (position == "C" and stat == "3PM") or stat == "STL" else 21.4,
+                    "games": 33,
+                }
+                for rank in range(30, 0, -1)
+            ],
+        }
+        for stat in ("PTS", "REB", "AST", "3PM", "PRA", "STL", "FG2A")
+        for shift, position in enumerate(("PG", "SG", "SF", "PF", "C", "All"))
+    ]
+    via = _serving("/teams/position-defense", body)
+    for name, arguments in (
+        ("five", {"base": "Five positions"}),
+        ("thin", {"base": "Five positions", "metric": "3PM"}),
+        ("other-base", {"base": "Shot zones"}),
+    ):
+        server = build_server(lambda: make_api(via), today=lambda: TODAY, clock=NOW.timestamp)
+        async with Client(server, extensions=[APPS]) as client:
+            result = await client.call_tool("get_defense_ranks", arguments)
+        payload = {
+            "structured": result.structured_content,
+            "text": result.content[0].text,
+            "meta": result.meta,
+        }
+        (OUT / f"positions-{name}.json").write_text(json.dumps(payload, indent=2) + "\n")
 
 
 if __name__ == "__main__":

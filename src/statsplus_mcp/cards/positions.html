@@ -1,0 +1,145 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>CourtAI Defense by position card</title>
+<style>
+/*SHARED_CSS*/
+  /* Layout A of crf04/statsplus#668: a row per team, a column per position, one stat at a time. Drawn from
+     `_meta["courtai/positions"]` (tools/defense_ranks.py `_position_view`); the other Bases draw nothing. */
+  :root { --surface: var(--color-background-primary, #fff); }
+  :root[data-theme="dark"] { --surface: var(--color-background-primary, #262624); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --surface: var(--color-background-primary, #262624); } }
+  button, select { font: inherit; color: var(--fg); background: none; border: 1px solid var(--line-strong); cursor: pointer; }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+  .head { flex-wrap: nowrap; }
+  .ctl { display: flex; gap: 8px; margin: 12px 0 8px; }
+  .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; padding: 7px 10px; font-size: 12.5px; color: var(--muted); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: var(--tint); color: var(--fg); font-weight: 600; box-shadow: inset 0 -2px var(--amber); }
+  select { border-radius: 8px; padding: 5px 6px; font-size: 12.5px; min-width: 0; color: var(--muted); background: var(--surface); }
+  select.on { color: var(--fg); font-weight: 600; box-shadow: inset 0 -2px var(--amber); }
+  table { width: 100%; border-collapse: separate; border-spacing: 2px; table-layout: fixed; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  th { padding: 0; font-weight: 600; }
+  thead th:first-child { width: 54px; }
+  thead button { display: block; width: 100%; border: 0; padding: 7px 0; font: 600 12px var(--font-sans, system-ui, sans-serif); color: var(--muted); }
+  thead th[aria-sort] button { color: var(--fg); box-shadow: inset 0 -2px var(--amber); }
+  tbody th { text-align: left; font-size: 12.5px; }
+  td { padding: 5px 0; text-align: center; border-radius: 5px; line-height: 1.25; }
+  td b { font-size: 13px; font-weight: 600; }
+  td small { margin-left: 6px; font-size: 11px; color: var(--muted); }
+  td.thin { box-shadow: inset 0 0 0 1px var(--line); }
+  td.thin b, td.thin small { color: var(--faint); font-weight: 400; }
+  .gap td { padding: 0; height: 9px; border-radius: 0; border-top: 1px dashed var(--line-strong); }
+  .more { display: block; width: 100%; margin-top: 6px; border: 0; border-top: 1px solid var(--line); padding: 10px 0 2px; color: var(--muted); font-size: 12.5px; }
+  .note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+  .foot { margin-top: 8px; color: var(--faint); font-size: 11.5px; }
+  @media (max-width: 520px) {
+    .card { padding: 12px 11px 10px; }
+    .seg { flex: 1; }
+    .seg button { flex: 1; padding: 8px 4px; font-size: 12px; }
+    select { width: 76px; }
+    thead th:first-child { width: 38px; }
+    td { padding: 3px 0; }
+    td small { display: block; margin: 0; font-size: 10.5px; }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+  const STATS = {
+    PTS: "Points", REB: "Rebounds", AST: "Assists", "3PM": "3-pointers", "3PA": "3-point attempts",
+    PRA: "Points + rebounds + assists", PR: "Points + rebounds", PA: "Points + assists", RA: "Rebounds + assists",
+    STL: "Steals", BLK: "Blocks", TOV: "Turnovers", SB: "Steals + blocks", OREB: "Offensive rebounds",
+    DREB: "Defensive rebounds", FTM: "Free throws made", FTA: "Free throw attempts", FGM: "Field goals made",
+    FGA: "Field goal attempts", FG2M: "2-pointers made", FG2A: "2-point attempts",
+  };
+  const NAMES = { Guard: "Guards", Wing: "Wings", Big: "Bigs" };
+  const ENDS = 5; // teams shown at each end until "Show all"
+  const name = (p) => NAMES[p] || p;
+  let view = null, d = null, state = null;
+
+  // Greener when those players do better than usual, redder when worse; under 3% is left plain.
+  function wash(pct) {
+    const size = Math.abs(pct);
+    return size < 3 ? "" : `background:rgba(var(--${pct > 0 ? "up" : "down"}-rgb),${(0.1 + Math.min(size, 25) * 0.0152).toFixed(2)})`;
+  }
+  function cell(column, team) {
+    const { esc, minus } = window.sp, [, rank, pct] = column.byTeam[team] || [team, null, null];
+    if (pct === null || rank === null) return `<td class="thin"><b>—</b></td>`;
+    const style = column.thin ? "" : wash(parseFloat(pct));
+    return `<td${column.thin ? ' class="thin"' : ""}${style ? ` style="${style}"` : ""}><b>${esc(minus(pct))}</b><small>${rank}</small></td>`;
+  }
+  function foot() {
+    const age = (d && d.data_age) || {};
+    if (!age.as_of) return "";
+    const date = new Date(`${age.as_of}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+    return `<div class="foot">Data as of ${date}${age.state === "stale" ? " · stale" : ""}</div>`;
+  }
+
+  function draw() {
+    const { esc } = window.sp, root = document.getElementById("root"), all = Object.keys(view.stats);
+    const columns = view.stats[state.stat].map((c) => ({ ...c, byTeam: Object.fromEntries(c.teams.map((t) => [t[0], t])) }));
+    const by = columns.find((c) => c.position === state.by) || columns[0];
+    // The sorted position's own rank order; a team it does not rank goes last.
+    const ranked = by.teams.filter((t) => t[1] !== null).sort((a, b) => b[1] - a[1]).map((t) => t[0]);
+    const teams = [...new Set([...ranked, ...columns.flatMap((c) => c.teams.map((t) => t[0]))])];
+    const folds = teams.length > 2 * ENDS, folded = folds && !state.open;
+    const row = (t) => `<tr><th scope="row">${esc(t)}</th>${columns.map((c) => cell(c, t)).join("")}</tr>`;
+    const body = folded
+      ? `${teams.slice(0, ENDS).map(row).join("")}<tr class="gap" aria-hidden="true"><td colspan="${columns.length + 1}"></td></tr>${teams.slice(-ENDS).map(row).join("")}`
+      : teams.map(row).join("");
+    const others = all.filter((s) => !view.main.includes(s)), other = others.includes(state.stat);
+    const seg = `<div class="seg" role="group" aria-label="Stat">${view.main.map((s) =>
+      `<button type="button" data-k="stat" data-v="${esc(s)}" aria-pressed="${s === state.stat}">${esc(s)}</button>`).join("")}</div>`;
+    const pick = others.length ? `<select data-k="stat" aria-label="Other stats"${other ? ' class="on"' : ""}><option value=""${other ? "" : " selected"} disabled>More</option>${others.map((s) =>
+      `<option value="${esc(s)}"${s === state.stat ? " selected" : ""}>${esc(s)}</option>`).join("")}</select>` : "";
+    const heads = columns.map((c) => `<th scope="col"${c === by ? ' aria-sort="descending"' : ""}><button type="button" data-k="by" data-v="${esc(c.position)}">${esc(name(c.position))}</button></th>`).join("");
+    const thin = columns.filter((c) => c.thin).map((c) => name(c.position));
+    const who = thin.length === columns.length ? "every position averages" : `${thin.join(", ")} average`;
+    root.className = "card";
+    root.innerHTML = `<div class="head"><div class="title">${esc(STATS[state.stat] || state.stat)} allowed by position</div><div class="brand">CourtAI</div></div>`
+      + `<div class="sub">${esc(d.season)} · % vs players’ own averages · rank 30 = most</div>`
+      + `<div class="ctl">${seg}${pick}</div>`
+      + `<table><thead><tr><th></th>${heads}</tr></thead><tbody>${body}</tbody></table>`
+      + (folds ? `<button type="button" class="more" data-k="open" data-v="${state.open ? "" : "1"}">${state.open ? "Show fewer" : `Show all ${teams.length}`}</button>` : "")
+      + (thin.length ? `<p class="note">Grey: ${esc(who)} under 2 a game, too few to read.</p>` : "")
+      + foot();
+  }
+
+  // Redraws keep the pressed control focused, so a keyboard user stays where they were.
+  function refocus(selector) { const el = document.querySelector && document.querySelector(selector); if (el) el.focus(); }
+  document.addEventListener("click", (event) => {
+    const b = event.target && event.target.closest && event.target.closest("button[data-k]");
+    if (!b || !view) return;
+    const { k, v } = b.dataset;
+    state[k] = v;
+    draw();
+    refocus(k === "open" ? ".more" : `button[data-k="${k}"][data-v="${v}"]`);
+  });
+  document.addEventListener("change", (event) => {
+    const t = event.target;
+    if (!view || !t || !t.dataset || t.dataset.k !== "stat") return;
+    state.stat = t.value;
+    draw();
+    refocus("select");
+  });
+
+  // An Apps host mounts the card for every get_defense_ranks call; only a position Base carries the view.
+  window.renderCard = function (structured, meta) {
+    const root = document.getElementById("root");
+    view = (meta && meta["courtai/positions"]) || null;
+    d = structured || {};
+    if (!view) { root.className = ""; root.innerHTML = ""; return; }
+    state = { stat: view.opens_on, by: "", open: "" };
+    draw();
+  };
+</script>
+<script>
+/*BRIDGE_JS*/
+</script>
+</body>
+</html>

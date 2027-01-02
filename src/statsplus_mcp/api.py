@@ -432,14 +432,11 @@ class StatsPlusAPI:
             [("base", base), *_season(season), *([("metric", metric)] if metric else [])],
         )
 
-    async def position_defense(self, split: str, season: str | None, stat: str | None) -> dict[str, Any]:
-        """Every team's figures against each position of one split, `group` or `depth`
-        (crf04/statsplus#638); `stat` narrows it to that stat's rows."""
+    async def position_defense(self, split: str, season: str | None) -> dict[str, Any]:
+        """Every team's figures against each position of one split, `group` or `depth`, in every stat
+        (crf04/statsplus#638)."""
 
-        return await self.get(
-            "/teams/position-defense",
-            [("split", split), *_season(season), *([("stat", stat)] if stat else [])],
-        )
+        return await self.get("/teams/position-defense", [("split", split), *_season(season)])
 
     async def injuries(self, date: str, team: str | None = None) -> dict[str, Any]:
         """The stored official NBA injury report for one US Eastern date (crf04/statsplus#220)."""

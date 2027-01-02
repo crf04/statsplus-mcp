@@ -2211,6 +2211,8 @@ def build_server(
         (get_minutes, "get_minutes", "Minutes read", "minutes"),
         # Only `record: true` draws it (crf04/statsplus#656); every other answer carries no card data.
         (get_board, "get_board", "Posted-lines board", "board"),
+        # Only the two position Bases draw it (crf04/statsplus#668).
+        (get_defense_ranks, "get_defense_ranks", "Defense ranks", "positions"),
     )
     card_of = {name: card for _, name, _, card in card_tools}
     # Each card's served HTML, built once: the ui:// resource and every report that shows the card.
@@ -2225,6 +2227,7 @@ def build_server(
             "spot",
             "minutes",
             "board",
+            "positions",
             *FONT_CARDS,
         )
     }
@@ -2295,13 +2298,6 @@ def build_server(
         (get_changes, "get_changes", "What changed", CHECK),
     ):
         server.tool(name=name, title=title, description=DESCRIPTIONS[name], annotations=hints)(fn)
-
-    server.tool(
-        name="get_defense_ranks",
-        title="Defense ranks",
-        description=DESCRIPTIONS["get_defense_ranks"],
-        annotations=READ_ONLY,
-    )(get_defense_ranks)
 
     # The three creates (crf04/statsplus#255, crf04/statsplus#342) and the Target edit and delete
     # (crf04/statsplus#600) have no card either.

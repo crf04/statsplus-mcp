@@ -120,7 +120,9 @@ would otherwise be wrong, never to make a tool simpler.
   in `_meta["courtai/record"]`, the Targets card's Targets in full in
   `_meta["courtai/targets"]` (crf04/statsplus#621), and the `get_spot` card's data, game rows
   included, only in `_meta["courtai/spot"]`, the `get_minutes` card's lineups in
-  `_meta["courtai/minutes"]`, and the `get_board` hit rates card's rows in `_meta["courtai/board"]`
+  `_meta["courtai/minutes"]`, the `get_board` hit rates card's rows in `_meta["courtai/board"]`, and the
+  position card's every stat in `_meta["courtai/positions"]` (crf04/statsplus#668: the text states the asked or
+  main stats and names the rest; the too-thin mark is the web app's, on the card only)
   (`ToolOutput.meta`), sent to MCP
   Apps clients only, never in `structuredContent`; the text states every summary
   figure.
@@ -134,7 +136,8 @@ would otherwise be wrong, never to make a tool simpler.
 
 Cards render `structuredContent` (the Targets and Backtest cards also
 `_meta["courtai/record"]`, the Targets card its rows from `_meta["courtai/targets"]`, the `get_spot` card `_meta["courtai/spot"]`, the `get_minutes` card
-`_meta["courtai/minutes"]`, the `get_board` hit rates card `_meta["courtai/board"]`, drawn only for `record`); the tool text states every fact a card shows, so a
+`_meta["courtai/minutes"]`, the `get_board` hit rates card `_meta["courtai/board"]`, drawn only for `record`, the position card `_meta["courtai/positions"]`, drawn only
+for a position Base); the tool text states every fact a card shows, so a
 non-Apps client reads the same answer.
 
 - A result with no view draws nothing at zero height, never a "No … data."

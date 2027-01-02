@@ -602,26 +602,11 @@ def _defense_ranks(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json=body)
 
 
-POSITION_STATS = (
-    "PTS, REB, AST, 3PM, 3PA, FTA, STL, BLK, TOV, PRA, PR, PA, RA, SB, FGA, FGM, FG2A, FG2M, FTM, OREB, DREB"
-)
-
-
 def _position_defense(request: httpx.Request) -> httpx.Response:
-    """`position-defense-group.json` narrowed by `stat` as the backend narrows it, an unknown stat its 400;
-    `split=depth` is the recorded 2025-26 `labels_not_collected` answer."""
+    """`position-defense-group.json`; `split=depth` is the recorded 2025-26 `labels_not_collected` answer."""
 
-    params = request.url.params
-    if params.get("split", "group") == "depth":
-        return httpx.Response(200, json=load("position-defense-depth.json"))
-    body = load("position-defense-group.json")
-    if stat := params.get("stat"):
-        if stat not in POSITION_STATS.split(", "):
-            message = f"stat must be one of {POSITION_STATS}."
-            error = {"code": "invalid_input", "message": message, "details": {"parameters": ["stat"]}}
-            return httpx.Response(400, json={"error": error})
-        body["rows"] = [r for r in body["rows"] if r["stat"] == stat]
-    return httpx.Response(200, json=body)
+    split = request.url.params.get("split", "group")
+    return httpx.Response(200, json=load(f"position-defense-{split}.json"))
 
 
 def _injuries(request: httpx.Request) -> httpx.Response:

@@ -9,7 +9,8 @@ re-ranked.
 
 The two position Bases read `GET /teams/position-defense` instead. Their percent is against those players'
 own per-minute averages in their other games, not the league, so it is `vs_own_average`, never
-`vs_league`, and no game-log filter ranks it, so a position row chains to none.
+`vs_league`, and no game-log filter ranks it, so a position row chains to none. Only these two draw a card
+(crf04/statsplus#668), from `_meta["courtai/positions"]`, which holds every stat so the card can switch.
 """
 
 from __future__ import annotations
@@ -44,6 +45,10 @@ BASE_KEYS = {label: key for key, label in BASES}
 POSITION_SPLITS = {"Position groups": "group", "Five positions": "depth"}
 # Without `metric`, a position Base answers these stats and names the rest.
 MAIN_STATS = ("PTS", "REB", "AST", "3PM", "PRA")
+# The position card's data, in the result's `_meta` (see `_position_view`).
+POSITION_VIEW = "courtai/positions"
+# The web app's floor (`positionDefenseApi.js` THIN): a position's stat below it is greyed on the card.
+THIN_AVERAGE = 2
 # This server's other spellings of the endpoint's stats (game logs' STKS, the Sheet's FG3M and OPP_ keys).
 STAT_SPELLINGS = {"FG3M": "3PM", "FG3A": "3PA", "STKS": "SB"}
 UNIT_WORDS = {"per48": "per 48"}
@@ -156,6 +161,33 @@ def _position_team(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _position_view(raws: list[dict[str, Any]], opens_on: str) -> dict[str, Any]:
+    """The card's data: every stat of the split, main stats first, and for each position its teams as
+    [team, rank, percent] in the backend's order. `thin` is the web app's mark for a figure too small to read:
+    the position's teams allow under THIN_AVERAGE of the stat a game on average."""
+
+    stats = dict.fromkeys(raw["stat"] for raw in raws)
+    ordered = [s for s in MAIN_STATS if s in stats] + [s for s in stats if s not in MAIN_STATS]
+    view: dict[str, list[dict[str, Any]]] = {stat: [] for stat in ordered}
+    for raw in raws:
+        if raw["position"] == "All":
+            continue
+        allowed = [t["allowed_per_game"] for t in raw["teams"] if t.get("allowed_per_game") is not None]
+        teams = [_position_team(t) for t in raw["teams"]]
+        view[raw["stat"]].append(
+            {
+                "position": raw["position"],
+                "thin": bool(allowed) and sum(allowed) / len(allowed) < THIN_AVERAGE,
+                "teams": [[t["team"], t["rank"], t["vs_own_average"]] for t in teams],
+            }
+        )
+    return {
+        "opens_on": opens_on,
+        "main": [s for s in ordered if s in MAIN_STATS],
+        "stats": view,
+    }
+
+
 def _position_lines(row: dict[str, Any]) -> list[str]:
     def cell(t: dict[str, Any]) -> str:
         if t["allowed_per_game"] is None:
@@ -185,19 +217,14 @@ def _unavailable_text(base: str, status: str, reason: str | None, season: str | 
 async def _positions(
     api: StatsPlusAPI, base: str, season: str | None, metric: str | None, default_season: str | None
 ) -> ToolOutput:
-    split = POSITION_SPLITS[base]
+    body = await api.position_defense(POSITION_SPLITS[base], season or default_season)
+    raws = body.get("rows") or []
     stat = None
     if metric:
         asked = metric.strip().upper().removeprefix("OPP_")
         stat = STAT_SPELLINGS.get(asked, asked)
-    try:
-        body = await api.position_defense(split, season or default_season, stat)
-    except APIError as error:
-        if not (stat and error.status == 400 and "stat" in (error.details.get("parameters") or [])):
-            raise
-        body = await api.position_defense(split, season or default_season, None)
-        if body.get("status") != "unavailable":
-            stats = list(dict.fromkeys(raw["stat"] for raw in body.get("rows") or []))
+        stats = list(dict.fromkeys(raw["stat"] for raw in raws))
+        if stat not in stats and body.get("status") != "unavailable":
             data = {"base": base, "season": body.get("season"), "metric_not_found": metric, "metrics": stats}
             lines = [
                 f"{base} has no stat '{metric}' ({data['season']} season). Its stats: {', '.join(stats)}. Call "
@@ -224,8 +251,10 @@ async def _positions(
         f"Ranks: {RANK_SCALE}. Ranked on the percent, teams in each row most allowed first.",
         POSITION_HEADING,
     ]
-    raws = body.get("rows") or []
-    if stat is None:
+    view = _position_view(raws, stat or MAIN_STATS[0])
+    if stat is not None:
+        raws = [r for r in raws if r["stat"] == stat]
+    else:
         others = list(dict.fromkeys(r["stat"] for r in raws if r["stat"] not in MAIN_STATS))
         raws = [r for r in raws if r["stat"] in MAIN_STATS]
         if others:
@@ -255,7 +284,8 @@ async def _positions(
             "`metric` set to its stat."
         )
     lines.append(POSITION_LIMIT)
-    return read_from(body, ToolOutput(data, lines, reading=POSITION_READING), default_season)
+    output = ToolOutput(data, lines, reading=POSITION_READING, card=True, meta={POSITION_VIEW: view})
+    return read_from(body, output, default_season)
 
 
 async def run(
