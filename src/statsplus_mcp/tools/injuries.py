@@ -160,13 +160,25 @@ async def run(api: StatsPlusAPI, date: str, team: str | None) -> ToolOutput:
         if injuries
         else f"{scope}: no players listed{published}."
     ]
-    lines += [_line(i) for i in injuries]
+    stamps = {_stamp(i) for i in injuries}
+    if len(injuries) > 1 and len(stamps) == 1:  # one report: its times are said once
+        lines.append(f"Every player below: {stamps.pop()}.")
+        lines += [f"{_who(i)}." for i in injuries]
+    else:
+        lines += [injury_line(i) for i in injuries]
     return read_from(body, ToolOutput(data, lines + limit_lines(limits), reading=READING, card=True))
 
 
-def _line(i: dict[str, Any]) -> str:
+def _stamp(i: dict[str, Any]) -> str:
     when = f"report time {i['report_time']}" if i["report_time"] else "report time not given"
-    stale = ", stale" if i["stale"] else ""
+    return f"{when}, retrieved {i['retrieved_at']}{', stale' if i['stale'] else ''}"
+
+
+def injury_line(i: dict[str, Any]) -> str:
+    return f"{_who(i)}; {_stamp(i)}."
+
+
+def _who(i: dict[str, Any]) -> str:
     seasons = [
         (minutes, played, season)
         for minutes, played, season in (
@@ -182,10 +194,7 @@ def _line(i: dict[str, Any]) -> str:
         over = f" over {played} game{'' if played == 1 else 's'}" if played is not None else ""
         minutes = f"{average:.1f} min per game{over}" + (f" in {season}" if season else "")
         minutes += "".join(f"; {average:.1f} over {played} in {season}" for average, played, season in rest)
-    return (
-        f"{i['player']} ({i['team']}): {injury_words(i['status'], i['reason'])}; {minutes}; {when}, "
-        f"retrieved {i['retrieved_at']}{stale}."
-    )
+    return f"{i['player']} ({i['team']}): {injury_words(i['status'], i['reason'])}; {minutes}"
 
 
 HISTORY_READING = (

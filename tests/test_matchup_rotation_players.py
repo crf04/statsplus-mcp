@@ -25,9 +25,7 @@ pytestmark = pytest.mark.anyio
 GAME = {"game": "DET @ CHA", "date": "2026-04-10"}
 NO_LINE = "no line in CourtAI's books, listed for recent minutes"
 BOOKS_ONLY = "no provider line in CourtAI's books (sportsbook quotes only), listed for recent minutes"
-LAMELO_CELLS = (
-    "PTS +1% vs league (favourable) | AST +3% vs league (favourable) | 3PM +3% vs league (favourable)."
-)
+LAMELO_CELLS = "PTS +1% (no L15) | AST +3% (no L15) | 3PM +3% (no L15)."
 
 
 def rotation(base: dict, name: str, canonical_id: int, *, book_lines: dict | None = None) -> dict:
@@ -173,7 +171,7 @@ async def test_the_grid_lists_each_teams_pool_first_and_marks_each_rotation_row(
         [("LaMelo Ball", None), ("Miles Bridges", None), ("Moussa Diabate", BOOKS_ONLY)],
     ]
     assert f"  - Moussa Diabate, {BOOKS_ONLY}: {LAMELO_CELLS}" in lines
-    assert any(x.startswith(f"  - Marcus Sasser, {NO_LINE}: PTS +8% vs league (favourable)") for x in lines)
+    assert any(x.startswith(f"  - Marcus Sasser, {NO_LINE}: PTS +8% (no L15)") for x in lines)
     assert "left_out" not in grid
 
 

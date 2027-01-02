@@ -80,7 +80,6 @@ from statsplus_mcp.vocabulary import (
     matchup_rank,
     percent_text,
     row_metric,
-    score_label,
     slice_label,
     vs_league_text,
 )
@@ -1406,17 +1405,17 @@ def _out_without_row(
 
 
 def _grid_cell_text(c: dict[str, Any]) -> str:
-    def cell(value: float, thin: bool, component: str | None = None) -> dict[str, Any]:
-        return {"label": score_label(value), "thin": thin, "no_blend_component": component}
+    """`PTS -0.5%? (L15 +6%)`: the grid's heading says what the sign, `?` and L15 mean."""
 
     if c["season"] is None:
         return f"{c['market']} no score"
-    text = f"{c['market']} {_cell_text(cell(c['season'], c.get('thin', False), c.get('no_blend_component')))}"
-    if c.get("last15_agrees"):
-        text += "; Last 15 agrees"
-    elif "last15" in c:
-        text += f"; Last 15 disagrees: {_cell_text(cell(c['last15'], c.get('last15_thin', False)))}"
-    return text
+    text = f"{c['market']} "
+    if component := c.get("no_blend_component"):
+        text += f"no Blend; {component} "
+    text += f"{percent_text(c['season'])}{'?' if c.get('thin') else ''}"
+    if "last15" in c:
+        return f"{text} (L15 {percent_text(c['last15'])}{'?' if c.get('last15_thin') else ''})"
+    return text if c.get("last15_agrees") else f"{text} (no L15)"
 
 
 def _grid_player_line(row: dict[str, Any], market: str | None) -> str:
@@ -1463,8 +1462,9 @@ def _grid_lines(d: dict[str, Any]) -> list[str]:
     lines[0] += _badge_words(grid)
     for t in grid["teams"]:
         lines.append(
-            f"{t['team']} players vs {t['opponent']}, Season Matchup Score per market (Last 15 score given only "
-            "when it disagrees; low-confidence cells listed and flagged):"
+            f"{t['team']} players vs {t['opponent']}, Season Matchup Score per market, % vs league (+ is "
+            "favourable, - unfavourable, ? low confidence; L15 is the Last 15 score, shown only when it points "
+            "the other way):"
         )
         lines += _out_lines(t)
         lines += [_grid_player_line(row, market) for row in t["players"]]

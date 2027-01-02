@@ -26,21 +26,18 @@ pytestmark = pytest.mark.anyio
 GAME = {"game": "DET @ CHA", "date": "2026-04-10"}
 CADE = (
     "  - Cade Cunningham, Questionable (Left ankle soreness): "
-    "PTS +8% vs league (favourable); Last 15 agrees | "
-    "REB -5% vs league (unfavourable) | "
-    "AST +10% vs league (favourable) | "
-    "3PM +0.5% vs league (favourable) | "
-    "PRA +3% vs league (favourable); Last 15 disagrees: -2% vs league (unfavourable) | "
-    "PA +2% vs league (favourable) | "
-    "PR +1% vs league (favourable) [low confidence] | "
-    "RA -3% vs league (unfavourable) | "
-    "TOV no Blend; Traditional +4% vs league (favourable)."
+    "PTS +8% | "
+    "REB -5% (no L15) | "
+    "AST +10% (no L15) | "
+    "3PM +0.5% (no L15) | "
+    "PRA +3% (L15 -2%) | "
+    "PA +2% (no L15) | "
+    "PR +1%? (no L15) | "
+    "RA -3% (no L15) | "
+    "TOV no Blend; Traditional +4% (no L15)."
 )
 CADE_MARKETS = ["PTS", "REB", "AST", "3PM", "PRA", "PA", "PR", "RA", "TOV"]
-HOLLAND = (
-    "  - Ron Holland II: PTS +14% vs league (favourable) [low confidence] | "
-    "REB +11% vs league (favourable) [low confidence]."
-)
+HOLLAND = "  - Ron Holland II: PTS +14%? (no L15) | REB +11%? (no L15)."
 
 
 def matchup_with_last_15() -> dict:
@@ -78,14 +75,14 @@ async def test_every_player_and_market_is_listed_with_combos_and_low_confidence(
     lines = text.splitlines()
     assert CADE in lines
     assert HOLLAND in lines
-    assert "  - LaMelo Ball: PTS +1% vs league (favourable) | AST +3% vs league (favourable) | 3PM +3% vs league (favourable)." in lines  # fmt: skip
+    assert "  - LaMelo Ball: PTS +1% (no L15) | AST +3% (no L15) | 3PM +3% (no L15)." in lines  # fmt: skip
     det = lines.index(
-        "DET players vs CHA, Season Matchup Score per market (Last 15 score given only when it disagrees; "
-        "low-confidence cells listed and flagged):"
+        "DET players vs CHA, Season Matchup Score per market, % vs league (+ is favourable, - unfavourable, "
+        "? low confidence; L15 is the Last 15 score, shown only when it points the other way):"
     )
     cha = lines.index(
-        "CHA players vs DET, Season Matchup Score per market (Last 15 score given only when it disagrees; "
-        "low-confidence cells listed and flagged):"
+        "CHA players vs DET, Season Matchup Score per market, % vs league (+ is favourable, - unfavourable, "
+        "? low confidence; L15 is the Last 15 score, shown only when it points the other way):"
     )
     assert det < lines.index(CADE) < lines.index(HOLLAND) < cha
 
@@ -142,10 +139,7 @@ async def test_the_out_player_has_no_row_and_the_answer_says_so(call):
 async def test_market_narrows_the_grid_to_one_market(call):
     result = await read(call, matchup_with_last_15(), all_players=True, market="PRA")
     lines = text_of(result).splitlines()
-    assert (
-        "  - Cade Cunningham, Questionable (Left ankle soreness): "
-        "PRA +3% vs league (favourable); Last 15 disagrees: -2% vs league (unfavourable)."
-    ) in lines
+    assert ("  - Cade Cunningham, Questionable (Left ankle soreness): PRA +3% (L15 -2%).") in lines
     assert "  - Ron Holland II: no PRA score." in lines
     grid = result.structured_content["all_players"]
     assert grid["market"] == "PRA"
@@ -164,9 +158,7 @@ async def test_a_scored_market_without_a_season_score_reads_no_score_never_zero(
         "missing_inputs": ["team_defense:traditional"],
     }
     result = await read(call, matchup, all_players=True)
-    assert "  - Miles Bridges: PTS -0.3% vs league (unfavourable) | REB no score." in (
-        text_of(result).splitlines()
-    )
+    assert "  - Miles Bridges: PTS -0.3% (no L15) | REB no score." in (text_of(result).splitlines())
     miles_scores = result.structured_content["all_players"]["teams"][1]["players"][1]["scores"]
     assert miles_scores[1] == {"market": "REB", "season": None}
 
@@ -233,7 +225,7 @@ async def test_an_answer_over_budget_names_every_player_left_out_and_drops_no_pa
     grid = check_accounting(result, matchup)
     assert grid["teams"][0]["players"][1]["player"] == "Clone 0001"
     # One player fewer would leave room unused.
-    assert sum(len(team["players"]) for team in grid["teams"]) == 71
+    assert sum(len(team["players"]) for team in grid["teams"]) == 96
     # Every player left out fits by name here, so none is merely counted.
     assert "left_out_unnamed" not in grid
     assert grid["left_out"][-3:] == [
@@ -258,7 +250,7 @@ async def test_a_far_larger_payload_still_fits_and_counts_whom_it_cannot_name(ca
     # the rest are counted.
     assert grid["teams"][0]["players"] == []
     assert grid["left_out"][0] == {"player": "Cade Cunningham", "team": "DET"}
-    assert len(grid["left_out"]) == 1700  # one name fewer would leave room unused
+    assert len(grid["left_out"]) == 1699  # one name fewer would leave room unused
     assert grid["left_out_unnamed"][-1] == {"team": "CHA", "players_unnamed": 2}
     assert "more DET players, and 2 more CHA players; call get_matchup with `player`" in text_of(result)
 
@@ -323,7 +315,7 @@ async def test_an_unscheduled_team_matchup_carries_the_grid_for_its_team(call):
     assert not result.is_error, text_of(result)
     text = text_of(result)
     assert missing_from_text(result.structured_content, text) == []
-    assert "  - Jalen Duren: REB +9% vs league (favourable)." in text.splitlines()
+    assert "  - Jalen Duren: REB +9% (no L15)." in text.splitlines()
     grid = result.structured_content["all_players"]
     assert [t["team"] for t in grid["teams"]] == ["DET"]
     assert "not listed on the injury report" not in text

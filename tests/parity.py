@@ -165,12 +165,17 @@ def _scalar_found(path: str, value: Any, text: str) -> bool:
     return value in text
 
 
+# get_injuries says one report's times once, above its rows, when every row shares them; each must still be in the
+# text, and tests/test_injuries_on_off.py pins which rows a time covers.
+SAID_ONCE = {"report_time", "retrieved_at"}
+
+
 def _entry_values(entry: dict[str, Any]) -> dict[str, Any]:
     """An entry's own values: its scalars, rank ranges and nested objects, not its nested lists."""
 
     values: dict[str, Any] = {}
     for key, value in entry.items():
-        if isinstance(value, bool) or value is None:
+        if isinstance(value, bool) or value is None or key in SAID_ONCE:
             continue
         if isinstance(value, dict):
             values.update({f"{key}.{k}": v for k, v in _entry_values(value).items()})
