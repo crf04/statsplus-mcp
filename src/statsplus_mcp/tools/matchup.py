@@ -1462,9 +1462,9 @@ def _grid_lines(d: dict[str, Any]) -> list[str]:
     lines[0] += _badge_words(grid)
     for t in grid["teams"]:
         lines.append(
-            f"{t['team']} players vs {t['opponent']}, Season Matchup Score per market, % vs league (+ is "
-            "favourable, - unfavourable, ? low confidence; L15 is the Last 15 score, shown only when it points "
-            "the other way):"
+            f"{t['team']} players vs {t['opponent']}, Season Matchup Score per market, % vs league (+ favourable, "
+            "- unfavourable, 0% neutral, ? low confidence; L15 = the Last 15 score, shown when its direction "
+            "differs before rounding; a score alone agrees with its Last 15; no L15 = he has none):"
         )
         lines += _out_lines(t)
         lines += [_grid_player_line(row, market) for row in t["players"]]

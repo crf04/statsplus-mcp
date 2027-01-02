@@ -175,7 +175,6 @@ async def test_injuries_never_show_ids(call):
 # --- get_injuries: minutes per game (crf04/statsplus-mcp#84, backend crf04/statsplus-backend#441) -------
 
 SLATE_DATE = "2026-10-22"
-SLATE_REPORT = "report time 2026-10-22T17:00:00-04:00, retrieved 2026-10-22T21:12:00+00:00"
 
 
 async def test_each_entry_states_its_minutes_games_and_season_by_team_then_minutes(call):
@@ -570,6 +569,21 @@ async def test_stale_entries_are_counted_in_the_limit_and_marked(call):
         "those statuses." in lines
     )
     assert [i["stale"] for i in result.structured_content["injuries"]] == [False, False, True, True]
+
+
+async def test_rows_from_reports_made_at_different_times_each_state_their_own(call):
+    def later(body):
+        body["injuries"][2]["report_time"] = "2026-04-10T18:00:00-04:00"
+
+    result = await call("get_injuries", {"date": DATE}, via=injuries_with(later))
+
+    lines = lines_of(result)
+    assert "Every player below" not in text_of(result)
+    assert lines[2] == f"Jalen Duren (DET): Out (Left ankle sprain){NOMIN}; {REPORT}."
+    assert lines[3] == (
+        f"Cade Cunningham (DET): Questionable (Left knee soreness){NOMIN}; report time "
+        "2026-04-10T18:00:00-04:00, retrieved 2026-04-10T21:30:00+00:00."
+    )
 
 
 async def test_a_day_with_no_stored_report_is_an_empty_limit_not_a_clean_bill(call):

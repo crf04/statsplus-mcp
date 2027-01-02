@@ -165,17 +165,12 @@ def _scalar_found(path: str, value: Any, text: str) -> bool:
     return value in text
 
 
-# get_injuries says one report's times once, above its rows, when every row shares them; each must still be in the
-# text, and tests/test_injuries_on_off.py pins which rows a time covers.
-SAID_ONCE = {"report_time", "retrieved_at"}
-
-
 def _entry_values(entry: dict[str, Any]) -> dict[str, Any]:
     """An entry's own values: its scalars, rank ranges and nested objects, not its nested lists."""
 
     values: dict[str, Any] = {}
     for key, value in entry.items():
-        if isinstance(value, bool) or value is None or key in SAID_ONCE:
+        if isinstance(value, bool) or value is None:
             continue
         if isinstance(value, dict):
             values.update({f"{key}.{k}": v for k, v in _entry_values(value).items()})
@@ -294,7 +289,13 @@ def missing_from_text(data: Any, text: str, path: str = "$") -> list[str]:
     if path == "$":
         data = _without_provenance(data)
     lines = text.splitlines()
-    return _missing_anywhere(data, text, path, None) + _entries_missing(data, lines, path, 0, len(lines))
+    missing = _missing_anywhere(data, text, path, None)
+    if "\nEvery player below: report time " in text:
+        # get_injuries says the times its rows share once, above them: no row's line repeats them.
+        shared = {"report_time", "retrieved_at"}
+        rows = [{k: v for k, v in row.items() if k not in shared} for row in data["injuries"]]
+        data = {**data, "injuries": rows}
+    return missing + _entries_missing(data, lines, path, 0, len(lines))
 
 
 def _missing_anywhere(data: Any, text: str, path: str, key: str | None) -> list[str]:

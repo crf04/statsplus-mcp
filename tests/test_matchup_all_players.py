@@ -30,7 +30,7 @@ CADE = (
     "REB -5% (no L15) | "
     "AST +10% (no L15) | "
     "3PM +0.5% (no L15) | "
-    "PRA +3% (L15 -2%) | "
+    "PRA +3% (L15 -2%?) | "
     "PA +2% (no L15) | "
     "PR +1%? (no L15) | "
     "RA -3% (no L15) | "
@@ -48,7 +48,7 @@ def matchup_with_last_15() -> dict:
         windows["season"]["blend"] = {"value": value, "thin": thin}
         cade["scores"][market] = windows
     cade["scores"]["PTS"]["last_15"]["blend"] = {"value": 0.05, "thin": False}
-    cade["scores"]["PRA"]["last_15"]["blend"] = {"value": -0.02, "thin": False}
+    cade["scores"]["PRA"]["last_15"]["blend"] = {"value": -0.02, "thin": True}
     return matchup
 
 
@@ -77,12 +77,14 @@ async def test_every_player_and_market_is_listed_with_combos_and_low_confidence(
     assert HOLLAND in lines
     assert "  - LaMelo Ball: PTS +1% (no L15) | AST +3% (no L15) | 3PM +3% (no L15)." in lines  # fmt: skip
     det = lines.index(
-        "DET players vs CHA, Season Matchup Score per market, % vs league (+ is favourable, - unfavourable, "
-        "? low confidence; L15 is the Last 15 score, shown only when it points the other way):"
+        "DET players vs CHA, Season Matchup Score per market, % vs league (+ favourable, - unfavourable, "
+        "0% neutral, ? low confidence; L15 = the Last 15 score, shown when its direction differs before rounding; "
+        "a score alone agrees with its Last 15; no L15 = he has none):"
     )
     cha = lines.index(
-        "CHA players vs DET, Season Matchup Score per market, % vs league (+ is favourable, - unfavourable, "
-        "? low confidence; L15 is the Last 15 score, shown only when it points the other way):"
+        "CHA players vs DET, Season Matchup Score per market, % vs league (+ favourable, - unfavourable, "
+        "0% neutral, ? low confidence; L15 = the Last 15 score, shown when its direction differs before rounding; "
+        "a score alone agrees with its Last 15; no L15 = he has none):"
     )
     assert det < lines.index(CADE) < lines.index(HOLLAND) < cha
 
@@ -94,7 +96,13 @@ async def test_every_player_and_market_is_listed_with_combos_and_low_confidence(
     by_market = {s["market"]: s for s in cade["scores"]}
     assert list(by_market) == CADE_MARKETS
     assert by_market["PTS"] == {"market": "PTS", "season": 0.08, "last15_agrees": True}
-    assert by_market["PRA"] == {"market": "PRA", "season": 0.03, "last15": -0.02, "last15_agrees": False}
+    assert by_market["PRA"] == {
+        "market": "PRA",
+        "season": 0.03,
+        "last15": -0.02,
+        "last15_thin": True,
+        "last15_agrees": False,
+    }
     assert by_market["PA"] == {"market": "PA", "season": 0.02}
     assert by_market["PR"] == {"market": "PR", "season": 0.01, "thin": True}
     assert by_market["RA"] == {"market": "RA", "season": -0.03}
@@ -139,12 +147,12 @@ async def test_the_out_player_has_no_row_and_the_answer_says_so(call):
 async def test_market_narrows_the_grid_to_one_market(call):
     result = await read(call, matchup_with_last_15(), all_players=True, market="PRA")
     lines = text_of(result).splitlines()
-    assert ("  - Cade Cunningham, Questionable (Left ankle soreness): PRA +3% (L15 -2%).") in lines
+    assert ("  - Cade Cunningham, Questionable (Left ankle soreness): PRA +3% (L15 -2%?).") in lines
     assert "  - Ron Holland II: no PRA score." in lines
     grid = result.structured_content["all_players"]
     assert grid["market"] == "PRA"
     assert grid["teams"][0]["players"][0]["scores"] == [
-        {"market": "PRA", "season": 0.03, "last15": -0.02, "last15_agrees": False}
+        {"market": "PRA", "season": 0.03, "last15": -0.02, "last15_thin": True, "last15_agrees": False}
     ]
     assert grid["teams"][0]["players"][1] == {"player": "Ron Holland II", "scores": []}
 
@@ -225,7 +233,7 @@ async def test_an_answer_over_budget_names_every_player_left_out_and_drops_no_pa
     grid = check_accounting(result, matchup)
     assert grid["teams"][0]["players"][1]["player"] == "Clone 0001"
     # One player fewer would leave room unused.
-    assert sum(len(team["players"]) for team in grid["teams"]) == 96
+    assert sum(len(team["players"]) for team in grid["teams"]) == 92
     # Every player left out fits by name here, so none is merely counted.
     assert "left_out_unnamed" not in grid
     assert grid["left_out"][-3:] == [
@@ -250,7 +258,7 @@ async def test_a_far_larger_payload_still_fits_and_counts_whom_it_cannot_name(ca
     # the rest are counted.
     assert grid["teams"][0]["players"] == []
     assert grid["left_out"][0] == {"player": "Cade Cunningham", "team": "DET"}
-    assert len(grid["left_out"]) == 1699  # one name fewer would leave room unused
+    assert len(grid["left_out"]) == 1696  # one name fewer would leave room unused
     assert grid["left_out_unnamed"][-1] == {"team": "CHA", "players_unnamed": 2}
     assert "more DET players, and 2 more CHA players; call get_matchup with `player`" in text_of(result)
 
