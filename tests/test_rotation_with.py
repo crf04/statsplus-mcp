@@ -357,17 +357,18 @@ async def test_game_logs_with_with_sends_each_sides_games_as_meta(call, apps):
 
 
 async def test_a_full_team_with_both_sides_stays_well_under_the_result_cap(call):
-    # 20 players with every game-log average on both sides measured 36,090 chars: about a quarter of the cap,
-    # so no player is ever cut.
+    # 20 players with every game-log average on both sides, the tracking ones over fewer games, measured
+    # 45,730 chars: under a third of the cap, so no player is ever cut.
     body = team_split()
     template = body["split"]["players"][0]
     full = {"played": 30, "minutes": 31.5, **{k: 12.3 for k in (
         "PTS", "REB", "AST", "3PM", "PRA", "FGA", "FGM", "FG3A", "FTM", "FTA", "OREB", "DREB", "STL", "BLK",
-        "TOV", "PF", "PLUS_MINUS",
+        "TOV", "PF", "PLUS_MINUS", "POTENTIAL_AST", "REB_CHANCES", "USG_PCT",
     )}, "missing_logs": 1}  # fmt: skip
+    fewer = {"POTENTIAL_AST": 11, "REB_CHANCES": 12, "USG_PCT": 13}
     body["split"]["players"] = [
-        {**template, "name": f"Teammate Number {i:02d}", "asked": {**template["asked"], "stats": full},
-         "other": {**template["other"], "stats": full}}
+        {**template, "name": f"Teammate Number {i:02d}", "asked": {**template["asked"], "stats": full, "stat_games": fewer},
+         "other": {**template["other"], "stats": full, "stat_games": fewer}}
         for i in range(20)
     ]  # fmt: skip
     body["split"]["starters"] = [
