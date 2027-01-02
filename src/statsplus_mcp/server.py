@@ -684,7 +684,24 @@ def build_server(
             matchup.MarketArg | None,
             Field(
                 description="The market to rank, e.g. 'REB' for rebounds or 'TOV' for turnovers. Omit for "
-                "points (PTS). One market per call: call once per market for several."
+                "points (PTS). For several markets, use `markets`."
+            ),
+        ] = None,
+        markets: Annotated[
+            list[matchup.MarketArg] | None,
+            Field(
+                min_length=1,
+                description="Several markets to scan in one call, e.g. ['PTS', 'REB', 'AST', '3PM']: every player "
+                "scored past `min_score` in each, without his Diet.",
+            ),
+        ] = None,
+        min_score: Annotated[
+            int | None,
+            Field(
+                ge=1,
+                le=100,
+                description="The smallest Matchup Score a scan lists, in percent either way: 6 = +6% or more and "
+                f"-6% or less. Default {slate.MIN_SCORE} with `markets`; alone, it scans `market`.",
             ),
         ] = None,
         season: EvidenceSeason = None,
@@ -692,7 +709,8 @@ def build_server(
     ) -> CallToolResult:
         call_api = api_per_call()
         read = defaults(cache.resolve_date(None), call_api)
-        ranked = market or slate.MARKET
+        scan = slate.scan_of(market, markets, min_score)
+        ranked = scan or market or slate.MARKET
 
         async def work() -> ToolOutput:
             return await slate.run(
@@ -700,7 +718,8 @@ def build_server(
                 date,
                 cache=cache,
                 sheet_filters=sheet_filters,
-                market=ranked,
+                market=market or slate.MARKET,
+                scan=scan,
                 season=season,
                 defaults=read,
                 now=clock,
@@ -720,7 +739,13 @@ def build_server(
             ctx,
             date,
             tool="get_slate",
-            arguments={"date": date, "market": market, "season": season},
+            arguments={
+                "date": date,
+                "market": market,
+                "markets": markets,
+                "min_score": min_score,
+                "season": season,
+            },
             cache_key=key,
             work=work,
             brief=brief,

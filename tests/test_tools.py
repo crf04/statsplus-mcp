@@ -20,6 +20,7 @@ pytestmark = pytest.mark.anyio
 DATE = "2026-04-10"
 CALLS = {
     "get_slate": {"date": DATE},
+    "get_slate_scan": {"date": DATE, "markets": ["PTS", "REB", "AST", "3PM"], "min_score": 2},
     "get_matchup": {"game": "DET @ CHA", "date": DATE, "player": "Cade Cunningham"},
     "get_matchup_game": {"game": "DET @ CHA", "date": DATE},
     "get_matchup_unscheduled": {"player": "Cade Cunningham", "opponent": "Charlotte"},
@@ -58,7 +59,7 @@ CALLS = {
 
 
 def tool_name(key: str) -> str:
-    return "get_matchup" if key.startswith("get_matchup") else key
+    return next((tool for tool in ("get_matchup", "get_slate") if key.startswith(tool)), key)
 
 
 # --- every tool -------------------------------------------------------------

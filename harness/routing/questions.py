@@ -103,6 +103,15 @@ QUESTIONS = [
         None,
     ),
     Question(
+        "slate_scan",
+        "who has a matchup score past 6% either way tonight in points, rebounds, assists or threes?",
+        ["get_slate"],
+        lambda a: set(a.get("markets") or []) == {"PTS", "REB", "AST", "3PM"} and a.get("min_score") == 6,
+        ["get_matchup"],
+        None,
+        None,
+    ),
+    Question(
         "mu_player",
         "how does brunson match up with brooklyn tonight",
         ["get_matchup", "get_spot"],

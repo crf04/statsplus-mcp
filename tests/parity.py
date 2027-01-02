@@ -30,6 +30,7 @@ INT_CONTEXT: dict[str, tuple[str, ...]] = {
     "game_count": (r"\b{v} games\b",),
     "games": (r"(?<![\d.]){v} (?:team )?games?\b",),
     "periods": (r"(?<![\d.]){v} periods\b",),
+    "min_score": (r"\+{v}% or more, or -{v}% or less",),
     "excluded_thin": (r"\({v} low-confidence\b",),
     "live_count": (r"\b{v} live\b",),
     "players": (r"(?<![\d.]){v} players?\b",),
