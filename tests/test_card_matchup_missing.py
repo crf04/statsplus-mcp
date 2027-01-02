@@ -29,8 +29,11 @@ def missing(data):
     return [line for kind, line in metas(data) if kind]
 
 
-async def test_the_header_names_the_opponents_missing_players(call):
-    assert missing(await answer(call)) == ["<b>CHA out:</b> Miller · not in the score"]
+async def test_the_header_names_the_opponents_missing_players_under_the_game(call):
+    html = render_card("matchup", await answer(call))
+    assert (
+        'Apr 10 Slate · Final</div><div class="meta missing"><b>CHA out:</b> Miller · not in the score</div>'
+    ) in html
 
 
 async def test_shared_surnames_doubtful_players_and_a_stale_report_are_told_apart(call):
