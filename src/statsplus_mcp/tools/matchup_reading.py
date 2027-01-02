@@ -6,7 +6,9 @@ way. Everything here selects, sorts and relabels backend values.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from statsplus_mcp.tools.line_prices import quotes_market
@@ -847,6 +849,20 @@ def injury_report(matchup: dict[str, Any]) -> InjuryReport | None:
 
 def injury_status(entry: dict[str, Any]) -> str | None:
     return entry.get("canonical_status") or entry.get("raw_status")
+
+
+REPORT_NAME = re.compile(r"Injury-Report_(\d{4}-\d{2}-\d{2})_(\d{2})(?:_(\d{2}))?([AP]M)\.pdf$")
+
+
+def report_time(entries: list[dict[str, Any]]) -> str | None:
+    """When the NBA published the report, read from its file name: a Matchup's entries carry no other time."""
+
+    for entry in entries:
+        if name := REPORT_NAME.search(entry.get("source_url") or ""):
+            day, hour, minute, half = name.groups()
+            moment = datetime.strptime(f"{day} {hour}:{minute or '00'} {half}", "%Y-%m-%d %I:%M %p")
+            return moment.strftime("%Y-%m-%d %H:%M ET")
+    return None
 
 
 def listed_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
