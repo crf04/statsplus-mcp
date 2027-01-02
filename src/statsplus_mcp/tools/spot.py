@@ -53,8 +53,9 @@ CARD_LINE = (
 )
 LADDER_READING = (
     "Reading: the user asked for his Kalshi ladder, so answer with that: every line with both prices as posted, "
-    "named as Kalshi's, with how long ago it was read, never as a probability, a value or an edge. The rest of "
-    "this answer is context; use it only for what else the user asked. Facts only: never say to take a side."
+    "named as Kalshi's, with how long ago it was read, never as a probability, a value or an edge. Kalshi's bet "
+    "slip link opens its main line only, so offer none for another rung. The rest of this answer is context; use "
+    "it only for what else the user asked. Facts only: never say to take a side."
 )
 LADDER_CARD_LINE = (
     "The user sees a card of the rest of this answer, but not the Kalshi ladder: list the ladder in full, his main "
