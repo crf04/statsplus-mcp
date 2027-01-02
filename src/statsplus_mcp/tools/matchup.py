@@ -97,7 +97,7 @@ READING_PLAYER = (
     "the other markets and slices are reference. End by offering one next step. Under 150 words, no extra "
     "sections."
 )
-# Ends the Reading line and the card line alike: the card does not show these players.
+# Ends the Reading line and the card line alike, so the card line's short answer still names them.
 READING_MISSING = (
     " With the score, name the opponent's players listed Out or Doubtful and the report's time, and say the "
     "score is not adjusted for them."

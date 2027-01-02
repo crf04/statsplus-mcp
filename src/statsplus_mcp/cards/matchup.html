@@ -18,6 +18,7 @@
   .mh .nm { font-size: 19px; font-weight: 650; line-height: 1.2; overflow-wrap: anywhere; }
   .mh .meta { color: var(--muted); font-size: var(--font-text-xs-size, 12px); }
   .mh .meta b { color: var(--fg); font-weight: var(--font-weight-medium, 500); }
+  .mh .missing { margin-top: 3px; }
   .mh .sc { text-align: right; flex: none; }
   .mh .sc .pill { display: inline-block; font-size: 16px; line-height: 32px; padding: 0 12px; margin-top: 4px; }
   .mh .sc .meta { font-size: 10.5px; margin-top: 2px; }
@@ -251,6 +252,27 @@
       <div class="trad">${rankPill(t.opponent_rank)}<div><b>${what}</b> · ${ordinal(t.opponent_rank)} in the league${vs}</div><span class="rk ${comp.value >= 0 ? "up" : "down"}">${pct(comp.value)}</span></div>`;
   }
 
+  // The opponent's players listed Out or Doubtful (crf04/statsplus#670): surnames, or full names where two share one.
+  function missingLine(d) {
+    const m = d.opponent_missing;
+    if (!m) return "";
+    const { esc } = window.sp;
+    const last = m.players.map((p) => surname(p.player));
+    const name = (p) => (last.filter((n) => n === surname(p.player)).length > 1 ? p.player : surname(p.player));
+    const named = (status) => m.players.filter((p) => p.status === status).map(name).join(", ");
+    const out = named("Out"), doubtful = named("Doubtful");
+    const listed = [out && `<b>${esc(m.team)} out:</b> ${esc(out)}`, doubtful && `<b>${esc(m.team)} doubtful:</b> ${esc(doubtful)}`];
+    const stale = d.injury_report && d.injury_report.stale ? " · stale report" : "";
+    return `<div class="meta missing">${listed.filter(Boolean).join("; ")} · not in the score${stale}</div>`;
+  }
+
+  // The season lines without the one that only says he is read in CourtAI's default season.
+  function seasonLines(d) {
+    const c = d.season_choice;
+    if (!c || c.selected_season !== c.default_season) return window.sp.seasonChoice(d);
+    return window.sp.seasonChoice({ season_choice: { words: c.words.slice(1) } });
+  }
+
   function draw(restore) {
     const { esc, pct, day, wash, ordinal, minus, SHORT } = window.sp;
     const root = document.getElementById("root");
@@ -273,7 +295,7 @@
     } else {
       const [away, home] = String(d.game.label).split(" @ ");
       const where = d.player.team === away ? `${esc(away)} @ <b>${esc(home)}</b>` : d.player.team === home ? `${esc(home)} vs <b>${esc(away)}</b>` : esc(d.game.label);
-      const state = d.game.state ? ` · ${esc(d.game.state.charAt(0).toUpperCase() + d.game.state.slice(1))}` : "";
+      const state = d.game.state && d.game.state !== "started, not known if over" ? ` · ${esc(d.game.state.charAt(0).toUpperCase() + d.game.state.slice(1))}` : "";
       meta = `${where} · ${esc(day(d.game.date))} Slate${state}`;
     }
     const closest = d.player.closest_match_to
@@ -326,10 +348,10 @@
         <div class="who">
           <div class="nm">${esc(d.player.name)}</div>
           ${closest}
-          <div class="meta">${meta}</div>
+          <div class="meta">${meta}</div>${missingLine(d)}
         </div>
         <div class="sc"><div class="brand">CourtAI</div>${pill}<div class="meta">${esc(m.market)} Matchup Score${season && season.thin ? " · low confidence" : ""}${season && season.no_blend_component ? ` · ${esc(season.no_blend_component)} only` : ""}</div></div>
-      </div>${window.sp.seasonChoice(d)}
+      </div>${seasonLines(d)}
       <div class="sstrip" role="group" aria-label="Market">
         <div class="tile minutes"><span class="k">MIN, last 10</span><span class="v">${average == null ? "—" : average}${spark(minutes)}</span></div>
         ${tiles}
