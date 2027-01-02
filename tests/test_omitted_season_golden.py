@@ -31,6 +31,7 @@ OMITTED = {
         for key, arguments in CALLS.items()
         if key
         not in (
+            "get_slate_scan",  # crf04/statsplus#671
             "get_defense_ranks",
             "get_spot",
             "get_bet_links",

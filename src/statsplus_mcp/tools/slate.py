@@ -1,12 +1,14 @@
 """get_slate: the Slate's games and its most and least favourable players by one market's Season Matchup
-Score (points unless named), each with his Diet."""
+Score (points unless named), each with his Diet; or a scan, every player past a score in several markets."""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import time
-from collections.abc import Callable
+from bisect import bisect_right
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -40,6 +42,7 @@ from statsplus_mcp.vocabulary import (
     RANK_SCALE,
     chain_text,
     game_state,
+    percent_text,
     score_label,
     tip_text,
 )
@@ -50,10 +53,16 @@ READING = (
     "per-player lists are reference. End by offering one named player's full Matchup against that opponent "
     "(get_matchup), never how he played that night. Under 150 words, no extra sections."
 )
+READING_SCAN = (
+    "Reading: the user wants the whole list, so give every row below, grouped by market, however long. End by "
+    "offering what drives one named player's score (get_matchup)."
+)
 TOP_PLAYERS = 10
 BOTTOM_PLAYERS = 10
 # The market ranked when none is named.
 MARKET = "PTS"
+# A scan's smallest score either way, in whole percent, when none is named.
+MIN_SCORE = 6
 MAX_CONCURRENCY = 6
 # Room under the result cap kept for the Reading line, the as-of footer and the provenance block.
 BUDGET = MAX_RESULT_CHARS - 10_000
@@ -87,6 +96,23 @@ async def _fetch_matchups(
     return await all_or_first_failure(fetch(game) for game in games)
 
 
+@dataclass(frozen=True)
+class Scan:
+    """Every player whose score is at least `min_score` percent either way, in each of `markets`."""
+
+    markets: tuple[str, ...]
+    min_score: int
+
+
+def scan_of(market: str | None, markets: list[str] | None, min_score: int | None) -> Scan | None:
+    """The scan a call asks for, or None for one market's top and bottom lists. `market` joins `markets`."""
+
+    if markets is None and min_score is None:
+        return None
+    named = ([market] if market else []) + (markets or [])
+    return Scan(tuple(dict.fromkeys(named)) or (MARKET,), MIN_SCORE if min_score is None else min_score)
+
+
 async def run(
     api: StatsPlusAPI,
     date: str | None,
@@ -94,12 +120,13 @@ async def run(
     cache: SharedCache,
     sheet_filters: bool = False,
     market: str = MARKET,
+    scan: Scan | None = None,
     season: str | None = None,
     defaults: season_choice.DefaultSeasons = season_choice.PUBLISHED,
     now: Callable[[], float] = time.time,
 ) -> ToolOutput:
     """With no `season` named, the Slate reads CourtAI's default season for its date (`defaults`,
-    crf04/statsplus#348)."""
+    crf04/statsplus#348). With a `scan`, `market` is not read."""
 
     default_season = await defaults.for_date(date, season)
     slate = await api.slate(date, follow_next_game_day=True, season=season or default_season)
@@ -115,35 +142,99 @@ async def run(
     matchups = await _fetch_matchups(api, cache, games, season, date)
 
     limits: list[str] = []
-    players: list[dict[str, Any]] = []
-    excluded_thin = 0
+    read: list[tuple[dict[str, Any], dict[str, Any]]] = []
     unavailable: Literal["part"] | None = None
     trailing: list[list[dict[str, str]]] = []
     answer = None
     for game, matchup in zip(games, matchups, strict=True):
-        label = game_label(game)
         if isinstance(matchup, APIError):
-            limits.append(f"Matchup for {label} unavailable ({matchup.code}).")
+            limits.append(f"Matchup for {game_label(game)} unavailable ({matchup.code}).")
             unavailable = "part"
             continue
+        read.append((game, matchup))
         trailing.append(trailing_of(matchup))
         answer = answer or answer_season(matchup)
         for limit in matchup_limits(matchup, season_note=False):
             if limit not in limits:
                 limits.append(limit)
-        home = ((game.get("home_team") or {}).get("tricode")) or None
+    if any("injury_counts" in g for g in games):
+        limits += _injury_limits(games)
+
+    blocks = [None if isinstance(m, APIError) else block_of(m) for m in matchups]
+    at = datetime.fromtimestamp(now(), tz=UTC)
+    hold_until_tip(games, at)
+    data: dict[str, Any] = {
+        "date": slate_date,
+        "score_window": "Season",
+        "fallback": fallback,
+        "game_count": len(games),
+    }
+    # One sentence for the whole Slate while any input trails (crf04/statsplus#304, decision 9): the
+    # Slate's own list (crf04/statsplus-backend#552), else, from a backend before it, its Matchups'.
+    listed = trailing_of(slate) if "trailing" in slate else merge_trailing(trailing)
+    # A chosen season states each trailing input with its sample in `season_choice` instead.
+    if (choice := season_choice.for_selection(slate, default_season)) is not None:
+        data["season_choice"] = choice
+    elif note := trailing_note(listed, answer):
+        data["season_note"] = note
+    if scan:
+        data |= {"games": [_game(g, None, at) for g in games], **_scanned(read, scan), "limits": limits}
+        data = _fit_scan(data)
+        lines = _scan_lines(data)
+        data = _without_scores(data)
+    else:
+        generation, game_reads = _matchup_reads(blocks)
+        data |= {
+            "games": [_game(g, r, at) for g, r in zip(games, game_reads, strict=True)],
+            **_ranked(read, market, limits, sheet_filters=sheet_filters),
+        }
+        if generation is not None:
+            data["matchup_generation"] = generation
+        data = _fit(data)
+        lines = _lines(data)
+    # The Slate's own block is carried as received; the footer renders from it and every game's
+    # Matchup block: the Publications the Matchups read and every source.
+    return ToolOutput(
+        data,
+        lines,
+        unavailable=unavailable,
+        provenance=raw_block(slate),
+        as_of=merged([block_of(slate), *blocks]),
+        season_context=season_choice.context_of(slate, default_season),
+        reading=READING_SCAN if scan else READING,
+        card=scan is None,
+    )
+
+
+def _scores(
+    read: list[tuple[dict[str, Any], dict[str, Any]]], market: str
+) -> Iterator[tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]]:
+    """(game, its Matchup, player, his Season score) for every player scored in the market."""
+
+    for game, matchup in read:
         for player in matchup.get("players") or []:
-            window = season_window(player, market)
-            score = season_score(window)
-            if score is None:
-                continue
-            if score["thin"]:
-                excluded_thin += 1
-                continue
-            opponent = opponent_of(matchup, player.get("tricode"))
-            players.append(
-                _player(player, opponent, label, home, market, window, score, sheet_filters=sheet_filters)
-            )
+            if (score := season_score(season_window(player, market))) is not None:
+                yield game, matchup, player, score
+
+
+def _home(game: dict[str, Any], player: dict[str, Any]) -> bool:
+    return player.get("tricode") == (((game.get("home_team") or {}).get("tricode")) or None)
+
+
+def _ranked(
+    read: list[tuple[dict[str, Any], dict[str, Any]]], market: str, limits: list[str], *, sheet_filters: bool
+) -> dict[str, Any]:
+    """One market's most and least favourable players, each with his Diet."""
+
+    players: list[dict[str, Any]] = []
+    excluded_thin = 0
+    for game, matchup, player, score in _scores(read, market):
+        if score["thin"]:
+            excluded_thin += 1
+            continue
+        opponent = opponent_of(matchup, player.get("tricode"))
+        window = season_window(player, market)
+        players.append(_player(player, opponent, game, market, window, score, sheet_filters=sheet_filters))
 
     players.sort(key=lambda e: (-e["score"]["value"], e["player"] or ""))
     top = [e for e in players if e["score"]["value"] > 0][:TOP_PLAYERS]
@@ -152,10 +243,9 @@ async def run(
         key=lambda e: (e["score"]["value"], e["player"] or ""),
     )[:BOTTOM_PLAYERS]
 
-    if any("injury_counts" in g for g in games):
-        limits += _injury_limits(games)
     own = OWN_ROW_STATS.get(market)
-    limits += [
+    limits = [
+        *limits,
         f"Top {TOP_PLAYERS} players by favourable and bottom {BOTTOM_PLAYERS} by unfavourable Season "
         f"{_market_words(market)} Matchup Score; a score of exactly 0 is in neither; each other market is "
         "ranked by its own get_slate call (`market`).",
@@ -173,55 +263,89 @@ async def run(
     weighting = own_event_weighting("play_types", market)
     if weighting and any(b["base"] == "Play types" for e in top + bottom for b in e["bases"]):
         limits.append(f"Play types: {weighting}.")
-    blocks = [None if isinstance(m, APIError) else block_of(m) for m in matchups]
-    generation, game_reads = _matchup_reads(blocks)
-    at = datetime.fromtimestamp(now(), tz=UTC)
-    hold_until_tip(games, at)
-    data = {
-        "date": slate_date,
+    return {
         "market": market,
-        "score_window": "Season",
         "ranking": "player",
         "rank_scale": RANK_SCALE,
-        "fallback": fallback,
-        "game_count": len(games),
-        "games": [_game(g, r, at) for g, r in zip(games, game_reads, strict=True)],
         "top": top,
         "bottom": bottom,
         "excluded_thin": excluded_thin,
         "limits": limits,
     }
-    # One sentence for the whole Slate while any input trails (crf04/statsplus#304, decision 9): the
-    # Slate's own list (crf04/statsplus-backend#552), else, from a backend before it, its Matchups'.
-    listed = trailing_of(slate) if "trailing" in slate else merge_trailing(trailing)
-    # A chosen season states each trailing input with its sample in `season_choice` instead.
-    if (choice := season_choice.for_selection(slate, default_season)) is not None:
-        data["season_choice"] = choice
-    elif note := trailing_note(listed, answer):
-        data["season_note"] = note
-    if generation is not None:
-        data["matchup_generation"] = generation
-    # The Slate's own block is carried as received; the footer renders from it and every game's
-    # Matchup block: the Publications the Matchups read and every source.
-    reads = [block_of(slate), *blocks]
-    data = _fit(data)
-    return ToolOutput(
-        data,
-        _lines(data),
-        unavailable=unavailable,
-        provenance=raw_block(slate),
-        as_of=merged(reads),
-        season_context=season_choice.context_of(slate, default_season),
-        reading=READING,
-        card=True,
-    )
+
+
+def _scanned(read: list[tuple[dict[str, Any], dict[str, Any]]], scan: Scan) -> dict[str, Any]:
+    """Every score the scan asks for, highest first within each market. A score is compared as the percent
+    every answer shows, so no player shown at the threshold is missing."""
+
+    rows: list[dict[str, Any]] = []
+    excluded_thin = 0
+    for market in scan.markets:
+        found = []
+        for game, matchup, player, score in _scores(read, market):
+            if abs(float(percent_text(score["value"]).rstrip("%"))) < scan.min_score:
+                continue
+            if score["thin"]:
+                excluded_thin += 1
+                continue
+            opponent = opponent_of(matchup, player.get("tricode"))
+            found.append(
+                {
+                    "player": player.get("name"),
+                    "team": player.get("tricode"),
+                    "opponent": opponent.get("tricode") if opponent else None,
+                    "home": _home(game, player),
+                    "market": market,
+                    "score": score["value"],
+                }
+            )
+        rows += sorted(found, key=lambda r: (-r["score"], r["player"] or ""))
+    return {
+        "markets": list(scan.markets),
+        "min_score": scan.min_score,
+        "scores": rows,
+        # Never claimed when no Matchup answered: `limits` names each one that failed.
+        "markets_without": [m for m in scan.markets if read and all(r["market"] != m for r in rows)],
+        "excluded_thin": excluded_thin,
+    }
+
+
+def _without_scores(data: dict[str, Any]) -> dict[str, Any]:
+    """A scan's structured data: its rows are in the text alone, since no card draws them and as JSON they are
+    three times the size."""
+
+    return {key: value for key, value in data.items() if key != "scores"}
+
+
+def _scan_size(data: dict[str, Any]) -> int:
+    return len("\n".join(_scan_lines(data))) + len(json.dumps(_without_scores(data)))
+
+
+def _fit_scan(data: dict[str, Any]) -> dict[str, Any]:
+    """The scan, or, when it would pass the budget, as many of its largest scores either way as fit, with the
+    number left out stated as a limit."""
+
+    rows = data["scores"]
+    largest = sorted(range(len(rows)), key=lambda i: -abs(rows[i]["score"]))
+
+    def keeping(count: int) -> dict[str, Any]:
+        limit = (
+            f"To keep the result within its size limit, {len(rows) - count} of {len(rows)} scores are left out, "
+            "the smallest either way (name fewer `markets` or a higher `min_score` for all of them)."
+        )
+        kept = [rows[i] for i in sorted(largest[:count])]
+        return {**data, "scores": kept, "limits": [*data["limits"], limit]}
+
+    if _scan_size(data) <= BUDGET:
+        return data
+    counts = range(len(rows))
+    return keeping(bisect_right(counts, BUDGET, key=lambda n: _scan_size(keeping(n))) - 1)
 
 
 def _player(
     player: dict[str, Any],
     opponent: dict[str, Any] | None,
-    game: str,
-    home_tricode: str | None,
+    game: dict[str, Any],
     market: str,
     window: dict[str, Any],
     score: dict[str, Any],
@@ -258,8 +382,8 @@ def _player(
         "player": player.get("name"),
         "team": player.get("tricode"),
         "opponent": opponent.get("tricode") if opponent else None,
-        "game": game,
-        "home": player.get("tricode") == home_tricode,
+        "game": game_label(game),
+        "home": _home(game, player),
     }
     # His season points per game: context for the points market only.
     if market == "PTS":
@@ -411,21 +535,50 @@ def _driver(full: dict[str, Any]) -> dict[str, Any]:
     return {key: full[key] for key in keep if key in full}
 
 
-def _lines(d: dict[str, Any]) -> list[str]:
+def _slate_lines(d: dict[str, Any]) -> list[str]:
+    """What every answer opens with: the day's games."""
+
     games = ", ".join(
         f"{g['label']}{' ' + g['tip'] if g['tip'] else ''} ({g['state']}{', ' + g['classification'] if g.get('classification') else ''}{_injury_text(g)})"
         for g in d["games"]
     )
-    lines = fallback_note(d["fallback"], d["date"])
-    lines += [
+    return [
+        *fallback_note(d["fallback"], d["date"]),
         f"{d['date']} Slate: {d['game_count']} games"
         + (f" ({games})." if d["games"] else f". {EMPTY_SLATE}"),
-        f"Ranking: {d['ranking']}. Score window: {d['score_window']}. Opponent ranks: {d['rank_scale']}.",
     ]
+
+
+def _season_lines(d: dict[str, Any]) -> list[str]:
     if d.get("season_choice"):
-        lines += d["season_choice"]["words"]
-    elif d.get("season_note"):
-        lines.append(d["season_note"])
+        return d["season_choice"]["words"]
+    return [d["season_note"]] if d.get("season_note") else []
+
+
+def _scan_lines(d: dict[str, Any]) -> list[str]:
+    lines = [
+        *_slate_lines(d),
+        *_season_lines(d),
+        f"{d['score_window']} Matchup Scores of +{d['min_score']}% or more, or -{d['min_score']}% or less, in "
+        f"{', '.join(d['markets'])}, vs league and highest first in each market "
+        f"({d['excluded_thin']} low-confidence score(s) excluded):",
+    ]
+    lines += [
+        f"- {r['player']} ({r['team']} {'vs' if r['home'] else '@'} {r['opponent']}): {r['market']} "
+        f"{percent_text(r['score'])}"
+        for r in d["scores"]
+    ]
+    if d["markets_without"]:
+        lines.append(f"No such score in the Matchups read: {', '.join(d['markets_without'])}.")
+    return lines + limit_lines(d["limits"])
+
+
+def _lines(d: dict[str, Any]) -> list[str]:
+    lines = [
+        *_slate_lines(d),
+        f"Ranking: {d['ranking']}. Score window: {d['score_window']}. Opponent ranks: {d['rank_scale']}.",
+        *_season_lines(d),
+    ]
     diet = f"his {d['diet_slices']} largest Diet slices" if d.get("diet_slices") else "his whole Diet"
     if d["top"]:
         lines.append(

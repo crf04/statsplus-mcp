@@ -43,7 +43,7 @@ def instructions(hide_data_age: bool = False) -> str:
 
 DESCRIPTIONS = {
     "get_slate": """\
-Use for the games on a date, or the best and worst matchups that day in one stat ('who has the best rebounding matchups tonight?'). Returns every game with its injury counts, and the top 10 and bottom 10 players by Season Matchup Score in `market`. One market per call.
+Use for the games on a date, or the best and worst matchups that day in one stat ('who has the best rebounding matchups tonight?'). Returns every game with its injury counts, and the top 10 and bottom 10 players by Season Matchup Score in `market`; or, for several stats at once, every player past a score in `markets`.
 
 Not for one player's matchup (get_matchup), posted lines (get_board), who is hurt (get_injuries) or how someone has played (query_game_logs).
 
