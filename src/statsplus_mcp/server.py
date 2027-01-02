@@ -42,6 +42,7 @@ from statsplus_mcp.api import (
     APIError,
     ConfigurationError,
     EndpointNotAllowed,
+    Params,
     Settings,
     StatsPlusAPI,
 )
@@ -64,6 +65,7 @@ from statsplus_mcp.tools import (
     game_logs_players,
     injuries,
     injury_scenarios,
+    kalshi_ladder,
     matchup,
     minutes,
     on_off,
@@ -2047,16 +2049,30 @@ def build_server(
                 description="The line to count his games over; omit it for his posted line in `market` that day.",
             ),
         ] = None,
+        ladder: Annotated[
+            bool,
+            Field(
+                description="Also list every line Kalshi posts for him in `market` (his Kalshi ladder, its "
+                "alternate lines), each with its prices."
+            ),
+        ] = False,
         brief: Brief = False,
     ) -> CallToolResult:
         # Per-user and uncached, like its reads: each runs as its own tool's call would (crf04/statsplus#557).
         call_api = api_per_call()
         day = date or eastern_today(clock)
 
+        now = datetime.fromtimestamp(clock(), tz=UTC)
+
+        async def read_board(params: Params) -> dict[str, Any]:
+            # Uncached: a held bet-slip link could outlive the tip or its hour.
+            return await (await call_api()).board(params)
+
+        ladder_read = kalshi_ladder.LadderRead(read_board, now) if ladder else None
+
         async def board_read(team: str, moves: bool) -> ToolOutput:
-            resolved_api = await call_api()
             return await board.run(
-                resolved_api.board,  # uncached: a held bet-slip link could outlive the tip or its hour
+                ladder_read or read_board,
                 date,
                 eastern_today(clock),
                 market=market,
@@ -2065,7 +2081,7 @@ def build_server(
                 sources=None,
                 only=None,
                 cursor=None,
-                now=datetime.fromtimestamp(clock(), tz=UTC),
+                now=now,
                 moves=moves,
                 links=True,
             )
@@ -2100,6 +2116,7 @@ def build_server(
                 season=None,
                 call_api=call_api,
             ),
+            ladder=ladder_read,
         )
 
         async def work() -> ToolOutput:
@@ -2109,7 +2126,7 @@ def build_server(
             ctx,
             date,
             tool="get_spot",
-            arguments={"player": player, "market": market, "date": date, "line": line},
+            arguments={"player": player, "market": market, "date": date, "line": line, "ladder": ladder},
             work=work,
             brief=brief,
         )

@@ -27,6 +27,7 @@ from statsplus_mcp.results import Aside, ToolOutput
 from statsplus_mcp.tools.board import SOURCE_NAMES, Row
 from statsplus_mcp.tools.game_logs_players import summary, summary_text
 from statsplus_mcp.tools.injuries import injury_line
+from statsplus_mcp.tools.kalshi_ladder import LadderRead
 from statsplus_mcp.tools.line_prices import line_text
 from statsplus_mcp.tools.minutes import PlayerProjection, Slate, projection, projection_lines, read_at
 
@@ -50,6 +51,15 @@ CARD_LINE = (
     "lists of the card's numbers. It changes nothing for a judgment, a deep dive or prop research: make the "
     "further calls first."
 )
+LADDER_READING = (
+    "Reading: the user asked for his Kalshi ladder, so answer with that: every line with both prices as posted, "
+    "named as Kalshi's, with how long ago it was read, never as a probability, a value or an edge. The rest of "
+    "this answer is context; use it only for what else the user asked. Facts only: never say to take a side."
+)
+LADDER_CARD_LINE = (
+    "The user sees a card of the rest of this answer, but not the Kalshi ladder: list the ladder in full and repeat "
+    "none of the card's numbers."
+)
 LAST_N = 10  # his team's last N games for the minutes section
 LINK_NAMES = {"fanduel": "FanDuel (New York)"}  # its ids are one state's
 VIEW = "courtai/spot"  # the card's data, in the result's `_meta` (see `_view`)
@@ -69,6 +79,7 @@ class Reads:
     minutes: Callable[[], Awaitable[Slate | None]]  # the date's minutes read; None when none is stored
     board: Callable[[str, bool], Awaitable[ToolOutput]]  # (team, moves)
     matchup: Callable[[str], Awaitable[ToolOutput]]  # (team)
+    ladder: LadderRead | None = None  # the board's read when his Kalshi ladder is asked for
 
 
 Read = ToolOutput | Exception  # a read's answer, or why it gave none
@@ -251,6 +262,7 @@ async def run(
         return _text(read) if isinstance(read, ToolOutput) else []
 
     links = _bet_links(board_read, name or player, team)
+    ladder, ladder_lines = reads.ladder.of(name or player, team, market) if reads.ladder else ({}, [])
     section(
         "lines",
         "Lines",
@@ -258,12 +270,14 @@ async def run(
             (
                 _call("get_board", date=date, market=market, team=team, moves=True),
                 board_read,
-                [*text(board_read), *_link_lines(links)],
+                [*text(board_read), *ladder_lines, *_link_lines(links)],
             )
         ],
     )
     if links:
         sections["lines"]["bet_links"] = links
+    if ladder and "unavailable" not in sections["lines"]:  # without a board there was no ladder read
+        sections["lines"]["kalshi_ladder"] = ladder
     projected = _projected(slate, name or player, team)
     tonight = _tonight(projected, injuries) if projected else None
     minutes_parts = [
@@ -340,9 +354,9 @@ async def run(
     who = name or player
     data = {"player": who, "team": team, "market": market, "date": day, "sections": sections}
     head = f"{who} ({team or 'team n/a'}), {market}, {day}: four sections, each read for this call."
-    output = ToolOutput(data, [head, *lines], reading=READING)
+    output = ToolOutput(data, [head, *lines], reading=LADDER_READING if reads.ladder else READING)
     if answered_logs and answered_logs.data["games"]:  # the card is his games: without them there is none
-        output.card, output.card_line = True, CARD_LINE
+        output.card, output.card_line = True, LADDER_CARD_LINE if reads.ladder else CARD_LINE
         output.meta = {
             VIEW: _view(
                 answered_logs.data, sections, board_read, matchup_read, rotation, injuries, team, opponent
