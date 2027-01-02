@@ -741,8 +741,9 @@ async def run(
         season_words = season_value or _served_season(body) or "the current season"
         # Each entry's own words keep "the closest match to" for a name /players does not confirm.
         limits += [
-            f"{t['words'].removeprefix('without ')} and {who} have not played a game on the same team in "
-            f"{season_words}: 0 games here does not mean they always played together."
+            f"{(mate := t['words'].removeprefix('without '))} and {who} have not played a game on the same team "
+            f"in {season_words}. 0 games here does not mean {mate} played in all of them: `without` counts only "
+            "games from his time on the team."
             for n, t in zip(without_names, teammates_without, strict=True)
             if n in strangers
         ]

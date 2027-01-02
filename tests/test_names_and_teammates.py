@@ -66,10 +66,10 @@ async def test_a_misspelled_name_gets_the_close_names(call, tool):
 
 
 async def test_a_misspelled_surname_alone_gets_the_close_names(call):
-    result = await call("get_rotation", {"player": "Cuningham"}, via=rotation_knowing("Ausar Thompson"))
+    result = await call("get_rotation", {"player": "CUNINGHAM"}, via=rotation_knowing("Ausar Thompson"))
 
     assert text_of(result) == (
-        'CourtAI has no player "Cuningham" with rotation data. Did you mean: Cade Cunningham?'
+        'CourtAI has no player "CUNINGHAM" with rotation data. Did you mean: Cade Cunningham?'
     )
 
 
@@ -103,8 +103,8 @@ def renamed(respond):
 
 
 NEVER = (
-    "Jayson Tatum and Cade Cunningham have not played a game on the same team in 2025-26: 0 games here does not "
-    "mean they always played together."
+    "Jayson Tatum and Cade Cunningham have not played a game on the same team in 2025-26. 0 games here does not "
+    "mean Jayson Tatum played in all of them: `without` counts only games from his time on the team."
 )
 ASK = {"market": "PTS", "season": "2025-26", "without": ["Jayson Tatum"]}
 
@@ -146,6 +146,13 @@ async def test_an_unconfirmed_teammate_is_never_named_as_the_one_asked_for(call)
 
     assert 'the closest match to "Jayson Tatumx" and Cade Cunningham have not played' in text
     assert "Jayson Tatumx and" not in text
+
+
+async def test_an_unconfirmed_player_is_never_named_as_the_one_asked_for(call):
+    via = logs(["2026-01-02 DET @ BOS"], [])
+    text = text_of(await call("query_game_logs", {"player": "Cade Cuninghamm", **ASK}, via=via))
+
+    assert 'Jayson Tatum and the closest match to "Cade Cuninghamm" have not played' in text
 
 
 async def test_games_that_match_read_nobody_elses_logs(call):
