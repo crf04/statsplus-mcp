@@ -34,7 +34,7 @@ for the card tests (`test_card_format.py`, `test_card_as_of.py`).
 
 # Routing eval
 
-Asks Claude 74 questions a user would type under two or more wordings of the
+Asks Claude 76 questions a user would type under two or more wordings of the
 tool descriptions, and checks the first tool, its arguments, what must never be
 called and what must not be said. It reads the live API as the caller, through a
 cache every wording shares. Tools that write are stubbed.
