@@ -289,7 +289,13 @@ def missing_from_text(data: Any, text: str, path: str = "$") -> list[str]:
     if path == "$":
         data = _without_provenance(data)
     lines = text.splitlines()
-    return _missing_anywhere(data, text, path, None) + _entries_missing(data, lines, path, 0, len(lines))
+    missing = _missing_anywhere(data, text, path, None)
+    if "\nEvery player below: report time " in text:
+        # get_injuries says the times its rows share once, above them: no row's line repeats them.
+        shared = {"report_time", "retrieved_at"}
+        rows = [{k: v for k, v in row.items() if k not in shared} for row in data["injuries"]]
+        data = {**data, "injuries": rows}
+    return missing + _entries_missing(data, lines, path, 0, len(lines))
 
 
 def _missing_anywhere(data: Any, text: str, path: str, key: str | None) -> list[str]:

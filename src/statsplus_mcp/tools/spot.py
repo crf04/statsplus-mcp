@@ -26,7 +26,7 @@ from statsplus_mcp.resolve import normalize
 from statsplus_mcp.results import Aside, ToolOutput
 from statsplus_mcp.tools.board import SOURCE_NAMES, Row
 from statsplus_mcp.tools.game_logs_players import summary, summary_text
-from statsplus_mcp.tools.injuries import _line as injury_line
+from statsplus_mcp.tools.injuries import injury_line
 from statsplus_mcp.tools.line_prices import line_text
 from statsplus_mcp.tools.minutes import PlayerProjection, Slate, projection, projection_lines, read_at
 
