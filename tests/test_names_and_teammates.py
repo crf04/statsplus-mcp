@@ -101,7 +101,7 @@ async def test_no_games_without_a_player_who_was_never_a_teammate_says_why(call,
     one = await call("query_game_logs", {"player": "Cade Cunningham", **ASK}, via=via)
     several = await call("query_game_logs", {"players": ["Cade Cunningham", "Jalen Duren"], **ASK}, via=via)
 
-    assert f"No games match. {NEVER}" in lines_of(one)
+    assert f"Limit: {NEVER}" in lines_of(one)
     assert NEVER in text_of(several)
 
 

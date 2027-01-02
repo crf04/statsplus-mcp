@@ -738,12 +738,11 @@ async def run(
     if teammates_with or teammates_without:
         extra["teammate_basis"] = TEAMMATE_BASIS
     season_words = season_value or _served_season(body) or "the current season"
-    never_together = [
+    limits += [
         f"{n} and {found.name or found.query} have not played a game on the same team in {season_words}, so "
         f"there are no games without {n} to count. This does not mean {n} played in all of them."
         for n in strangers
     ]
-    limits += never_together
     if extra:
         used = [k for k in ("minutes", "location", "opponent") if k in extra]
         used += ["teammate"] if "teammate_basis" in extra else []
@@ -878,8 +877,6 @@ async def run(
         ),
         "limits": limits,
     }
-    if never_together:
-        data["never_together"] = never_together
     if companions:
         data["companions"] = companions
     if extra_columns:
@@ -1807,7 +1804,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         )
         lines += coverage_lines(avg.get("pbp_coverage"), "Play-by-play coverage, filtered games: ")
     else:
-        lines.append(" ".join(["No games match.", *d.get("never_together", [])]))
+        lines.append("No games match.")
     if season:
         lines.append(
             f"Season averages (CourtAI, {season['games']} games): "
