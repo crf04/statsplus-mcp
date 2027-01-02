@@ -16,7 +16,7 @@ const loadFixture = (card, name) => ({
   ...JSON.parse(read(`fixtures/${name}.json`)),
 });
 
-const base = ["slate", "matchup", "game-logs", "targets", "backtest", "rotation", "spot", "minutes"].map(load);
+const base = ["slate", "matchup", "game-logs", "targets", "backtest", "rotation", "spot", "minutes", "positions"].map(load);
 const edges = [
   { ...loadFixture("matchup", "matchup-unscheduled"), name: "matchup-unscheduled" },
   { ...loadFixture("matchup", "matchup-no-line"), name: "matchup-no-line" },
@@ -60,6 +60,12 @@ const edges = [
     .filter((name) => fs.existsSync(new URL(`fixtures/${name}.json`, import.meta.url)))
     .map((name) => ({ ...loadFixture("board", name), name })),
   ...["board-plain", "board-unavailable"].map((name) => ({ ...loadFixture("board", name), name, empty: true })),
+  // crf04/statsplus#668: the defense by position card. positions-live-* are real production answers, written by
+  // hand to fixtures/ (see the pull request); any other Base draws nothing.
+  ...["positions-five", "positions-thin", "positions-live-groups", "positions-live-five"]
+    .filter((name) => fs.existsSync(new URL(`fixtures/${name}.json`, import.meta.url)))
+    .map((name) => ({ ...loadFixture("positions", name), name })),
+  { ...loadFixture("positions", "positions-other-base"), name: "positions-other-base", empty: true },
   // crf04/statsplus#154: the Targets (T2) and Backtest (B1) cards' edge states.
   ...["targets-unavailable", "targets-as-of-stale"].map((name) => ({ ...loadFixture("targets", name), name })),
   ...["backtest-full", "backtest-empty", "backtest-needs-choice"].map((name) => ({ ...loadFixture("backtest", name), name })),
@@ -154,6 +160,47 @@ async function boardChecks(page, frame, j) {
     await fits("game");
     await shot("game");
     await frame.locator("select").selectOption("");
+  }
+}
+
+// The defense by position card: every stat of it, a column sort and "Show all", by mouse and keyboard, with no
+// sideways scroll and no figure cut off.
+async function positionsChecks(page, frame, j) {
+  const where = (step) => `${j.file} [${step}]`;
+  const shot = (step) => page.locator("#slot").screenshot({ path: new URL(`screenshots/${j.file}-${step}.png`, import.meta.url).pathname });
+  const v = j.meta["courtai/positions"];
+  const fits = async (step) => {
+    const wide = await frame.evaluate(() => [
+      document.documentElement.scrollWidth > document.documentElement.clientWidth ? "card" : "",
+      ...[...document.querySelectorAll("td, th, .seg button")].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.textContent),
+    ].filter(Boolean));
+    if (wide.length) errors.push(`${where(step)}: overflow in ${JSON.stringify(wide.slice(0, 3))}`);
+  };
+  const teams = () => frame.locator('tbody th[scope="row"]').allInnerTexts();
+  await fits("opens");
+  for (const stat of Object.keys(v.stats)) {
+    if (v.main.includes(stat)) await frame.locator(`.seg [data-v="${stat}"]`).click();
+    else await frame.locator("select").selectOption(stat);
+    const thin = v.stats[stat].filter((c) => c.thin).length;
+    if (!!thin !== !!(await frame.locator(".note").count())) errors.push(`${where(stat)}: ${thin} thin positions and the wrong note`);
+    await fits(stat);
+  }
+  const first = v.stats[Object.keys(v.stats).at(-1)], last = first.at(-1);
+  const head = frame.locator("thead button").last();
+  await head.focus();
+  await page.keyboard.press("Enter");
+  if (!(await frame.evaluate((p) => document.activeElement.dataset.v === p, last.position))) errors.push(`${where("sort")}: focus lost on redraw`);
+  const want = last.teams.filter((t) => t[1] !== null)[0][0];
+  if ((await teams())[0] !== want) errors.push(`${where("sort")}: ${(await teams())[0]} first, expected ${want}`);
+  await shot("sorted");
+  const more = frame.locator(".more");
+  if (await more.count()) {
+    await more.click();
+    if ((await teams()).length !== 30) errors.push(`${where("all")}: ${(await teams()).length} teams`);
+    await fits("all");
+    await shot("all");
+    await more.click();
+    if ((await teams()).length !== 10) errors.push(`${where("fewer")}: ${(await teams()).length} teams`);
   }
 }
 
@@ -427,8 +474,8 @@ for (const j of jobs) {
   // crf04/statsplus#155: the card ends with one data-age line, a closed <details> whose summary is the
   // server's `data_age` (oldest date, fresh/stale) and whose body is the tool text's footer lines
   // (`data_as_of`, crf04/statsplus#107) less the sentence addressed to Claude. No provenance, no line.
-  // The hit rates card shows one plain line for the data's age instead: the footer's lines name sportsbooks.
-  const asOf = (!j.empty && j.card !== "board" && j.structured && j.structured.data_as_of) || [];
+  // The hit rates and position cards show one plain line for the data's age instead.
+  const asOf = (!j.empty && !["board", "positions"].includes(j.card) && j.structured && j.structured.data_as_of) || [];
   const ADVICE = "Close any answer that uses them with one line: Data as of <oldest date or retrieved time used>.";
   const expectedLines = asOf.map((l) => l.replace(` ${ADVICE}`, "").trim()).filter(Boolean);
   const footers = await frame.locator(".as-of").count();
@@ -563,6 +610,7 @@ for (const j of jobs) {
   if (j.card === "spot" && !j.empty) await spotChecks(page, frame, j);
   if (j.card === "minutes" && !j.empty) await minutesChecks(page, frame, j);
   if (j.card === "board" && !j.empty) await boardChecks(page, frame, j);
+  if (j.card === "positions" && !j.empty) await positionsChecks(page, frame, j);
   if (j.card === "rotation" && j.structured && j.structured.game) await rotationChecks(page, frame, j);
   if (j.empty) {
     const seen = await frame.evaluate(() => ({ text: document.body.innerText.trim(), height: Math.ceil(document.documentElement.getBoundingClientRect().height) }));
