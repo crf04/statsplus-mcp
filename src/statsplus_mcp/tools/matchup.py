@@ -1363,10 +1363,20 @@ def _team_injuries(report: InjuryReport, tricode: str) -> list[dict[str, Any]]:
     ]
 
 
+MISSING_STATUSES = ("Out", "Doubtful")
+
+
 def _opponent_missing(report: InjuryReport, tricode: str | None) -> dict[str, Any] | None:
     """The opponent's players listed Out or Doubtful and the report's time; None when it lists nobody so."""
 
-    players = [i for i in _team_injuries(report, tricode) if i["status"] in ("Out", "Doubtful")]
+    listed = _team_injuries(report, tricode)
+    # In status order, as the text groups them.
+    players = [
+        {"player": i["player"], "status": status}
+        for status in MISSING_STATUSES
+        for i in listed
+        if i["status"] == status
+    ]
     if not players:
         return None
     return {"team": tricode, "report_time": report_time(report.teams[tricode]), "players": players}
@@ -1870,22 +1880,29 @@ def _report_words(d: dict[str, Any]) -> str:
     return label + (", stale" if d["injury_report"]["stale"] else "")
 
 
-def _listed_words(injuries: list[dict[str, Any]]) -> str:
-    return "; ".join(
-        f"{i['player']} ({i['status']}, {i['reason']})" if i["reason"] else f"{i['player']} ({i['status']})"
-        for i in injuries
-    )
-
-
 def _injuries_line(d: dict[str, Any], t: dict[str, Any]) -> str:
-    return f"{t['team']} {_report_words(d)}: {_listed_words(t['injuries']) or 'none listed'}."
+    listed = (
+        "; ".join(
+            f"{i['player']} ({i['status']}, {i['reason']})"
+            if i["reason"]
+            else f"{i['player']} ({i['status']})"
+            for i in t["injuries"]
+        )
+        or "none listed"
+    )
+    return f"{t['team']} {_report_words(d)}: {listed}."
 
 
 def _opponent_missing_line(d: dict[str, Any]) -> str:
     m = d["opponent_missing"]
     at = f", {m['report_time']}" if m["report_time"] else ""
+    named = {
+        status: ", ".join(p["player"] for p in m["players"] if p["status"] == status)
+        for status in MISSING_STATUSES
+    }
+    listed = "; ".join(f"{status}: {names}" for status, names in named.items() if names)
     return (
-        f"{m['team']} players listed Out or Doubtful ({_report_words(d)}{at}): {_listed_words(m['players'])}. "
+        f"{m['team']} players Out or Doubtful ({_report_words(d)}{at}): {listed}. "
         "The Matchup Scores are not adjusted for them."
     )
 

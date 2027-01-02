@@ -104,7 +104,7 @@ async def test_a_player_printed_available_has_no_injury(call):
 
 
 def missing_lines(result):
-    return [line for line in text_of(result).splitlines() if "listed Out or Doubtful (" in line]
+    return [line for line in text_of(result).splitlines() if " players Out or Doubtful (" in line]
 
 
 async def test_the_player_view_names_the_opponents_missing_players_and_the_reports_time(call):
@@ -112,11 +112,11 @@ async def test_the_player_view_names_the_opponents_missing_players_and_the_repor
     assert result.structured_content["opponent_missing"] == {
         "team": "CHA",
         "report_time": "2026-04-10 19:45 ET",
-        "players": [{"player": "Brandon Miller", "status": "Out", "reason": "Left wrist surgery recovery"}],
+        "players": [{"player": "Brandon Miller", "status": "Out"}],
     }
     assert missing_lines(result) == [
-        "CHA players listed Out or Doubtful (injury report, 2026-04-10 19:45 ET): Brandon Miller (Out, Left "
-        "wrist surgery recovery). The Matchup Scores are not adjusted for them."
+        "CHA players Out or Doubtful (injury report, 2026-04-10 19:45 ET): Out: Brandon Miller. The Matchup Scores are "
+        "not adjusted for them."
     ]
     assert "say the score is not adjusted for them" in text_of(result).splitlines()[0]
 
@@ -134,7 +134,7 @@ async def test_only_out_and_doubtful_opponents_are_missing(call):
         ("Brandon Miller", "Out"),
         ("Doubtful Guy", "Doubtful"),
     ]
-    assert "Doubtful Guy (Doubtful). The Matchup Scores" in missing_lines(result)[0]
+    assert ": Out: Brandon Miller; Doubtful: Doubtful Guy. The Matchup Scores" in missing_lines(result)[0]
 
 
 @pytest.mark.parametrize(
@@ -142,7 +142,7 @@ async def test_only_out_and_doubtful_opponents_are_missing(call):
 )
 async def test_a_stale_or_pregame_report_is_labelled_beside_the_missing_players(call, mutate, label):
     result = await read(call, served(mutate), player="Cade Cunningham")
-    assert f"CHA players listed Out or Doubtful ({label}, 2026-04-10 19:45 ET): " in missing_lines(result)[0]
+    assert f"CHA players Out or Doubtful ({label}, 2026-04-10 19:45 ET): " in missing_lines(result)[0]
 
 
 async def test_an_hourly_reports_file_name_gives_its_time(call):
