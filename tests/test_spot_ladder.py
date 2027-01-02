@@ -130,3 +130,18 @@ async def test_get_board_never_asks_for_the_ladder(call):
     await call("get_board", {"date": DATE, "market": "PTS", "team": "DET"}, via=via)
 
     assert via.requests and not any("ladder" in r.url.params for r in via.requests)
+
+
+async def test_a_player_typed_with_his_team_has_his_ladder_when_his_logs_fail(call):
+    down = lambda r: httpx.Response(503, json={"error": {"code": "unavailable", "message": "x"}})  # noqa: E731
+    via = spot_api(**{"/games/board": laddered([CADE]), "/games/game_logs": down})
+    result = await call("get_spot", ASKED | {"player": "Cade Cunningham (DET)"}, via=via)
+
+    assert "- 27.5: Over +114, Under -142 (main line)" in section_text(text_of(result), "Lines")
+
+
+async def test_a_client_with_the_card_is_told_to_list_the_ladder_it_lacks(call):
+    via = spot_api(**{"/games/board": laddered([CADE])})
+    told = text_of(await call("get_spot", ASKED, via=via, apps=True)).splitlines()[1]
+
+    assert "not the Kalshi ladder: list the ladder in full, his main line included" in told

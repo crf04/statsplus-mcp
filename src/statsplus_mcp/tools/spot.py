@@ -57,8 +57,8 @@ LADDER_READING = (
     "this answer is context; use it only for what else the user asked. Facts only: never say to take a side."
 )
 LADDER_CARD_LINE = (
-    "The user sees a card of the rest of this answer, but not the Kalshi ladder: list the ladder in full and repeat "
-    "none of the card's numbers."
+    "The user sees a card of the rest of this answer, but not the Kalshi ladder: list the ladder in full, his main "
+    "line included, and repeat none of the card's other numbers."
 )
 LAST_N = 10  # his team's last N games for the minutes section
 LINK_NAMES = {"fanduel": "FanDuel (New York)"}  # its ids are one state's
@@ -262,7 +262,9 @@ async def run(
         return _text(read) if isinstance(read, ToolOutput) else []
 
     links = _bet_links(board_read, name or player, team)
-    ladder, ladder_lines = reads.ladder.of(name or player, team, market) if reads.ladder else ({}, [])
+    # Without his logs, the rotation has his bare name: `player` may be typed as 'Name (TEAM)'.
+    listed = name or (isinstance(rotation, ToolOutput) and (rotation.data.get("player") or {}).get("name"))
+    ladder, ladder_lines = reads.ladder.of(listed or player, team, market) if reads.ladder else ({}, [])
     section(
         "lines",
         "Lines",
