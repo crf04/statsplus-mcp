@@ -60,6 +60,7 @@ from statsplus_mcp.tools.matchup_reading import (
     opponent_slices,
     own_event_weighting,
     pool_first,
+    report_time,
     rotation_words,
     season_score,
     soft_and_tough,
@@ -95,6 +96,10 @@ READING_PLAYER = (
     "and its words when one is pulling against the score (a Base with no driver listed: one line, its score); "
     "the other markets and slices are reference. End by offering one next step. Under 150 words, no extra "
     "sections."
+)
+READING_MISSING = (
+    " With the score, name the opponent's players listed Out or Doubtful and say the score is not adjusted for "
+    "them."
 )
 READING_TEAM = (
     "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest "
@@ -560,6 +565,7 @@ def _for_player(
         now,
         only_market=market,
         injury=_badge(report, row),
+        report=report,
     )
 
 
@@ -623,6 +629,7 @@ def _player_output(
     closest_to: str | None = None,
     only_market: str | None = None,
     injury: tuple[dict[str, Any], bool] | None = None,
+    report: InjuryReport | None = None,
 ) -> ToolOutput:
     opponent = opponent_of(matchup, row.get("tricode"))
     bases = active_bases(matchup, row, opponent)
@@ -690,7 +697,12 @@ def _player_output(
     data.update(_posted_lines(row, context, matchup, only_market, markets, now))
     if injury and injury[1]:
         data["injury_report_stale"] = True
-    return ToolOutput(data, _player_lines(data), reading=READING_PLAYER, card=True)
+    reading = READING_PLAYER
+    if report is not None and (missing := _opponent_missing(report, player["opponent"])):
+        data["opponent_missing"] = missing
+        data["injury_report"] = {"stale": report.stale, "pregame": report.pregame}
+        reading += READING_MISSING
+    return ToolOutput(data, _player_lines(data), reading=reading, card=True)
 
 
 def _unscored(scores: dict[str, Any] | None) -> bool:
@@ -1015,6 +1027,8 @@ def _player_lines(d: dict[str, Any]) -> list[str]:
         lines.append(
             f"Injury report: {injury_words(p['injury']['status'], p['injury']['reason'])}, NBA official report{stale}."
         )
+    if "opponent_missing" in d:
+        lines.append(_opponent_missing_line(d))
     lines += _minutes_lines(p["last_10_minutes"])
     lines += _diet_lines(d["diet"])
     asked = d.get("asked_market")
@@ -1347,6 +1361,15 @@ def _team_injuries(report: InjuryReport, tricode: str) -> list[dict[str, Any]]:
         {"player": e["source_player_name"], "status": injury_status(e), "reason": e.get("reason")}
         for e in listed_entries(report.teams.get(tricode) or [])
     ]
+
+
+def _opponent_missing(report: InjuryReport, tricode: str | None) -> dict[str, Any] | None:
+    """The opponent's players listed Out or Doubtful and the report's time; None when it lists nobody so."""
+
+    players = [i for i in _team_injuries(report, tricode) if i["status"] in ("Out", "Doubtful")]
+    if not players:
+        return None
+    return {"team": tricode, "report_time": report_time(report.teams[tricode]), "players": players}
 
 
 def _out_without_row(
@@ -1842,19 +1865,29 @@ def _view_head(d: dict[str, Any]) -> str:
     return head
 
 
-def _injuries_line(d: dict[str, Any], t: dict[str, Any]) -> str:
+def _report_words(d: dict[str, Any]) -> str:
     label = "pregame injury report" if d["injury_report"]["pregame"] else "injury report"
-    stale = ", stale" if d["injury_report"]["stale"] else ""
-    listed = (
-        "; ".join(
-            f"{i['player']} ({i['status']}, {i['reason']})"
-            if i["reason"]
-            else f"{i['player']} ({i['status']})"
-            for i in t["injuries"]
-        )
-        or "none listed"
+    return label + (", stale" if d["injury_report"]["stale"] else "")
+
+
+def _listed_words(injuries: list[dict[str, Any]]) -> str:
+    return "; ".join(
+        f"{i['player']} ({i['status']}, {i['reason']})" if i["reason"] else f"{i['player']} ({i['status']})"
+        for i in injuries
     )
-    return f"{t['team']} {label}{stale}: {listed}."
+
+
+def _injuries_line(d: dict[str, Any], t: dict[str, Any]) -> str:
+    return f"{t['team']} {_report_words(d)}: {_listed_words(t['injuries']) or 'none listed'}."
+
+
+def _opponent_missing_line(d: dict[str, Any]) -> str:
+    m = d["opponent_missing"]
+    at = f", {m['report_time']}" if m["report_time"] else ""
+    return (
+        f"{m['team']} players listed Out or Doubtful ({_report_words(d)}{at}): {_listed_words(m['players'])}. "
+        "The Matchup Scores are not adjusted for them."
+    )
 
 
 def _game_lines(d: dict[str, Any]) -> list[str]:

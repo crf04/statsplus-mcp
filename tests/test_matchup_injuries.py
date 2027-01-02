@@ -100,6 +100,79 @@ async def test_a_player_printed_available_has_no_injury(call):
     assert "Injury report" not in text_of(result)
 
 
+# --- 1b. the opponent's missing players (crf04/statsplus#670) -----------------------
+
+
+def missing_lines(result):
+    return [line for line in text_of(result).splitlines() if "listed Out or Doubtful (" in line]
+
+
+async def test_the_player_view_names_the_opponents_missing_players_and_the_reports_time(call):
+    result = await read(call, served(), player="Cade Cunningham")
+    assert result.structured_content["opponent_missing"] == {
+        "team": "CHA",
+        "report_time": "2026-04-10 19:45 ET",
+        "players": [{"player": "Brandon Miller", "status": "Out", "reason": "Left wrist surgery recovery"}],
+    }
+    assert missing_lines(result) == [
+        "CHA players listed Out or Doubtful (injury report, 2026-04-10 19:45 ET): Brandon Miller (Out, Left "
+        "wrist surgery recovery). The Matchup Scores are not adjusted for them."
+    ]
+    assert "say the score is not adjusted for them" in text_of(result).splitlines()[0]
+
+
+async def test_only_out_and_doubtful_opponents_are_missing(call):
+    def more(matchup):
+        entries = matchup["injuries"]["teams"][1]["entries"]
+        for name, status in (("Doubtful Guy", "Doubtful"), ("Maybe Guy", "Questionable"), ("Fine Guy", None)):
+            extra = {**entries[0], "source_player_name": name, "canonical_status": status, "reason": None}
+            extra["raw_status"] = status or "Available"
+            entries.append(extra)
+
+    result = await read(call, served(more), player="Cade Cunningham")
+    assert [(p["player"], p["status"]) for p in result.structured_content["opponent_missing"]["players"]] == [
+        ("Brandon Miller", "Out"),
+        ("Doubtful Guy", "Doubtful"),
+    ]
+    assert "Doubtful Guy (Doubtful). The Matchup Scores" in missing_lines(result)[0]
+
+
+@pytest.mark.parametrize(
+    "mutate, label", [(stale, "injury report, stale"), (historical, "pregame injury report")]
+)
+async def test_a_stale_or_pregame_report_is_labelled_beside_the_missing_players(call, mutate, label):
+    result = await read(call, served(mutate), player="Cade Cunningham")
+    assert f"CHA players listed Out or Doubtful ({label}, 2026-04-10 19:45 ET): " in missing_lines(result)[0]
+
+
+async def test_an_hourly_reports_file_name_gives_its_time(call):
+    def hourly(matchup):
+        entry = matchup["injuries"]["teams"][1]["entries"][0]
+        entry["source_url"] = entry["source_url"].replace("07_45PM", "12PM")
+
+    result = await read(call, served(hourly), player="Cade Cunningham")
+    assert result.structured_content["opponent_missing"]["report_time"] == "2026-04-10 12:00 ET"
+
+
+def nobody_out(matchup):
+    matchup["injuries"]["teams"][1]["entries"] = []
+
+
+@pytest.mark.parametrize("mutate", [nobody_out, disabled])
+async def test_with_no_opponent_listed_or_no_report_nothing_is_said_of_them(call, mutate):
+    result = await read(call, served(mutate), player="Cade Cunningham")
+    assert "opponent_missing" not in result.structured_content
+    assert "not adjusted" not in text_of(result)
+    assert missing_lines(result) == []
+
+
+async def test_missing_opponents_change_no_score(call):
+    with_him = await read(call, served(), player="Cade Cunningham")
+    without = await read(call, served(nobody_out), player="Cade Cunningham")
+    assert with_him.structured_content["markets"]
+    assert with_him.structured_content["markets"] == without.structured_content["markets"]
+
+
 # --- 2. a player listed Out ------------------------------------------------------
 
 
