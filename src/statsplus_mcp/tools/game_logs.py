@@ -28,6 +28,7 @@ from statsplus_mcp.resolve import (
     resolve_player,
     resolve_team,
     split_team_suffix,
+    team_list,
 )
 from statsplus_mcp.results import Aside, ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.line_prices import (
@@ -443,7 +444,9 @@ def _plan(
     chart = market if market in MARKET_COLUMNS else "PTS"
     tricode = None
     if opponent is not None and (tricode := resolve_team(opponent)) is None:
-        return _error(f"opponent must name one NBA team (e.g. OKC or Thunder), got {opponent!r}.", "opponent")
+        return _error(
+            f"opponent must name one NBA team, got {opponent!r}. Teams: {', '.join(team_list())}.", "opponent"
+        )
     if minutes is not None and not (
         len(minutes) == 2 and MIN_MINUTES <= minutes[0] <= minutes[1] <= MAX_MINUTES
     ):

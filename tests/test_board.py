@@ -279,9 +279,8 @@ async def test_an_unknown_source_or_team_is_an_invalid_argument(board):
         '"Bovada" is not a source. Sources: PrizePicks, Underdog, Dabble, Polymarket, Kalshi, Novig, '
         "DraftKings, FanDuel, BetMGM, Caesars, BetRivers, Fanatics, ProphetX, Pinnacle, Hard Rock."
     )
-    assert (
-        team.is_error
-        and text_of(team) == '"Sonics" does not name one NBA team; pass a tricode such as "LAL".'
+    assert team.is_error and text_of(team).startswith(
+        '"Sonics" does not name one NBA team. Teams: Atlanta Hawks (ATL), '
     )
 
 
