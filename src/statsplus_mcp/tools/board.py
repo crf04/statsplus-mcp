@@ -36,7 +36,7 @@ from typing import Any, Literal
 from statsplus_mcp.api import APIError, Params
 from statsplus_mcp.fan_out import all_or_first_failure
 from statsplus_mcp.provenance import EASTERN, _less_fresh, merged
-from statsplus_mcp.resolve import normalize, resolve_game, resolve_team, valid_date
+from statsplus_mcp.resolve import normalize, resolve_game, resolve_team, team_list, valid_date
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, read_from
 from statsplus_mcp.tools import board_moves
 from statsplus_mcp.tools.board_moves import side_text
@@ -287,7 +287,7 @@ def _asked(
     if team:
         tricode = resolve_team(team)
         if tricode is None:
-            return _invalid(f'"{team}" does not name one NBA team; pass a tricode such as "LAL".')
+            return _invalid(f'"{team}" does not name one NBA team. Teams: {", ".join(team_list())}.')
     keys: list[str] = []
     lookup = {normalize(name): key for key, name in SOURCE_NAMES.items()} | {
         normalize(key): key for key in SOURCE_NAMES

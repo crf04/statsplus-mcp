@@ -87,6 +87,7 @@ def test_a_short_form_names_its_one_team(short, tricode):
 async def test_a_name_of_no_one_team_is_still_refused(call, transport, opponent):
     result = await call("query_game_logs", {"player": "Cade Cunningham", "opponent": opponent})
     assert result.is_error
+    assert "Washington Wizards (WAS)" in text_of(result)
     assert transport.requests == []
 
 
