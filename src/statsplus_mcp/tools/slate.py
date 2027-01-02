@@ -181,6 +181,7 @@ async def run(
         data |= {"games": [_game(g, None, at) for g in games], **_scanned(read, scan), "limits": limits}
         data = _fit_scan(data)
         lines = _scan_lines(data)
+        data = _without_scores(data)
     else:
         generation, game_reads = _matchup_reads(blocks)
         data |= {
@@ -309,6 +310,17 @@ def _scanned(read: list[tuple[dict[str, Any], dict[str, Any]]], scan: Scan) -> d
     }
 
 
+def _without_scores(data: dict[str, Any]) -> dict[str, Any]:
+    """A scan's structured data: its rows are in the text alone, since no card draws them and as JSON they are
+    three times the size."""
+
+    return {key: value for key, value in data.items() if key != "scores"}
+
+
+def _scan_size(data: dict[str, Any]) -> int:
+    return len("\n".join(_scan_lines(data))) + len(json.dumps(_without_scores(data)))
+
+
 def _fit_scan(data: dict[str, Any]) -> dict[str, Any]:
     """The scan, or, when it would pass the budget, as many of its largest scores either way as fit, with the
     number left out stated as a limit."""
@@ -324,10 +336,10 @@ def _fit_scan(data: dict[str, Any]) -> dict[str, Any]:
         kept = [rows[i] for i in sorted(largest[:count])]
         return {**data, "scores": kept, "limits": [*data["limits"], limit]}
 
-    if _size(data, _scan_lines) <= BUDGET:
+    if _scan_size(data) <= BUDGET:
         return data
     counts = range(len(rows))
-    return keeping(bisect_right(counts, BUDGET, key=lambda n: _size(keeping(n), _scan_lines)) - 1)
+    return keeping(bisect_right(counts, BUDGET, key=lambda n: _scan_size(keeping(n))) - 1)
 
 
 def _player(
@@ -382,8 +394,8 @@ def _player(
     return {**entry, "score": {"value": score["value"], "label": score["label"]}, "bases": bases}
 
 
-def _size(data: dict[str, Any], lines: Callable[[dict[str, Any]], list[str]]) -> int:
-    return len("\n".join(lines(data))) + len(json.dumps(data))
+def _size(data: dict[str, Any]) -> int:
+    return len("\n".join(_lines(data))) + len(json.dumps(data))
 
 
 def _fit(data: dict[str, Any]) -> dict[str, Any]:
@@ -393,7 +405,7 @@ def _fit(data: dict[str, Any]) -> dict[str, Any]:
     (the Matchups read many Publications, so their reads fill the result), each list keeps its first
     players instead, the same number from each, with the players left out stated as a limit."""
 
-    if _size(data, _lines) <= BUDGET:
+    if _size(data) <= BUDGET:
         return data
     bases = [b for e in data["top"] + data["bottom"] for b in e["bases"]]
     total = sum(len(b["slices"]) for b in bases)
@@ -411,7 +423,7 @@ def _fit(data: dict[str, Any]) -> dict[str, Any]:
                 f"slices; {omitted} of {total} slices are left out (get_matchup lists his whole Diet).",
             ],
         }
-        if _size(trimmed, _lines) <= BUDGET:
+        if _size(trimmed) <= BUDGET:
             return trimmed
     listed = trimmed
     for count in range(max(len(data["top"]), len(data["bottom"])) - 1, 0, -1):
@@ -427,7 +439,7 @@ def _fit(data: dict[str, Any]) -> dict[str, Any]:
                 "unfavourable players are left out (get_matchup lists every player in one game).",
             ],
         }
-        if _size(listed, _lines) <= BUDGET:
+        if _size(listed) <= BUDGET:
             break
     return listed
 

@@ -82,7 +82,7 @@
     const root = document.getElementById("root");
     if (!d || !d.games) { root.className = "empty"; root.innerHTML = "No Slate data."; return; }
     // A scan (crf04/statsplus#671) is text only: an empty root is a zero-height document.
-    if (d.scores) { root.className = ""; root.innerHTML = ""; return; }
+    if (d.min_score) { root.className = ""; root.innerHTML = ""; return; }
     root.className = "card";
     const bottom = d.bottom || [];
     if (!d.top.length && !bottom.length) {
