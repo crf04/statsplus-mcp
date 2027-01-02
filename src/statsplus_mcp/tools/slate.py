@@ -274,15 +274,15 @@ def _ranked(
 
 
 def _scanned(read: list[tuple[dict[str, Any], dict[str, Any]]], scan: Scan) -> dict[str, Any]:
-    """Every score the scan asks for, highest first within each market. A score is compared as the whole
-    percent every answer shows, so no player shown at the threshold is missing."""
+    """Every score the scan asks for, highest first within each market. A score is compared as the percent
+    every answer shows, so no player shown at the threshold is missing."""
 
     rows: list[dict[str, Any]] = []
     excluded_thin = 0
     for market in scan.markets:
         found = []
         for game, matchup, player, score in _scores(read, market):
-            if abs(round(score["value"] * 100)) < scan.min_score:
+            if abs(float(percent_text(score["value"]).rstrip("%"))) < scan.min_score:
                 continue
             if score["thin"]:
                 excluded_thin += 1
@@ -303,7 +303,8 @@ def _scanned(read: list[tuple[dict[str, Any], dict[str, Any]]], scan: Scan) -> d
         "markets": list(scan.markets),
         "min_score": scan.min_score,
         "scores": rows,
-        "markets_without": [m for m in scan.markets if all(r["market"] != m for r in rows)],
+        # Never claimed when no Matchup answered: `limits` names each one that failed.
+        "markets_without": [m for m in scan.markets if read and all(r["market"] != m for r in rows)],
         "excluded_thin": excluded_thin,
     }
 
@@ -556,7 +557,7 @@ def _scan_lines(d: dict[str, Any]) -> list[str]:
         for r in d["scores"]
     ]
     if d["markets_without"]:
-        lines.append(f"No such score in {', '.join(d['markets_without'])}.")
+        lines.append(f"No such score in the Matchups read: {', '.join(d['markets_without'])}.")
     return lines + limit_lines(d["limits"])
 
 

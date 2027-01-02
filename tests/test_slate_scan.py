@@ -60,7 +60,7 @@ async def test_one_call_lists_every_score_past_the_threshold_in_each_market(call
     assert data["markets_without"] == ["STL"]
     text = text_of(result)
     assert "\n- Jalen Duren (DET @ CHA): REB +9%\n- Miles Bridges (CHA vs DET): REB +2%\n" in text
-    assert "No such score in STL." in text
+    assert "No such score in the Matchups read: STL." in text
     # Ron Holland II's +11% REB is low confidence: counted, never listed.
     assert "Ron Holland II" not in text
     assert "(1 low-confidence score(s) excluded)" in text
@@ -79,7 +79,13 @@ async def test_a_scan_scores_each_player_as_the_single_market_call_does(call, ma
     assert {name: score for m, name, score in rows(scan) if m == market} == listed
 
 
-async def test_a_score_is_compared_as_the_whole_percent_shown(call):
+async def test_a_score_shown_below_one_percent_is_not_past_one(call):
+    values = [0.0096, 0.0094, 0.0051, -0.0094, -0.0096]
+    result = await call("get_slate", {"date": DATE, "min_score": 1}, via=crowd(5, values.__getitem__))
+    assert rows(result) == [("PTS", "Player 0000", 0.0096), ("PTS", "Player 0004", -0.0096)]
+
+
+async def test_a_score_is_compared_as_the_percent_shown(call):
     values = [0.0649, 0.0551, 0.0549, -0.0549, -0.0551]
     result = await call("get_slate", {"date": DATE, "min_score": 6}, via=crowd(5, values.__getitem__))
     assert rows(result) == [
@@ -108,7 +114,7 @@ async def test_either_argument_makes_a_scan(call, arguments, markets, min_score)
     assert (data["markets"], data["min_score"]) == (markets, min_score)
 
 
-async def test_each_scan_is_cached_apart(call):
+async def test_each_scan_is_cached_apart(call, transport):
     cache = SharedCache()
     asked = [
         {"market": "REB"},
@@ -120,6 +126,7 @@ async def test_each_scan_is_cached_apart(call):
         text_of(await call("get_slate", {"date": DATE, **a}, cache=cache)) for a in asked for _ in range(2)
     ]
     assert len(set(answers)) == 4
+    assert transport.paths().count("/api/games/slate") == 4
 
 
 async def test_a_scan_past_the_size_limit_keeps_the_largest_scores_and_says_how_many_it_left_out(call):
@@ -144,6 +151,7 @@ async def test_a_game_whose_matchup_failed_is_named(call):
     failing = FixtureTransport({"/games/matchup": lambda _request: httpx.Response(503, json=down)})
     text = text_of(await call("get_slate", {"date": DATE, "markets": ["PTS"]}, via=failing))
     assert "Limit: Matchup for DET @ CHA unavailable (unavailable)." in text
+    assert "No such score" not in text
 
 
 @needs_node
