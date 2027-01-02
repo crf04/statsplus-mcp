@@ -63,6 +63,8 @@ PERIOD_CHART = ("Q1", "Q2", "Q3", "Q4", "OT")
 SPLIT_FIELDS = ("games", "played", "starts", "minutes", "closed")
 #: Fields of a side's `stats` that are not box-score averages; every other key the backend sends is one.
 NOT_STATS = ("played", "minutes", "missing_logs")
+#: The one stat key printed under another name, the one `query_game_logs` prints.
+STAT_LABELS = {"USG_PCT": "USG%"}
 MIN_WITHOUT_GAMES = 3  # the backend's sample floor for a rotation split, stated beside every insufficient one
 
 
@@ -460,7 +462,19 @@ def _split(split: dict[str, Any]) -> dict[str, Any]:
         stats = split["stats"]
         # `missing_logs` is stated only when non-zero, so structured content carries it only then.
         shown["stats"] = stats and {k: v for k, v in stats.items() if k != "missing_logs" or v}
+        if fewer := _fewer_games(split):
+            shown["stat_games"] = fewer
     return shown
+
+
+def _fewer_games(split: dict[str, Any]) -> dict[str, int]:
+    """The games behind each average the backend took over fewer games than he played: potential assists,
+    rebound chances and usage skip a game with no such data (crf04/statsplus#679). Empty on an older backend."""
+
+    if not split.get("stats"):
+        return {}
+    played = split["stats"]["played"]
+    return {stat: games for stat, games in (split.get("stat_games") or {}).items() if games < played}
 
 
 def _stats_text(label: str, split: dict[str, Any]) -> str:
@@ -475,10 +489,15 @@ def _stats_text(label: str, split: dict[str, Any]) -> str:
         return f"{label} no games played"
     # Every average the backend sends, in its order: the server relays the box score, it does not choose from it.
     figures = ", ".join(
-        f"{key} {value}" for key, value in stats.items() if key not in NOT_STATS and value is not None
+        f"{STAT_LABELS.get(key, key)} {value}"
+        for key, value in stats.items()
+        if key not in NOT_STATS and value is not None
     )
     missing = stats.get("missing_logs") or 0
     note = f"; {counted(missing, 'game')} played without a game log, left out" if missing else ""
+    if fewer := _fewer_games(split):
+        listed = ", ".join(f"{STAT_LABELS.get(stat, stat)} {games}" for stat, games in fewer.items())
+        note += f"; games with data: {listed}"
     minutes = f", {stats['minutes']} min" if stats.get("minutes") is not None else ""
     return f"{label} {figures}{minutes}, per game (played {stats['played']}){note}"
 

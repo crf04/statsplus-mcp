@@ -501,6 +501,37 @@ async def test_every_stat_the_backend_sends_is_stated_in_its_order_and_a_null_on
     assert missing_from_text(result.structured_content, text_of(result)) == []
 
 
+async def test_tracking_averages_over_fewer_games_than_he_played_say_their_games(call):
+    body = load("rotation-without-player-ausar-thompson.json")
+    without, with_ = body["without"]["without"], body["without"]["with"]
+    without["stats"] = {
+        **stats(4, 34.2, 12.1, 8.0, 2.5, 0.3, 22.6, 9.0),
+        "POTENTIAL_AST": 14.54,
+        "REB_CHANCES": None,
+        "USG_PCT": 21.37,
+    }
+    without["stat_games"] = {"POTENTIAL_AST": 3, "REB_CHANCES": 0, "USG_PCT": 4}
+    with_["stats"] = {
+        **stats(64, 30.1, 10.4, 6.9, 2.1, 0.5, 19.4, 8.1),
+        "POTENTIAL_AST": 5.0,
+        "REB_CHANCES": 7.85,
+        "USG_PCT": 19.0,
+    }
+    with_["stat_games"] = {"POTENTIAL_AST": 64, "REB_CHANCES": 64, "USG_PCT": 64}
+    via = FixtureTransport({"/games/rotation": lambda request: httpx.Response(200, json=body)})
+    result = await call("get_rotation", {"player": "Ausar Thompson", "without": "Cade Cunningham"}, via=via)
+    assert (
+        "Stats per game played, without vs with Cade Cunningham: without PTS 12.1, REB 8.0, AST 2.5, 3PM 0.3, "
+        "PRA 22.6, FGA 9.0, POTENTIAL_AST 14.54, USG% 21.37, 34.2 min, per game (played 4); games with data: "
+        "POTENTIAL_AST 3, REB_CHANCES 0; with PTS 10.4, REB 6.9, AST 2.1, 3PM 0.5, PRA 19.4, FGA 8.1, "
+        "POTENTIAL_AST 5.0, REB_CHANCES 7.85, USG% 19.0, 30.1 min, per game (played 64)."
+    ) in text_of(result).splitlines()
+    shown = result.structured_content["without"]
+    assert shown["without"]["stat_games"] == {"POTENTIAL_AST": 3, "REB_CHANCES": 0}
+    assert "stat_games" not in shown["with"]
+    assert missing_from_text(result.structured_content, text_of(result)) == []
+
+
 async def test_null_minutes_are_left_out_like_any_null_average(call):
     body = load("rotation-without-player-ausar-thompson.json")
     body["without"]["without"]["stats"] = {**stats(4, 34.2, 12.1, 8.0, 2.5, 0.3, 22.6, 9.0), "minutes": None}
