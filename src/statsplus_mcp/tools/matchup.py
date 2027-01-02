@@ -152,7 +152,8 @@ async def run(
         found = await _team_of(api, cache, player, season or await defaults.for_date(date))
         if isinstance(found, ToolOutput):
             return found
-        game = his_team = found
+        player, his_team = found
+        game = his_team
     if not game:
         message = (
             "Name the game (e.g. 'DET @ CHA', with its `date` for a past Slate), or pass `opponent` with no "
@@ -233,8 +234,8 @@ async def run(
 
 async def _team_of(
     api: StatsPlusAPI, cache: SharedCache, player: str, season: str | None
-) -> str | ToolOutput:
-    """The team whose Slate game a call naming only a player means: his "(TEAM)" suffix, else the one his
+) -> tuple[str, str] | ToolOutput:
+    """The player's name and the team whose Slate game a call naming only him means: his "(TEAM)" suffix, else the one his
     rotation in the Slate's `season` (None: the Published Season) names. The rotation's own answer (namesakes,
     an unknown name, no games yet) when it names none."""
 
@@ -242,10 +243,10 @@ async def _team_of(
 
     _, team = split_team_suffix(player)
     if team:
-        return team
+        return player, team
     read = await rotation.run(api, player, None, 1, season, players=lambda: cache.players(api))
     if named := (read.data.get("player") or {}).get("team"):
-        return named
+        return read.data.get("read_as", player), named  # a surname as the full name it was read as
     if not {"needs_choice", "suggestions"} & read.data.keys():
         read.lines.append("To see his Matchup, call again with his `game`, e.g. 'DET @ CHA'.")
     return read

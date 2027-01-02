@@ -229,6 +229,7 @@ async def run(
                     game_logs=game_logs,
                     defaults=defaults,
                 )
+                output.data["read_as"] = found
                 output.lines.insert(0, f'"{player}" was read as {found}.')
                 return output
             return ToolOutput(

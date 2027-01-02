@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from fixture_api import FixtureTransport, lines_of, load, text_of
+from test_matchup_injuries import served
 
 pytestmark = pytest.mark.anyio
 
@@ -64,6 +65,14 @@ async def test_a_misspelled_name_gets_the_close_names(call, tool):
     assert "Ausar Thompson" in text_of(result)
 
 
+async def test_a_misspelled_surname_alone_gets_the_close_names(call):
+    result = await call("get_rotation", {"player": "Cuningham"}, via=rotation_knowing("Ausar Thompson"))
+
+    assert text_of(result) == (
+        'CourtAI has no player "Cuningham" with rotation data. Did you mean: Cade Cunningham?'
+    )
+
+
 def logs(own: list[str], his: list[str], kept: list[str] = ()) -> FixtureTransport:
     """Cade Cunningham's games `own`, Jayson Tatum's `his`, and the games the `without` filter leaves."""
 
@@ -84,9 +93,18 @@ def logs(own: list[str], his: list[str], kept: list[str] = ()) -> FixtureTranspo
     return FixtureTransport({"/games/game_logs": respond})
 
 
+def renamed(respond):
+    """The same logs, for a backend that reads "Jayson Tatumx" as Jayson Tatum."""
+
+    def fuzzy(request: httpx.Request) -> httpx.Response:
+        return respond(httpx.Request("GET", str(request.url).replace("Tatumx", "Tatum")))
+
+    return fuzzy
+
+
 NEVER = (
-    "Jayson Tatum and Cade Cunningham have not played a game on the same team in 2025-26, so there are no games "
-    "without Jayson Tatum to count. This does not mean Jayson Tatum played in all of them."
+    "Jayson Tatum and Cade Cunningham have not played a game on the same team in 2025-26: 0 games here does not "
+    "mean they always played together."
 )
 ASK = {"market": "PTS", "season": "2025-26", "without": ["Jayson Tatum"]}
 
@@ -113,6 +131,23 @@ async def test_no_games_without_a_teammate_who_played_them_all_claims_nothing_mo
     assert "on the same team" not in text_of(result)
 
 
+async def test_the_shared_games_are_read_past_48_minutes(call):
+    via = logs(["2026-01-02 DET @ BOS"], [])
+    await call("query_game_logs", {"player": "Cade Cunningham", **ASK}, via=via)
+
+    assert [dict(p)["minutes_filter"] for p in via.game_log_params()[1:]] == ["0,100", "0,100"]
+
+
+async def test_an_unconfirmed_teammate_is_never_named_as_the_one_asked_for(call):
+    asked = {**ASK, "without": ["Jayson Tatumx"]}
+    via = logs(["2026-01-02 DET @ BOS"], ["2026-01-02 BOS vs. DET"])
+    via.overrides["/games/game_logs"] = renamed(via.overrides["/games/game_logs"])
+    text = text_of(await call("query_game_logs", {"player": "Cade Cunningham", **asked}, via=via))
+
+    assert 'the closest match to "Jayson Tatumx" and Cade Cunningham have not played' in text
+    assert "Jayson Tatumx and" not in text
+
+
 async def test_games_that_match_read_nobody_elses_logs(call):
     via = logs(["2026-01-02 DET @ BOS"], [], kept=["2026-01-02 DET @ BOS"])
     await call("query_game_logs", {"player": "Cade Cunningham", **ASK}, via=via)
@@ -131,3 +166,21 @@ async def test_a_players_injury_history_without_a_first_date_says_it_is_missing(
         "on one day, call get_injuries with `team` and no `player`."
     ) in lines_of(result)
     assert "refused" not in text_of(result)
+
+
+async def test_a_surname_in_get_matchup_still_finds_his_out_listing(call):
+    """Duren is Out, so no Matchup row has him: only his full name matches the injury report."""
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("player_name") != "Jalen Duren":
+            return httpx.Response(
+                404, json={"error": {"code": "resource_not_found", "message": "Not found."}}
+            )
+        body = load("rotation-player-ausar-thompson.json")
+        return httpx.Response(200, json={**body, "player": {**body["player"], "name": "Jalen Duren"}})
+
+    via = served()
+    via.overrides["/games/rotation"] = respond
+    result = await call("get_matchup", {"player": "Duren", "date": "2026-04-10"}, via=via)
+
+    assert "Jalen Duren (DET) is listed Out on the official NBA injury report" in text_of(result)
