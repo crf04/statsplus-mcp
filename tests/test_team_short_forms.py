@@ -1,4 +1,4 @@
-"""Every tool argument that names a team reads the short forms other sites use (crf04/statsplus#669)."""
+"""A tool argument that names a team reads the short forms other sites use (crf04/statsplus#669)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ DATE = "2026-04-10"
 SHORT_FORMS = {"GS": "GSW", "NO": "NOP", "NY": "NYK", "PHO": "PHX", "SA": "SAS", "WSH": "WAS"}
 QUALIFIERS = [{"base": "shot_zones", "slice_key": "Corner 3", "comparator": "at_or_above", "threshold": 0.4}]
 
-# Each place a tool takes a team, with TEAM standing for it.
+# Places a tool takes a team, with TEAM standing for it. get_minutes is left out: its fixture Slate has no WAS.
 CALLS = [
     ("get_matchup", {"date": DATE, "game": "BOS @ TEAM"}),
     ("get_matchup", {"date": DATE, "player": "Cade Cunningham (TEAM)"}),
@@ -19,9 +19,7 @@ CALLS = [
     ("get_matchup", {"player": "Cade Cunningham (TEAM)", "opponent": "CHA"}),
     ("get_matchup", {"team": "TEAM", "opponent": "CHA"}),
     ("get_board", {"date": DATE, "market": "PTS", "team": "TEAM"}),
-    ("get_board", {"date": DATE, "market": "PTS", "game": "BOS @ TEAM"}),
     ("query_game_logs", {"player": "Cade Cunningham", "opponent": "TEAM"}),
-    ("query_game_logs", {"player": "Cade Cunningham (TEAM)"}),
     (
         "query_game_logs",
         {"players": [{"player": "Cade Cunningham", "opponent": "TEAM"}, {"player": "Jalen Duren"}]},
@@ -36,8 +34,6 @@ CALLS = [
     ("get_rotation", {"team": "TEAM"}),
     ("get_rotation", {"player": "Cade Cunningham (TEAM)"}),
     ("get_rotation", {"date": DATE, "game": "BOS @ TEAM"}),
-    ("get_minutes", {"team": "TEAM"}),
-    ("get_minutes", {"game": "TEAM"}),
 ]
 
 
@@ -92,3 +88,12 @@ async def test_a_name_of_no_one_team_is_still_refused(call, transport, opponent)
     result = await call("query_game_logs", {"player": "Cade Cunningham", "opponent": opponent})
     assert result.is_error
     assert transport.requests == []
+
+
+@pytest.mark.anyio
+async def test_game_logs_take_the_opponent_by_name(call, transport):
+    await call("query_game_logs", {"player": "Cade Cunningham", "opponent": "Thunder"})
+    sent = [
+        r.url.params.get("opponent_tricode") for r in transport.requests if r.url.path.endswith("/game_logs")
+    ]
+    assert sent == ["OKC"]

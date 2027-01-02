@@ -443,9 +443,7 @@ def _plan(
     chart = market if market in MARKET_COLUMNS else "PTS"
     tricode = None
     if opponent is not None and (tricode := resolve_team(opponent)) is None:
-        return _error(
-            f"opponent must be one of the 30 NBA tricodes (e.g. OKC), got {opponent!r}.", "opponent"
-        )
+        return _error(f"opponent must name one NBA team (e.g. OKC or Thunder), got {opponent!r}.", "opponent")
     if minutes is not None and not (
         len(minutes) == 2 and MIN_MINUTES <= minutes[0] <= minutes[1] <= MAX_MINUTES
     ):

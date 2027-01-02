@@ -252,7 +252,7 @@ LogSeason = Annotated[
 LogLocation = Annotated[game_logs.Location | None, Field(description="Keep only his 'home' or 'away' games.")]
 LogOpponent = Annotated[
     str | None,
-    Field(description="Keep only games against this one NBA team, by tricode (e.g. 'OKC')."),
+    Field(description="Keep only games against this one NBA team, e.g. 'OKC' or 'Thunder'."),
 ]
 # `with` is a Python keyword, so the parameter is `with_` and the tool's property is `with`.
 LogWith = Annotated[
