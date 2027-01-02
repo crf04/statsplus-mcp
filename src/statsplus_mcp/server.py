@@ -1384,12 +1384,14 @@ def build_server(
         *, player, team, last_n, season, game, date, without, game_logs, with_=None
     ) -> ToolOutput:
         call_api = api_per_call()
+        resolved_api = await call_api()
         return await rotation.run(
-            await call_api(),
+            resolved_api,
             player,
             team,
             last_n,
             season,
+            players=lambda: cache.players(resolved_api),
             game=game,
             date=date,
             without=without,

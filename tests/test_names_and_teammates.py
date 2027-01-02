@@ -58,7 +58,9 @@ async def test_a_shared_surname_asks_which_player(call, tool):
 async def test_a_misspelled_name_gets_the_close_names(call, tool):
     result = await call(tool, {"player": "Ausar Tompsen"}, via=rotation_knowing("Ausar Thompson"))
 
-    assert text_of(result).startswith('CourtAI has no player "Ausar Tompsen" with rotation data. Did you mean: ')
+    assert text_of(result).startswith(
+        'CourtAI has no player "Ausar Tompsen" with rotation data. Did you mean: '
+    )
     assert "Ausar Thompson" in text_of(result)
 
 

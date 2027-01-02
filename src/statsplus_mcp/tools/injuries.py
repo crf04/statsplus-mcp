@@ -266,7 +266,13 @@ def _refused(asked: dict[str, str | None], parameters: list[str], message: str) 
     quoted = [f"`{p}`" for p in parameters]
     names = and_join(quoted)
     limit = f"CourtAI refused {names}: {message.rstrip('.')}."
-    data = {**_asked(asked), "refused": parameters, "limits": [limit]}
+    data: dict[str, Any] = {**_asked(asked), "refused": parameters, "limits": [limit]}
+    if parameters == ["from_date"] and asked["from_date"] is None:
+        limit = (
+            "`from_date` is missing: pass the first game date (YYYY-MM-DD) with `player`. For who is listed on "
+            "one day, call get_injuries with `team` and no `player`."
+        )
+        data = {**_asked(asked), "limits": [limit]}
     return ToolOutput(data, [_not_read(asked), *limit_lines([limit])])
 
 

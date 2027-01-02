@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.fan_out import all_or_first_failure
 from statsplus_mcp.ops.cache import eastern_today
 from statsplus_mcp.provenance import raw_block
 from statsplus_mcp.resolve import (
@@ -725,6 +726,9 @@ async def run(
         extra["stats"] = stat_filters
     if start:
         extra["from_date"] = {"date": start.isoformat(), "words": from_date_words(start)}
+    strangers = []
+    if not rows and without_names:
+        strangers = await _never_teammates(api, found.name or found.query, without_names, season_value)
     teammates_with = [_teammate(n, "with", found.players) for n in with_names]
     teammates_without = [_teammate(n, "without", found.players) for n in without_names]
     if teammates_with:
@@ -733,6 +737,13 @@ async def run(
         extra["without"] = teammates_without
     if teammates_with or teammates_without:
         extra["teammate_basis"] = TEAMMATE_BASIS
+    season_words = season_value or _served_season(body) or "the current season"
+    never_together = [
+        f"{n} and {found.name or found.query} have not played a game on the same team in {season_words}, so "
+        f"there are no games without {n} to count. This does not mean {n} played in all of them."
+        for n in strangers
+    ]
+    limits += never_together
     if extra:
         used = [k for k in ("minutes", "location", "opponent") if k in extra]
         used += ["teammate"] if "teammate_basis" in extra else []
@@ -867,6 +878,8 @@ async def run(
         ),
         "limits": limits,
     }
+    if never_together:
+        data["never_together"] = never_together
     if companions:
         data["companions"] = companions
     if extra_columns:
@@ -1147,6 +1160,23 @@ async def _missing_teammates(api: StatsPlusAPI, teammates: list[str], season: st
 
     own = [("season_filter", season)] if season else []
     return [n for n in teammates if await _game_logs(api, n, own) is None]
+
+
+async def _never_teammates(
+    api: StatsPlusAPI, player: str, without: list[str], season: str | None
+) -> list[str]:
+    """The `without` names who share no game with `player` on one team. The backend counts a game without
+    someone only while he was on the team, so for these it leaves none, as it does for one who never missed a
+    game."""
+
+    own = [("season_filter", season)] if season else []
+    bodies = await all_or_first_failure(_game_logs(api, n, own) for n in (player, *without))
+    # A row names its game by date and by matchup, his own team first ("DET @ BOS").
+    his, *theirs = [
+        {(row.get("GAME_DATE"), row.get("MATCHUP")) for row in (body or {}).get("game_logs") or []}
+        for body in bodies
+    ]
+    return [n for n, games in zip(without, theirs, strict=True) if not his & games]
 
 
 def _teammate_not_found(missing: list[str], players: list[str]) -> ToolOutput:
@@ -1777,7 +1807,7 @@ def _lines(d: dict[str, Any]) -> list[str]:
         )
         lines += coverage_lines(avg.get("pbp_coverage"), "Play-by-play coverage, filtered games: ")
     else:
-        lines.append("No games match.")
+        lines.append(" ".join(["No games match.", *d.get("never_together", [])]))
     if season:
         lines.append(
             f"Season averages (CourtAI, {season['games']} games): "

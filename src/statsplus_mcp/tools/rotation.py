@@ -14,6 +14,7 @@ ratings and box score for and against on each side, from the backend's game ledg
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any, NamedTuple
 
@@ -21,15 +22,18 @@ from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.provenance import EASTERN
 from statsplus_mcp.resolve import (
+    Candidate,
     PlayerMatch,
     game_label,
     needs_choice_lines,
+    normalize,
     resolve_game,
+    resolve_player,
     resolve_team,
     split_team_suffix,
 )
 from statsplus_mcp.results import MAX_RESULT_CHARS, ToolOutput, answer_size, read_from
-from statsplus_mcp.tools.game_logs import pbp_percent
+from statsplus_mcp.tools.game_logs import _suggestions, pbp_percent
 from statsplus_mcp.tools.matchup import _team_not_found
 from statsplus_mcp.vocabulary import EMPTY_SLATE, and_join, counted, figure
 
@@ -127,6 +131,7 @@ async def run(
     last_n: int | None,
     season: str | None,
     *,
+    players: Callable[[], Awaitable[list[str]]],
     game: str | None = None,
     date: str | None = None,
     without: str | list[str] | None = None,
@@ -207,10 +212,28 @@ async def run(
         body = await _read(api, params, grid)
     except APIError as error:
         if error.status == 404 and error.details.get("reason") != "no_rotation_data":
-            what = "player" if player else "team"
+            if player:
+                # The backend knows full names only: a part of one ("Brunson") is looked up in /players.
+                found = _full_name(player, await players())
+                if isinstance(found, ToolOutput):
+                    return found
+                output = await run(
+                    api,
+                    found,
+                    None,
+                    last_n,
+                    season,
+                    players=players,
+                    without=without,
+                    with_=with_,
+                    game_logs=game_logs,
+                    defaults=defaults,
+                )
+                output.lines.insert(0, f'"{player}" was read as {found}.')
+                return output
             return ToolOutput(
                 {"not_found": subject},
-                [f"CourtAI has no {what} {subject} with rotation data; check the name or use 'Name (TEAM)'."],
+                [f"CourtAI has no team {subject} with rotation data; check the name or use 'Name (TEAM)'."],
             )
         if error.status == 404:
             when = f"the {season} season" if season else "the current season"
@@ -269,6 +292,29 @@ async def run(
     if missing := body.get("games_missing"):
         _add_games_missing(output, missing)
     return read_from(body, output, default_season)
+
+
+def _full_name(asked: str, listed: list[str]) -> str | ToolOutput:
+    """The one /players name `asked` is a part of, its "(TEAM)" suffix kept; else the players to choose from, or
+    the close names."""
+
+    name, team = split_team_suffix(asked)
+    match = resolve_player(name, [Candidate(n) for n in dict.fromkeys(listed)])
+    if match.needs_choice:
+        return ToolOutput(
+            {"needs_choice": match.needs_choice, "reason": match.reason}, needs_choice_lines(asked, match)
+        )
+    if match.player and normalize(match.player.name) != normalize(name):
+        return f"{match.player.name} ({team})" if team else match.player.name
+    if close := _suggestions(name, listed):
+        return ToolOutput(
+            {"not_found": asked, "suggestions": close},
+            [f'CourtAI has no player "{asked}" with rotation data. Did you mean: {", ".join(close)}?'],
+        )
+    return ToolOutput(
+        {"not_found": asked},
+        [f"CourtAI has no player {asked} with rotation data; check the name or use 'Name (TEAM)'."],
+    )
 
 
 def _add_games_missing(output: ToolOutput, missing: list[dict[str, Any]]) -> None:

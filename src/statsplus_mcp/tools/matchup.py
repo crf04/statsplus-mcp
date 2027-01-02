@@ -149,7 +149,7 @@ async def run(
         game = " vs ".join(t for t in (team, opponent) if t)
     his_team = None
     if not game and player:
-        found = await _team_of(api, player, season or await defaults.for_date(date))
+        found = await _team_of(api, cache, player, season or await defaults.for_date(date))
         if isinstance(found, ToolOutput):
             return found
         game = his_team = found
@@ -231,7 +231,9 @@ async def run(
     return read_from(matchup, output, default_season)
 
 
-async def _team_of(api: StatsPlusAPI, player: str, season: str | None) -> str | ToolOutput:
+async def _team_of(
+    api: StatsPlusAPI, cache: SharedCache, player: str, season: str | None
+) -> str | ToolOutput:
     """The team whose Slate game a call naming only a player means: his "(TEAM)" suffix, else the one his
     rotation in the Slate's `season` (None: the Published Season) names. The rotation's own answer (namesakes,
     an unknown name, no games yet) when it names none."""
@@ -241,10 +243,10 @@ async def _team_of(api: StatsPlusAPI, player: str, season: str | None) -> str | 
     _, team = split_team_suffix(player)
     if team:
         return team
-    read = await rotation.run(api, player, None, 1, season)
+    read = await rotation.run(api, player, None, 1, season, players=lambda: cache.players(api))
     if named := (read.data.get("player") or {}).get("team"):
         return named
-    if "needs_choice" not in read.data:
+    if not {"needs_choice", "suggestions"} & read.data.keys():
         read.lines.append("To see his Matchup, call again with his `game`, e.g. 'DET @ CHA'.")
     return read
 
