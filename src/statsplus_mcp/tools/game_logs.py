@@ -22,11 +22,11 @@ from statsplus_mcp.api import APIError, StatsPlusAPI
 from statsplus_mcp.ops.cache import eastern_today
 from statsplus_mcp.provenance import raw_block
 from statsplus_mcp.resolve import (
-    TEAM_NAMES,
     Candidate,
     needs_choice_lines,
     normalize,
     resolve_player,
+    resolve_team,
     split_team_suffix,
 )
 from statsplus_mcp.results import Aside, ToolOutput, limit_lines, read_from
@@ -441,8 +441,8 @@ def _plan(
             "vs",
         )
     chart = market if market in MARKET_COLUMNS else "PTS"
-    tricode = opponent.strip().upper() if opponent is not None else None
-    if tricode is not None and tricode not in TEAM_NAMES:
+    tricode = None
+    if opponent is not None and (tricode := resolve_team(opponent)) is None:
         return _error(
             f"opponent must be one of the 30 NBA tricodes (e.g. OKC), got {opponent!r}.", "opponent"
         )

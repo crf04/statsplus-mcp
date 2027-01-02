@@ -68,10 +68,19 @@ TEAM_NAMES = {
     "UTA": "Utah Jazz",
     "WAS": "Washington Wizards",
 }
+# Short forms other sites use, each read as its tricode (the backend's dialects, and ESPN's WSH).
+TEAM_SHORT_FORMS = {"GS": "GSW", "NO": "NOP", "NY": "NYK", "PHO": "PHX", "SA": "SAS", "WSH": "WAS"}
+
+
+def _tricode_of(text: str) -> str:
+    """A short form as its tricode; any other text as given, uppercased."""
+
+    text = text.upper()
+    return TEAM_SHORT_FORMS.get(text, text)
 
 
 def _team_matches(part: str, team: dict[str, Any]) -> bool:
-    wanted = normalize(part)
+    wanted = normalize(_tricode_of(normalize(part)))
     tricode = str(team.get("tricode", ""))
     if not wanted:
         return False
@@ -141,7 +150,7 @@ def split_team_suffix(query: str) -> tuple[str, str | None]:
     suffix = _TEAM_SUFFIX.search(query)
     if not suffix:
         return query.strip(), None
-    return query[: suffix.start()].strip(), suffix.group(1).upper()
+    return query[: suffix.start()].strip(), _tricode_of(suffix.group(1))
 
 
 def resolve_player(query: str, candidates: list[Candidate]) -> PlayerMatch:
