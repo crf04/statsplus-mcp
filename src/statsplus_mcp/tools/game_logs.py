@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from statsplus_mcp import season_choice
 from statsplus_mcp.api import APIError, StatsPlusAPI
+from statsplus_mcp.fan_out import all_or_first_failure
 from statsplus_mcp.ops.cache import eastern_today
 from statsplus_mcp.provenance import raw_block
 from statsplus_mcp.resolve import (
@@ -733,6 +734,19 @@ async def run(
         extra["without"] = teammates_without
     if teammates_with or teammates_without:
         extra["teammate_basis"] = TEAMMATE_BASIS
+    if not rows and without_names:
+        own_name = found.name or found.query
+        strangers = await _never_teammates(api, own_name, without_names, season_value)
+        who = found.name or f'the closest match to "{found.query}"'
+        season_words = season_value or _served_season(body) or "the current season"
+        # Each entry's own words keep "the closest match to" for a name /players does not confirm.
+        limits += [
+            f"{(mate := t['words'].removeprefix('without '))} and {who} have not played a game on the same team "
+            f"in {season_words}. 0 games here does not mean {mate} played in all of them: `without` counts only "
+            "games from his time on the team."
+            for n, t in zip(without_names, teammates_without, strict=True)
+            if n in strangers
+        ]
     if extra:
         used = [k for k in ("minutes", "location", "opponent") if k in extra]
         used += ["teammate"] if "teammate_basis" in extra else []
@@ -1008,7 +1022,12 @@ def filter_set_params(found: _Found, params: list[tuple[str, str]]) -> list[tupl
 
 def _suggestions(name: str, names: list[str]) -> list[str]:
     wanted = normalize(name)
-    return [n for n in get_close_matches(name, names, n=4, cutoff=0.6) if normalize(n) != wanted][:3]
+    close = [n for n in get_close_matches(name, names, n=4, cutoff=0.6) if normalize(n) != wanted][:3]
+    if close or " " in wanted:
+        return close
+    # One misspelled word ("Brunsson") is far from every full name: compare it with each word of them.
+    words = get_close_matches(wanted, {word for n in names for word in normalize(n).split()}, n=3, cutoff=0.8)
+    return [n for n in names if set(words) & set(normalize(n).split())][:3]
 
 
 async def _fetch(
@@ -1147,6 +1166,24 @@ async def _missing_teammates(api: StatsPlusAPI, teammates: list[str], season: st
 
     own = [("season_filter", season)] if season else []
     return [n for n in teammates if await _game_logs(api, n, own) is None]
+
+
+async def _never_teammates(
+    api: StatsPlusAPI, player: str, without: list[str], season: str | None
+) -> list[str]:
+    """The `without` names who share no game with `player` on one team. The backend counts a game without
+    someone only while he was on the team, so for these it can leave none, as it does for one who never missed
+    a game."""
+
+    # The backend's own default leaves out a game of more than 48 minutes (overtime).
+    own = [("minutes_filter", "0,100"), *([("season_filter", season)] if season else [])]
+    bodies = await all_or_first_failure(_game_logs(api, n, own) for n in (player, *without))
+    # A row names its game by date and by matchup, his own team first ("DET @ BOS").
+    his, *theirs = [
+        {(row.get("GAME_DATE"), row.get("MATCHUP")) for row in (body or {}).get("game_logs") or []}
+        for body in bodies
+    ]
+    return [n for n, games in zip(without, theirs, strict=True) if not his & games]
 
 
 def _teammate_not_found(missing: list[str], players: list[str]) -> ToolOutput:
