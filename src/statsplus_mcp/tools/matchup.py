@@ -26,7 +26,7 @@ from statsplus_mcp.resolve import (
     split_team_suffix,
     team_list,
 )
-from statsplus_mcp.results import MAX_RESULT_CHARS, Aside, ToolOutput, limit_lines, read_from
+from statsplus_mcp.results import CARD_LINE, MAX_RESULT_CHARS, Aside, ToolOutput, limit_lines, read_from
 from statsplus_mcp.tools.game_logs import _suggestions
 from statsplus_mcp.tools.line_prices import (
     book_entries,
@@ -97,9 +97,10 @@ READING_PLAYER = (
     "the other markets and slices are reference. End by offering one next step. Under 150 words, no extra "
     "sections."
 )
+# Ends the Reading line and the card line alike: the card does not show these players.
 READING_MISSING = (
-    " With the score, name the opponent's players listed Out or Doubtful and say the score is not adjusted for "
-    "them."
+    " With the score, name the opponent's players listed Out or Doubtful and the report's time, and say the "
+    "score is not adjusted for them."
 )
 READING_TEAM = (
     "Reading: name each team's top one or two scores and the opponent's softest slice behind them; the rest "
@@ -697,12 +698,14 @@ def _player_output(
     data.update(_posted_lines(row, context, matchup, only_market, markets, now))
     if injury and injury[1]:
         data["injury_report_stale"] = True
-    reading = READING_PLAYER
+    told = ""
     if report is not None and (missing := _opponent_missing(report, player["opponent"])):
         data["opponent_missing"] = missing
         data["injury_report"] = {"stale": report.stale, "pregame": report.pregame}
-        reading += READING_MISSING
-    return ToolOutput(data, _player_lines(data), reading=reading, card=True)
+        told = READING_MISSING
+    return ToolOutput(
+        data, _player_lines(data), reading=READING_PLAYER + told, card=True, card_line=CARD_LINE + told
+    )
 
 
 def _unscored(scores: dict[str, Any] | None) -> bool:

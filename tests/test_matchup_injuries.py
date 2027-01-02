@@ -118,7 +118,19 @@ async def test_the_player_view_names_the_opponents_missing_players_and_the_repor
         "CHA players Out or Doubtful (injury report, 2026-04-10 19:45 ET): Out: Brandon Miller. The Matchup Scores are "
         "not adjusted for them."
     ]
-    assert "say the score is not adjusted for them" in text_of(result).splitlines()[0]
+
+
+@pytest.mark.parametrize("apps, line", [(False, 0), (True, 1)])
+async def test_the_answer_is_told_to_name_them_with_and_without_a_card(call, apps, line):
+    told = (
+        "With the score, name the opponent's players listed Out or Doubtful and the report's time, and say the "
+        "score is not adjusted for them."
+    )
+    for mutate, said in ((None, True), (nobody_out, False)):
+        result = await call(
+            "get_matchup", {**GAME, "player": "Cade Cunningham"}, via=served(mutate), apps=apps
+        )
+        assert text_of(result).splitlines()[line].endswith(told) is said
 
 
 async def test_only_out_and_doubtful_opponents_are_missing(call):
