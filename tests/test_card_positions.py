@@ -136,12 +136,13 @@ async def test_a_column_sorts_and_show_all_opens_the_middle(call):
 
 @needs_node
 async def test_another_stat_is_picked_from_the_card(call):
-    result = await call("get_defense_ranks", GROUPS)
+    result = await call("get_defense_ranks", {**GROUPS, "metric": "REB"})
 
     assert "Assists allowed by position" in render(result, ("click", "stat", "AST"))[0]
     html = render(result, ("change", "stat", "TOV"))[0]
     assert "Turnovers allowed by position" in html
     assert '<option value="TOV" selected>' in html
+    assert rows(html)[1].startswith("PHX +16% 30")
     assert 'aria-pressed="true"' not in html
 
 
